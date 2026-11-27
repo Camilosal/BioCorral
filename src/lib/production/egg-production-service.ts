@@ -483,8 +483,8 @@ export async function registerEggProduction(
 
   if (isUpdate && input.id) {
     const updated = await db.transaction(async (tx) => {
-      await assertDateNotClosed(tx, { date: input.date });
       await lockEggInventory(tx);
+      await assertDateNotClosed(tx, { date: input.date });
       const inventoryBefore = await computeEggInventory(tx);
 
       const [row] = await tx
@@ -556,8 +556,8 @@ export async function registerEggProduction(
   }
 
   const created = await db.transaction(async (tx) => {
-    await assertDateNotClosed(tx, { date: input.date });
     await lockEggInventory(tx);
+    await assertDateNotClosed(tx, { date: input.date });
     const lotCodeToSave =
       input.requestedLotCode ||
       generateEggLotCode(input.date, input.species, input.id ? input.id.slice(0, 4) : undefined);

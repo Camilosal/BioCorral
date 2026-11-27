@@ -25,6 +25,21 @@ export class ApiHttpError extends Error {
   }
 }
 
+export function operationalDayConflict(error: unknown): ApiHttpError | undefined {
+  let current = error;
+  while (current instanceof Error) {
+    const dbError = current as Error & { constraint?: string; detail?: string };
+    if (dbError.constraint === "daily_closure_write_guard") {
+      const date = dbError.detail;
+      return new ApiHttpError(
+        409, `La fecha ${date} ya tiene cierre diario bloqueado. Reábrela antes de registrar cambios.`,
+        { code: "DAILY_CLOSURE_LOCK", closureDate: date },
+      );
+    }
+    current = current.cause;
+  }
+}
+
 const FINANCE_ONLY_FIELDS = new Set([
   "acquisitioncost", "totalproductioncost", "cost", "costperunit", "unitcost", "totalcost",
   "estimatedvalue", "totalvalue", "foodvalue", "eggvalue", "birdsvalue", "suppliesvalue",
@@ -225,7 +240,8 @@ export function withApiHandler(handler: Handler): Handler {
         );
         response.headers.set("X-Mutation-Receipt", "1");
         return await redactApiResponseForRole(response, sessionRole, pathname);
-      } catch (e: any) {
+      } catch (error: any) {
+        const e = operationalDayConflict(error) ?? error;
         if (e instanceof OfflineHandlerRejected) {
           return await redactApiResponseForRole(e.response, sessionRole, pathname);
         }

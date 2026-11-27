@@ -181,7 +181,7 @@ export async function deleteFeedMovementAndReverseStock(
   }
 
   await tx.update(feedInventory).set({
-    currentStock: nextStock.toFixed(2),
+    currentStock: nextStock.toFixed(5),
     costPerUnit: nextCostPerUnit.toFixed(2),
     updatedAt: new Date(),
   }).where(eq(feedInventory.id, movement.feedId));

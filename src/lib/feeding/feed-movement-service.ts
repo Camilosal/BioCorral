@@ -6,7 +6,6 @@ import { todayColombiaIso } from "@/lib/date-validation";
 import { isPurchasedFeedCategory } from "@/lib/feed-classification";
 import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
 import { normalizeFeedingSpecies } from "@/lib/species";
-import { runFeedProgramCatchup } from "./runProgram";
 
 export interface RegisterFeedMovementOptions {
   id?: string;
@@ -104,9 +103,6 @@ export async function registerFeedMovement(
   if (body.date > maxAllowedUtc && body.date > maxAllowedCo) {
     throw new ApiHttpError(400, "No se pueden registrar movimientos de alimento en una fecha futura");
   }
-
-  // Materializar consumos pendientes del programa antes de aplicar el movimiento manual
-  await runFeedProgramCatchup();
 
   const created = await db.transaction(async (tx) => {
     const [feed] = await tx

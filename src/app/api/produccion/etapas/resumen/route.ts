@@ -2,7 +2,7 @@ import { db } from "@/db";
 import { catalogos, hens, feedPrograms, feedInventory, feedMovements } from "@/db/schema";
 import { eq, and, sql, desc } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { countAnimalsByStageForDate, runFeedProgramCatchup } from "@/lib/feeding/runProgram";
+import { countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getStageSpecies } from "@/lib/feeding/stage-species";
 
@@ -22,7 +22,6 @@ export const GET = withApiHandler(async (req?: NextRequest) => {
   const today = new Date();
 
   // Ejecutar el programa hasta hoy para que inventario y consumo estén al día
-  await runFeedProgramCatchup();
 
   // 1. Obtener todas las etapas activas
   const stages = await db

@@ -1,4 +1,5 @@
-import { and, eq, gte, isNotNull, lte } from "drizzle-orm";
+import { getCurrentFarmId } from "@/db/tenant-context";
+import { and, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { dailyClosures, farmLocations, healthControl } from "@/db/schema";
 import { ApiHttpError } from "@/lib/api-handler";
 
@@ -117,6 +118,7 @@ export async function assertDateNotClosed(
   tx: DbOrTx,
   opts: { date: string; userRole?: string | null },
 ) {
+  await tx.execute(sql`select public.lock_operational_day(${getCurrentFarmId()}::uuid, ${opts.date}::date)`);
   const [closure] = await tx
     .select()
     .from(dailyClosures)

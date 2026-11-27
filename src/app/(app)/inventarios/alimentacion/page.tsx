@@ -1,3 +1,4 @@
+import { ApplyFeedingProgram } from "./_components/ApplyFeedingProgram";
 import {
   PageHeader,
   HeroActionButton,
@@ -106,6 +107,8 @@ export default async function AlimentacionInventoryPage({
           </form>
         }
       />
+
+      {canPerformAction(user.role, "production:write") && <ApplyFeedingProgram />}
 
       <div className={`grid grid-cols-2 gap-2.5 sm:gap-4 mb-6 sm:mb-8 ${canSeeFinancials ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         {canSeeFinancials && <StatCard

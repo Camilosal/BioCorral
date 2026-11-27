@@ -11,6 +11,7 @@ const NON_QUEUEABLE_MUTATION_PREFIXES = [
   "/api/superadmin/",
   "/api/billing/",
   "/api/produccion/alimentacion/prediccion",
+  "/api/produccion/alimentacion/programa/ejecutar",
   "/api/configuracion/fuentes-externas/importar",
 ];
 
