@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 
 const { selectMock } = vi.hoisted(() => ({ selectMock: vi.fn() }));
-vi.mock("@/db", () => ({ db: { select: selectMock } }));
+vi.mock("@/db/control", () => ({ controlDb: { select: selectMock } }));
 
 import { GET } from "@/app/api/superadmin/billing/reconciliation/route";
 

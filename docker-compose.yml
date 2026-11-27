@@ -24,7 +24,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app_db}
+      TENANT_DATABASE_URL: ${TENANT_DATABASE_URL:-}
+      CONTROL_DATABASE_URL: ${CONTROL_DATABASE_URL:-}
+      IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:-}
+      DATABASE_URL: ${DATABASE_BOOTSTRAP_URL:-}
       PORT: ${PORT:-3000}
       AUTO_MIGRATE_ON_BOOT: ${AUTO_MIGRATE_ON_BOOT:-false}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}

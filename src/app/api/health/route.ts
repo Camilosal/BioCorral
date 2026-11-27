@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { controlDb as db } from "@/db/control";
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { withErrorHandler } from "@/lib/api-handler";

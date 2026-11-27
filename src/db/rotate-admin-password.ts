@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { db, pool } from "./index";
+import { db, pool } from "./maintenance";
 import { sessions, users } from "./schema";
 import { hashPassword } from "@/lib/auth";
 import { resolveFarmByCodeOrId } from "@/lib/farm-code.server";

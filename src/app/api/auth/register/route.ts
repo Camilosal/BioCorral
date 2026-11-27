@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
-import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { appSettings, farmSubscriptions, farms, users } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
@@ -97,7 +97,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const recoveryCodeHash = sha256(recoveryCode);
   const slug = toFarmSlug(farmName);
 
-  const created = await db.transaction(async (tx) => {
+  const created = await controlDb.transaction(async (tx) => {
     const code = await generateUniqueFarmCode(tx);
     const [farm] = await tx
       .insert(farms)
@@ -179,6 +179,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         }),
       },
     ];
+
+    await tx.execute(sql`select set_config('app.current_farm_id', ${farm.id}, true)`);
 
     for (const entry of initialSettings) {
       await tx

@@ -44,13 +44,14 @@ interface ExportDatasetInfo {
 interface ExportCatalog {
   maxRowsPerDataset: number;
   maxRangeDays: number;
-  package: { id: string; label: string; description: string; formats: string[]; datasets: string[] };
+  package: { id: string; label: string; description: string; formats: string[]; datasets: string[]; available: boolean };
   backup: {
     id: string;
     label: string;
     description: string;
     format: "json";
     requiredScope: "read:backup";
+    available: boolean;
     tables: { id: string; name: string; scope: string; columns: string[]; updatedSinceColumn: string | null }[];
   };
   datasets: ExportDatasetInfo[];
@@ -607,7 +608,7 @@ export default function ExportarDatosPage() {
               <Button
                 variant="primary"
                 onClick={() => download("paquete-operativo", "xlsx", "Libro de análisis operativo")}
-                disabled={busy !== null || !rangeValid}
+                disabled={busy !== null || !rangeValid || !catalog?.package.available}
                 className="inline-flex items-center gap-2 shrink-0"
               >
                 <Download className="w-4 h-4" />
@@ -639,7 +640,7 @@ export default function ExportarDatosPage() {
               <Button
                 variant="primary"
                 onClick={downloadBackup}
-                disabled={busy !== null}
+                disabled={busy !== null || !catalog?.backup.available}
                 className="inline-flex items-center gap-2 shrink-0"
               >
                 <Download className="w-4 h-4" />

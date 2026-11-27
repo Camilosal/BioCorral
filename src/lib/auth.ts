@@ -1,9 +1,11 @@
 import { scrypt, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
-import { db } from "@/db";
-import { sessions, users } from "@/db/schema";
+import { getIdentityDb } from "@/db/identity";
+import { farms, sessions, users } from "@/db/schema";
 import { eq, and, gt, desc } from "drizzle-orm";
+import { isFarmId } from "@/db/tenant-context";
+import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 
 const scryptAsync = promisify(scrypt) as (
   password: string,
@@ -41,22 +43,24 @@ export async function createSession(userId: string, farmId?: string | null): Pro
 
   let resolvedFarmId = farmId || null;
   if (!resolvedFarmId) {
-    const [u] = await db.select({ farmId: users.farmId }).from(users).where(eq(users.id, userId)).limit(1);
+    const [u] = await getIdentityDb().select({ farmId: users.farmId }).from(users).where(eq(users.id, userId)).limit(1);
     resolvedFarmId = u?.farmId || null;
   }
 
+  if (!isFarmId(resolvedFarmId)) throw new Error("No hay una granja válida para la sesión");
+
   // Limit active sessions per user (rotate oldest)
-  const active = await db.select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
+  const active = await getIdentityDb().select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
   if (active.length >= MAX_SESSIONS_PER_USER) {
     const toDelete = active.slice(MAX_SESSIONS_PER_USER - 1).map((s) => s.id);
     for (const sid of toDelete) {
-      await db.delete(sessions).where(eq(sessions.id, sid));
+      await getIdentityDb().delete(sessions).where(eq(sessions.id, sid));
     }
   }
 
-  await db.insert(sessions).values({
+  await getIdentityDb().insert(sessions).values({
     userId,
-    ...(resolvedFarmId ? { farmId: resolvedFarmId } : {}),
+    farmId: resolvedFarmId,
     tokenHash: sha256(token),
     expiresAt,
   });
@@ -76,7 +80,7 @@ export async function getSessionUser(): Promise<{
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  const [session] = await db
+  const [session] = await getIdentityDb()
     .select({
       id: sessions.id,
       expiresAt: sessions.expiresAt,
@@ -91,13 +95,22 @@ export async function getSessionUser(): Promise<{
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
+    .innerJoin(farms, eq(farms.id, sessions.farmId))
     .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
 
-  if (!session) return null;
+  if (!session?.user.farmId || !session.sessionFarmId) return null;
+
+  if (
+    session.sessionFarmId !== session.user.farmId &&
+    !canManagePlatformTenants({ role: session.user.role, homeFarmId: session.user.farmId })
+  ) {
+    return null;
+  }
+
   return {
     ...session.user,
-    farmId: session.sessionFarmId || session.user.farmId,
+    farmId: session.sessionFarmId,
     homeFarmId: session.user.farmId,
   };
 }
@@ -105,24 +118,29 @@ export async function getSessionUser(): Promise<{
 export async function switchUserSessionFarm(userId: string, targetFarmId: string): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (token) {
-    await db
-      .update(sessions)
-      .set({ farmId: targetFarmId })
-      .where(and(eq(sessions.userId, userId), eq(sessions.tokenHash, sha256(token))));
-    return;
+  const actor = await getSessionUser();
+  if (!token || actor?.id !== userId || !canManagePlatformTenants(actor)) {
+    throw new Error("No tienes permiso para cambiar el contexto de esta sesión");
   }
-  await db
+
+  const [updated] = await getIdentityDb()
     .update(sessions)
     .set({ farmId: targetFarmId })
-    .where(eq(sessions.userId, userId));
+    .where(and(
+      eq(sessions.userId, userId),
+      eq(sessions.tokenHash, sha256(token)),
+      gt(sessions.expiresAt, new Date()),
+    ))
+    .returning({ id: sessions.id });
+
+  if (!updated) throw new Error("La sesión ya no está disponible");
 }
 
 export async function destroySession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (token) {
-    await db.delete(sessions).where(eq(sessions.tokenHash, sha256(token)));
+    await getIdentityDb().delete(sessions).where(eq(sessions.tokenHash, sha256(token)));
   }
 }
 

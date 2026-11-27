@@ -1,6 +1,6 @@
 import path from "node:path";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
-import { db, pool } from "@/db";
+import { db, pool } from "./maintenance";
 import {
   appSettings,
   breedWeightStandards,

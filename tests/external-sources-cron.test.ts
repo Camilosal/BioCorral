@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   runWithFarmContext: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({ db: { select: mocks.dbSelect } }));
+vi.mock("@/db/control", () => ({ controlDb: { select: mocks.dbSelect } }));
 vi.mock("@/db/schema", () => ({ farms: { id: "farms.id" } }));
 vi.mock("@/db/tenant-context", () => ({
   DEFAULT_FARM_ID: "00000000-0000-0000-0000-000000000001",

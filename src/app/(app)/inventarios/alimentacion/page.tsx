@@ -8,6 +8,8 @@ import { getFeedInventoryProjection } from "@/lib/feeding/inventory";
 import { AlimentacionInventoryClient } from "./_components/AlimentacionInventoryClient";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
+import { runWithFarmContext } from "@/db/tenant-context";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +29,10 @@ export default async function AlimentacionInventoryPage({
   const period = resolvePeriod(params.days);
   const query = (params.q ?? "").trim();
   const user = await getSessionUser();
-  const canSeeFinancials = canPerformAction(user?.role, "finance:read");
-  const allItems = await getFeedInventoryProjection(period);
+  if (!user) redirect("/login");
+  if (!canPerformAction(user.role, "inventory:read")) redirect("/inicio");
+  const canSeeFinancials = canPerformAction(user.role, "finance:read");
+  const allItems = await runWithFarmContext(user.farmId, () => getFeedInventoryProjection(period));
 
   const items = allItems.map((f) => ({
     id: f.id,

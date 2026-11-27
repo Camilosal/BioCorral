@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/db";
-import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
+import { isFarmId, runWithFarmContext } from "@/db/tenant-context";
 import { offlineMutationReceipts } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { canPerformAction, forbiddenResponse, isReadOnlyRole } from "@/lib/rbac";
@@ -101,18 +101,18 @@ export function withApiHandler(handler: Handler): Handler {
     // ─── Authentication gate ───
     const pathname = req?.nextUrl?.pathname ?? (req?.url ? new URL(req.url).pathname : "");
     const isPublic = PUBLIC_PREFIXES.includes(pathname);
-    let sessionFarmId: string = DEFAULT_FARM_ID;
+    let sessionFarmId: string | null = null;
     let sessionRole: string | null = null;
     if (!isPublic) {
       try {
         const user = await getSessionUser();
-        if (!user) {
+        if (!user || !isFarmId(user.farmId)) {
           return NextResponse.json(
             { error: "No autenticado" },
             { status: 401 },
           );
         }
-        sessionFarmId = (user as { farmId?: string | null }).farmId || DEFAULT_FARM_ID;
+        sessionFarmId = user.farmId;
         sessionRole = user.role;
       } catch (error) {
         // Authentication failures must fail closed. A missing request context or
@@ -128,7 +128,7 @@ export function withApiHandler(handler: Handler): Handler {
     const executeInFarmScope = async () => {
       // ─── Idempotencia para mutaciones offline (X-Client-Mutation-Id) ───
       const method = req?.method?.toUpperCase?.() ?? "GET";
-      if (!isPublic && pathname.startsWith("/api/")) {
+      if (!isPublic) {
         if (["GET", "HEAD", "OPTIONS"].includes(method)) {
           if (!canReadApi(sessionRole, pathname)) {
             return forbiddenResponse("Tu rol solo puede consultar el tablero y los análisis agregados");
@@ -161,6 +161,7 @@ export function withApiHandler(handler: Handler): Handler {
 
       const rawMutationId = req?.headers?.get?.("x-client-mutation-id")?.trim() ?? "";
       const shouldDedupe =
+        !isPublic &&
         Boolean(rawMutationId) &&
         rawMutationId.length <= 100 &&
         (method === "POST" || method === "PUT" || method === "DELETE") &&
@@ -314,9 +315,9 @@ export function withApiHandler(handler: Handler): Handler {
       }
     };
 
-    return isPublic
-      ? executeInFarmScope()
-      : runWithFarmContext(sessionFarmId, executeInFarmScope);
+    if (isPublic) return executeInFarmScope();
+    if (!sessionFarmId) return forbiddenResponse();
+    return runWithFarmContext(sessionFarmId, executeInFarmScope);
   };
 }
 

@@ -41,15 +41,55 @@ function isReadRequest(verb: string): boolean {
   return verb === "GET" || verb === "HEAD" || verb === "OPTIONS";
 }
 
+const AUTHENTICATED = "authenticated";
+type ApiPermission = RbacPermission | RbacPermission[] | typeof AUTHENTICATED;
+
+const AUTHENTICATED_READ_ROUTES = new Set([
+  "/api/adjuntos",
+  "/api/asistente/briefings",
+  "/api/asistente/conversaciones",
+  "/api/asistente/cuota",
+  "/api/asistente/estado",
+  "/api/asistente/memoria",
+  "/api/dashboard",
+  "/api/dashboard/tareas-pendientes",
+  // The handler checks the permission for the particular document.
+  "/api/operaciones/entregables-ruta2",
+]);
+
+const AUTHENTICATED_POST_ROUTES = new Set([
+  "/api/analisis/kpis-adopcion",
+  "/api/asistente/briefings",
+  "/api/asistente/chat",
+  "/api/asistente/conversaciones",
+  "/api/asistente/memoria",
+  "/api/asistente/ocr",
+  "/api/asistente/transcribir",
+  "/api/busqueda/sugerir",
+  "/api/soporte/fallas",
+  // Each included operation is authorized independently by the batch handler.
+  "/api/sync/batch",
+]);
+
+const CONVERSATION_DETAIL = /^\/api\/asistente\/conversaciones\/[^/]+$/;
+const ACTION_DECISION = /^\/api\/asistente\/acciones\/[^/]+\/(?:confirmar|cancelar)$/;
+
 /** Permission checked for an API request before its handler runs. */
 export function getApiPermission(
   pathname: string,
   method: string,
   body?: unknown,
-): RbacPermission | RbacPermission[] | null {
+): ApiPermission | null {
   const verb = method.toUpperCase();
 
   if (isReadRequest(verb)) {
+    if (AUTHENTICATED_READ_ROUTES.has(pathname) || CONVERSATION_DETAIL.test(pathname)) {
+      return AUTHENTICATED;
+    }
+    if (pathname === "/api/billing/checkout") return "settings:manage";
+    if (pathname === "/api/telegram/vincular") return "integrations:manage";
+    if (pathname === "/api/superadmin/granjas") return "settings:manage";
+
     // Financial summaries are available to management and executives, while
     // raw ledgers, accounts, payroll, and supplier prices stay finance-only.
     if (pathname === "/api/finanzas/resumen") return "finance_summary:read";
@@ -119,7 +159,6 @@ export function getApiPermission(
       startsWithPath(pathname, "/api/operaciones/kit-campo") ||
       pathname === "/api/operaciones/sensores"
     ) return "operations:manage";
-    if (pathname === "/api/operaciones/entregables-ruta2") return null; // Vet has an explicit exception in the handler.
     if (startsWithPath(pathname, "/api/operaciones/gallinaza")) return "production:write";
     if (startsWithPath(pathname, "/api/operaciones")) return "operations:manage";
 
@@ -130,6 +169,14 @@ export function getApiPermission(
     if (pathname === "/api/finanzas/catalogo-egresos") return ["inventory:read", "finance:read", "catalogs:write"];
     if (isFinancialEndpoint(pathname)) return "finance:read";
     return null;
+  }
+
+  if (
+    (verb === "POST" && (AUTHENTICATED_POST_ROUTES.has(pathname) || ACTION_DECISION.test(pathname))) ||
+    (verb === "DELETE" && (pathname === "/api/asistente/memoria" || CONVERSATION_DETAIL.test(pathname)))
+  ) return AUTHENTICATED;
+  if (pathname === "/api/superadmin/granjas" && (verb === "POST" || verb === "PATCH")) {
+    return "settings:manage";
   }
 
   // Sales are separate from the general ledger, payroll, and supplier payments.
@@ -211,9 +258,10 @@ export function getApiPermission(
 
 export function hasApiPermission(
   role: string | null | undefined,
-  permission: RbacPermission | RbacPermission[] | null,
+  permission: ApiPermission | null,
 ): boolean {
-  if (!permission) return true;
+  if (role == null || !permission) return false;
+  if (permission === AUTHENTICATED) return true;
   const allowedPermissions = Array.isArray(permission) ? permission : [permission];
   return allowedPermissions.some((candidate) => canPerformAction(role, candidate));
 }
