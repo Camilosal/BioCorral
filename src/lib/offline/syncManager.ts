@@ -16,7 +16,9 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { applyOptimisticMutationToCache } from "./optimisticCache";
 import { flushAdoptionTelemetry } from "./telemetry";
-import { readCachedActiveFarmMeta } from "../active-farm-client";
+import { readCachedActiveFarmMeta, readOfflineActor } from "../active-farm-client";
+
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "./origin";
 
 const BATCHABLE_ENTITIES = new Set<OutboxMutation["entity"]>([
   "huevos",
@@ -54,6 +56,8 @@ export function buildIndividualSyncRequestInit(mutation: OutboxMutation): Reques
   const headers: Record<string, string> = {
     "X-Client-Mutation-Id": mutation.id,
     "X-Client-Timestamp": mutation.clientTimestamp,
+    [OFFLINE_ORIGIN_FARM_HEADER]: mutation.farmId ?? "",
+    [OFFLINE_ORIGIN_USER_HEADER]: mutation.userId ?? "",
   };
 
   if (!omitBody) {
@@ -213,24 +217,17 @@ class SyncManager {
       return { success: false, synced: 0, failed: 0 };
     }
 
-    const activeFarmId = readCachedActiveFarmMeta()?.id ?? null;
-    const allPending = await getPendingMutations(activeFarmId);
-    const pending = allPending.filter((m) => mutationMatchesFarm(m, activeFarmId));
-    if (pending.length === 0) {
-      this.isSyncing = false;
-      this.syncError = null;
-      await this.notifyListeners();
-      return { success: true, synced: 0, failed: 0 };
-    }
-
     this.isSyncing = true;
     this.syncError = null;
-    await this.notifyListeners();
-
     let syncedCount = 0;
     let failedCount = 0;
 
     try {
+      const activeFarmId = readCachedActiveFarmMeta()?.id ?? null;
+      const allPending = await getPendingMutations(activeFarmId);
+      const pending = allPending.filter((m) => mutationMatchesFarm(m, activeFarmId));
+      if (pending.length === 0) return { success: true, synced: 0, failed: 0 };
+      await this.notifyListeners();
       const { batchable, individual } = partitionPendingMutations(pending);
       const fallbackIndividual = [...individual];
 
@@ -269,6 +266,7 @@ class SyncManager {
     } catch (err: any) {
       console.error("Error en sincronización", err);
       this.syncError = err.message || "Error al sincronizar con el servidor";
+      return { success: false, synced: syncedCount, failed: failedCount };
     } finally {
       this.isSyncing = false;
       await this.notifyListeners();
@@ -309,7 +307,9 @@ class SyncManager {
       let synced = 0;
       let failed = 0;
 
+      const pendingIds = new Set(mutations.map(mutation => mutation.id));
       for (const item of results) {
+        if (!pendingIds.delete(item.id)) continue;
         if (item.status === "synced") {
           await removeOutboxMutation(item.id);
           synced++;
@@ -323,7 +323,7 @@ class SyncManager {
         }
       }
 
-      return { handled: true, synced, failed };
+      return { handled: true, synced, failed: failed + pendingIds.size };
     } catch {
       return { handled: false, synced: 0, failed: 0 };
     }
@@ -381,6 +381,7 @@ class SyncManager {
   public async enqueueOfflineMutation(params: {
     id?: string;
     farmId?: string | null;
+    userId?: string;
     endpoint: string;
     method: "POST" | "PUT" | "DELETE";
     description: string;
@@ -400,6 +401,7 @@ class SyncManager {
     const stored = await addOutboxMutation({
       id,
       farmId: activeFarmId,
+      userId: params.userId,
       endpoint: params.endpoint,
       method: params.method,
       entity: params.entity ?? "general",
@@ -432,6 +434,11 @@ class SyncManager {
       params.farmId !== undefined ? params.farmId : readCachedActiveFarmMeta()?.id ?? null;
     const clientTimestamp = new Date().toISOString();
 
+    const actor = readOfflineActor();
+    if (!actor || actor.farmId !== activeFarmId) {
+      return { ok: false, offline: false, mutationId: id, error: "La cuenta o granja de esta pestaña cambió. Vuelve a abrir la sesión." };
+    }
+
     const mutationPayload = {
       ...params.payload,
       id,
@@ -442,6 +449,7 @@ class SyncManager {
       const stored = await addOutboxMutation({
         id,
         farmId: activeFarmId,
+        userId: actor.id,
         endpoint: params.endpoint,
         method,
         entity: params.entity,
@@ -472,6 +480,8 @@ class SyncManager {
           "Content-Type": "application/json",
           "X-Client-Mutation-Id": id,
           "X-Client-Timestamp": clientTimestamp,
+          [OFFLINE_ORIGIN_FARM_HEADER]: actor.farmId,
+          [OFFLINE_ORIGIN_USER_HEADER]: actor.id,
         },
         body: JSON.stringify(mutationPayload),
       });
@@ -492,6 +502,7 @@ class SyncManager {
         const stored = await addOutboxMutation({
           id,
           farmId: activeFarmId,
+          userId: actor.id,
           endpoint: params.endpoint,
           method,
           entity: params.entity,
@@ -526,6 +537,7 @@ class SyncManager {
       const stored = await addOutboxMutation({
         id,
         farmId: activeFarmId,
+        userId: actor.id,
         endpoint: params.endpoint,
         method,
         entity: params.entity,

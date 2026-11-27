@@ -1,3 +1,4 @@
+import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
 import { getIdentityDb } from "@/db/identity";
 import { farms, users } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
@@ -110,5 +111,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     maxAge: MAX_AGE,
   });
 
+  response.cookies.set(OFFLINE_LOGOUT_COOKIE, "", { sameSite: "lax", path: "/", maxAge: 0 });
   return response;
 });

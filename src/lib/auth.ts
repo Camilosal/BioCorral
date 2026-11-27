@@ -1,3 +1,4 @@
+import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
 import { scrypt, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
@@ -77,6 +78,7 @@ export async function getSessionUser(): Promise<{
   homeFarmId?: string;
 } | null> {
   const cookieStore = await cookies();
+  if (cookieStore.get(OFFLINE_LOGOUT_COOKIE)?.value === "1") return null;
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 

@@ -58,6 +58,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   "drizzle/0023_require_tenant_context.sql",
   "drizzle/0024_identity_role.sql",
   "drizzle/0025_control_role_and_tenant_grants.sql",
+  "drizzle/0026_atomic_offline_receipts.sql",
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

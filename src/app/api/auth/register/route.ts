@@ -1,3 +1,4 @@
+import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
@@ -237,6 +238,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     maxAge: 30 * 24 * 60 * 60,
   });
 
+  response.cookies.set(OFFLINE_LOGOUT_COOKIE, "", { sameSite: "lax", path: "/", maxAge: 0 });
   return response;
 });
 

@@ -1,5 +1,6 @@
 import {
   pgTable,
+  primaryKey,
   uuid,
   varchar,
   text,
@@ -1270,13 +1271,15 @@ export const purchaseProducts = pgTable("purchase_products", {
 // ─── Idempotencia para mutaciones offline generales (X-Client-Mutation-Id) ───
 export const offlineMutationReceipts = pgTable("offline_mutation_receipts", {
   farmId: farmIdCol(),
-  mutationId: varchar("mutation_id", { length: 100 }).primaryKey(),
+  mutationId: varchar("mutation_id", { length: 100 }).notNull(),
+  actorId: uuid("actor_id"),
+  intentHash: varchar("intent_hash", { length: 64 }),
   method: varchar("method", { length: 10 }).notNull(),
   path: varchar("path", { length: 255 }).notNull(),
   statusCode: integer("status_code").notNull(),
   responseBody: jsonb("response_body"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [primaryKey({ columns: [t.farmId, t.mutationId] })]);
 
 // ─── Consumo mensual idempotente de Gina por persona y granja ───
 export const ginaUsageEvents = pgTable("gina_usage_events", {

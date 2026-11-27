@@ -1,12 +1,15 @@
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "@/lib/offline/origin";
 import { getCachedRecords, setCachedRecords } from "./offline/db";
 import { syncManager } from "./offline/syncManager";
-import { readCachedActiveFarmMeta } from "./active-farm-client";
+import { readCachedActiveFarmMeta, readOfflineActor } from "./active-farm-client";
 
-const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/register", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/"];
+const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/"];
 const NON_QUEUEABLE_MUTATION_PREFIXES = [
   "/api/auth/",
   "/api/asistente",
   "/api/sync/",
+  "/api/superadmin/",
+  "/api/billing/",
   "/api/produccion/alimentacion/prediccion",
   "/api/configuracion/fuentes-externas/importar",
 ];
@@ -96,7 +99,12 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     clientMutationId = crypto.randomUUID();
     headers.set("X-Client-Mutation-Id", clientMutationId);
   }
-  const cacheableGet = Boolean(isSameOriginApi && method === "GET" && parsedUrl && shouldCacheApiGet(parsedUrl.pathname));
+  const wantsCachedGet = Boolean(isSameOriginApi && method === "GET" && parsedUrl && shouldCacheApiGet(parsedUrl.pathname));
+  const cacheActor = wantsCachedGet ? readOfflineActor() : null;
+  if (wantsCachedGet && !cacheActor && readCachedActiveFarmMeta()?.userId) {
+    return buildJsonResponse({ error: "La sesión de esta pestaña cambió. Vuelve a abrirla para consultar datos." }, 409, {});
+  }
+  const cacheableGet = Boolean(cacheActor);
   const cacheKey = getApiCacheKey(endpoint, activeFarmId);
 
   // En modo offline para GET: responder inmediatamente desde IndexedDB si existe copia local
@@ -111,13 +119,23 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   const queueableMutation = Boolean(
     isSameOriginApi && parsedUrl && shouldQueueApiMutation(parsedUrl.pathname, method) && !headers.has("X-Skip-Offline-Queue")
   );
+  const actor = queueableMutation ? readOfflineActor() : null;
+  if (queueableMutation && !actor) {
+    return buildJsonResponse({ error: "Vuelve a abrir tu sesión antes de registrar cambios." }, 409, {});
+  }
+  const requestActor = actor ?? cacheActor;
+  if (requestActor) {
+    headers.set(OFFLINE_ORIGIN_FARM_HEADER, requestActor.farmId);
+    headers.set(OFFLINE_ORIGIN_USER_HEADER, requestActor.id);
+  }
   const enqueueOfflineAndRespond = async (): Promise<Response | null> => {
     if (!queueableMutation || !parsedUrl) return null;
     const parsedBody = parseJsonBody(options?.body);
     if (!parsedBody.valid) return null;
     const stored = await syncManager.enqueueOfflineMutation({
       id: clientMutationId,
-      farmId: activeFarmId,
+      farmId: actor?.farmId,
+      userId: actor?.id,
       endpoint,
       method: method as "POST" | "PUT" | "DELETE",
       entity: "general",
@@ -157,7 +175,10 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
       if (contentType.includes("application/json")) {
         try {
           const clonedData = await res.clone().json();
-          await setCachedRecords(cacheKey, clonedData);
+          const currentActor = readOfflineActor();
+          if (currentActor?.id === cacheActor?.id && currentActor?.farmId === cacheActor?.farmId) {
+            await setCachedRecords(cacheKey, clonedData);
+          }
         } catch {
           // Ignorar errores al parsear o persistir caché
         }

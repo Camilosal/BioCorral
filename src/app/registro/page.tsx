@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -18,7 +18,7 @@ import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { LegalLinksBar } from "@/components/LegalLinksBar";
 import { PublicNavigation } from "@/components/PublicNavigation";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
-import { writeCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import { writeCachedActiveFarmMeta, resetOfflineActor } from "@/lib/active-farm-client";
 
 function fallbackCopyText(text: string): boolean {
   const field = Object.assign(document.createElement("textarea"), { value: text });
@@ -63,7 +63,6 @@ function RegistroQueryReader({
 }
 
 export default function RegistroPage() {
-  const router = useRouter();
   const codeId = useId();
   const trackingParamsRef = useRef({ qrSource: "", allyCode: "" });
 
@@ -158,8 +157,10 @@ export default function RegistroPage() {
           ? data.farm.code
           : null;
       if (data.farmId) {
+        resetOfflineActor();
         writeCachedActiveFarmMeta({
           id: String(data.farmId),
+          userId: typeof data.user?.id === "string" ? data.user?.id : null,
           code: assignedFarmCode,
           name: data.farm?.name || farmName.trim(),
           slug: data.farm?.slug || null,
@@ -176,8 +177,7 @@ export default function RegistroPage() {
         setLoading(false);
         return;
       }
-      router.push(data.redirectTo || "/inicio?wizard=1");
-      router.refresh();
+      window.location.replace(data.redirectTo || "/inicio?wizard=1");
     } catch {
       setError("Error de conexión. Revisa tu señal e intenta de nuevo.");
       setLoading(false);
@@ -309,8 +309,7 @@ export default function RegistroPage() {
             <button
               type="button"
               onClick={() => {
-                router.push(createdAccount.redirectTo);
-                router.refresh();
+                window.location.replace(createdAccount.redirectTo);
               }}
               className="w-full min-h-[48px] px-5 py-3 bg-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-action-primary-hover)] text-[var(--iw-semantic-action-primary-text)] font-bold text-base rounded-[var(--iw-radius-control)] shadow-sm transition flex items-center justify-center gap-2"
             >

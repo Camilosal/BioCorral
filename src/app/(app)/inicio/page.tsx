@@ -1,5 +1,7 @@
 "use client";
 
+import { writeCachedActiveFarmMeta } from "@/lib/active-farm-client";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -114,7 +116,6 @@ interface DashboardData {
   supplyAlerts: number;
 }
 
-const ACTIVE_FARM_META_STORAGE_KEY = "galli-active-farm-meta";
 
 interface AttentionItem {
   id: string;
@@ -180,6 +181,7 @@ export default function Dashboard() {
         const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
         const farmMeta = {
           id: String(data.farmId),
+          userId: typeof data.id === "string" ? data.id : null,
           farmId: String(data.farmId),
           name: data.farmName ?? null,
           farmName: data.farmName ?? null,
@@ -191,7 +193,7 @@ export default function Dashboard() {
         setFarmId(farmMeta.farmId);
         setFarmCode(resolvedCode);
         try {
-          localStorage.setItem(ACTIVE_FARM_META_STORAGE_KEY, JSON.stringify(farmMeta));
+          writeCachedActiveFarmMeta(farmMeta);
           if (resolvedCode) {
             localStorage.setItem("galli-last-farm-code", resolvedCode);
           }

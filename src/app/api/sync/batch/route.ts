@@ -1,3 +1,5 @@
+import { commitOfflineMutation } from "@/lib/offline/receipts";
+import { matchesOfflineOrigin } from "@/lib/offline/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import {
@@ -8,7 +10,6 @@ import {
   roosters,
   broilerBatches,
   transactions,
-  offlineMutationReceipts,
   weightLogs,
   healthControl,
   reproductionEvents,
@@ -26,7 +27,7 @@ import { computeDailyGainG, computeUniformityStats, parseIndividualWeightsInput 
 import { resolveDimensions } from "@/lib/analytics-dimensions";
 import { assertDateNotClosed } from "@/lib/sanitary-locks";
 import { getSessionUser } from "@/lib/auth";
-import { canPerformAction, type RbacPermission } from "@/lib/rbac";
+import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { registerEggProduction } from "@/lib/production/egg-production-service";
 import { registerFeedMovement } from "@/lib/feeding/feed-movement-service";
 import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
@@ -46,12 +47,25 @@ type BatchEntity =
 
 interface MutationItem {
   id: string;
+  farmId?: string;
+  userId?: string;
   endpoint: string;
   method: "POST" | "PUT" | "DELETE";
   entity: BatchEntity;
   payload: Record<string, any>;
   clientTimestamp: string;
 }
+
+const BATCH_PATHS: Partial<Record<BatchEntity, string>> = {
+  huevos: "/api/produccion/huevos",
+  mortalidad: "/api/produccion/mortalidad",
+  alimentacion: "/api/produccion/alimentacion/movimientos",
+  pesaje: "/api/produccion/peso",
+  sanidad: "/api/sanidad/control",
+  reproduccion: "/api/produccion/reproduccion",
+  bioseguridad: "/api/sanidad/bioseguridad",
+  cierre_diario: "/api/operaciones/cierre-diario",
+};
 
 export const POST = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
@@ -71,9 +85,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
   for (const item of mutations) {
     try {
-      if (!item.id || !item.entity) {
+      if (!item || typeof item.id !== "string" || !item.id.trim() || !item.entity) {
         results.push({
-          id: item.id || "unknown",
+          id: typeof item?.id === "string" ? item.id : "unknown",
           status: "error",
           resolution: "validation_error",
           error: "Datos de mutación incompletos",
@@ -81,18 +95,22 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         continue;
       }
 
-      const permissionByEntity: Partial<Record<BatchEntity, RbacPermission>> = {
-        huevos: "production:write",
-        mortalidad: "production:write",
-        alimentacion: "production:write",
-        reproduccion: "production:write",
-        pesaje: "animal_metrics:write",
-        sanidad: "sanitary:write",
-        bioseguridad: "biosecurity:write",
-        cierre_diario: "closure:close",
-      };
-      const requiredPermission = permissionByEntity[item.entity];
-      if (!requiredPermission || !canPerformAction(sessionUser?.role, requiredPermission)) {
+      if (!matchesOfflineOrigin(item, sessionUser)) {
+        results.push({
+          id: item.id,
+          status: "error",
+          resolution: "permission_denied",
+          error: "La captura pertenece a otra cuenta o granja, o no tiene un origen verificable",
+        });
+        continue;
+      }
+
+      const path = Object.hasOwn(BATCH_PATHS, item.entity) ? BATCH_PATHS[item.entity] : undefined;
+      if (!sessionUser || !path || item.method !== "POST" || item.endpoint !== path || item.id.length > 100) {
+        throw new ApiHttpError(400, "La captura no corresponde a una operación admitida en lote");
+      }
+
+      if (!hasApiPermission(sessionUser.role, getApiPermission(path, item.method, item.payload))) {
         results.push({
           id: item.id,
           status: "error",
@@ -102,65 +120,50 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         continue;
       }
 
-      const [receipt] = await db
-        .select({ mutationId: offlineMutationReceipts.mutationId, statusCode: offlineMutationReceipts.statusCode })
-        .from(offlineMutationReceipts)
-        .where(eq(offlineMutationReceipts.mutationId, item.id))
-        .limit(1);
+      const result = await commitOfflineMutation({
+        actorId: sessionUser.id,
+        farmId: sessionUser.farmId,
+        mutationId: item.id,
+        method: item.method,
+        path,
+        payload: { ...item.payload, id: item.id },
+      }, async () => {
+        let deduplicated = false;
+        if (item.entity === "huevos") {
+          const res = await registerEggProduction(item.payload || {}, {
+            id: item.id,
+            isUpdate: false,
+            sessionRole: sessionUser?.role,
+            isOfflineSync: true,
+          });
+          deduplicated = res.deduplicated;
+        } else if (item.entity === "mortalidad") {
+          await processMortalidadMutation(item);
+        } else if (item.entity === "alimentacion") {
+          const res = await registerFeedMovement(item.payload || {}, {
+            id: item.id,
+            isOfflineSync: true,
+          });
+          deduplicated = res.deduplicated;
+        } else if (item.entity === "pesaje") {
+          await processPesajeMutation(item);
+        } else if (item.entity === "sanidad") {
+          await processSanidadMutation(item);
+        } else if (item.entity === "reproduccion") {
+          await processReproduccionMutation(item);
+        } else if (item.entity === "bioseguridad") {
+          await processBioseguridadMutation(item);
+        } else if (item.entity === "cierre_diario") {
+          await processCierreDiarioMutation(item);
+        }
 
-      if (receipt && receipt.statusCode >= 200 && receipt.statusCode < 300) {
-        results.push({ id: item.id, status: "synced", resolution: "duplicate_confirmed", deduplicated: true });
-        continue;
-      }
-
-      let deduplicated = false;
-      if (item.entity === "huevos") {
-        const res = await registerEggProduction(item.payload || {}, {
-          id: item.id,
-          isUpdate: false,
-          sessionRole: sessionUser?.role,
-          isOfflineSync: true,
-        });
-        deduplicated = res.deduplicated;
-      } else if (item.entity === "mortalidad") {
-        await processMortalidadMutation(item);
-      } else if (item.entity === "alimentacion") {
-        const res = await registerFeedMovement(item.payload || {}, {
-          id: item.id,
-          isOfflineSync: true,
-        });
-        deduplicated = res.deduplicated;
-      } else if (item.entity === "pesaje") {
-        await processPesajeMutation(item);
-      } else if (item.entity === "sanidad") {
-        await processSanidadMutation(item);
-      } else if (item.entity === "reproduccion") {
-        await processReproduccionMutation(item);
-      } else if (item.entity === "bioseguridad") {
-        await processBioseguridadMutation(item);
-      } else if (item.entity === "cierre_diario") {
-        await processCierreDiarioMutation(item);
-      } else {
-        results.push({
-          id: item.id,
-          status: "error",
-          resolution: "validation_error",
-          error: `Entidad no soportada para batch: ${item.entity}`,
-        });
-        continue;
-      }
-
-      await db
-        .insert(offlineMutationReceipts)
-        .values({
-          mutationId: item.id,
-          method: item.method || "POST",
-          path: item.endpoint || `/api/sync/batch:${item.entity}`,
+        return {
           statusCode: 201,
-          responseBody: { ok: true, entity: item.entity },
-        })
-        .onConflictDoNothing();
-
+          responseBody: { ok: true, id: item.id, entity: item.entity },
+          deduplicated,
+        };
+      });
+      const deduplicated = result.replayed || result.outcome?.deduplicated;
       results.push({
         id: item.id,
         status: "synced",
@@ -192,7 +195,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
   // C1: disparo por evento (no polling). Si el lote aplicó mortalidad, evalúa
   // el umbral de anomalía y crea el briefing de anomalía del día si corresponde.
-  if (results.some((r) => r.status === "synced" && mutations.find((m) => m.id === r.id)?.entity === "mortalidad")) {
+  if (results.some((r) => r.status === "synced" && mutations.find((m) => m?.id === r.id)?.entity === "mortalidad")) {
     const { maybeTriggerMortalityAnomalyBriefing } = await import("@/lib/agent/proactive");
     void maybeTriggerMortalityAnomalyBriefing().catch((err) => {
       console.error("[agente-proactivo] No se pudo evaluar la anomalía de mortalidad:", err);

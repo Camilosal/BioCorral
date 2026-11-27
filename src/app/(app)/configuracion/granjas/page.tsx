@@ -561,7 +561,7 @@ export default function SuperAdminGranjasPage() {
       clearCachedActiveFarmMeta();
       await fetchActiveFarmMeta();
       toast(`Contexto activo cambiado a: ${farmName}`, "success");
-      await loadTenants();
+      window.location.reload();
     } catch {
       toast("Error al cambiar el contexto de granja", "error");
     } finally {
