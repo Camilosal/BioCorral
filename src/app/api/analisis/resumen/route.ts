@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { eggProduction, mortalityRecords, feedMovements, hens } from "@/db/schema";
+import { eggProduction, mortalityRecords, feedMovements, feedInventory, hens } from "@/db/schema";
 import { sql, eq, and, gte, desc, lt } from "drizzle-orm";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { computeAnimalInventory } from "@/lib/animal-inventory";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 
 export const GET = withApiHandler(async () => {
   try {
@@ -21,10 +22,16 @@ export const GET = withApiHandler(async () => {
       .from(mortalityRecords)
       .where(gte(mortalityRecords.date, hace30DiasStr));
 
-    const [consumoAlimentoMes] = await db
-      .select({ total: sql<number>`sum(${feedMovements.quantity})` })
+    const consumoAlimentoMesRows = await db
+      .select({ unit: feedInventory.unit, quantity: sql<string>`coalesce(sum(${feedMovements.quantity}::numeric), 0)::text`, movementCount: sql<number>`count(*)::int` })
       .from(feedMovements)
-      .where(gte(feedMovements.date, hace30DiasStr));
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
+      .where(and(eq(feedMovements.isEntry, false), gte(feedMovements.date, hace30DiasStr)))
+      .groupBy(feedInventory.unit);
+    const consumoAlimentoMesMass = consumoAlimentoMesRows.map((row) => ({ ...normalizeFeedQuantityToKg(row.quantity, row.unit), movementCount: row.movementCount }));
+    const consumoAlimentoMesUnconvertedMovements = consumoAlimentoMesMass.filter((row) => !row.isConvertible).reduce((sum, row) => sum + row.movementCount, 0);
+    const consumoAlimentoMesKg = consumoAlimentoMesUnconvertedMovements > 0 ? null
+      : Number(consumoAlimentoMesMass.reduce((sum, row) => sum + (row.quantityKg ?? 0), 0).toFixed(3));
 
     const [totalGallinas] = await db
       .select({ count: sql<number>`count(*)` })
@@ -39,7 +46,9 @@ export const GET = withApiHandler(async () => {
     return NextResponse.json({
       produccionMes: Number(produccionMes?.total || 0),
       mortalidadMes: Number(mortalidadMes?.total || 0),
-      consumoAlimentoMes: Number(consumoAlimentoMes?.total || 0),
+      consumoAlimentoMes: consumoAlimentoMesKg,
+      consumoAlimentoMesKg: consumoAlimentoMesKg,
+      unconvertedFeedMovements: consumoAlimentoMesUnconvertedMovements,
       totalGallinas: Number(totalGallinas?.count || 0),
       totalAnimals: animals.summary.totalAnimals,
       totalBirds: animals.summary.totalBirds,

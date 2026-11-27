@@ -3,7 +3,7 @@ import { feedInventory, feedMovements, transactions } from "@/db/schema";
 import { eq, inArray, and } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { getFeedInventoryProjection } from "@/lib/feeding/inventory";
-import { withApiHandler, safeParseJson } from "@/lib/api-handler";
+import { withApiHandler, safeParseJson, ApiHttpError } from "@/lib/api-handler";
 import { deleteTransactionsAndUnpaidAccounts } from "@/lib/financial-records";
 import {
   currentFeedCategory,
@@ -301,6 +301,13 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const [updated] = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(feedInventory).where(eq(feedInventory.id, body.id)).for("update");
     if (!existing) return [];
+    if (body.unit != null && body.unit !== existing.unit) {
+      const [history] = await tx.select({ id: feedMovements.id }).from(feedMovements)
+        .where(eq(feedMovements.feedId, existing.id)).limit(1);
+      if (history || Number(existing.currentStock) !== 0) {
+        throw new ApiHttpError(409, "No se puede cambiar la unidad de un alimento con stock o movimientos; crea otro alimento para la nueva presentación.");
+      }
+    }
     const nextStock = body.currentStock != null ? Number(body.currentStock) : Number(existing.currentStock);
     if (!Number.isFinite(nextStock) || nextStock < 0) throw new Error("Stock inválido");
     const previousStock = Number(existing.currentStock);

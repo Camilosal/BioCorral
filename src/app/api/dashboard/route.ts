@@ -8,6 +8,7 @@ import { flockBalance } from "@/lib/flock";
 import { totalEstimatedKgPerDay } from "@/lib/manure";
 import { computeManureInventory, computeEggInventory } from "@/lib/inventory";
 import { computeAnimalInventory } from "@/lib/animal-inventory";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { getFlockRules } from "@/lib/settings";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";
@@ -161,7 +162,7 @@ export const GET = withApiHandler(async () => {
     const totalExpectedEggs = stageDistribution.reduce((s, st) => s + st.expectedEggsPerDay, 0);
 
     // Stock projection: aggregate daily feed needs across all stages
-    const feedNeedsMap: Record<string, { name: string; dailyGrams: number; stockKg: number }> = {};
+    const feedNeedsMap: Record<string, { name: string; feedUnit: string; dailyGrams: number; stockKg: number | null; unitConversionVerified: boolean }> = {};
     for (const stage of stageDistribution) {
       const stageData = stages.find((s) => s.value === stage.name);
       if (!stageData) continue;
@@ -169,6 +170,7 @@ export const GET = withApiHandler(async () => {
         .select({
           feedId: feedPrograms.feedId,
           feedName: feedInventory.name,
+          feedUnit: feedInventory.unit,
           dailyAmountPerHen: feedPrograms.dailyAmountPerHen,
           currentStock: feedInventory.currentStock,
         })
@@ -180,7 +182,12 @@ export const GET = withApiHandler(async () => {
         if (!p.feedId) continue;
         const dailyGrams = Number(p.dailyAmountPerHen) * stage.count;
         if (!feedNeedsMap[p.feedId]) {
-          feedNeedsMap[p.feedId] = { name: p.feedName || "", dailyGrams: 0, stockKg: Number(p.currentStock) };
+          const stockMass = normalizeFeedQuantityToKg(p.currentStock || 0, p.feedUnit);
+          feedNeedsMap[p.feedId] = {
+            name: p.feedName || "", feedUnit: p.feedUnit || "",
+            dailyGrams: 0, stockKg: stockMass.quantityKg,
+            unitConversionVerified: stockMass.isConvertible,
+          };
         }
         feedNeedsMap[p.feedId].dailyGrams += dailyGrams;
       }
@@ -188,31 +195,53 @@ export const GET = withApiHandler(async () => {
 
     const stockProjection = Object.entries(feedNeedsMap).map(([feedId, data]) => {
       const dailyKg = data.dailyGrams / 1000;
-      const daysRemaining = dailyKg > 0 ? Math.floor(data.stockKg / dailyKg) : null;
+      const daysRemaining = dailyKg > 0 && data.stockKg !== null
+        ? Math.floor(data.stockKg / dailyKg) : null;
       return {
         feedId,
         feedName: data.name,
+        feedUnit: data.feedUnit,
         dailyNeedKg: Math.round(dailyKg * 100) / 100,
         currentStockKg: data.stockKg,
+        unitConversionVerified: data.unitConversionVerified,
         daysRemaining,
       };
     });
 
     // ─── FCR: Feed Conversion Ratio ───
     // Total feed consumed in last 30 days (kg)
-    const [feedConsumption] = await db.select({
-      totalKg: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)::text`,
-    }).from(feedMovements).where(and(gte(feedMovements.date, dateStr), eq(feedMovements.isEntry, false)));
-    const totalFeedConsumedKg = Number(feedConsumption?.totalKg || 0);
+    const feedConsumptionRows = await db.select({
+      quantity: feedMovements.quantity,
+      unit: feedInventory.unit,
+    }).from(feedMovements)
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
+      .where(and(gte(feedMovements.date, dateStr), eq(feedMovements.isEntry, false)));
+    const feedMass = feedConsumptionRows.map((row) => normalizeFeedQuantityToKg(row.quantity, row.unit));
+    const knownFeedConsumedKg = feedMass.reduce((sum, row) => sum + (row.quantityKg ?? 0), 0);
+    const unconvertedFeedMovements = feedMass.filter((row) => !row.isConvertible).length;
+    const totalFeedConsumedKg = unconvertedFeedMovements > 0 ? null : knownFeedConsumedKg;
 
     // Daily feed consumption for chart (last 14 days)
-    const dailyFeed = await db.select({
+    const dailyFeedRows = await db.select({
       date: feedMovements.date,
-      totalKg: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)::text`,
+      quantity: feedMovements.quantity,
+      unit: feedInventory.unit,
     }).from(feedMovements)
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
       .where(and(gte(feedMovements.date, new Date(Date.now() - 14 * 86400000).toISOString().split("T")[0]), eq(feedMovements.isEntry, false)))
-      .groupBy(feedMovements.date)
       .orderBy(feedMovements.date);
+    const dailyFeedMap = new Map<string, { kg: number; unconverted: number }>();
+    for (const row of dailyFeedRows) {
+      const mass = normalizeFeedQuantityToKg(row.quantity, row.unit);
+      const current = dailyFeedMap.get(row.date) ?? { kg: 0, unconverted: 0 };
+      if (mass.quantityKg === null) current.unconverted++;
+      else current.kg += mass.quantityKg;
+      dailyFeedMap.set(row.date, current);
+    }
+    const dailyFeed = Array.from(dailyFeedMap.entries()).map(([date, mass]) => ({
+      date, totalKg: mass.unconverted > 0 ? null : Number(mass.kg.toFixed(3)),
+      unconvertedMovements: mass.unconverted,
+    }));
 
     // Incubation efficiency: hatched / set
     const [incubationStats] = await db.select({
@@ -322,18 +351,18 @@ export const GET = withApiHandler(async () => {
     ).toFixed(2);
 
     // FCR calculations (kg feed per unit of output)
-    const fcrEggs = totalEggs30 > 0 ? Math.round((totalFeedConsumedKg / totalEggs30) * 100) / 100 : 0;
-    const fcrChicks = totalHatched > 0 ? Math.round((totalFeedConsumedKg / totalHatched) * 100) / 100 : 0;
-    const fcrMeat = totalMeatKg > 0 ? Math.round((totalFeedConsumedKg / totalMeatKg) * 100) / 100 : 0;
+    const fcrEggs = totalEggs30 > 0 && totalFeedConsumedKg !== null ? Math.round((totalFeedConsumedKg / totalEggs30) * 100) / 100 : null;
+    const fcrChicks = totalHatched > 0 && totalFeedConsumedKg !== null ? Math.round((totalFeedConsumedKg / totalHatched) * 100) / 100 : null;
+    const fcrMeat = totalMeatKg > 0 && totalFeedConsumedKg !== null ? Math.round((totalFeedConsumedKg / totalMeatKg) * 100) / 100 : null;
     const incubationEfficiency = incubationStats?.totalEggsSet > 0
       ? Math.round((totalHatched / incubationStats.totalEggsSet) * 100)
       : 0;
 
     // Feed consumption chart data (merge with egg production)
-    const feedChartMap = new Map<string, { fecha: string; alimento: number; huevos: number }>();
+    const feedChartMap = new Map<string, { fecha: string; alimento: number | null; huevos: number }>();
     for (const d of dailyFeed) {
       const key = new Date(d.date + "T12:00:00").toLocaleDateString("es", { day: "2-digit", month: "short" });
-      feedChartMap.set(d.date, { fecha: key, alimento: Number(d.totalKg), huevos: 0 });
+      feedChartMap.set(d.date, { fecha: key, alimento: d.totalKg === null ? null : Number(d.totalKg), huevos: 0 });
     }
     for (const e of recentEggs) {
       const key = new Date(e.date + "T12:00:00").toLocaleDateString("es", { day: "2-digit", month: "short" });
@@ -341,7 +370,7 @@ export const GET = withApiHandler(async () => {
       if (existing) {
         existing.huevos = e.total;
       } else {
-        feedChartMap.set(e.date, { fecha: key, alimento: 0, huevos: e.total });
+        feedChartMap.set(e.date, { fecha: key, alimento: null, huevos: e.total });
       }
     }
     const feedChartData = Array.from(feedChartMap.entries())
@@ -463,7 +492,9 @@ export const GET = withApiHandler(async () => {
       totalExpectedEggsPerDay: Math.round(totalExpectedEggs * 10) / 10,
       stockProjection,
       fcr: {
-        feedConsumed30d: Math.round(totalFeedConsumedKg * 100) / 100,
+        feedConsumed30d: totalFeedConsumedKg === null ? null : Math.round(totalFeedConsumedKg * 100) / 100,
+        knownFeedKg30d: Math.round(knownFeedConsumedKg * 100) / 100,
+        unconvertedFeedMovements,
         fcrEggs,
         fcrChicks,
         fcrMeat,

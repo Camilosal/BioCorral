@@ -49,16 +49,20 @@ interface StageData {
 interface StockProjection {
   feedId: string;
   feedName: string;
+  feedUnit: string;
   dailyNeedKg: number;
-  currentStockKg: number;
+  currentStockKg: number | null;
+  unitConversionVerified: boolean;
   daysRemaining: number | null;
 }
 
 interface FcrData {
-  feedConsumed30d: number;
-  fcrEggs: number;
-  fcrChicks: number;
-  fcrMeat: number;
+  feedConsumed30d: number | null;
+  knownFeedKg30d?: number;
+  unconvertedFeedMovements?: number;
+  fcrEggs: number | null;
+  fcrChicks: number | null;
+  fcrMeat: number | null;
   incubationEfficiency: number;
   totalHatched: number;
   totalMeatKg: number;
@@ -68,7 +72,7 @@ interface FcrData {
 
 interface FeedChartPoint {
   fecha: string;
-  alimento: number;
+  alimento: number | null;
   huevos: number;
 }
 
@@ -987,11 +991,11 @@ export default function Dashboard() {
                           <div className="flex justify-between items-center">
                             <span className="text-sm font-medium text-slate-800">{item.feedName}</span>
                             <span className={`text-sm font-bold ${isCritical ? "text-rose-700" : "text-slate-800"}`}>
-                              {item.daysRemaining !== null ? `${item.daysRemaining} días` : "Sin límite"}
+                              {!item.unitConversionVerified ? "Unidad sin equivalencia" : item.daysRemaining !== null ? `${item.daysRemaining} días` : "Sin consumo estimado"}
                             </span>
                           </div>
                           <div className="flex justify-between text-xs text-slate-500 mt-0.5">
-                            <span>{item.currentStockKg} kg disponibles</span>
+                            <span>{item.currentStockKg === null ? (item.feedUnit || "Unidad") + " sin equivalencia" : item.currentStockKg + " kg disponibles"}</span>
                             <span>{item.dailyNeedKg} kg/día</span>
                           </div>
                         </div>
@@ -1107,11 +1111,12 @@ export default function Dashboard() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
-                  <p className="text-lg font-bold text-slate-900">{data.fcr.feedConsumed30d}</p>
+                  <p className="text-lg font-bold text-slate-900">{data.fcr.feedConsumed30d ?? "N/D"}</p>
                   <p className="text-xs text-slate-500">kg de alimento</p>
+                  {(data.fcr.unconvertedFeedMovements ?? 0) > 0 && <p className="text-[11px] text-amber-700">{data.fcr.unconvertedFeedMovements} movimientos sin equivalencia</p>}
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
-                  <p className="text-lg font-bold text-slate-900">{data.fcr.fcrEggs}</p>
+                  <p className="text-lg font-bold text-slate-900">{data.fcr.fcrEggs ?? "N/D"}</p>
                   <p className="text-xs text-slate-500">kg por huevo</p>
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">

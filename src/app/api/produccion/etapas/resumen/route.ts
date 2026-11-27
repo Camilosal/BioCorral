@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getStageSpecies } from "@/lib/feeding/stage-species";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 
 export const dynamic = "force-dynamic";
 
@@ -152,18 +153,22 @@ export const GET = withApiHandler(async (req?: NextRequest) => {
 
   // 3. Calcular días de stock restante por alimento
   const stockProjection = Object.entries(feedNeedsAggregated).map(([feedId, data]) => {
-    const currentStockKg = Number(data.currentStock);
+    const stockMass = normalizeFeedQuantityToKg(data.currentStock, data.feedUnit);
     const dailyKg = data.dailyGrams / 1000;
-    const daysRemaining = dailyKg > 0 ? Math.floor(currentStockKg / dailyKg) : Infinity;
+    const daysRemaining = stockMass.quantityKg !== null && dailyKg > 0
+      ? Math.floor(stockMass.quantityKg / dailyKg) : null;
+    const costPerKg = stockMass.conversionFactor
+      ? Number((Number(data.costPerUnit) / stockMass.conversionFactor).toFixed(2)) : null;
     const calculatedMinStock = stockDays ? Math.round(dailyKg * stockDays * 100) / 100 : null;
     return {
       feedId,
       feedName: data.feedName,
       feedUnit: data.feedUnit,
-      currentStockKg,
+      currentStockKg: stockMass.quantityKg,
+      unitConversionVerified: stockMass.isConvertible,
       dailyNeedKg: Math.round(dailyKg * 100) / 100,
-      daysRemaining: daysRemaining === Infinity ? null : daysRemaining,
-      costPerUnit: Number(data.costPerUnit),
+      daysRemaining,
+      costPerKg,
       calculatedMinStock,
     };
   });
@@ -177,6 +182,7 @@ export const GET = withApiHandler(async (req?: NextRequest) => {
     .select({
       feedId: feedMovements.feedId,
       feedName: feedInventory.name,
+      feedUnit: feedInventory.unit,
       totalQty: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)`,
     })
     .from(feedMovements)
@@ -185,18 +191,19 @@ export const GET = withApiHandler(async (req?: NextRequest) => {
       eq(feedMovements.isEntry, false),
       sql`${feedMovements.date} >= ${dateStr}`,
     ))
-    .groupBy(feedMovements.feedId, feedInventory.name);
+    .groupBy(feedMovements.feedId, feedInventory.name, feedInventory.unit);
 
-  const consumptionMap: Record<string, { actual7d: number; expected7d: number; feedName: string }> = {};
+  const consumptionMap: Record<string, { actual7d: number | null; expected7d: number; feedName: string; unitConversionVerified: boolean }> = {};
   for (const c of recentConsumption) {
     const fid = c.feedId;
-    const actual7d = Number(c.totalQty);
+    const actualMass = normalizeFeedQuantityToKg(c.totalQty, c.feedUnit);
     const agg = feedNeedsAggregated[fid];
     const expected7d = agg ? (agg.dailyGrams / 1000) * 7 : 0;
     consumptionMap[fid] = {
-      actual7d,
+      actual7d: actualMass.quantityKg,
       expected7d: Math.round(expected7d * 100) / 100,
       feedName: c.feedName || "",
+      unitConversionVerified: actualMass.isConvertible,
     };
   }
 
@@ -227,8 +234,9 @@ export const GET = withApiHandler(async (req?: NextRequest) => {
       feedId,
       feedName: data.feedName,
       actual7d: data.actual7d,
+      unitConversionVerified: data.unitConversionVerified,
       expected7d: data.expected7d,
-      variance: Math.round((data.actual7d - data.expected7d) * 100) / 100,
+      variance: data.actual7d === null ? null : Math.round((data.actual7d - data.expected7d) * 100) / 100,
     })),
   });
 });

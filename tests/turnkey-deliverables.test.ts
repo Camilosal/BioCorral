@@ -175,11 +175,15 @@ describe("Ruta 2 — Motor PDF y 4 Entregables Formales (/api/operaciones/entreg
         realCostPerEgg: 385,
         realCostPerTray30: 11550,
         avgSalePricePerEgg: 520,
-        eggBreakevenAlert: false,
+        eggCostQuality: "partial",
+        eggCostSource: "kardex",
+        eggPriceBelowAvailableCost: false,
+        eggDestinations: { useful: 100, household: 10, saleable: 90, pending: 0 },
         realCostPerLiveKg: 6200,
         realCostPerCarcassKg: 8600,
         avgMeatSalePricePerKg: 11000,
-        meatBreakevenAlert: false,
+        meatCostQuality: "partial",
+        meatPriceBelowAvailableCost: false,
       },
     });
 

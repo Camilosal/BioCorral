@@ -3,6 +3,7 @@ import { feedPrograms, feedInventory, feedMovements, broilerBatches, weightLogs,
 import { eq, and, sql, desc, gte, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     .from(feedPrograms)
     .leftJoin(feedInventory, eq(feedPrograms.feedId, feedInventory.id));
 
-  const plannedByFeed: Record<string, { feedName: string; dailyKg: number; costPerUnit: number; currentStock: number }> = {};
+  const plannedByFeed: Record<string, { feedName: string; feedUnit: string; dailyKg: number; costPerUnit: number; currentStock: number }> = {};
   for (const p of programs) {
     if (!p.feedId) continue;
     const animalCount = stageAnimalCounts[p.stageCatalogoId] || 0;
@@ -54,6 +55,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     if (!plannedByFeed[p.feedId]) {
       plannedByFeed[p.feedId] = {
         feedName: p.feedName || "",
+        feedUnit: p.feedUnit || "kg",
         dailyKg: 0,
         costPerUnit: Number(p.costPerUnit),
         currentStock: Number(p.currentStock),
@@ -67,7 +69,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     .select({
       feedId: feedMovements.feedId,
       feedName: feedInventory.name,
+      feedUnit: feedInventory.unit,
       totalQty: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)`,
+      movementCount: sql<number>`count(*)::int`,
     })
     .from(feedMovements)
     .leftJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
@@ -75,14 +79,16 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       eq(feedMovements.isEntry, false),
       gte(feedMovements.date, dateStr),
     ))
-    .groupBy(feedMovements.feedId, feedInventory.name);
+    .groupBy(feedMovements.feedId, feedInventory.name, feedInventory.unit);
 
   // 5. Obtener entradas (compras) en el rango
   const entryMovements = await db
     .select({
       feedId: feedMovements.feedId,
       feedName: feedInventory.name,
+      feedUnit: feedInventory.unit,
       totalQty: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)`,
+      movementCount: sql<number>`count(*)::int`,
     })
     .from(feedMovements)
     .leftJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
@@ -90,7 +96,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       eq(feedMovements.isEntry, true),
       gte(feedMovements.date, dateStr),
     ))
-    .groupBy(feedMovements.feedId, feedInventory.name);
+    .groupBy(feedMovements.feedId, feedInventory.name, feedInventory.unit);
 
   // 6. Construir resultado
   const allFeedIds = new Set([...Object.keys(plannedByFeed), ...actualMovements.map((m) => m.feedId)]);
@@ -101,27 +107,38 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     const entries = entryMovements.find((m) => m.feedId === feedId);
 
     const plannedTotal = planned ? planned.dailyKg * days : 0;
-    const actualTotal = actual ? Number(actual.totalQty) : 0;
-    const entryTotal = entries ? Number(entries.totalQty) : 0;
-    const variance = actualTotal - plannedTotal;
-    const variancePercent = plannedTotal > 0 ? ((variance / plannedTotal) * 100) : 0;
+    const unit = actual?.feedUnit || entries?.feedUnit || planned?.feedUnit || "kg";
+    const actualMass = actual ? normalizeFeedQuantityToKg(actual.totalQty, unit) : null;
+    const entryMass = entries ? normalizeFeedQuantityToKg(entries.totalQty, unit) : null;
+    const actualTotal = actualMass?.quantityKg ?? (actual ? null : 0);
+    const entryTotal = entryMass?.quantityKg ?? (entries ? null : 0);
+    const variance = actualTotal === null ? null : actualTotal - plannedTotal;
+    const variancePercent = variance !== null && plannedTotal > 0 ? (variance / plannedTotal) * 100 : null;
+    const stockMass = planned ? normalizeFeedQuantityToKg(planned.currentStock, unit) : null;
+    const massUnitVerified = actualMass?.isConvertible !== false && entryMass?.isConvertible !== false
+      && stockMass?.isConvertible !== false;
 
     return {
       feedId,
       feedName: planned?.feedName || actual?.feedName || "",
       plannedDaily: planned ? Math.round(planned.dailyKg * 100) / 100 : 0,
       plannedTotal: Math.round(plannedTotal * 100) / 100,
-      actualTotal: Math.round(actualTotal * 100) / 100,
-      entryTotal: Math.round(entryTotal * 100) / 100,
-      variance: Math.round(variance * 100) / 100,
-      variancePercent: Math.round(variancePercent),
-      currentStock: planned?.currentStock || 0,
-      costPerUnit: planned?.costPerUnit || 0,
+      unit,
+      actualTotal: actualTotal === null ? null : Math.round(actualTotal * 100) / 100,
+      entryTotal: entryTotal === null ? null : Math.round(entryTotal * 100) / 100,
+      unconvertedMovements: (actualMass && !actualMass.isConvertible ? actual?.movementCount ?? 0 : 0)
+        + (entryMass && !entryMass.isConvertible ? entries?.movementCount ?? 0 : 0),
+      variance: variance === null ? null : Math.round(variance * 100) / 100,
+      variancePercent: variancePercent === null ? null : Math.round(variancePercent),
+      currentStockKg: stockMass?.quantityKg ?? null,
+      unitConversionVerified: massUnitVerified,
+      costPerKg: planned && stockMass?.conversionFactor
+        ? Number((planned.costPerUnit / stockMass.conversionFactor).toFixed(2)) : null,
     };
   });
 
   // 7. Datos para gráfica diaria (últimos N días)
-  const dailyData: { fecha: string; planned: Record<string, number>; actual: Record<string, number> }[] = [];
+  const dailyData: { fecha: string; planned: Record<string, number>; actual: Record<string, number | null> }[] = [];
   for (let i = 0; i < days; i++) {
     const d = new Date(today);
     d.setDate(d.getDate() - i);
@@ -131,18 +148,26 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     const actualForDay = await db
       .select({
         feedId: feedMovements.feedId,
-        totalQty: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)`,
+        quantity: feedMovements.quantity,
+        unit: feedInventory.unit,
       })
       .from(feedMovements)
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
       .where(and(
         eq(feedMovements.isEntry, false),
         eq(feedMovements.date, fecha),
-      ))
-      .groupBy(feedMovements.feedId);
+      ));
 
-    const actualMap: Record<string, number> = {};
+    const actualMap: Record<string, number | null> = {};
     for (const m of actualForDay) {
-      actualMap[m.feedId] = Number(m.totalQty);
+      const mass = normalizeFeedQuantityToKg(m.quantity, m.unit);
+      if (!mass.isConvertible || mass.quantityKg === null) {
+        actualMap[m.feedId] = null;
+      } else if (!Object.hasOwn(actualMap, m.feedId)) {
+        actualMap[m.feedId] = mass.quantityKg;
+      } else if (actualMap[m.feedId] !== null) {
+        actualMap[m.feedId] = Number(((actualMap[m.feedId] ?? 0) + mass.quantityKg).toFixed(3));
+      }
     }
 
     const plannedMap: Record<string, number> = {};
@@ -161,7 +186,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     db.select().from(catalogos).where(and(eq(catalogos.category, "etapa_crecimiento"), eq(catalogos.isActive, true))),
   ]);
 
-  const feedCostMap = new Map(feedsList.map((f) => [f.id, Number(f.costPerUnit) || 0]));
+  const feedCostMap = new Map(feedsList.map((f) => {
+    const mass = normalizeFeedQuantityToKg(1, f.unit);
+    const unitCost = Number(f.costPerUnit);
+    return [f.id, mass.conversionFactor && Number.isFinite(unitCost) && unitCost > 0
+      ? unitCost / mass.conversionFactor : null] as const;
+  }));
   const weightsByBatch = new Map<string, number[]>();
   for (const w of recentWeights) {
     if (!w.batchId) continue;
@@ -170,24 +200,29 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     weightsByBatch.set(w.batchId, arr);
   }
 
-  const stageCostBySpecies = new Map<string, { dailyFeedKgPerAnimal: number; weightedCostPerKg: number; programCount: number }>();
+  const stageCostBySpecies = new Map<string, { dailyFeedKgPerAnimal: number; weightedCostPerKg: number | null; costCoverageComplete: boolean; programCount: number }>();
   const stageSpeciesMap = new Map(stageCats.map((c) => [c.id, (c.tipo || "gallina").toLowerCase()]));
   for (const p of programs) {
     const sp = stageSpeciesMap.get(p.stageCatalogoId) || "gallina";
-    const cur = stageCostBySpecies.get(sp) || { dailyFeedKgPerAnimal: 0, weightedCostPerKg: 0, programCount: 0 };
+    const cur = stageCostBySpecies.get(sp) || { dailyFeedKgPerAnimal: 0, weightedCostPerKg: 0, costCoverageComplete: true, programCount: 0 };
     const dailyKg = Number(p.dailyAmountPerHen || 0) / 1000;
-    const unitCost = feedCostMap.get(p.feedId) || 0;
+    const unitCost = feedCostMap.get(p.feedId) ?? null;
     const prevTotalKg = cur.dailyFeedKgPerAnimal;
     cur.dailyFeedKgPerAnimal = prevTotalKg + dailyKg;
-    cur.weightedCostPerKg = (prevTotalKg * cur.weightedCostPerKg + dailyKg * unitCost) / (cur.dailyFeedKgPerAnimal || 1);
+    if (unitCost === null) {
+      cur.costCoverageComplete = false;
+      cur.weightedCostPerKg = null;
+    } else if (cur.costCoverageComplete) {
+      cur.weightedCostPerKg = (prevTotalKg * (cur.weightedCostPerKg ?? 0) + dailyKg * unitCost) / (cur.dailyFeedKgPerAnimal || 1);
+    }
     cur.programCount += 1;
     stageCostBySpecies.set(sp, cur);
   }
 
-  const speciesBatches = new Map<string, { animals: number; totalGainKg: number; estimatedFeedKg: number; estimatedFeedCost: number }>();
+  const speciesBatches = new Map<string, { animals: number; totalGainKg: number; estimatedFeedKg: number; estimatedFeedCost: number; estimatedFeedCostComplete: boolean }>();
   for (const b of activeBatches) {
     const sp = (b.species || "pollo").toLowerCase();
-    const cur = speciesBatches.get(sp) || { animals: 0, totalGainKg: 0, estimatedFeedKg: 0, estimatedFeedCost: 0 };
+    const cur = speciesBatches.get(sp) || { animals: 0, totalGainKg: 0, estimatedFeedKg: 0, estimatedFeedCost: 0, estimatedFeedCostComplete: true };
     const qty = Math.max(0, Number(b.currentQuantity) || 0);
     const wArr = weightsByBatch.get(b.id) || [];
     const avgCurrentW = wArr.length > 0 ? wArr[0] : (b.avgWeightKg ? Number(b.avgWeightKg) : 0);
@@ -197,28 +232,31 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     const daysElapsed = Math.max(1, Math.min(days, Math.round((today.getTime() - new Date(`${b.startDate}T12:00:00`).getTime()) / 86400000)));
     const dailyFeedKg = stageStats?.dailyFeedKgPerAnimal || (sp === "cuy" ? 0.065 : sp === "conejo" ? 0.13 : sp === "codorniz" ? 0.025 : 0.11);
     const feedKg = qty * dailyFeedKg * daysElapsed;
-    const costPerKg = stageStats?.weightedCostPerKg || 0;
+    const costPerKg = stageStats?.costCoverageComplete ? stageStats.weightedCostPerKg : null;
     cur.animals += qty;
     cur.totalGainKg += qty * gainKgPerAnimal;
     cur.estimatedFeedKg += feedKg;
-    cur.estimatedFeedCost += feedKg * costPerKg;
+    if (costPerKg === null) cur.estimatedFeedCostComplete = false;
+    else cur.estimatedFeedCost += feedKg * costPerKg;
     speciesBatches.set(sp, cur);
   }
 
   const dietPerformance = Array.from(new Set([...speciesBatches.keys(), ...stageCostBySpecies.keys()])).map((sp) => {
-    const batchStats = speciesBatches.get(sp) || { animals: 0, totalGainKg: 0, estimatedFeedKg: 0, estimatedFeedCost: 0 };
+    const batchStats = speciesBatches.get(sp) || { animals: 0, totalGainKg: 0, estimatedFeedKg: 0, estimatedFeedCost: 0, estimatedFeedCostComplete: true };
     const stageStats = stageCostBySpecies.get(sp);
     const fcr = batchStats.totalGainKg > 0 && batchStats.estimatedFeedKg > 0
       ? Number((batchStats.estimatedFeedKg / batchStats.totalGainKg).toFixed(2))
       : null;
-    const costPerKgGain = batchStats.totalGainKg > 0 && batchStats.estimatedFeedCost > 0
+    const costPerKgGain = batchStats.estimatedFeedCostComplete && batchStats.totalGainKg > 0 && batchStats.estimatedFeedCost > 0
       ? Math.round(batchStats.estimatedFeedCost / batchStats.totalGainKg)
       : null;
     return {
       species: sp,
       activeAnimals: batchStats.animals,
       dailyFeedPerAnimalKg: stageStats ? Number(stageStats.dailyFeedKgPerAnimal.toFixed(3)) : null,
-      feedCostPerKg: stageStats ? Math.round(stageStats.weightedCostPerKg) : null,
+      feedCostPerKg: stageStats?.costCoverageComplete && stageStats.weightedCostPerKg !== null
+        ? Math.round(stageStats.weightedCostPerKg) : null,
+      feedCostQuality: stageStats?.costCoverageComplete ? "estimated" as const : "unavailable" as const,
       totalWeightGainKg: Number(batchStats.totalGainKg.toFixed(2)),
       estimatedFeedKg: Number(batchStats.estimatedFeedKg.toFixed(2)),
       fcr,
