@@ -55,6 +55,9 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FARM_SHORT_CODE_MIGRATION_FILE,
   FEED_SPECIES_IMAGE_DESCRIPTION_MIGRATION_FILE,
   FEED_SPECIES_ALIGNMENT_BACKFILL_MIGRATION_FILE,
+  "drizzle/0023_require_tenant_context.sql",
+  "drizzle/0024_identity_role.sql",
+  "drizzle/0025_control_role_and_tenant_grants.sql",
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

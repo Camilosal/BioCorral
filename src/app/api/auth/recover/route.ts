@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { farms, sessions, users } from "@/db/schema";
 import { hashPassword, sessionCookieName } from "@/lib/auth";
 import { safeParseJson, withErrorHandler } from "@/lib/api-handler";
@@ -64,7 +64,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     );
   }
 
-  const outcome = await db.transaction(async (tx) => {
+  const outcome = await getIdentityDb().transaction(async (tx) => {
     let farmIdFilter: string | null = null;
     if (normalizedFarmCode) {
       const [farm] = await tx

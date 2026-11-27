@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { db, pool } from "./index";
+import { db, pool } from "./maintenance";
 import { users } from "./schema";
 import { resolveFarmByCodeOrId } from "@/lib/farm-code.server";
 

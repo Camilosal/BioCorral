@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { farms, users } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
@@ -36,14 +36,14 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       );
     }
 
-    const [farm] = await db
+    const [farm] = await getIdentityDb()
       .select({ id: farms.id, code: farms.code, name: farms.name })
       .from(farms)
       .where(eq(farms.code, normalizedCode))
       .limit(1);
 
     if (farm) {
-      const [user] = await db
+      const [user] = await getIdentityDb()
         .select()
         .from(users)
         .where(and(eq(users.farmId, farm.id), sql`lower(${users.username}) = ${normalizedUsername}`))
@@ -61,7 +61,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       );
     }
   } else {
-    const matches = await db
+    const matches = await getIdentityDb()
       .select()
       .from(users)
       .where(sql`lower(${users.username}) = ${normalizedUsername}`)
@@ -84,7 +84,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     }
 
     authenticatedUser = user;
-    const [farm] = await db
+    const [farm] = await getIdentityDb()
       .select({ id: farms.id, code: farms.code, name: farms.name })
       .from(farms)
       .where(eq(farms.id, user.farmId))

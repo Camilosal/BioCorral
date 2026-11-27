@@ -18,4 +18,5 @@ else
 fi
 
 echo "[el_corral] Arrancando servidor Next.js en producción..."
+unset DATABASE_URL ADMIN_USERNAME ADMIN_PASSWORD ADMIN_NAME
 exec npm start

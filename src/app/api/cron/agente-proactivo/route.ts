@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { controlDb as db } from "@/db/control";
 import { farms } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { withErrorHandler } from "@/lib/api-handler";

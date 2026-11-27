@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { aiActions, appSettings, telegramChats, users } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { todayColombiaIso } from "@/lib/date-validation";
@@ -118,9 +119,8 @@ export async function consumePairingCode(
   const code = String(rawCode || "").trim().toUpperCase();
   if (!code) return { ok: false, reason: "codigo_invalido" };
 
-  // Sin contexto de granja: el código puede venir de cualquier granja y el
-  // webhook aún no sabe a cuál pertenece (consulta como superusuario).
-  const [row] = await db
+  // El código permite resolver la granja antes de entrar en el contexto.
+  const [row] = await controlDb
     .select()
     .from(appSettings)
     .where(eq(appSettings.key, `${PAIRING_PREFIX}${code}`))
@@ -138,23 +138,24 @@ export async function consumePairingCode(
     return { ok: false, reason: "codigo_expirado" };
   }
 
-  // Marcado de un solo uso atómico: si otro webhook lo consumió primero, falla.
-  const [claimed] = await db
-    .update(appSettings)
-    .set({ value: JSON.stringify({ ...parsed, usedAt: new Date().toISOString() }), updatedAt: new Date() })
-    .where(and(eq(appSettings.id, row.id), sql`(${appSettings.value}::jsonb ->> 'usedAt') IS NULL`))
-    .returning();
-  if (!claimed) return { ok: false, reason: "codigo_usado" };
+  if (parsed.farmId !== row.farmId) return { ok: false, reason: "codigo_invalido" };
+  return controlDb.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(appSettings)
+      .set({ value: JSON.stringify({ ...parsed, usedAt: new Date().toISOString() }), updatedAt: new Date() })
+      .where(and(eq(appSettings.id, row.id), sql`(${appSettings.value}::jsonb ->> 'usedAt') IS NULL`))
+      .returning({ id: appSettings.id });
+    if (!claimed) return { ok: false, reason: "codigo_usado" } as const;
 
-  await db
-    .insert(telegramChats)
-    .values({ farmId: parsed.farmId, chatId, userId: parsed.userId, status: "activo" })
-    .onConflictDoUpdate({
-      target: telegramChats.chatId,
-      set: { farmId: parsed.farmId, userId: parsed.userId, status: "activo", linkedAt: new Date(), lastSeenAt: new Date() },
-    });
-
-  return { ok: true, userId: parsed.userId, farmId: parsed.farmId };
+    await tx
+      .insert(telegramChats)
+      .values({ farmId: row.farmId, chatId, userId: parsed.userId, status: "activo" })
+      .onConflictDoUpdate({
+        target: telegramChats.chatId,
+        set: { farmId: row.farmId, userId: parsed.userId, status: "activo", linkedAt: new Date(), lastSeenAt: new Date() },
+      });
+    return { ok: true, userId: parsed.userId, farmId: row.farmId } as const;
+  });
 }
 
 // ─── Estado del vínculo ───
@@ -173,7 +174,7 @@ function finishTelegramGinaUsage(chat: LinkedChat, eventId: string, consumed: bo
 }
 
 async function findChat(chatId: number): Promise<LinkedChat | null> {
-  const [row] = await db.select().from(telegramChats).where(eq(telegramChats.chatId, chatId)).limit(1);
+  const [row] = await controlDb.select().from(telegramChats).where(eq(telegramChats.chatId, chatId)).limit(1);
   return row || null;
 }
 
@@ -579,10 +580,14 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<Cha
     return { status: 200, handled: true, action: chat ? "chat_revocado" : "no_vinculado" };
   }
 
-  await db.update(telegramChats).set({ lastSeenAt: new Date() }).where(eq(telegramChats.id, chat.id));
+  await runWithFarmContext(chat.farmId, () =>
+      db.update(telegramChats).set({ lastSeenAt: new Date() }).where(eq(telegramChats.id, chat.id)),
+    );
 
   if (/^\/desvincular(@\w+)?\s*$/i.test(text)) {
-    await db.update(telegramChats).set({ status: "revocado" }).where(eq(telegramChats.id, chat.id));
+    await runWithFarmContext(chat.farmId, () =>
+      db.update(telegramChats).set({ status: "revocado" }).where(eq(telegramChats.id, chat.id)),
+    );
     await sendTelegramMessage(chatId, "🔒 Vínculo revocado. Este chat ya no puede operar en la granja. Genera un nuevo código cuando quieras volver.");
     return { status: 200, handled: true, action: "desvinculado" };
   }

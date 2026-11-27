@@ -1,0 +1,7 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import { runtimePool } from "./runtime-pool";
+
+export const controlDb = drizzle(runtimePool("CONTROL_DATABASE_URL", "gallinero_control_role", [
+  "gallinero_identity_role",
+  "gallinero_tenant_role",
+]));

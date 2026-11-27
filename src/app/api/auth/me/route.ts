@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { farms } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { withErrorHandler } from "@/lib/api-handler";
@@ -18,7 +18,7 @@ export const GET = withErrorHandler(async () => {
   let farmSlug: string | null = null;
   let farmCode: string | null = null;
   try {
-    const [farm] = await db
+    const [farm] = await getIdentityDb()
       .select({ name: farms.name, slug: farms.slug, code: farms.code })
       .from(farms)
       .where(eq(farms.id, user.farmId))

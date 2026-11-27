@@ -1,5 +1,4 @@
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
-import { normalizeRole } from "@/lib/rbac";
 
 export const SUPERADMIN_PLAN_OPTIONS = [
   {
@@ -28,7 +27,5 @@ export function canManagePlatformTenants(
   const effectiveHomeFarmId = user.homeFarmId || user.farmId;
   if (effectiveHomeFarmId !== DEFAULT_FARM_ID) return false;
   const rawRole = String(user.role || "").trim().toLowerCase();
-  if (rawRole === "admin" || rawRole === "superadmin") return true;
-  if (String(user.username || "").trim().toLowerCase() === "admin") return true;
-  return normalizeRole(user.role) === "propietario";
+  return rawRole === "admin" || rawRole === "superadmin";
 }

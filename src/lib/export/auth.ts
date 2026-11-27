@@ -13,8 +13,10 @@
 import crypto from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import { exportTokens } from "@/db/schema";
+import { canPerformAction, type RbacPermission } from "@/lib/rbac";
 
 export const EXPORT_TOKEN_PREFIX = "glli_exp_";
 export const EXPORT_TOKEN_HEADER = "x-export-token";
@@ -95,6 +97,23 @@ export function hasIntegrationScope(
   requiredScope: IntegrationScope,
 ): boolean {
   return grantedScopes.includes(requiredScope);
+}
+
+const SESSION_SCOPE_PERMISSIONS: Record<IntegrationScope, readonly RbacPermission[]> = {
+  "read:finance": ["finance:read"],
+  // Both ERP inventory endpoints expose unit costs and monetary valuations.
+  "read:inventory": ["inventory:read", "finance:read"],
+  "read:contacts": ["contacts:read"],
+  "read:production": ["production:write"],
+  "read:backup": ["backup:read"],
+  "agent:read": ["integrations:manage"],
+  "agent:write": ["integrations:manage"],
+};
+
+export function getSessionIntegrationScopes(role: string): IntegrationScope[] {
+  return INTEGRATION_SCOPES.filter((scope) =>
+    SESSION_SCOPE_PERMISSIONS[scope].every((permission) => canPerformAction(role, permission)),
+  );
 }
 
 export function hashExportToken(token: string): string {
@@ -225,7 +244,8 @@ export async function resolveExportToken(token: string): Promise<ResolvedExportT
   const clean = token.trim();
   if (!looksLikeExportToken(clean)) return null;
 
-  const [row] = await db
+  const identity = getIdentityDb();
+  const [row] = await identity
     .select({
       id: exportTokens.id,
       farmId: exportTokens.farmId,
@@ -244,7 +264,7 @@ export async function resolveExportToken(token: string): Promise<ResolvedExportT
   }
 
   // Marcar uso sin bloquear la descarga.
-  db.update(exportTokens)
+  identity.update(exportTokens)
     .set({ lastUsedAt: new Date() })
     .where(eq(exportTokens.id, row.id))
     .catch((error) => console.warn("No se pudo registrar el uso del token de exportación:", error));

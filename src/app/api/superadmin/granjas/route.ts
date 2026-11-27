@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { desc, eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import {
   appSettings,
   billingPayments,
@@ -167,9 +168,9 @@ export const GET = withApiHandler(async () => {
   }
 
   const [allFarms, allSubs, allUsers, allPayments] = await Promise.all([
-    db.select().from(farms).orderBy(desc(farms.createdAt)),
-    db.select().from(farmSubscriptions),
-    db
+    controlDb.select().from(farms).orderBy(desc(farms.createdAt)),
+    controlDb.select().from(farmSubscriptions),
+    controlDb
       .select({
         id: users.id,
         farmId: users.farmId,
@@ -179,7 +180,7 @@ export const GET = withApiHandler(async () => {
         createdAt: users.createdAt,
       })
       .from(users),
-    db
+    controlDb
       .select()
       .from(billingPayments)
       .orderBy(desc(billingPayments.createdAt)),
@@ -435,7 +436,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const recoveryCodeHash = crypto.createHash("sha256").update(recoveryCode).digest("hex");
   const slug = toFarmSlug(farmName);
 
-  const created = await db.transaction(async (tx) => {
+  const created = await controlDb.transaction(async (tx) => {
     const code = await generateUniqueFarmCode(tx);
     const [farm] = await tx
       .insert(farms)
@@ -603,7 +604,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
         ? body.farmId.trim()
         : DEFAULT_FARM_ID;
 
-    const [targetFarm] = await db
+    const [targetFarm] = await controlDb
       .select()
       .from(farms)
       .where(eq(farms.id, targetFarmId))
@@ -637,7 +638,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     );
   }
 
-  const [existingFarm] = await db
+  const [existingFarm] = await controlDb
     .select()
     .from(farms)
     .where(eq(farms.id, farmId))
@@ -660,7 +661,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     );
   }
 
-  const [existingSub] = await db
+  const [existingSub] = await controlDb
     .select()
     .from(farmSubscriptions)
     .where(eq(farmSubscriptions.farmId, farmId))

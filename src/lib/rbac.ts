@@ -41,6 +41,7 @@ export type RbacPermission =
   | "finance_summary:read"
   | "analytics:read"
   | "export:read"
+  | "backup:read"
   | "closure:close"
   | "closure:reopen"
   | "users:manage"
@@ -67,6 +68,7 @@ export const PERMISSION_LABELS: Record<RbacPermission, string> = {
   "finance_summary:read": "Consultar indicadores financieros agregados",
   "analytics:read": "Consultar indicadores, reportes y desempeño",
   "export:read": "Descargar reportes y exportaciones de consulta",
+  "backup:read": "Descargar el respaldo completo de la granja",
   "closure:close": "Cerrar y auditar la jornada diaria",
   "closure:reopen": "Reabrir un cierre auditado con motivo",
   "users:manage": "Crear usuarios y asignar roles de la granja",

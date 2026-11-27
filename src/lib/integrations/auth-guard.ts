@@ -3,7 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { runWithFarmContext } from "@/db/tenant-context";
 import {
   ERP_PROFILES,
-  INTEGRATION_SCOPES,
+  getSessionIntegrationScopes,
   hasIntegrationScope,
   normalizeErpProfile,
   readExportTokenFromRequest,
@@ -141,7 +141,14 @@ export async function withIntegrationContext(
     farmId = user.farmId;
     via = "session";
     delegatingUserId = user.id;
-    grantedScopes = [...INTEGRATION_SCOPES];
+    grantedScopes = getSessionIntegrationScopes(user.role);
+    if (
+      requiredScopes.length === 0
+        ? !grantedScopes.some((scope) => scope.startsWith("read:"))
+        : !requiredScopes.some((scope) => hasIntegrationScope(grantedScopes, scope))
+    ) {
+      return NextResponse.json({ error: "Tu rol no tiene acceso a esta integración" }, { status: 403 });
+    }
   }
 
   const { searchParams } = new URL(req.url);

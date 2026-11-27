@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { farms, sensorReadings, farmLocations } from "@/db/schema";
 import { DEFAULT_FARM_ID, getCurrentFarmId, runWithFarmContext } from "@/db/tenant-context";
 import { and, desc, eq } from "drizzle-orm";
@@ -103,7 +104,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         );
       }
 
-      const [farm] = await db
+      const [farm] = await getIdentityDb()
         .select({
           id: farms.id,
           code: farms.code,
