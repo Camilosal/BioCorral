@@ -1123,8 +1123,10 @@ const registrarProduccionHuevos: AgentTool = {
       if (error instanceof InternalApiError && error.status === 409) {
         const payload = error.payload as any;
         const message = payload?.error || "La producción supera el límite esperado.";
-        throw new Error(
+        throw new InternalApiError(
           `${message} Si el dato es correcto, confírmalo explícitamente y vuelve a registrarlo con confirmar_exceso=true.`,
+          error.status,
+          error.payload,
         );
       }
       throw error;

@@ -1,12 +1,14 @@
 import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
 import { NextRequest, NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import crypto from "node:crypto";
+import { db } from "@/db";
+import { AuthIntentConflict, authIntentSecret, hashAuthIntent, readAuthIntent } from "@/lib/auth-intent";
 import { controlDb } from "@/db/control";
-import { appSettings, farmSubscriptions, farms, users } from "@/db/schema";
+import { appSettings, farmSubscriptions, farms, registrationReceipts, registrationSeedReceipts, users } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
-import { createSession, hashPassword, sessionCookieName } from "@/lib/auth";
+import { createSession, hashPassword, sessionCookieName, verifyPassword } from "@/lib/auth";
 import { generateUniqueFarmCode } from "@/lib/farm-code.server";
 import { createDefaultProgressiveConfig, PROGRESSIVE_CONFIG_SETTING_KEY } from "@/lib/onboarding";
 import { seedStarterFeedsAndPrograms } from "@/lib/feeding/default-tenant-seed";
@@ -17,8 +19,20 @@ import { invalidateSettingsCache } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
-function generateRecoveryCode(): string {
-  return `IWG-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
+function registrationRecoveryCode(key: string, passwordHash: string): string {
+  const suffix = authIntentSecret("registration:recovery-code", key, passwordHash).slice(0, 12);
+  return `IWG-${suffix.toUpperCase()}`;
+}
+
+async function seedRegisteredFarm(farmId: string): Promise<void> {
+  await runWithFarmContext(farmId, () => db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"registration-seed:" + farmId}, 0))`);
+    const [done] = await tx.select().from(registrationSeedReceipts)
+      .where(eq(registrationSeedReceipts.farmId, farmId)).limit(1);
+    if (done) return;
+    await seedStarterFeedsAndPrograms(farmId, tx);
+    await tx.insert(registrationSeedReceipts).values({ farmId });
+  }));
 }
 
 function sha256(value: string): string {
@@ -37,7 +51,7 @@ function toFarmSlug(farmName: string): string {
   return `${base || "granja"}-${suffix}`;
 }
 
-export const POST = withApiHandler(async (req: NextRequest) => {
+async function register(req: NextRequest) {
   if (
     isRequestRateLimited(req, {
       namespace: "register",
@@ -92,13 +106,42 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     );
   }
 
-  const now = new Date();
-  const passwordHash = await hashPassword(password);
-  const recoveryCode = generateRecoveryCode();
-  const recoveryCodeHash = sha256(recoveryCode);
-  const slug = toFarmSlug(farmName);
+  const key = readAuthIntent(req.headers) ?? crypto.randomUUID();
+  const intentKeyHash = hashAuthIntent("registration:key", [key]);
+  const fingerprint = (passwordHash: string) => hashAuthIntent("registration:v1", [
+    farmName, ownerName, username, qrSource ?? "", allyCode ?? "",
+    authIntentSecret("registration:credentials", key, passwordHash),
+  ]);
 
   const created = await controlDb.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"registration:" + intentKeyHash}, 0))`);
+    const [receipt] = await tx.select().from(registrationReceipts)
+      .where(eq(registrationReceipts.intentKeyHash, intentKeyHash)).limit(1);
+    if (receipt) {
+      const [farm] = await tx.select().from(farms).where(eq(farms.id, receipt.farmId)).limit(1);
+      const [account] = await tx.select().from(users).where(eq(users.id, receipt.ownerId)).limit(1);
+      if (!farm || !account || account.farmId !== farm.id || farm.ownerUserId !== account.id ||
+          receipt.intentHash !== fingerprint(account.passwordHash) ||
+          !(await verifyPassword(password, account.passwordHash))) {
+        throw new AuthIntentConflict("La clave de registro ya se usó con otros datos");
+      }
+      const { id, farmId, username, name, role } = account;
+      const candidateCode = registrationRecoveryCode(key, account.passwordHash);
+      return {
+        farm,
+        owner: { id, farmId, username, name, role },
+        passwordHash: account.passwordHash,
+        intentHash: receipt.intentHash,
+        recoveryCode: account.recoveryCodeHash === sha256(candidateCode) ? candidateCode : null,
+      };
+    }
+
+    const now = new Date();
+    const passwordHash = await hashPassword(password);
+    const intentHash = fingerprint(passwordHash);
+    const recoveryCode = registrationRecoveryCode(key, passwordHash);
+    const recoveryCodeHash = sha256(recoveryCode);
+    const slug = toFarmSlug(farmName);
     const code = await generateUniqueFarmCode(tx);
     const [farm] = await tx
       .insert(farms)
@@ -193,22 +236,28 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         });
     }
 
-    return { farm, owner };
+    await tx.insert(registrationReceipts).values({ intentKeyHash, intentHash, farmId: farm.id, ownerId: owner.id });
+    return { farm, owner, passwordHash, intentHash, recoveryCode };
   });
 
+  await seedRegisteredFarm(created.farm.id);
   invalidateSettingsCache();
 
-  const rawToken = await runWithFarmContext(created.farm.id, async () => {
-    await seedStarterFeedsAndPrograms(created.farm.id);
-    return createSession(created.owner.id, created.farm.id);
+  const rawToken = await createSession(created.owner.id, created.farm.id, {
+    key, namespace: "registration", fingerprint: created.intentHash, passwordHash: created.passwordHash,
   });
 
-  void notifyNewFarmRegistration({
-    farmName: created.farm.name,
-    ownerName: created.owner.name,
-    username: created.owner.username,
-    recoveryCode,
-  });
+  const [completed] = await controlDb.update(registrationReceipts).set({ completedAt: new Date() })
+    .where(and(eq(registrationReceipts.intentKeyHash, intentKeyHash), isNull(registrationReceipts.completedAt)))
+    .returning({ farmId: registrationReceipts.farmId });
+  if (completed && created.recoveryCode) {
+    void notifyNewFarmRegistration({
+      farmName: created.farm.name,
+      ownerName: created.owner.name,
+      username: created.owner.username,
+      recoveryCode: created.recoveryCode,
+    });
+  }
 
   const response = NextResponse.json(
     {
@@ -224,7 +273,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         trialEndsAt: created.farm.trialEndsAt,
       },
       user: created.owner,
-      recoveryCode,
+      recoveryCode: created.recoveryCode,
       redirectTo: "/inicio?wizard=1",
     },
     { status: 201 },
@@ -240,5 +289,15 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
   response.cookies.set(OFFLINE_LOGOUT_COOKIE, "", { sameSite: "lax", path: "/", maxAge: 0 });
   return response;
-});
+}
 
+export const POST = withApiHandler(async (req: NextRequest) => {
+  try {
+    return await register(req);
+  } catch (error) {
+    if (error instanceof AuthIntentConflict) {
+      return NextResponse.json({ code: "AUTH_INTENT_CONFLICT", error: error.message }, { status: 409 });
+    }
+    throw error;
+  }
+});

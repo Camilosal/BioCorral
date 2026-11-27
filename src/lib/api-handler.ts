@@ -175,16 +175,19 @@ export function withApiHandler(handler: Handler): Handler {
         }
       }
 
-      const rawMutationId = req?.headers?.get?.("x-client-mutation-id")?.trim() ?? "";
-      const shouldDedupe =
+      const mutationHeader = req?.headers?.get?.("x-client-mutation-id");
+      const rawMutationId = mutationHeader?.trim() ?? "";
+      const receiptEligible =
         !isPublic &&
-        Boolean(rawMutationId) &&
-        rawMutationId.length <= 100 &&
-        (method === "POST" || method === "PUT" || method === "DELETE") &&
+        (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") &&
         !pathname.startsWith("/api/sync/") &&
         !pathname.startsWith("/api/superadmin/") &&
         !pathname.startsWith("/api/billing/") &&
         !pathname.startsWith("/api/asistente/");
+      if (receiptEligible && mutationHeader != null && (!rawMutationId || rawMutationId.length > 100)) {
+        return NextResponse.json({ error: "Identificador de operación inválido" }, { status: 400 });
+      }
+      const shouldDedupe = receiptEligible && Boolean(rawMutationId);
 
       try {
         if (!shouldDedupe || !sessionFarmId || !sessionUserId) {
@@ -220,6 +223,7 @@ export function withApiHandler(handler: Handler): Handler {
                 headers: replayHeaders,
               })
         );
+        response.headers.set("X-Mutation-Receipt", "1");
         return await redactApiResponseForRole(response, sessionRole, pathname);
       } catch (e: any) {
         if (e instanceof OfflineHandlerRejected) {

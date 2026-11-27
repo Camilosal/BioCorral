@@ -1,5 +1,6 @@
 "use client";
 
+import { authIntentKey, clearAuthIntent } from "@/lib/auth-intent-client";
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, KeyRound, Leaf } from "lucide-react";
@@ -28,6 +29,7 @@ export default function LoginPage() {
   const [farmCodeTouched, setFarmCodeTouched] = useState(false);
   const [farmCodeRequired, setFarmCodeRequired] = useState(false);
   const [username, setUsername] = useState("");
+  const intentRef = useRef<string | undefined>(undefined);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -91,16 +93,21 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
+      intentRef.current = authIntentKey("login", intentRef.current);
       const res = await fetch("/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intentRef.current },
         body: JSON.stringify({
           username,
           password,
           ...(normalizedFarmCode ? { farmCode: normalizedFarmCode } : {}),
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json();
+      if (res.ok || (res.status < 500 && res.status !== 429)) {
+        clearAuthIntent("login");
+        intentRef.current = undefined;
+      }
       if (!res.ok) {
         if (res.status === 409 && data.code === "FARM_CODE_REQUIRED") {
           setFarmCodeRequired(true);

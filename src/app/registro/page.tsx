@@ -1,5 +1,6 @@
 "use client";
 
+import { authIntentKey, clearAuthIntent } from "@/lib/auth-intent-client";
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -69,6 +70,7 @@ export default function RegistroPage() {
   const [farmName, setFarmName] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [username, setUsername] = useState("");
+  const intentRef = useRef<string | undefined>(undefined);
   const [password, setPassword] = useState("");
   const [acceptLegal, setAcceptLegal] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -131,9 +133,10 @@ export default function RegistroPage() {
     setLoading(true);
     try {
       const { qrSource, allyCode } = trackingParamsRef.current;
+      intentRef.current = authIntentKey("register", intentRef.current);
       const res = await fetch("/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intentRef.current },
         body: JSON.stringify({
           farmName,
           ownerName,
@@ -145,6 +148,10 @@ export default function RegistroPage() {
         }),
       });
       const data = await res.json();
+      if (res.ok || (res.status < 500 && res.status !== 429 && res.status !== 409)) {
+        clearAuthIntent("register");
+        intentRef.current = undefined;
+      }
       if (!res.ok) {
         setError(data.error || "No se pudo completar el registro");
         setLoading(false);

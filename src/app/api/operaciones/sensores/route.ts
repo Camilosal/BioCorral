@@ -74,7 +74,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 
 // Soporta sesión autenticada o webhook IoT por granja (`x-farm-code` + `x-sensor-token`)
 // y mantiene compatibilidad con `SENSOR_WEBHOOK_TOKEN` global sobre la granja base.
-export const POST = withErrorHandler(async (req: NextRequest) => {
+async function ingestSensor(req: NextRequest) {
   const configuredGlobalToken = process.env.SENSOR_WEBHOOK_TOKEN?.trim();
   const headerToken = req.headers.get("x-sensor-token")?.trim();
   const body = await safeParseJson(req);
@@ -224,4 +224,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     },
     { status: 201 },
   );
-});
+}
+
+const receiveWebhook = withErrorHandler(ingestSensor);
+const receiveSessionReading = withApiHandler(ingestSensor);
+
+export function POST(req: NextRequest) {
+  return req.headers.get("x-sensor-token")?.trim() ? receiveWebhook(req) : receiveSessionReading(req);
+}

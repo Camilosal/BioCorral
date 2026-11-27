@@ -18,7 +18,7 @@ export async function withEphemeralSession<T>(
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
   const [row] = await getIdentityDb()
     .insert(sessions)
-    .values({ userId, farmId, tokenHash, expiresAt: new Date(Date.now() + 15 * 60 * 1000) })
+    .values({ userId, farmId, tokenHash, ephemeral: true, expiresAt: new Date(Date.now() + 15 * 60 * 1000) })
     .returning({ id: sessions.id });
   try {
     return await fn(`galli_session=${token}`);

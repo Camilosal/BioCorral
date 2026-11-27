@@ -397,27 +397,16 @@ async function handleCallbackQuery(update: TelegramUpdate): Promise<ChannelResul
       await answerCallbackQuery(cq.id, "No autorizado: esta acción no pertenece al usuario de este chat.", true);
       return { status: 403, handled: true, action: "callback_no_autorizado" };
     }
-    if (action.status !== "pending") {
-      await answerCallbackQuery(cq.id, "La acción ya fue procesada.");
-      if (cq.message) await editMessageReplyMarkup(chatId, cq.message.message_id, { inline_keyboard: [] });
-      return { status: 200, handled: true, action: "ya_procesada" };
-    }
-
-    // C3 paso 8: toda acción resuelta por el teclado inline de Telegram queda
-    // auditada con el chat que la confirmó/canceló. confirmAction fija origin
-    // "telegram"; aquí se estampa chat_id (la ruta de texto libre lo hace aparte).
-    await db.update(aiActions).set({ chatId: chat.chatId }).where(eq(aiActions.id, actionId));
-
     const user = await getLinkedUser(chat.userId);
-    if (verb === "cancel") {
-      await cancelAction({ userId: chat.userId, actionId, reason: "Cancelada desde Telegram" });
-      await answerCallbackQuery(cq.id, "Acción cancelada");
-      if (cq.message) await editMessageReplyMarkup(chatId, cq.message.message_id, { inline_keyboard: [] });
-      await sendTelegramMessage(chatId, `❌ Cancelada: ${escapeTelegramHtml(action.summary)}`);
-      return { status: 200, handled: true, action: "cancelada" };
-    }
-
     try {
+      if (verb === "cancel") {
+        await cancelAction({ userId: chat.userId, actionId, reason: "Cancelada desde Telegram", chatId: chat.chatId });
+        await answerCallbackQuery(cq.id, "Acción cancelada");
+        if (cq.message) await editMessageReplyMarkup(chatId, cq.message.message_id, { inline_keyboard: [] });
+        await sendTelegramMessage(chatId, `❌ Cancelada: ${escapeTelegramHtml(action.summary)}`);
+        return { status: 200, handled: true, action: "cancelada" };
+      }
+
       const execution = await withEphemeralSession(chat.userId, chat.farmId, (cookie) =>
         confirmAction({
           userId: chat.userId,
@@ -426,6 +415,7 @@ async function handleCallbackQuery(update: TelegramUpdate): Promise<ChannelResul
           cookie,
           requestOrigin: process.env.APP_URL || undefined,
           origin: "telegram",
+          chatId: chat.chatId,
         }),
       );
       await answerCallbackQuery(cq.id, "Acción confirmada");
@@ -434,9 +424,9 @@ async function handleCallbackQuery(update: TelegramUpdate): Promise<ChannelResul
       return { status: 200, handled: true, action: "confirmada" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "error desconocido";
-      await answerCallbackQuery(cq.id, "No se pudo ejecutar la acción", true);
+      await answerCallbackQuery(cq.id, verb === "cancel" ? "No se pudo cancelar la acción" : "No se pudo ejecutar la acción", true);
       await sendTelegramMessage(chatId, `⚠️ ${escapeTelegramHtml(message)}`);
-      return { status: 200, handled: true, action: "error_confirmacion", error: message };
+      return { status: 200, handled: true, action: verb === "cancel" ? "error_cancelacion" : "error_confirmacion", error: message };
     }
   });
 }
