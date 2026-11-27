@@ -3,8 +3,9 @@ import { scrypt, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import { getIdentityDb } from "@/db/identity";
-import { farms, sessions, users } from "@/db/schema";
-import { eq, and, gt, desc } from "drizzle-orm";
+import { authSessionReceipts, farms, sessions, users } from "@/db/schema";
+import { AuthIntentConflict, authIntentSecret, hashAuthIntent } from "@/lib/auth-intent";
+import { eq, and, gt, desc, inArray, sql } from "drizzle-orm";
 import { isFarmId } from "@/db/tenant-context";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 
@@ -38,32 +39,75 @@ function sha256(value: string): string {
 }
 
 // ─── Sessions ───
-export async function createSession(userId: string, farmId?: string | null): Promise<string> {
-  const token = randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+type SessionIntent = {
+  key: string;
+  namespace: "login" | "registration";
+  fingerprint: string;
+  passwordHash: string;
+};
 
-  let resolvedFarmId = farmId || null;
-  if (!resolvedFarmId) {
-    const [u] = await getIdentityDb().select({ farmId: users.farmId }).from(users).where(eq(users.id, userId)).limit(1);
-    resolvedFarmId = u?.farmId || null;
-  }
+export async function createSession(
+  userId: string,
+  farmId?: string | null,
+  intent?: SessionIntent,
+): Promise<string> {
+  const token = intent
+    ? authIntentSecret(intent.namespace + ":session-token", intent.key, intent.passwordHash)
+    : randomBytes(32).toString("hex");
+  const tokenHash = sha256(token);
+  const intentKeyHash = intent && hashAuthIntent(intent.namespace + ":session-key", [intent.key]);
 
-  if (!isFarmId(resolvedFarmId)) throw new Error("No hay una granja válida para la sesión");
-
-  // Limit active sessions per user (rotate oldest)
-  const active = await getIdentityDb().select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
-  if (active.length >= MAX_SESSIONS_PER_USER) {
-    const toDelete = active.slice(MAX_SESSIONS_PER_USER - 1).map((s) => s.id);
-    for (const sid of toDelete) {
-      await getIdentityDb().delete(sessions).where(eq(sessions.id, sid));
+  await getIdentityDb().transaction(async (tx) => {
+    if (intentKeyHash) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"auth-intent:" + intentKeyHash}, 0))`);
     }
-  }
+    // Every login for this user shares the quota, including sessions in another farm.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"auth-session:" + userId}, 0))`);
+    const [user] = await tx.select({ farmId: users.farmId, passwordHash: users.passwordHash })
+      .from(users).where(eq(users.id, userId)).for("update").limit(1);
+    const resolvedFarmId = farmId || user?.farmId;
+    if (!user || !isFarmId(resolvedFarmId)) throw new Error("No hay una granja válida para la sesión");
+    if (intent && user.passwordHash !== intent.passwordHash) {
+      throw new AuthIntentConflict("Las credenciales cambiaron. Vuelve a iniciar sesión");
+    }
 
-  await getIdentityDb().insert(sessions).values({
-    userId,
-    farmId: resolvedFarmId,
-    tokenHash: sha256(token),
-    expiresAt,
+    const now = new Date();
+    if (intent && intentKeyHash) {
+      const [prior] = await tx.select().from(authSessionReceipts)
+        .where(eq(authSessionReceipts.intentKeyHash, intentKeyHash)).limit(1);
+      if (prior) {
+        if (prior.userId !== userId || prior.farmId !== resolvedFarmId || prior.intentHash !== intent.fingerprint) {
+          throw new AuthIntentConflict("La clave ya se usó con otros datos");
+        }
+        const [activeSession] = await tx.select({ id: sessions.id }).from(sessions)
+          .where(and(
+            eq(sessions.userId, userId), eq(sessions.farmId, resolvedFarmId),
+            eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now),
+          )).limit(1);
+        if (!activeSession || prior.expiresAt <= now) {
+          throw new AuthIntentConflict("La sesión anterior ya no está disponible. Inicia sesión nuevamente");
+        }
+        return;
+      }
+    }
+
+    const toDelete = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.userId, userId), eq(sessions.ephemeral, false)))
+      .orderBy(desc(sessions.createdAt), desc(sessions.id))
+      .offset(MAX_SESSIONS_PER_USER - 1);
+    if (toDelete.length) {
+      await tx.delete(sessions).where(inArray(sessions.id, toDelete.map(({ id }) => id)));
+    }
+
+    const expiresAt = new Date(now.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+    await tx.insert(sessions).values({ userId, farmId: resolvedFarmId, tokenHash, expiresAt, createdAt: now });
+    if (intent && intentKeyHash) {
+      await tx.insert(authSessionReceipts).values({
+        intentKeyHash, intentHash: intent.fingerprint, userId, farmId: resolvedFarmId, expiresAt,
+      });
+    }
   });
 
   return token;

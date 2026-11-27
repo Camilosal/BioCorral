@@ -1,3 +1,4 @@
+import { AuthIntentConflict, hashAuthIntent, readAuthIntent } from "@/lib/auth-intent";
 import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
 import { getIdentityDb } from "@/db/identity";
 import { farms, users } from "@/db/schema";
@@ -93,7 +94,21 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     activeFarm = farm || null;
   }
 
-  const token = await createSession(authenticatedUser.id, authenticatedUser.farmId);
+  let token: string;
+  try {
+    const key = readAuthIntent(req.headers);
+    token = await createSession(authenticatedUser.id, authenticatedUser.farmId, key ? {
+      key,
+      namespace: "login",
+      fingerprint: hashAuthIntent("login:v1", [normalizedUsername, normalizeFarmCode(rawFarmCode)]),
+      passwordHash: authenticatedUser.passwordHash,
+    } : undefined);
+  } catch (error) {
+    if (error instanceof AuthIntentConflict) {
+      return NextResponse.json({ code: "AUTH_INTENT_CONFLICT", error: error.message }, { status: 409 });
+    }
+    throw error;
+  }
   const response = NextResponse.json({
     id: authenticatedUser.id,
     username: authenticatedUser.username,

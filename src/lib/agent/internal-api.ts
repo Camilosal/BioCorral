@@ -1,3 +1,18 @@
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "@/lib/offline/origin";
+
+export interface ConfirmationRequest {
+  method: "POST" | "PUT";
+  path: string;
+  body: string;
+}
+
+interface ConfirmationContext {
+  mutationId: string;
+  farmId: string;
+  userId: string;
+  checkpoint: (request: ConfirmationRequest) => Promise<ConfirmationRequest>;
+}
+
 /**
  * Cliente HTTP interno del agente.
  *
@@ -22,6 +37,7 @@ export class InternalApiClient {
   constructor(
     private readonly baseUrl: string,
     private readonly cookie: string | null,
+    private readonly confirmation?: ConfirmationContext,
   ) {}
 
   private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -32,7 +48,18 @@ export class InternalApiClient {
       headers.set("content-type", "application/json");
     }
 
+    const confirmation = this.confirmation;
+    const method = options.method;
+    const confirmedWrite = confirmation && (method === "POST" || method === "PUT");
+    if (confirmedWrite) {
+      const request = await confirmation.checkpoint({ method, path, body: String(options.body) });
+      options = { ...options, body: request.body };
+      headers.set("X-Client-Mutation-Id", confirmation.mutationId);
+      headers.set(OFFLINE_ORIGIN_FARM_HEADER, confirmation.farmId);
+      headers.set(OFFLINE_ORIGIN_USER_HEADER, confirmation.userId);
+    }
     let response: Response;
+    let text: string;
     try {
       response = await fetch(url, {
         ...options,
@@ -40,6 +67,7 @@ export class InternalApiClient {
         cache: "no-store",
         signal: AbortSignal.timeout(30_000),
       });
+      text = await response.text();
     } catch (error) {
       throw new InternalApiError(
         `No se pudo consultar el servicio interno (${path})`,
@@ -48,7 +76,6 @@ export class InternalApiClient {
       );
     }
 
-    const text = await response.text();
     let payload: any = null;
     try {
       payload = text ? JSON.parse(text) : null;
@@ -63,6 +90,9 @@ export class InternalApiClient {
       throw new InternalApiError(String(message), response.status, payload);
     }
 
+    if (confirmedWrite && response.headers.get("X-Mutation-Receipt") !== "1") {
+      throw new InternalApiError("El servicio no devolvió el recibo de la confirmación", 503, null);
+    }
     return payload as T;
   }
 

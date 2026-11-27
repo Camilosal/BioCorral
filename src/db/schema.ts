@@ -708,7 +708,28 @@ export const sessions = pgTable("sessions", {
   userId: uuid("user_id").references(() => users.id).notNull(),
   tokenHash: varchar("token_hash", { length: 64 }).notNull(),
   expiresAt: timestamp("expires_at").notNull(),
+  ephemeral: boolean("ephemeral").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const registrationReceipts = pgTable("registration_receipts", {
+  intentKeyHash: varchar("intent_key_hash", { length: 64 }).primaryKey(),
+  intentHash: varchar("intent_hash", { length: 64 }).notNull(),
+  farmId: uuid("farm_id").notNull().references(() => farms.id, { onDelete: "cascade" }),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  completedAt: timestamp("completed_at"),
+});
+
+export const registrationSeedReceipts = pgTable("registration_seed_receipts", {
+  farmId: uuid("farm_id").primaryKey().references(() => farms.id, { onDelete: "cascade" }),
+});
+
+export const authSessionReceipts = pgTable("auth_session_receipts", {
+  intentKeyHash: varchar("intent_key_hash", { length: 64 }).primaryKey(),
+  intentHash: varchar("intent_hash", { length: 64 }).notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  farmId: uuid("farm_id").notNull().references(() => farms.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
 });
 
 // ─── Catálogos / Datos maestros ───
@@ -1245,6 +1266,12 @@ export const aiActions = pgTable("ai_actions", {
   origin: varchar("origin", { length: 30 }).default("assistant").notNull(), // assistant | delegated_auto | telegram | external_agent | human_confirmed
   chatId: bigint("chat_id", { mode: "number" }),
   tokenId: uuid("token_id"), // token de integración que originó la acción (API v1 / MCP)
+  confirmationVersion: integer("confirmation_version"),
+  confirmationRequest: jsonb("confirmation_request").$type<{
+    method: "POST" | "PUT";
+    path: string;
+    body: string;
+  }>(),
   result: jsonb("result"),
   error: text("error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),

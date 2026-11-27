@@ -837,7 +837,9 @@ export default function AssistantWidget() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "No se pudo confirmar la acción");
-        setPendingActions((prev) => prev.filter((item) => item.id !== action.id));
+        setPendingActions((prev) => res.status >= 500
+          ? prev.map((item) => item.id === action.id ? { ...item, status: "executing" } : item)
+          : prev.filter((item) => item.id !== action.id));
         return;
       }
       setPendingActions((prev) => prev.filter((item) => item.id !== action.id));
@@ -845,6 +847,8 @@ export default function AssistantWidget() {
         ...prev,
         { id: uid("assistant"), role: "assistant", content: data.message || "Acción ejecutada." },
       ]);
+    } catch {
+      setError("No se recibió el resultado. Reintenta la confirmación.");
     } finally {
       setBusyAction(null);
     }
@@ -1277,7 +1281,7 @@ export default function AssistantWidget() {
                 {pendingActions.map((action) => (
                   <div key={action.id} className="rounded-xl border border-amber-300 bg-amber-50 p-3">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">
-                      Acción pendiente de confirmación
+                      {action.status === "executing" ? "Confirmación pendiente de resultado" : "Acción pendiente de confirmación"}
                     </p>
                     <p className="mt-1 text-sm text-amber-900">{action.summary}</p>
                     <div className="mt-3 flex gap-2">
@@ -1287,12 +1291,12 @@ export default function AssistantWidget() {
                         disabled={busyAction === action.id}
                         className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50"
                       >
-                        {busyAction === action.id ? "Ejecutando..." : "Confirmar"}
+                        {busyAction === action.id ? "Ejecutando..." : action.status === "executing" ? "Recuperar resultado" : "Confirmar"}
                       </button>
                       <button
                         type="button"
                         onClick={() => cancelAction(action)}
-                        disabled={busyAction === action.id}
+                        disabled={busyAction === action.id || action.status === "executing"}
                         className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                       >
                         Cancelar

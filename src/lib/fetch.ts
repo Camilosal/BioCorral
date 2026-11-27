@@ -93,7 +93,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   let clientMutationId = headers.get("X-Client-Mutation-Id")?.trim() || undefined;
   if (
     isSameOriginApi &&
-    (method === "POST" || method === "PUT" || method === "DELETE") &&
+    (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") &&
     !clientMutationId
   ) {
     clientMutationId = crypto.randomUUID();
