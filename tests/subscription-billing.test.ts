@@ -1,5 +1,45 @@
 import { updateSettings } from "@/lib/settings";
-import masterReferences from "@/lib/configuration/master-references.json";
+const masterReferences: Record<string, string> = {
+  "external.tax_uvt_cop": "52374",
+  "tax.iva_default_pct": "0",
+  "tax.retefuente_agro_pct": "1.5",
+  "tax.iva_agro_pct": "0",
+  "tax.retefuente_compras_pct": "2.5",
+  "tax.retefuente_servicios_pct": "4",
+  "tax.ica_default_pct": "0.4",
+  "tax.gmf_4x1000_enabled": "false",
+  "tax.gmf_rate_pct": "0.4",
+  "tax.retefuente_compras_threshold_uvt": "27",
+  "tax.retefuente_agro_threshold_uvt": "92",
+  "payroll.smlmv_cop": "1750905",
+  "payroll.transport_allowance_cop": "249095",
+  "payroll.transport_allowance_max_smlmv": "2",
+  "payroll.days_per_month": "30",
+  "payroll.hours_per_day": "8",
+  "payroll.ordinary_hours_per_month": "210",
+  "payroll.weeks_per_month": "4.33",
+  "payroll.quincenas_per_month": "2",
+  "payroll.employer_burden_pct": "29.52",
+  "payroll.worker_deduction_pct": "8",
+  "payroll.include_imputed_owner_labor": "true",
+  "payroll.owner_labor.minutes_per_installation_per_care_day": "6",
+  "payroll.owner_labor.cleaning_minutes_per_installation_per_week": "20",
+  "payroll.owner_labor.coordination_minutes_per_week": "30",
+  "payroll.owner_labor.gallina.animals_per_group": "20",
+  "payroll.owner_labor.gallina.minutes_per_group_per_care_day": "5",
+  "payroll.owner_labor.gallo.animals_per_group": "10",
+  "payroll.owner_labor.gallo.minutes_per_group_per_care_day": "5",
+  "payroll.owner_labor.pollo.animals_per_group": "50",
+  "payroll.owner_labor.pollo.minutes_per_group_per_care_day": "7",
+  "payroll.owner_labor.codorniz.animals_per_group": "50",
+  "payroll.owner_labor.codorniz.minutes_per_group_per_care_day": "4",
+  "payroll.owner_labor.pato.animals_per_group": "10",
+  "payroll.owner_labor.pato.minutes_per_group_per_care_day": "5",
+  "payroll.owner_labor.conejo.animals_per_group": "5",
+  "payroll.owner_labor.conejo.minutes_per_group_per_care_day": "6",
+  "payroll.owner_labor.cuy.animals_per_group": "10",
+  "payroll.owner_labor.cuy.minutes_per_group_per_care_day": "5"
+};
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
