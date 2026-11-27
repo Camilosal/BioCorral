@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/auth";
 import { withIntegrationContext } from "@/lib/integrations/auth-guard";
 import { resolveExportToken } from "@/lib/export/auth";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
+import { getBackupExportTableCatalog } from "@/lib/export/datasets";
 import { DEFAULT_FARM_ID, getCurrentFarmId } from "@/db/tenant-context";
 
 vi.mock("@/lib/integrations/profiles", () => ({
@@ -113,4 +114,11 @@ describe("R1 · autorización de lectura por canal", () => {
     expect(canManagePlatformTenants({ role: "admin", homeFarmId: farmId })).toBe(false);
     expect(canManagePlatformTenants({ role: "admin", homeFarmId: DEFAULT_FARM_ID })).toBe(true);
   });
+  it("excluye recibos técnicos de autenticación y registro del respaldo de granja", () => {
+    const names = getBackupExportTableCatalog().map((table) => table.name);
+    for (const technicalTable of ["auth_session_receipts", "registration_receipts", "registration_seed_receipts"]) {
+      expect(names).not.toContain(technicalTable);
+    }
+  });
+
 });

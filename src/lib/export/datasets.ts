@@ -1487,10 +1487,13 @@ export async function loadExportPackage(range: ExportRange): Promise<ExportSheet
 }
 
 const BACKUP_EXCLUDED_TABLES = [
+  "auth_session_receipts",
   "billing_payments",
   "export_tokens",
   "farm_subscriptions",
   "offline_mutation_receipts",
+  "registration_receipts",
+  "registration_seed_receipts",
   "sessions",
   "users",
 ] as const;

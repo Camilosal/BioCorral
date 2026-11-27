@@ -88,7 +88,7 @@ function catalogResponse(actor: ExportActor) {
     backup: {
       id: EXPORT_BACKUP_ID,
       label: "Respaldo de datos de la granja (JSON)",
-      description: "Incluye todas las tablas actuales asociadas a la granja, módulos nuevos, configuración, nómina, adjuntos y datos de Gina/Telegram, además de plantillas sanitarias y estándares de peso compartidos. Omite credenciales, sesiones, tokens de conector, facturación del servicio y recibos técnicos de sincronización.",
+      description: "Incluye todas las tablas actuales asociadas a la granja, módulos nuevos, configuración, nómina, adjuntos y datos de Gina/Telegram, además de plantillas sanitarias y estándares de peso compartidos. Omite credenciales, sesiones, tokens de conector, facturación del servicio y recibos técnicos de autenticación, registro y sincronización.",
       format: "json",
       requiredScope: "read:backup",
       available: canDownloadBackup,
