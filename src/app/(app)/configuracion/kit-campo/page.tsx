@@ -48,12 +48,13 @@ interface DeliverablesJsonResponse {
   handoverAct: Week4HandoverActPdfData;
 }
 
-function formatCop(amount: number): string {
+function formatCop(amount: number | null): string {
+  if (amount === null || !Number.isFinite(amount)) return "Sin datos";
   return new Intl.NumberFormat("es-CO", {
     style: "currency",
     currency: "COP",
     maximumFractionDigits: 0,
-  }).format(Number.isFinite(amount) ? amount : 0);
+  }).format(amount);
 }
 
 function statusBadge(status: WeekStatusItem["status"]) {
@@ -319,7 +320,7 @@ export default function KitCampoRuta2Page() {
                     {statusBadge(data.roadmap[3]?.status || "pendiente")}
                   </div>
                   <p className="text-xs text-slate-600">
-                    Equipo configurado con permisos por rol, primer cierre diario auditado y entrega formal de punto de equilibrio unitario.
+                    Equipo configurado con permisos por rol, primer cierre diario auditado y entrega de costos unitarios registrados con cobertura explícita.
                   </p>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 space-y-1">
                     <div>
@@ -330,9 +331,10 @@ export default function KitCampoRuta2Page() {
                         : "Pendiente"}
                     </div>
                     <div>
-                      <strong>Costo real huevo / cubeta:</strong>{" "}
+                      <strong>Costo registrado asignado huevo útil / cubeta:</strong>{" "}
                       {formatCop(data.handoverAct.unitEconomics.realCostPerEgg)} /{" "}
-                      {formatCop(data.handoverAct.unitEconomics.realCostPerTray30)} ·{" "}
+                      {formatCop(data.handoverAct.unitEconomics.realCostPerTray30)} · calidad{" "}
+                      {data.handoverAct.unitEconomics.eggCostQuality === "partial" ? "parcial" : data.handoverAct.unitEconomics.eggCostQuality === "estimated" ? "estimada" : "sin datos"} ·{" "}
                       <strong>Canal kg:</strong> {formatCop(data.handoverAct.unitEconomics.realCostPerCarcassKg)}
                     </div>
                   </div>

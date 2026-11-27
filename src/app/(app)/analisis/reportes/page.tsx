@@ -94,11 +94,12 @@ interface PLData {
 interface DimLine { key: string; label: string; revenue: number; cost: number; profit: number; marginPct: number | null }
 
 interface FeedCostData {
-  rows: { species: string; locationId: string | null; locationName: string; kg: number; cost: number; programCost: number; animalDays: number; costPerAnimalDay: number | null }[];
-  bySpecies: { key: string; kg: number; cost: number }[];
-  byLocation: { key: string; kg: number; cost: number }[];
-  totalKg: number;
-  totalCost: number;
+  rows: { species: string; locationId: string | null; locationName: string; kg: number | null; cost: number | null; programCost: number | null; animalDays: number; costPerAnimalDay: number | null; unconvertedMovements: number; historicalPricedMovements: number; currentPricedMovements: number; unpricedMovements: number; source: string; quality: string }[];
+  bySpecies: { key: string; kg: number | null; cost: number | null }[];
+  byLocation: { key: string; kg: number | null; cost: number | null }[];
+  totalKg: number | null;
+  totalCost: number | null;
+  costCoverage: { source: string; quality: string; historicalPricedMovements: number; currentPricedMovements: number; unpricedMovements: number; unconvertedMovements: number; reconciliation: { state: string; closedDaysWithSnapshot: number; periodDays: number }; limitation: string };
 }
 
 interface RentData {
@@ -130,9 +131,9 @@ interface CaliberMargin {
   quantitySold: number;
   revenue: number;
   avgUnitPrice: number;
-  unitCost: number;
-  unitMargin: number;
-  grossMargin: number;
+  unitCost: number | null;
+  unitMargin: number | null;
+  grossMargin: number | null;
   marginPct: number | null;
 }
 
@@ -224,12 +225,23 @@ interface AnalyticalData {
       netSaleableEggs: number;
       soldEggs: number;
       poolCost: number;
-      realCostPerEgg: number;
-      realCostPerTray30: number;
+      destinations: { useful: number; household: number; saleable: number; pending: number };
+      realCostPerEgg: number | null;
+      realCostPerTray30: number | null;
       avgSalePricePerEgg: number;
-      breakevenPricePerEgg: number;
+      priceBelowAvailableCost: boolean | null;
+      costCoverage: {
+        source: string;
+        quality: "partial" | "estimated" | "unavailable";
+        limitations: string[];
+        reconciliation: {
+          state: "sin_cobertura" | "parcial" | "conciliado" | "diferencias";
+          periodDays: number;
+          closedDaysWithSnapshot: number;
+          daysWithDifferences: number;
+        };
+      };
       marginPerTray30: number | null;
-      breakevenAlert: boolean;
     };
     caliberMargins: CaliberMargin[];
     meat: {
@@ -237,11 +249,12 @@ interface AnalyticalData {
       totalCarcassKg: number;
       soldMeatKg: number;
       poolCost: number;
-      realCostPerLiveKg: number;
-      realCostPerCarcassKg: number;
+      realCostPerLiveKg: number | null;
+      realCostPerCarcassKg: number | null;
       avgSalePricePerKg: number;
-      breakevenPricePerCarcassKg: number;
-      breakevenAlert: boolean;
+      costQuality: "partial" | "unavailable";
+      priceBelowAvailableCost: boolean | null;
+      limitations: string[];
     };
   };
   capexRoi: {
@@ -301,7 +314,7 @@ const COLORS = [
   "var(--iw-color-danger)",
   "var(--iw-color-terracotta)",
 ];
-const fmt = (n: number) => `$${Math.round(n).toLocaleString()}`;
+const fmt = (n: number | null) => n === null ? "Sin datos" : `$${Math.round(n).toLocaleString()}`;
 const UNASSIGNED_KEYS = new Set(["sin_asignar", "sin_especie"]);
 const speciesName = (key: string) =>
   UNASSIGNED_KEYS.has(key) ? "Sin asignar" : (SPECIES_LABELS as Record<string, { singular: string }>)[key]?.singular ?? key;
@@ -437,7 +450,7 @@ function ReportesPageInner() {
 
   const shareWhatsApp = () => {
     const netText = analitica
-      ? `Ingresos: ${fmt(analitica.totals.directRevenue)} | Costos: ${fmt(analitica.totals.totalCost)} | Utilidad: ${fmt(analitica.totals.netProfit)} | Costo/huevo: ${fmt(analitica.unitEconomics.eggs.realCostPerEgg)} (cubeta: ${fmt(analitica.unitEconomics.eggs.realCostPerTray30)})`
+      ? `Ingresos: ${fmt(analitica.totals.directRevenue)} | Costos: ${fmt(analitica.totals.totalCost)} | Utilidad: ${fmt(analitica.totals.netProfit)} | Costo registrado asignado/huevo: ${fmt(analitica.unitEconomics.eggs.realCostPerEgg)} (cubeta: ${fmt(analitica.unitEconomics.eggs.realCostPerTray30)})`
       : plData
         ? `Ingresos: ${fmt(plData.income.total)} | Egresos: ${fmt(plData.expenses.total)} | Utilidad Neta: ${fmt(plData.netProfit)}`
         : "Resumen financiero de la granja";
@@ -813,7 +826,7 @@ ${netText}`);
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
             <Card className="!p-3 sm:!p-4 min-w-0 text-center"><p className="text-xs sm:text-sm text-slate-500">Ingresos</p><p className="text-lg sm:text-2xl font-bold text-green-600 truncate">{fmt(rentData.totalRevenue)}</p></Card>
             <Card className="!p-3 sm:!p-4 min-w-0 text-center"><p className="text-xs sm:text-sm text-slate-500">Egresos registrados</p><p className="text-lg sm:text-2xl font-bold text-red-600 truncate">{fmt(rentData.totalCost)}</p></Card>
-            <Card className="!p-3 sm:!p-4 min-w-0 text-center col-span-2 sm:col-span-1"><p className="text-xs sm:text-sm text-slate-500">Alimento consumido</p><p className="text-lg sm:text-2xl font-bold text-amber-600 truncate">{fmt(feedCost.totalCost)}</p><p className="text-xs text-slate-400">{feedCost.totalKg.toLocaleString()} kg</p></Card>
+            <Card className="!p-3 sm:!p-4 min-w-0 text-center col-span-2 sm:col-span-1"><p className="text-xs sm:text-sm text-slate-500">Costo conocido de alimento</p><p className="text-lg sm:text-2xl font-bold text-amber-600 truncate">{feedCost.totalCost === null ? "N/D" : fmt(feedCost.totalCost)}</p><p className="text-xs text-slate-400">{feedCost.totalKg === null ? "Volumen no comparable: unidad sin equivalencia" : feedCost.totalKg.toLocaleString() + " kg"}</p></Card>
           </div>
           {[
             { title: "Resultado por especie", rows: rentData.bySpecies ?? [], name: (l: DimLine) => speciesName(l.key) },
@@ -837,15 +850,22 @@ ${netText}`);
             </Card>
           ))}
           <Card>
-            <h3 className="font-semibold text-slate-700 mb-3">Costo de alimento por especie y lugar</h3>
+            <h3 className="font-semibold text-slate-700 mb-1">Costo de alimento por especie y lugar</h3>
+            <p className="text-xs text-slate-500 mb-3">
+              Origen {feedCost.costCoverage.source} · calidad {feedCost.costCoverage.quality} · R4 {feedCost.costCoverage.reconciliation.state}
+              ({feedCost.costCoverage.reconciliation.closedDaysWithSnapshot}/{feedCost.costCoverage.reconciliation.periodDays} días).
+              Históricos {feedCost.costCoverage.historicalPricedMovements}, precio actual {feedCost.costCoverage.currentPricedMovements},
+              sin precio {feedCost.costCoverage.unpricedMovements}, sin equivalencia {feedCost.costCoverage.unconvertedMovements}.
+              {feedCost.costCoverage.limitation}
+            </p>
             {feedCost.rows.length === 0 ? <EmptyState icon="clipboard" message="Sin consumo de alimento en el período" /> : (
-              <Table headers={["Especie", "Lugar", "Alimento (kg)", "Costo", "Costo por animal al día"]}>
+              <Table headers={["Especie", "Lugar", "Alimento (kg)", "Costo conocido", "Costo por animal al día"]}>
                 {feedCost.rows.map((r) => (
                   <tr key={`${r.species}-${r.locationId ?? "none"}`} className="hover:bg-slate-50">
                     <td className="px-4 py-3 text-sm font-medium capitalize">{speciesName(r.species)}</td>
                     <td className="px-4 py-3 text-sm">{r.locationName}</td>
-                    <td className="px-4 py-3 text-sm">{r.kg.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-sm text-red-600">{fmt(r.cost)}</td>
+                    <td className="px-4 py-3 text-sm">{r.kg === null ? "N/D" : r.kg.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-sm text-red-600">{r.cost === null ? "N/D" : fmt(r.cost)}</td>
                     <td className="px-4 py-3 text-sm text-slate-500">{r.costPerAnimalDay === null ? "—" : `$${r.costPerAnimalDay.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}</td>
                   </tr>
                 ))}
@@ -919,31 +939,37 @@ ${netText}`);
 
           {/* Real Unit Cost + Breakeven Alerts + CAPEX ROI */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card className={analitica.unitEconomics.eggs.breakevenAlert ? "border-red-300 bg-red-50/40" : ""}>
+            <Card className={analitica.unitEconomics.eggs.priceBelowAvailableCost === true ? "border-amber-300 bg-amber-50/40" : ""}>
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-xs uppercase font-semibold text-slate-500">Costo Real / Huevo</p>
+                  <p className="text-xs uppercase font-semibold text-slate-500">Costo registrado asignado / huevo útil</p>
                   <p className="text-2xl font-bold text-slate-800">{fmt(analitica.unitEconomics.eggs.realCostPerEgg)}</p>
                   <p className="text-sm text-slate-600">Cubeta (30 u): <b>{fmt(analitica.unitEconomics.eggs.realCostPerTray30)}</b></p>
                 </div>
-                {analitica.unitEconomics.eggs.breakevenAlert && <Badge color="red">Bajo punto equilibrio</Badge>}
+                {analitica.unitEconomics.eggs.priceBelowAvailableCost === true && <Badge color="red">Venta &lt; costo disponible</Badge>}
               </div>
               <p className="text-xs text-slate-500 mt-2">
-                Precio prom. venta: {fmt(analitica.unitEconomics.eggs.avgSalePricePerEgg)} /u • Recogidos netos: {analitica.unitEconomics.eggs.netSaleableEggs.toLocaleString()}
+                Precio prom. de venta: {fmt(analitica.unitEconomics.eggs.avgSalePricePerEgg)} /u · {analitica.unitEconomics.eggs.destinations.saleable.toLocaleString()} comercializables · {analitica.unitEconomics.eggs.destinations.household.toLocaleString()} al hogar · {analitica.unitEconomics.eggs.destinations.pending.toLocaleString()} pendientes.
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Origen: {analitica.unitEconomics.eggs.costCoverage.source} · calidad {analitica.unitEconomics.eggs.costCoverage.quality === "partial" ? "parcial" : analitica.unitEconomics.eggs.costCoverage.quality === "estimated" ? "estimada" : "no disponible"} · conciliación R4 {analitica.unitEconomics.eggs.costCoverage.reconciliation.state} ({analitica.unitEconomics.eggs.costCoverage.reconciliation.closedDaysWithSnapshot}/{analitica.unitEconomics.eggs.costCoverage.reconciliation.periodDays} días). Comparación informativa; no confirma utilidad neta ni punto de equilibrio.
               </p>
             </Card>
 
-            <Card className={analitica.unitEconomics.meat.breakevenAlert ? "border-red-300 bg-red-50/40" : ""}>
+            <Card className={analitica.unitEconomics.meat.priceBelowAvailableCost === true ? "border-amber-300 bg-amber-50/40" : ""}>
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-xs uppercase font-semibold text-slate-500">Costo Real / kg Carne</p>
+                  <p className="text-xs uppercase font-semibold text-slate-500">Costo registrado asignado / kg canal</p>
                   <p className="text-2xl font-bold text-slate-800">{fmt(analitica.unitEconomics.meat.realCostPerCarcassKg)} /canal</p>
                   <p className="text-sm text-slate-600">Peso vivo: <b>{fmt(analitica.unitEconomics.meat.realCostPerLiveKg)} /kg</b></p>
                 </div>
-                {analitica.unitEconomics.meat.breakevenAlert && <Badge color="red">Bajo punto equilibrio</Badge>}
+                {analitica.unitEconomics.meat.priceBelowAvailableCost === true && <Badge color="red">Venta &lt; costo disponible</Badge>}
               </div>
               <p className="text-xs text-slate-500 mt-2">
-                Precio prom. venta: {fmt(analitica.unitEconomics.meat.avgSalePricePerKg)} /kg • Faena: {analitica.unitEconomics.meat.totalCarcassKg} kg
+                Precio prom. de venta: {fmt(analitica.unitEconomics.meat.avgSalePricePerKg)} /kg · Faena: {analitica.unitEconomics.meat.totalCarcassKg} kg
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Calidad {analitica.unitEconomics.meat.costQuality === "partial" ? "parcial" : "no disponible"}; {analitica.unitEconomics.meat.limitations[0]}
               </p>
             </Card>
 
@@ -1181,8 +1207,8 @@ ${netText}`);
                     <td className="px-3 py-2 text-sm text-green-600">{fmt(c.revenue)}</td>
                     <td className="px-3 py-2 text-sm">{fmt(c.avgUnitPrice)}</td>
                     <td className="px-3 py-2 text-sm text-slate-500">{fmt(c.unitCost)}</td>
-                    <td className={`px-3 py-2 text-sm font-semibold ${c.unitMargin >= 0 ? "text-green-600" : "text-red-600"}`}>{fmt(c.unitMargin)}</td>
-                    <td className={`px-3 py-2 text-sm font-bold ${c.grossMargin >= 0 ? "text-green-600" : "text-red-600"}`}>{fmt(c.grossMargin)}</td>
+                    <td className={`px-3 py-2 text-sm font-semibold ${c.unitMargin !== null && c.unitMargin >= 0 ? "text-green-600" : "text-red-600"}`}>{fmt(c.unitMargin)}</td>
+                    <td className={`px-3 py-2 text-sm font-bold ${c.grossMargin !== null && c.grossMargin >= 0 ? "text-green-600" : "text-red-600"}`}>{fmt(c.grossMargin)}</td>
                     <td className="px-3 py-2 text-sm">{c.marginPct === null ? "—" : `${c.marginPct}%`}</td>
                   </tr>
                 ))}

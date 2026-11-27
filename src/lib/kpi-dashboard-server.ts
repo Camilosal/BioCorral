@@ -1,3 +1,5 @@
+import { buildFeedCostContract } from "@/lib/economic-contract";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { db } from "@/db";
 import {
   appSettings,
@@ -60,8 +62,8 @@ export interface PreviousPeriodComparison {
   mortalityRate: number;
   layingRate: number;
   layingHaaRate: number;
-  costPerEgg: number;
-  eggMargin: number;
+  costPerEgg: number | null;
+  eggMargin: number | null;
   avgSalePricePerEgg: number;
   costPerKgMeat: number;
   netProfit: number;
@@ -84,9 +86,10 @@ export interface PreviousPeriodComparison {
 
 export interface KpiFeedAutonomy {
   daysRemaining: number | null;
-  currentStockKg: number;
-  dailyConsumptionKg: number;
+  currentStockKg: number | null;
+  dailyConsumptionKg: number | null;
   source: "movements" | "estimated" | "no_data";
+  unconvertedCount?: number;
 }
 
 export interface KpiBenchmarks {
@@ -140,7 +143,6 @@ export interface BatchScopedKpiOverride {
     perEgg: number;
     perTray30: number;
     avgSalePricePerEgg: number;
-    breakevenAlertEggs: boolean;
     perKgMeat: number;
     perLiveKgMeat: number;
     totalExpenses: number;
@@ -194,14 +196,6 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const base = new Date(`${isoDate}T12:00:00Z`);
   base.setUTCDate(base.getUTCDate() + deltaDays);
   return base.toISOString().split("T")[0];
-}
-
-function unitToKg(quantity: number, unit: string | null | undefined): number {
-  const norm = (unit || "kg").trim().toLowerCase();
-  if (norm === "lb" || norm === "lbs") return quantity * 0.453592;
-  if (norm === "g" || norm === "gr") return quantity / 1000;
-  if (norm === "kg" || norm === "kilogramo" || norm === "kilogramos") return quantity;
-  return 0;
 }
 
 export async function detectRecommendedPresetForFarm(farmId: string): Promise<{
@@ -481,10 +475,17 @@ export async function computeFinanceSummary(params: {
   ]);
 
   const { computeSupplyWarehouseValuation } = await import("@/lib/analytics/payroll-tax-supplies");
-  const accruedFeedConsumedCostCop = feedMovRows.reduce(
-    (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
-    0,
-  );
+  // Feed movements have no batch identifier, so attributing farm totals
+  // to a batch would misstate its operating result.
+  const attributedFeedRows = params.batchIdFilter ? [] : feedMovRows;
+  const financeFeedCost = buildFeedCostContract({
+    from: params.startDate, through: params.endDate, usefulEggs: 0,
+    movements: attributedFeedRows, modelCost: null,
+  });
+  if (params.batchIdFilter) {
+    financeFeedCost.limitations.push("Los movimientos de alimento no identifican el lote.");
+  }
+  const accruedFeedConsumedCostCop = financeFeedCost.amount ?? 0;
   const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
     fromDate: params.startDate,
     toDate: params.endDate,
@@ -502,7 +503,7 @@ export async function computeFinanceSummary(params: {
   const threeLayer = computeThreeLayerFinancials({
     transactions: txRows,
     accruedFeedConsumedCostCop,
-    hasFeedConsumptionRecords: feedMovRows.length > 0 && accruedFeedConsumedCostCop > 0,
+    hasFeedConsumptionRecords: attributedFeedRows.length > 0 && accruedFeedConsumedCostCop > 0,
     accruedSupplyConsumedCostCop: payrollSuppliesCtx.accruedSupplyCostCop,
     hasSupplyConsumptionRecords: payrollSuppliesCtx.hasSupplyConsumptionRecords,
     imputedOwnerLaborCop: payrollSuppliesCtx.imputedOwnerLaborCop,
@@ -523,6 +524,7 @@ export async function computeFinanceSummary(params: {
     totalIncome > 0 ? Number(((netProfit / totalIncome) * 100).toFixed(1)) : null;
 
   return {
+    feedCostContract: financeFeedCost,
     totalIncome: Number(totalIncome.toFixed(2)),
     totalExpenses: Number(totalExpenses.toFixed(2)),
     netProfit: Number(netProfit.toFixed(2)),
@@ -666,8 +668,6 @@ export async function computeBatchScopedOverride(params: {
 
   const perEgg = totalEggs > 0 ? totalExpenses / totalEggs : 0;
   const perTray30 = perEgg * 30;
-  const breakevenAlertEggs =
-    perEgg > 0 && avgSalePricePerEgg > 0 && avgSalePricePerEgg < perEgg;
 
   const totalCarcassKg = Number(slaughterRows[0]?.carcassKg || 0);
   const totalLiveKg = Number(slaughterRows[0]?.liveKg || 0);
@@ -759,7 +759,6 @@ export async function computeBatchScopedOverride(params: {
         perEgg: Number(perEgg.toFixed(2)),
         perTray30: Number(perTray30.toFixed(2)),
         avgSalePricePerEgg: Number(avgSalePricePerEgg.toFixed(2)),
-        breakevenAlertEggs,
         perKgMeat: Number(perKgMeat.toFixed(2)),
         perLiveKgMeat: Number(perLiveKgMeat.toFixed(2)),
         totalExpenses: Number(totalExpenses.toFixed(2)),
@@ -825,18 +824,30 @@ export async function computeFeedAutonomy(params: {
       .where(eq(feedInventory.farmId, params.farmId)),
     db
       .select({
-        totalKg: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)::text`,
+        quantity: feedMovements.quantity,
+        unit: feedInventory.unit,
       })
       .from(feedMovements)
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
       .where(and(...movConds)),
     loadSpeciesParams(),
   ]);
 
-  const currentStockKg = invRows.reduce(
-    (sum, r) => sum + unitToKg(Number(r.currentStock || 0), r.unit),
-    0
-  );
-  const consumedPeriodKg = Number(movRows[0]?.totalKg || 0);
+  const inventoryMass = invRows.map((r) => normalizeFeedQuantityToKg(r.currentStock, r.unit));
+  const movementMass = movRows.map((r) => normalizeFeedQuantityToKg(r.quantity, r.unit));
+  const currentStockKg = inventoryMass.reduce((sum, row) => sum + (row.quantityKg ?? 0), 0);
+  const consumedPeriodKg = movementMass.reduce((sum, row) => sum + (row.quantityKg ?? 0), 0);
+  const unconvertedCount = inventoryMass.filter((r) => !r.isConvertible).length
+    + movementMass.filter((r) => !r.isConvertible).length;
+  if (unconvertedCount > 0) {
+    return {
+      daysRemaining: null,
+      currentStockKg: null,
+      dailyConsumptionKg: null,
+      source: "no_data",
+      unconvertedCount,
+    };
+  }
 
   if (consumedPeriodKg > 0 && params.days > 0) {
     const dailyConsumptionKg = consumedPeriodKg / params.days;
@@ -903,7 +914,7 @@ export async function computePreviousPeriodComparison(params: {
   };
 }): Promise<PreviousPeriodComparison> {
   const endDate = shiftIsoDate(params.currentCutoffStr, -1);
-  const startDate = shiftIsoDate(endDate, -params.days);
+  const startDate = shiftIsoDate(endDate, -(params.days - 1));
 
   const eggProdConds: SQL[] = [
     eq(eggProduction.farmId, params.farmId),
@@ -1009,12 +1020,10 @@ export async function computePreviousPeriodComparison(params: {
   const avgSalePricePerEgg =
     soldEggQty > 0 ? Number((soldEggAmount / soldEggQty).toFixed(2)) : 0;
 
-  const costPerEgg =
-    totalEggs > 0 ? Number((finance.totalExpenses / totalEggs).toFixed(2)) : 0;
-  const eggMargin =
-    avgSalePricePerEgg > 0 && costPerEgg > 0
-      ? Number((avgSalePricePerEgg - costPerEgg).toFixed(2))
-      : 0;
+  // Prior-period expense totals do not match the current feed-cost contract.
+  // Leave these indicators unavailable until they can be built from the same sources.
+  const costPerEgg: number | null = null;
+  const eggMargin: number | null = null;
 
   const prevCarcassKg = Number(slaughterRow[0]?.carcassKg || 0);
   const costPerKgMeat =
@@ -1053,10 +1062,10 @@ export async function computePreviousPeriodComparison(params: {
         totalEggs > 0 || layingHaaRate > 0
           ? computeDeltaPct(params.currentValues.layingHaaRate, layingHaaRate)
           : null,
-      cost_per_egg:
-        costPerEgg > 0 ? computeDeltaPct(params.currentValues.costPerEgg, costPerEgg) : null,
-      egg_margin:
-        eggMargin !== 0 ? computeDeltaPct(params.currentValues.eggMargin, eggMargin) : null,
+      // Prior period currently uses operating expenses, whereas the current
+      // indicator uses feed consumption. They are not comparable.
+      cost_per_egg: null,
+      egg_margin: null,
       mortality_rate:
         totalDeaths > 0
           ? computeDeltaPct(params.currentValues.mortalityRate, mortalityRate)

@@ -1,3 +1,4 @@
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { db } from "@/db";
 import {
   animalLocationMovements,
@@ -161,12 +162,7 @@ function subtractDaysIso(baseIso: string, days: number): string {
 }
 
 function feedStockToKg(unit: string, rawStock: string | number): number {
-  const qty = Number(rawStock || 0);
-  if (!Number.isFinite(qty) || qty <= 0) return 0;
-  const normalized = unit.trim().toLowerCase();
-  if (normalized.includes("bulto")) return qty * 40;
-  if (normalized === "lb" || normalized === "libras") return qty * 0.453592;
-  return qty;
+  return normalizeFeedQuantityToKg(rawStock, unit).quantityKg ?? 0;
 }
 
 export async function computeLiveFarmMetrics(): Promise<LiveFarmMetrics> {
@@ -823,10 +819,11 @@ export async function executeDay1Setup(
     const bultosGlobal = Math.max(0, Number(payload.bultosConcentrado40kg || 0));
     const kgExtra = Math.max(0, Number(payload.kgConcentradoAdicional || 0));
     const effectiveBultos = bultosGlobal > 0 ? bultosGlobal : bultosFromUnits;
-    totalFeedKg = Math.round((effectiveBultos * 40 + kgExtra) * 100) / 100;
+    const bag40Kg = normalizeFeedQuantityToKg(1, "bulto_40kg").quantityKg ?? 40;
+    totalFeedKg = Math.round(((normalizeFeedQuantityToKg(effectiveBultos, "bulto_40kg").quantityKg ?? 0) + kgExtra) * 100) / 100;
     const rawBagCost = Number(payload.costoPorBulto40kg ?? 0);
     const validBagCost = Number.isFinite(rawBagCost) && rawBagCost > 0 ? rawBagCost : 0;
-    const costPerKg = (validBagCost / 40).toFixed(2);
+    const costPerKg = (validBagCost / bag40Kg).toFixed(2);
 
     if (totalFeedKg > 0) {
       const speciesList = Array.from(speciesSet);

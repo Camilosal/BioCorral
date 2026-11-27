@@ -1,5 +1,8 @@
 "use client";
 
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
+import { buildEggEconomicContract, buildFeedCostContract } from "@/lib/economic-contract";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -122,9 +125,11 @@ interface FeedItem {
 interface FeedMovementCache {
   id: string;
   feedId: string;
+  species?: string | null;
   feedName?: string | null;
   feedUnit?: string | null;
   quantity: string;
+  unitCost?: string | number | null;
   isEntry: boolean;
   movementType: string;
   locationId?: string | null;
@@ -742,7 +747,10 @@ export default function QuickCaptureModal() {
   const totalEggsCollected = Math.max(0, trays * 30 + looseEggs);
   const goodEggs = Math.max(0, totalEggsCollected - brokenEggs - incubEggs);
   const eggUnitPrice = priceEgg(eggSpecies);
-  const estimatedEggValue = goodEggs * eggUnitPrice;
+  const eggValuePreview = buildEggEconomicContract({
+    date: eggDate, useful: goodEggs, household: autoEggs, saleable: surplusEggs,
+    referencePrice: eggUnitPrice, feedCost: null,
+  });
 
   const sizeValues = useMemo(() => {
     const vals = sizeCatalog.map((c) => c.value);
@@ -916,23 +924,38 @@ export default function QuickCaptureModal() {
             ).length || hens.filter((h) => !["muerta", "vendida", "sacrificada"].includes(h.status)).length
           : batches.find((b) => b.id === eggBatchId)?.currentQuantity || 0;
 
-      const todayMovements = feedHistory.filter(
-        (m) => !m.isEntry && m.date === eggDate && (!m.locationId || m.locationId === loc),
+      const outgoingToday = feedHistory.filter((m) => !m.isEntry && m.date === eggDate);
+      const todayMovements = outgoingToday.filter(
+        (m) => m.species === eggSpecies && (!loc || m.locationId === loc),
       );
+      const unattributedMovements = outgoingToday.filter(
+        (m) => (!m.species && (!loc || !m.locationId || m.locationId === loc))
+          || (m.species === eggSpecies && Boolean(loc) && !m.locationId),
+      ).length;
       let todayFeedKg = 0;
-      let todayFeedCostCOP = 0;
+      let unconvertedFeedMovements = 0;
       for (const m of todayMovements) {
         const qty = Number(m.quantity || 0);
         if (!Number.isFinite(qty) || qty <= 0) continue;
         const feedObj = feeds.find((f) => f.id === m.feedId);
-        const unitStr = (m.feedUnit || feedObj?.unit || "kg").toLowerCase();
-        const kgFactor = unitStr.includes("bulto") || unitStr.includes("saco") ? 40 : unitStr === "g" ? 0.001 : 1;
-        todayFeedKg += qty * kgFactor;
-        const unitCost = Number(feedObj?.costPerUnit || 0);
-        if (Number.isFinite(unitCost) && unitCost > 0) {
-          todayFeedCostCOP += qty * unitCost;
-        }
+        const mass = normalizeFeedQuantityToKg(qty, m.feedUnit || feedObj?.unit);
+        if (mass.quantityKg !== null) todayFeedKg += mass.quantityKg;
+        else unconvertedFeedMovements++;
       }
+      const todayFeedCostContract = buildFeedCostContract({
+        from: eggDate,
+        through: eggDate,
+        usefulEggs: goodEggs,
+        movements: todayMovements.map((m) => ({
+          quantity: m.quantity,
+          unitCost: m.unitCost == null ? null : m.unitCost,
+          fallbackCost: null,
+        })),
+        modelCost: null,
+        unattributedMovements,
+        unconvertedMovements: unconvertedFeedMovements,
+        coverageLimited: feedHistory.length >= 100,
+      });
 
       setEggOverLimitMsg("");
       setSuccessInfo(
@@ -947,9 +970,10 @@ export default function QuickCaptureModal() {
             unitPrice: eggUnitPrice,
             activeLayingBirds: activeLayingCount > 0 ? activeLayingCount : undefined,
             previousDayCollected: lastEggRecord?.totalCollected ?? null,
-            todayFeedKg: todayFeedKg > 0 ? Math.round(todayFeedKg * 100) / 100 : null,
-            todayFeedCostCOP: todayFeedCostCOP > 0 ? Math.round(todayFeedCostCOP) : null,
+            todayFeedKg: unconvertedFeedMovements === 0 && todayFeedKg > 0 ? Math.round(todayFeedKg * 100000) / 100000 : null,
+            todayFeedCostContract,
             quantityAutoconsumo: autoEggs,
+            quantityExcedente: surplusEggs,
             offline: result.offline,
           }),
           {
@@ -1853,7 +1877,9 @@ export default function QuickCaptureModal() {
                     </span>
                     <span className="inline-flex items-center gap-1 font-semibold text-[var(--iw-semantic-action-primary)] tabular-nums">
                       <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
-                      ~${estimatedEggValue.toLocaleString("es-CO")}
+                      Venta: {eggValuePreview.values.saleable === null ? "sin precio" : `~$${eggValuePreview.values.saleable.toLocaleString("es-CO")}`}
+                      {" · "}Hogar: {eggValuePreview.values.householdSubstitution === null ? "sin precio" : `~$${eggValuePreview.values.householdSubstitution.toLocaleString("es-CO")}`}
+                      {" · "}{eggValuePreview.destinations.pending} pendientes
                     </span>
                   </div>
                 </div>

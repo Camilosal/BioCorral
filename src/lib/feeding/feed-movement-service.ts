@@ -134,7 +134,7 @@ export async function registerFeedMovement(
         stageCatalogoId: body.stageCatalogoId || null,
         henCount: body.henCount || null,
         species: normalizeFeedingSpecies(body.species),
-        unitCost: body.isEntry ? null : feed.costPerUnit,
+        unitCost: !body.isEntry && Number(feed.costPerUnit) > 0 ? feed.costPerUnit : null,
         locationId: body.locationId || null,
         date: body.date,
         notes: body.notes || null,
@@ -189,7 +189,7 @@ export async function registerFeedMovement(
       inserted,
       feedName: feed.name,
       feedUnit: feed.unit,
-      feedCost: feed.costPerUnit,
+      feedCost: Number(feed.costPerUnit) > 0 ? feed.costPerUnit : null,
     };
   });
 

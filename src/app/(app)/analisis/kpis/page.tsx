@@ -402,6 +402,24 @@ export default function KpisPage() {
             </div>
           )}
 
+          {data.eggEconomic && (
+            <section aria-label="Valor de producción de huevos" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800">
+              <p className="font-semibold">Producción de huevos del período · valor de referencia ({data.eggEconomic.pricing.unit})</p>
+              <p>
+                Venta: {data.eggEconomic.destinations.saleable} huevos · {data.eggEconomic.values.saleable === null ? "precio incompleto" : `$${data.eggEconomic.values.saleable.toLocaleString("es-CO")}`}
+                {" · "}Hogar: {data.eggEconomic.destinations.household} huevos · {data.eggEconomic.values.householdSubstitution === null ? "precio incompleto" : `$${data.eggEconomic.values.householdSubstitution.toLocaleString("es-CO")}`} de sustitución
+                {" · "}{data.eggEconomic.destinations.pending} pendientes de destino
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                Precio {data.eggEconomic.pricing.source === "referencias_registradas" ? "de referencia registrado" : "no disponible"} · calidad {data.eggEconomic.pricing.quality === "complete" ? "completa" : data.eggEconomic.pricing.quality === "partial" ? "parcial" : "sin precio"} · {data.eggEconomic.pricing.unpricedSaleableEggs + data.eggEconomic.pricing.unpricedHouseholdEggs} huevos sin precio.
+              </p>
+              <p className="text-xs text-slate-600">
+                Margen parcial del período sobre alimento: {data.eggEconomic.partialFeedMargin === null ? "sin datos suficientes" : "$" + data.eggEconomic.partialFeedMargin.toLocaleString("es-CO")}.
+                {" "}Origen: {data.eggEconomic.feedCost.source === "kardex" ? "kardex histórico" : data.eggEconomic.feedCost.source === "kardex_y_precio_actual" ? "kardex con precio actual" : data.eggEconomic.feedCost.source === "modelo" ? "modelo de referencia" : "sin datos"}; calidad {data.eggEconomic.feedCost.quality === "complete" ? "completa en movimientos registrados" : data.eggEconomic.feedCost.quality === "partial" ? "parcial" : data.eggEconomic.feedCost.quality === "estimated" ? "estimada" : "no disponible"}; conciliación R4 {data.eggEconomic.feedCost.reconciliation.state} ({data.eggEconomic.feedCost.reconciliation.closedDaysWithSnapshot}/{data.eggEconomic.feedCost.reconciliation.periodDays} días); no es ingreso ni utilidad neta.
+              </p>
+            </section>
+          )}
+
           {(data.biologicalContext?.alerts || []).map((bioAlert) => (
             <div
               key={bioAlert.id}
@@ -423,25 +441,6 @@ export default function KpisPage() {
               </div>
             </div>
           ))}
-
-          {data.costPerUnit.breakevenAlertEggs && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm text-rose-900">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>
-                  <strong>Precio bajo punto de equilibrio:</strong> Tu precio promedio de huevo ($
-                  {data.costPerUnit.avgSalePricePerEgg.toFixed(0)}) está por debajo de tu costo unitario ($
-                  {data.costPerUnit.perEgg.toFixed(0)}).
-                </span>
-              </div>
-              <Link
-                href="/finanzas/ventas"
-                className="text-xs font-semibold text-rose-800 underline hover:text-rose-950"
-              >
-                Revisar precios y ventas
-              </Link>
-            </div>
-          )}
 
           {data.peakProduction.declinePercent > 10 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">

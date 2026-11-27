@@ -7,6 +7,7 @@ import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getExternalSyncConfig, getFeedingHorizonDays } from "@/lib/settings";
 import type { WeatherSnapshotPayload } from "@/lib/external-sources/wave1-territory-weather-market";
 import { getExternalSnapshot, isSnapshotExpired } from "@/lib/external-sources/snapshot-store";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 
 export const dynamic = "force-dynamic";
 
@@ -75,9 +76,12 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
     {
       feedName: string;
       feedUnit: string;
-      currentStockKg: number;
-      minStockKg: number;
+      currentStockKg: number | null;
+      minStockKg: number | null;
       costPerUnit: number;
+      costPerKg: number | null;
+      conversionFactor: number | null;
+      unitConversionVerified: boolean;
       dailyNeedKg: number;
     }
   > = {};
@@ -90,12 +94,20 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
     const dailyKg = ((gramsPerHen * animalCount) / 1000) * weatherFactor;
 
     if (!needByFeed[p.feedId]) {
+      const feedUnit = p.feedUnit || "kg";
+      const stockMass = normalizeFeedQuantityToKg(p.currentStock, feedUnit);
+      const minStockMass = normalizeFeedQuantityToKg(p.minStock ?? '', feedUnit);
+      const conversionFactor = stockMass.conversionFactor;
+      const unitCost = Number(p.costPerUnit);
       needByFeed[p.feedId] = {
         feedName: p.feedName || "",
-        feedUnit: p.feedUnit || "kg",
-        currentStockKg: Number(p.currentStock),
-        minStockKg: Number(p.minStock),
-        costPerUnit: Number(p.costPerUnit),
+        feedUnit,
+        currentStockKg: stockMass.quantityKg,
+        minStockKg: minStockMass.quantityKg,
+        costPerUnit: unitCost,
+        costPerKg: conversionFactor && Number.isFinite(unitCost) && unitCost > 0 ? unitCost / conversionFactor : null,
+        conversionFactor,
+        unitConversionVerified: stockMass.isConvertible && minStockMass.isConvertible,
         dailyNeedKg: 0,
       };
     }
@@ -106,14 +118,16 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   if (updateMinimums && Object.keys(needByFeed).length > 0) {
     await db.transaction(async (tx) => {
       for (const [feedId, data] of Object.entries(needByFeed)) {
-        const recommendedMinimum = Math.round(data.dailyNeedKg * safeHorizon * 100) / 100;
-        if (Math.abs(data.minStockKg - recommendedMinimum) >= 0.005) {
+        if (!data.unitConversionVerified || !data.conversionFactor) continue;
+        const recommendedMinimumKg = Math.round(data.dailyNeedKg * safeHorizon * 100) / 100;
+        const recommendedMinimumUnit = Math.round((recommendedMinimumKg / data.conversionFactor) * 100) / 100;
+        if (data.minStockKg === null || Math.abs(data.minStockKg - recommendedMinimumKg) >= 0.005) {
           await tx.update(feedInventory)
-            .set({ minStock: recommendedMinimum.toFixed(2), updatedAt: new Date() })
+            .set({ minStock: recommendedMinimumUnit.toFixed(2), updatedAt: new Date() })
             .where(eq(feedInventory.id, feedId));
           minStockUpdatedCount += 1;
         }
-        data.minStockKg = recommendedMinimum;
+        data.minStockKg = recommendedMinimumKg;
       }
     });
   }
@@ -126,6 +140,7 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   const recentConsumption = await db
     .select({
       feedId: feedMovements.feedId,
+      feedUnit: feedInventory.unit,
       totalQty: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)`,
     })
     .from(feedMovements)
@@ -134,11 +149,11 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
       eq(feedMovements.isEntry, false),
       gte(feedMovements.date, sevenDaysAgoStr),
     ))
-    .groupBy(feedMovements.feedId);
+    .groupBy(feedMovements.feedId, feedInventory.unit);
 
-  const actual7dByFeed: Record<string, number> = {};
+  const actual7dByFeed: Record<string, number | null> = {};
   for (const c of recentConsumption) {
-    actual7dByFeed[c.feedId] = Number(c.totalQty);
+    actual7dByFeed[c.feedId] = normalizeFeedQuantityToKg(c.totalQty, c.feedUnit).quantityKg;
   }
 
   // 3. Construir proyección diaria y métricas por alimento
@@ -146,36 +161,40 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   const SUGGESTED_COVERAGE_DAYS = safeHorizon;
 
   const predictions = [];
-  const dailyProjection: { day: number; date: string; stocks: Record<string, number> }[] = [];
+  const dailyProjection: { day: number; date: string; stocks: Record<string, number | null> }[] = [];
 
   for (const [feedId, data] of Object.entries(needByFeed)) {
-    let stock = data.currentStockKg;
+    let stock = data.currentStockKg ?? 0;
     const projected: { day: number; date: string; projectedStockKg: number }[] = [];
     let outOfStockDate: string | null = null;
     let daysRemaining: number | null = null;
     let reorderDate: string | null = null;
 
     const daily = data.dailyNeedKg;
-    for (let i = 1; i <= safeHorizon; i++) {
-      stock = Math.max(0, stock - daily);
-      const dayDate = addDays(todayStr, i);
-      projected.push({
-        day: i,
-        date: dayDate,
-        projectedStockKg: Math.round(stock * 100) / 100,
-      });
-      if (outOfStockDate === null && stock === 0) {
-        outOfStockDate = dayDate;
-        daysRemaining = i;
-      }
-      if (reorderDate === null && stock < data.minStockKg) {
-        reorderDate = dayDate;
+    if (data.unitConversionVerified && data.minStockKg !== null && data.currentStockKg !== null) {
+      for (let i = 1; i <= safeHorizon; i++) {
+        stock = Math.max(0, stock - daily);
+        const dayDate = addDays(todayStr, i);
+        projected.push({
+          day: i,
+          date: dayDate,
+          projectedStockKg: Math.round(stock * 100) / 100,
+        });
+        if (outOfStockDate === null && stock === 0) {
+          outOfStockDate = dayDate;
+          daysRemaining = i;
+        }
+        if (reorderDate === null && stock < data.minStockKg) {
+          reorderDate = dayDate;
+        }
       }
     }
 
     // Si nunca llega a 0 dentro del horizonte, queda como null (no se agota)
     let alertLevel: string;
-    if (data.currentStockKg <= 0) {
+    if (!data.unitConversionVerified || data.currentStockKg === null) {
+      alertLevel = "unidad_sin_equivalencia";
+    } else if (data.currentStockKg <= 0) {
       alertLevel = "agotado";
     } else if (daysRemaining === null) {
       alertLevel = daily <= 0 ? "sin_programa" : "ok";
@@ -188,20 +207,22 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
     }
 
     const expected7d = Math.round(daily * 7 * 100) / 100;
-    const actual7d = actual7dByFeed[feedId] || 0;
+    const actual7d = actual7dByFeed[feedId] ?? null;
     const suggestedOrderQty = Math.max(
       Math.round(daily * SUGGESTED_COVERAGE_DAYS * 100) / 100,
-      Math.round(data.minStockKg * 100) / 100
+      Math.round((data.minStockKg ?? 0) * 100) / 100
     );
 
     predictions.push({
       feedId,
       feedName: data.feedName,
       feedUnit: data.feedUnit,
-      currentStockKg: Math.round(data.currentStockKg * 100) / 100,
+      currentStockKg: data.currentStockKg === null ? null : Math.round(data.currentStockKg * 100) / 100,
+      unitConversionVerified: data.unitConversionVerified,
       dailyNeedKg: Math.round(daily * 100) / 100,
-      minStockKg: Math.round(data.minStockKg * 100) / 100,
+      minStockKg: data.minStockKg === null ? null : Math.round(data.minStockKg * 100) / 100,
       costPerUnit: data.costPerUnit,
+      costPerKg: data.costPerKg,
       daysRemaining,
       outOfStockDate,
       reorderDate,
@@ -216,17 +237,19 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   // 4. Proyección agregada por día para la gráfica
   for (let i = 1; i <= safeHorizon; i++) {
     const dayDate = addDays(todayStr, i);
-    const stocks: Record<string, number> = {};
+    const stocks: Record<string, number | null> = {};
     for (const p of predictions) {
       const entry = p.projectedStock.find((e) => e.day === i);
       if (entry) stocks[p.feedName] = entry.projectedStockKg;
+      else if (!p.unitConversionVerified) stocks[p.feedName] = null;
     }
     dailyProjection.push({ day: i, date: dayDate, stocks });
   }
 
   // 5. Totales consolidados
   const totalDailyNeed = Object.values(needByFeed).reduce((s, d) => s + d.dailyNeedKg, 0);
-  const totalStock = Object.values(needByFeed).reduce((s, d) => s + d.currentStockKg, 0);
+  const stockCoverageComplete = Object.values(needByFeed).every((d) => d.unitConversionVerified && d.currentStockKg !== null);
+  const totalStock = Object.values(needByFeed).reduce((s, d) => s + (d.currentStockKg ?? 0), 0);
   const criticalCount = predictions.filter((p) => p.alertLevel === "critico").length;
   const lowCount = predictions.filter((p) => p.alertLevel === "bajo").length;
   const outCount = predictions.filter((p) => p.alertLevel === "agotado").length;
@@ -240,7 +263,8 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
     minimumStockUpdatedCount: minStockUpdatedCount,
     summary: {
       totalFeeds: predictions.length,
-      totalCurrentStockKg: Math.round(totalStock * 100) / 100,
+      totalCurrentStockKg: stockCoverageComplete ? Math.round(totalStock * 100) / 100 : null,
+      unconvertedFeedCount: Object.values(needByFeed).filter((d) => !d.unitConversionVerified).length,
       totalDailyNeedKg: Math.round(totalDailyNeed * 100) / 100,
       criticalCount,
       lowCount,

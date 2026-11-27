@@ -25,7 +25,9 @@ const secciones = [
 interface ResumenAnalisis {
   produccionMes: number;
   mortalidadMes: number;
-  consumoAlimentoMes: number;
+  consumoAlimentoMes: number | null;
+  consumoAlimentoMesKg?: number | null;
+  unconvertedFeedMovements?: number;
   totalGallinas: number;
   totalAnimals: number;
   totalBirds: number;

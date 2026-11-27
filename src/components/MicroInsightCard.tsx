@@ -233,6 +233,9 @@ export default function MicroInsightCard({
               effectiveInsight.destinationBreakdown.comercialValueCOP > 0
                 ? ` ($${effectiveInsight.destinationBreakdown.comercialValueCOP.toLocaleString("es-CO")})`
                 : ""}{" "}
+              {(effectiveInsight.destinationBreakdown.pending ?? 0) > 0
+                ? ` · ${effectiveInsight.destinationBreakdown.pending} pendientes de destino`
+                : ""}{" "}
               (Total: {effectiveInsight.destinationBreakdown.total} {effectiveInsight.destinationBreakdown.unit})
             </p>
           )}

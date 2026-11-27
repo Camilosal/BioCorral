@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import {
   costAllocations,
+  dailyClosures,
   eggProduction,
   eggSales,
   eggSalesItems,
@@ -13,6 +14,8 @@ import {
   transactions,
 } from "@/db/schema";
 import { SPECIES_LABELS } from "@/lib/species";
+import { buildEggPeriodContract, buildFeedCostContract, buildSaleEconomicContract, summarizeFeedReconciliation } from "@/lib/economic-contract";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import {
   classifyTransactionNature,
   computeThreeLayerFinancials,
@@ -99,6 +102,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     meatSaleRows,
     bioCtx,
     payrollSuppliesCtx,
+    closureRows,
   ] = await Promise.all([
     db.select().from(transactions).where(and(gte(transactions.date, from), lte(transactions.date, to))),
     db
@@ -112,6 +116,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         species: feedMovements.species,
         locationId: feedMovements.locationId,
         quantity: feedMovements.quantity,
+        unit: feedInventory.unit,
         unitCost: feedMovements.unitCost,
         fallbackCost: feedInventory.costPerUnit,
       })
@@ -138,6 +143,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     db.select().from(meatSales).where(and(gte(meatSales.date, from), lte(meatSales.date, to))),
     loadFarmBiologicalContext({ speciesFilter, locationIdFilter, batchIdFilter, referenceDate: to }),
     loadPeriodPayrollAndSupplies({ from, to, speciesFilter, locationIdFilter }),
+    db.select({ closureDate: dailyClosures.closureDate, status: dailyClosures.status, summarySnapshot: dailyClosures.summarySnapshot })
+      .from(dailyClosures).where(and(gte(dailyClosures.closureDate, from), lte(dailyClosures.closureDate, to))),
   ]);
 
   const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { fromDate: from, toDate: to });
@@ -151,16 +158,34 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     referenceDate: to,
   });
 
-  const filteredFeedConsumptions = feedConsumptions.filter((fc) => {
-    if (speciesFilter && fc.species !== speciesFilter) return false;
-    if (locationIdFilter && fc.locationId !== locationIdFilter) return false;
-    return true;
-  });
-  const totalAccruedFeedCost = filteredFeedConsumptions.reduce(
-    (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
-    0,
+  const filteredFeedConsumptions = feedConsumptions.filter((fc) =>
+    (!speciesFilter || fc.species === speciesFilter)
+    && (!locationIdFilter || fc.locationId === locationIdFilter),
   );
-  const hasFeedConsumptionBasis = filteredFeedConsumptions.length > 0 && totalAccruedFeedCost > 0;
+  const potentiallyRelevantFeedConsumptions = feedConsumptions.filter((fc) =>
+    (!speciesFilter || !fc.species || fc.species === speciesFilter)
+    && (!locationIdFilter || !fc.locationId || fc.locationId === locationIdFilter),
+  );
+  // A feed movement has no batch id. Do not assign farm-wide feed cost to a selected batch.
+  const attributedFeedConsumptions = batchIdFilter ? [] : filteredFeedConsumptions;
+  const feedReconciliation = summarizeFeedReconciliation({
+    from, through: to, closures: closureRows,
+  });
+  const feedScopeGaps = potentiallyRelevantFeedConsumptions.filter((fc) =>
+    batchIdFilter || (Boolean(speciesFilter) && !fc.species) || (Boolean(locationIdFilter) && !fc.locationId),
+  ).length;
+  const feedCostContract = buildFeedCostContract({
+    from, through: to, usefulEggs: 0,
+    movements: attributedFeedConsumptions,
+    modelCost: null,
+    reconciliation: feedReconciliation,
+    unattributedMovements: feedScopeGaps,
+    unconvertedMovements: attributedFeedConsumptions.filter((fc) =>
+      !normalizeFeedQuantityToKg(Number(fc.quantity), fc.unit).isConvertible,
+    ).length,
+  });
+  const totalAccruedFeedCost = feedCostContract.amount ?? 0;
+  const hasFeedConsumptionBasis = feedCostContract.recordedMovements > 0 && feedCostContract.amount !== null;
 
   const locNames = new Map(locations.map((l) => [l.id, l.name]));
   const allocationsById = new Map(allocationRows.map((allocation) => [allocation.id, allocation]));
@@ -322,7 +347,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     }
   }
 
-  for (const fc of filteredFeedConsumptions) {
+  for (const fc of attributedFeedConsumptions) {
     const cost = Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0);
     if (cost <= 0) continue;
     const spKey = fc.species || UNASSIGNED;
@@ -455,26 +480,55 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     if (batchIdFilter && e.batchId !== batchIdFilter) return false;
     return true;
   });
-  const totalEggsCollected = filteredEggProd.reduce((s, e) => s + Number(e.totalCollected || 0), 0);
-  const netSaleableEggs = filteredEggProd.reduce(
-    (s, e) => s + Math.max(0, Number(e.totalCollected || 0) - Number(e.broken || 0) - Number(e.discarded || 0)),
+  const layerFeedCandidates = potentiallyRelevantFeedConsumptions.filter((fc) =>
+    !fc.species || ["gallina", "codorniz", "pato"].includes(fc.species),
+  );
+  const layerFeedRows = attributedFeedConsumptions.filter((fc) =>
+    !fc.species || ["gallina", "codorniz", "pato"].includes(fc.species),
+  );
+  const layerFeedGaps = layerFeedCandidates.filter((fc) =>
+    batchIdFilter || !fc.species || (Boolean(locationIdFilter) && !fc.locationId),
+  ).length;
+  const layerFeedCostContract = buildFeedCostContract({
+    from, through: to, usefulEggs: 0,
+    movements: layerFeedRows,
+    modelCost: null,
+    reconciliation: feedReconciliation,
+    unattributedMovements: layerFeedGaps,
+    unconvertedMovements: layerFeedRows.filter((fc) =>
+      !normalizeFeedQuantityToKg(Number(fc.quantity), fc.unit).isConvertible,
+    ).length,
+  });
+  const layerAccruedFeedCost = layerFeedCostContract.amount ?? 0;
+  const eggPeriodEconomic = buildEggPeriodContract({
+    from, through: to,
+    records: filteredEggProd.map((e) => ({
+      date: e.date,
+      totalCollected: Number(e.totalCollected || 0),
+      broken: Number(e.broken || 0),
+      discarded: Number(e.discarded || 0),
+      forIncubation: Number(e.forIncubation || 0),
+      quantityAutoconsumo: Number(e.quantityAutoconsumo || 0),
+      quantityExcedente: Number(e.quantityExcedente || 0),
+      referenceUnitPrice: e.referenceUnitPrice == null ? null : Number(e.referenceUnitPrice),
+    })),
+    feedCost: layerFeedCostContract,
+  });
+  const totalEggsCollected = eggPeriodEconomic.destinations.useful;
+  const netSaleableEggs = eggPeriodEconomic.destinations.saleable;
+  const householdEggs = eggPeriodEconomic.destinations.household;
+  const pendingEggs = eggPeriodEconomic.destinations.pending;
+
+  const layerSupplyRows = payrollSuppliesCtx.supplyConsumptions.filter((sc) =>
+    !sc.species || ["gallina", "codorniz", "pato"].includes(sc.species),
+  );
+  const layerSupplyUsesCurrentPrice = layerSupplyRows.some((sc) =>
+    sc.unitCost == null && Number(sc.fallbackCost || 0) > 0,
+  );
+  const layerAccruedSupplyCost = layerSupplyRows.reduce(
+    (sum, sc) => sum + Number(sc.quantity || 0) * Number(sc.unitCost ?? sc.fallbackCost ?? 0),
     0,
   );
-
-  let layerAccruedFeedCost = 0;
-  for (const fc of feedConsumptions) {
-    if (speciesFilter && fc.species !== speciesFilter) continue;
-    if (locationIdFilter && fc.locationId !== locationIdFilter) continue;
-    if (!fc.species || ["gallina", "codorniz", "pato"].includes(fc.species)) {
-      layerAccruedFeedCost += Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0);
-    }
-  }
-  let layerAccruedSupplyCost = 0;
-  for (const sc of payrollSuppliesCtx.supplyConsumptions) {
-    if (!sc.species || ["gallina", "codorniz", "pato"].includes(sc.species)) {
-      layerAccruedSupplyCost += Number(sc.quantity || 0) * Number(sc.unitCost ?? sc.fallbackCost ?? 0);
-    }
-  }
   const layerDirectExpenses = txRows
     .filter((t) => {
       if (t.type !== "egreso") return false;
@@ -544,9 +598,10 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     unassignedImputedOwnerLabor * layerShareOfAssets +
     dedicatedEggCapexDepr +
     sharedCapexDepr * layerShareOfAssets;
-  const costDenominatorEggs = netSaleableEggs > 0 ? netSaleableEggs : totalEggsCollected;
-  const realCostPerEgg = costDenominatorEggs > 0 ? round2(eggProductionPoolCost / costDenominatorEggs) : 0;
-  const realCostPerTray30 = round2(realCostPerEgg * 30);
+  const costDenominatorEggs = totalEggsCollected;
+  const realCostPerEgg = costDenominatorEggs > 0 && eggProductionPoolCost > 0
+    ? round2(eggProductionPoolCost / costDenominatorEggs) : null;
+  const realCostPerTray30 = realCostPerEgg === null ? null : round2(realCostPerEgg * 30);
 
   const filteredEggSaleItems = eggSaleRows.filter((s) => {
     if (speciesFilter && s.species !== speciesFilter) return false;
@@ -557,7 +612,42 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
   const totalEggSoldQty = filteredEggSaleItems.reduce((s, i) => s + Number(i.quantity || 0), 0);
   const totalEggSoldRev = filteredEggSaleItems.reduce((s, i) => s + Number(i.totalAmount || 0), 0);
   const avgSalePricePerEgg = totalEggSoldQty > 0 ? round2(totalEggSoldRev / totalEggSoldQty) : 0;
-  const eggBreakevenAlert = totalEggSoldQty > 0 && realCostPerEgg > 0 && avgSalePricePerEgg < realCostPerEgg;
+  const eggCostQuality = realCostPerEgg === null ? "unavailable" as const
+    : layerFeedCostContract.quality === "estimated" || layerSupplyUsesCurrentPrice ? "estimated" as const : "partial" as const;
+  const eggSalesMargin = totalEggSoldQty > 0 && realCostPerEgg !== null
+    ? buildSaleEconomicContract({
+      date: to, quantity: totalEggSoldQty, quantityUnit: "huevos", revenue: totalEggSoldRev,
+      providedUnitCost: realCostPerEgg,
+      providedCostSource: eggCostQuality === "estimated" ? "estimado_asignado" : "registrado_asignado",
+      providedQuality: eggCostQuality === "estimated" ? "estimated" : "partial",
+      defaultUnitCost: 0,
+    })
+    : null;
+  const eggCostCoverage = {
+    unit: "COP" as const,
+    period: { from, through: to },
+    source: eggCostQuality === "estimated" ? "costos_registrados_con_precio_actual" as const : "costos_registrados_y_asignados" as const,
+    quality: eggCostQuality,
+    reconciliation: layerFeedCostContract.reconciliation,
+    amount: round2(eggProductionPoolCost),
+    perUsefulEgg: realCostPerEgg,
+    components: {
+      feed: layerFeedCostContract,
+      directExpenses: round2(layerDirectExpenses),
+      accruedSupplies: round2(layerAccruedSupplyCost),
+      sharedAllocations: round2(layerProratedShare),
+      ownerLabor: round2(layerImputedOwnerLabor + unassignedImputedOwnerLabor * layerShareOfAssets),
+      depreciation: round2(dedicatedEggCapexDepr + sharedCapexDepr * layerShareOfAssets),
+    },
+    limitations: [
+      "Solo resume costos registrados o asignados; no demuestra que se hayan capturado todos los costos del período.",
+      "El costo unitario se divide entre huevos útiles producidos y la venta puede corresponder a existencias de otro período.",
+      "El alimento se atribuye por especie y ubicación; no hay batch_id en el kardex.",
+      ...(eggCostQuality === "estimated" ? ["Algún insumo usa el precio actual como respaldo."] : []),
+      ...(layerFeedCostContract.reconciliation.state !== "conciliado"
+        ? ["El costo de alimentación no tiene cobertura R4 limpia en todos los días del período."] : []),
+    ],
+  };
 
   const caliberAgg = new Map<string, { code: string; label: string; quantitySold: number; revenue: number }>();
   for (const item of filteredEggSaleItems) {
@@ -570,8 +660,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
   const caliberMargins = Array.from(caliberAgg.values())
     .map((c) => {
       const avgPrice = c.quantitySold > 0 ? c.revenue / c.quantitySold : 0;
-      const allocatedCost = c.quantitySold * realCostPerEgg;
-      const grossMargin = c.revenue - allocatedCost;
+      const allocatedCost = realCostPerEgg === null ? null : c.quantitySold * realCostPerEgg;
+      const grossMargin = allocatedCost === null ? null : c.revenue - allocatedCost;
       return {
         caliber: c.code,
         ntcLabel: c.label,
@@ -579,17 +669,15 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         revenue: round2(c.revenue),
         avgUnitPrice: round2(avgPrice),
         unitCost: realCostPerEgg,
-        unitMargin: round2(avgPrice - realCostPerEgg),
-        grossMargin: round2(grossMargin),
-        marginPct: c.revenue > 0 ? round2((grossMargin / c.revenue) * 100) : null,
+        unitMargin: realCostPerEgg === null ? null : round2(avgPrice - realCostPerEgg),
+        grossMargin: grossMargin === null ? null : round2(grossMargin),
+        marginPct: grossMargin !== null && c.revenue > 0 ? round2((grossMargin / c.revenue) * 100) : null,
       };
     })
     .sort((a, b) => b.revenue - a.revenue);
 
   let meatAccruedFeedCost = 0;
-  for (const fc of feedConsumptions) {
-    if (speciesFilter && fc.species !== speciesFilter) continue;
-    if (locationIdFilter && fc.locationId !== locationIdFilter) continue;
+  for (const fc of attributedFeedConsumptions) {
     if (fc.species && ["pollo", "conejo", "cuy", "pato"].includes(fc.species)) {
       meatAccruedFeedCost += Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0);
     }
@@ -641,8 +729,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     unassignedImputedOwnerLabor * meatShareOfAssets +
     dedicatedMeatCapexDepr +
     sharedCapexDepr * meatShareOfAssets;
-  const realCostPerLiveKg = totalLiveKg > 0 ? round2(meatPoolCost / totalLiveKg) : 0;
-  const realCostPerCarcassKg = totalCarcassKg > 0 ? round2(meatPoolCost / totalCarcassKg) : 0;
+  const realCostPerLiveKg = totalLiveKg > 0 && meatPoolCost > 0 ? round2(meatPoolCost / totalLiveKg) : null;
+  const realCostPerCarcassKg = totalCarcassKg > 0 && meatPoolCost > 0 ? round2(meatPoolCost / totalCarcassKg) : null;
 
   const filteredMeatSales = meatSaleRows.filter((m) => {
     if (speciesFilter && m.species !== speciesFilter) return false;
@@ -653,7 +741,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
   const soldMeatKg = filteredMeatSales.reduce((s, m) => s + Number(m.quantityKg || 0), 0);
   const soldMeatRev = filteredMeatSales.reduce((s, m) => s + Number(m.totalAmount || 0), 0);
   const avgMeatSalePrice = soldMeatKg > 0 ? round2(soldMeatRev / soldMeatKg) : 0;
-  const meatBreakevenAlert = soldMeatKg > 0 && realCostPerCarcassKg > 0 && avgMeatSalePrice < realCostPerCarcassKg;
+  const meatPriceBelowAvailableCost = soldMeatKg > 0 && realCostPerCarcassKg !== null
+    ? avgMeatSalePrice < realCostPerCarcassKg : null;
 
   const totalAssetCapex = assetsSummary.totalAcquisitionCostCop;
   const totalAccruedCostWithDepr =
@@ -794,13 +883,16 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         totalEggsCollected,
         netSaleableEggs,
         soldEggs: totalEggSoldQty,
+        destinations: eggPeriodEconomic.destinations,
         poolCost: round2(eggProductionPoolCost),
         realCostPerEgg,
         realCostPerTray30,
         avgSalePricePerEgg,
-        breakevenPricePerEgg: realCostPerEgg,
-        marginPerTray30: avgSalePricePerEgg > 0 ? round2((avgSalePricePerEgg - realCostPerEgg) * 30) : null,
-        breakevenAlert: eggBreakevenAlert,
+        priceBelowAvailableCost: eggSalesMargin === null ? null : eggSalesMargin.unitMargin < 0,
+        costCoverage: eggCostCoverage,
+        productionEconomic: eggPeriodEconomic,
+        saleMargin: eggSalesMargin,
+        marginPerTray30: eggSalesMargin ? round2(eggSalesMargin.unitMargin * 30) : null,
       },
       caliberMargins,
       meat: {
@@ -811,8 +903,9 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         realCostPerLiveKg,
         realCostPerCarcassKg,
         avgSalePricePerKg: avgMeatSalePrice,
-        breakevenPricePerCarcassKg: realCostPerCarcassKg,
-        breakevenAlert: meatBreakevenAlert,
+        costQuality: realCostPerCarcassKg === null ? "unavailable" : "partial",
+        priceBelowAvailableCost: meatPriceBelowAvailableCost,
+        limitations: ["Costos registrados/asignados; no es costo completo ni confirma punto de equilibrio."],
       },
     },
     capexRoi: {

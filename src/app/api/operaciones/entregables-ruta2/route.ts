@@ -399,11 +399,15 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       realCostPerEgg: analytics.unitEconomics.eggs.realCostPerEgg,
       realCostPerTray30: analytics.unitEconomics.eggs.realCostPerTray30,
       avgSalePricePerEgg: analytics.unitEconomics.eggs.avgSalePricePerEgg,
-      eggBreakevenAlert: analytics.unitEconomics.eggs.breakevenAlert,
+      eggCostQuality: analytics.unitEconomics.eggs.costCoverage.quality,
+      eggCostSource: analytics.unitEconomics.eggs.costCoverage.source,
+      eggPriceBelowAvailableCost: analytics.unitEconomics.eggs.priceBelowAvailableCost,
+      eggDestinations: analytics.unitEconomics.eggs.destinations,
       realCostPerLiveKg: analytics.unitEconomics.meat.realCostPerLiveKg,
       realCostPerCarcassKg: analytics.unitEconomics.meat.realCostPerCarcassKg,
       avgMeatSalePricePerKg: analytics.unitEconomics.meat.avgSalePricePerKg,
-      meatBreakevenAlert: analytics.unitEconomics.meat.breakevenAlert,
+      meatCostQuality: analytics.unitEconomics.meat.costQuality === "unavailable" ? "unavailable" : "partial",
+      meatPriceBelowAvailableCost: analytics.unitEconomics.meat.priceBelowAvailableCost,
     },
   };
 
