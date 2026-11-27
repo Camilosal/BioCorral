@@ -1,5 +1,7 @@
 "use client";
 
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "./origin";
+import { mutationMatchesFarm } from "./db";
 import { v4 as uuidv4 } from "uuid";
 import {
   VoiceNoteEntry,
@@ -67,6 +69,9 @@ export async function deleteOfflineVoiceNote(id: string): Promise<void> {
 export async function transcribeVoiceNoteOnServer(
   note: VoiceNoteEntry,
 ): Promise<{ configured: boolean; text?: string; error?: string }> {
+  if (note.originVersion !== 1 || !mutationMatchesFarm(note)) {
+    return { configured: false, error: "La nota de voz no corresponde a esta cuenta y granja" };
+  }
   const form = new FormData();
   form.append("audio", note.audioBlob, `nota-${note.id}.webm`);
   form.append("durationSec", String(note.durationSec));
@@ -75,7 +80,11 @@ export async function transcribeVoiceNoteOnServer(
     const res = await fetch("/api/asistente/transcribir", {
       method: "POST",
       credentials: "include",
-      headers: { "X-Gina-Request-Id": note.id },
+      headers: {
+        "X-Gina-Request-Id": note.id,
+        [OFFLINE_ORIGIN_FARM_HEADER]: note.farmId ?? "",
+        [OFFLINE_ORIGIN_USER_HEADER]: note.userId ?? "",
+      },
       body: form,
     });
     const data = await res.json().catch(() => ({}));

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
@@ -96,4 +97,24 @@ if (process.env.NODE_ENV !== "production") {
   globalForDb.__arenaNextJsPostgresqlPool = pool;
 }
 
-export const db = drizzle(pool);
+const rootDb = drizzle(pool);
+type BusinessTransaction = Parameters<Parameters<typeof rootDb.transaction>[0]>[0];
+const transactionScope = new AsyncLocalStorage<{ tx: BusinessTransaction; farmId: string | null }>();
+
+export const db = new Proxy(rootDb, {
+  get(target, property) {
+    const scoped = transactionScope.getStore();
+    const farmId = hasActiveFarmContext() ? getCurrentFarmId() : null;
+    if (scoped && scoped.farmId !== farmId) {
+      throw new Error("No se puede cambiar de granja dentro de una transacción de captura");
+    }
+    const client = scoped?.tx ?? target;
+    const value = Reflect.get(client, property, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});
+
+export function runInBusinessTransaction<T>(work: () => Promise<T>): Promise<T> {
+  const farmId = hasActiveFarmContext() ? getCurrentFarmId() : null;
+  return db.transaction((tx) => transactionScope.run({ tx, farmId }, work));
+}

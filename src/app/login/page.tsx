@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff, KeyRound, Leaf } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -10,7 +9,7 @@ import { LegalLinksBar } from "@/components/LegalLinksBar";
 import {
   LAST_FARM_CODE_STORAGE_KEY,
   readCachedActiveFarmMeta,
-  writeCachedActiveFarmMeta,
+  writeCachedActiveFarmMeta, resetOfflineActor,
 } from "@/lib/active-farm-client";
 import { clearOfflineCryptoKey } from "@/lib/offline/crypto";
 import {
@@ -21,7 +20,6 @@ import {
 import { HERO_THEMES } from "@/lib/hero-themes";
 
 export default function LoginPage() {
-  const router = useRouter();
   const farmCodeErrorId = useId();
   const farmCodeInputRef = useRef<HTMLInputElement>(null);
 
@@ -123,8 +121,10 @@ export default function LoginPage() {
         if (previousFarm?.id && previousFarm.id !== String(data.farmId)) {
           clearOfflineCryptoKey(true);
         }
+        resetOfflineActor();
         writeCachedActiveFarmMeta({
           id: String(data.farmId),
+          userId: typeof data.id === "string" ? data.id : null,
           code: typeof data.farmCode === "string" ? data.farmCode : normalizedFarmCode || null,
           name: typeof data.farmName === "string" ? data.farmName : null,
           slug: null,
@@ -136,8 +136,7 @@ export default function LoginPage() {
         requestedPath?.startsWith("/") && !requestedPath.startsWith("//")
           ? requestedPath
           : "/inicio";
-      router.push(nextPath);
-      router.refresh();
+      window.location.replace(nextPath);
     } catch {
       setError("Error de conexión");
     } finally {

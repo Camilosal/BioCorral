@@ -1,6 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import {
+  ACTIVE_FARM_META_STORAGE_KEY,
+  FARM_META_CHANGED_EVENT,
+  offlineActorChangedInTab,
+} from "@/lib/active-farm-client";
 import { Bug, Mic, Plus } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import AssistantWidget from "@/components/AssistantWidget";
@@ -26,6 +31,7 @@ const COLLAPSED_KEY = "sidebar-collapsed";
 export default function ClientAppLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [queuedBugCount, setQueuedBugCount] = useState(0);
+  const [sessionChanged, setSessionChanged] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -37,6 +43,19 @@ export default function ClientAppLayout({ children }: { children: React.ReactNod
     });
 
     const cleanupMirror = initOfflineMirrorAutoSync();
+    const verifyTabSession = () => {
+      if (offlineActorChangedInTab()) {
+        setSessionChanged(true);
+        cleanupMirror();
+      }
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === ACTIVE_FARM_META_STORAGE_KEY) verifyTabSession();
+    };
+    queueMicrotask(() => { if (active) verifyTabSession(); });
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(FARM_META_CHANGED_EVENT, verifyTabSession);
+    window.addEventListener("pageshow", verifyTabSession);
 
     // Listen for sidebar toggle events
     const handler = (e: Event) => {
@@ -51,10 +70,23 @@ export default function ClientAppLayout({ children }: { children: React.ReactNod
     return () => {
       active = false;
       cleanupMirror();
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(FARM_META_CHANGED_EVENT, verifyTabSession);
+      window.removeEventListener("pageshow", verifyTabSession);
       window.removeEventListener("sidebar-toggle", handler);
       window.removeEventListener(BUG_REPORT_UPDATED_EVENT, bugQueueHandler);
     };
   }, []);
+
+  if (sessionChanged) {
+    return (
+      <main className="mx-auto max-w-md p-8" aria-live="polite">
+        <h1 className="text-lg font-semibold">La sesión de esta pestaña cambió</h1>
+        <p className="mt-2">Los registros pendientes quedaron guardados para su cuenta y granja de origen.</p>
+        <a href="/login" className="mt-4 inline-block underline">Volver a iniciar sesión</a>
+      </main>
+    );
+  }
 
   const marginClass = collapsed ? "md:ml-16" : "md:ml-64";
 

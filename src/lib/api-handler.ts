@@ -1,13 +1,18 @@
+import { commitOfflineMutation } from "@/lib/offline/receipts";
+import { matchesOfflineOrigin, OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "@/lib/offline/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { db } from "@/db";
 import { isFarmId, runWithFarmContext } from "@/db/tenant-context";
-import { offlineMutationReceipts } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import { canPerformAction, forbiddenResponse, isReadOnlyRole } from "@/lib/rbac";
 import { canReadApi, getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 
 type Handler = (req: NextRequest, ...args: any[]) => Promise<NextResponse>;
+
+class OfflineHandlerRejected extends Error {
+  constructor(readonly response: NextResponse) {
+    super("La operación no se confirmó");
+  }
+}
 
 export class ApiHttpError extends Error {
   statusCode: number;
@@ -103,6 +108,7 @@ export function withApiHandler(handler: Handler): Handler {
     const isPublic = PUBLIC_PREFIXES.includes(pathname);
     let sessionFarmId: string | null = null;
     let sessionRole: string | null = null;
+    let sessionUserId: string | null = null;
     if (!isPublic) {
       try {
         const user = await getSessionUser();
@@ -112,6 +118,16 @@ export function withApiHandler(handler: Handler): Handler {
             { status: 401 },
           );
         }
+        const originFarmId = req.headers.get(OFFLINE_ORIGIN_FARM_HEADER);
+        const originUserId = req.headers.get(OFFLINE_ORIGIN_USER_HEADER);
+        if (
+          (originFarmId !== null || originUserId !== null || req.headers.has("X-Client-Timestamp")) &&
+          !matchesOfflineOrigin({ farmId: originFarmId, userId: originUserId }, user)
+        ) {
+          return forbiddenResponse("La captura no corresponde a la cuenta y granja de la sesión");
+        }
+
+        sessionUserId = user.id;
         sessionFarmId = user.farmId;
         sessionRole = user.role;
       } catch (error) {
@@ -166,50 +182,49 @@ export function withApiHandler(handler: Handler): Handler {
         rawMutationId.length <= 100 &&
         (method === "POST" || method === "PUT" || method === "DELETE") &&
         !pathname.startsWith("/api/sync/") &&
+        !pathname.startsWith("/api/superadmin/") &&
+        !pathname.startsWith("/api/billing/") &&
         !pathname.startsWith("/api/asistente/");
 
-      if (shouldDedupe) {
-        try {
-          const [existingReceipt] = await db
-            .select()
-            .from(offlineMutationReceipts)
-            .where(eq(offlineMutationReceipts.mutationId, rawMutationId))
-            .limit(1);
-          if (existingReceipt && existingReceipt.method === method && existingReceipt.path === pathname.slice(0, 255)) {
-            const replay = NextResponse.json(existingReceipt.responseBody ?? { ok: true }, {
-              status: existingReceipt.statusCode,
-              headers: { "X-Idempotent-Replay": "1" },
-            });
-            return await redactApiResponseForRole(replay, sessionRole, pathname);
-          }
-        } catch (receiptError) {
-          console.warn("Offline receipt lookup skipped:", receiptError);
-        }
-      }
-
-      // ─── Error-handling wrapper ───
       try {
-        const handlerResponse = await handler(req, ...args);
-        const response = await redactApiResponseForRole(handlerResponse, sessionRole, pathname);
-        if (shouldDedupe && response.ok) {
-          try {
-            const responseBody = await response.clone().json().catch(() => null);
-            await db
-              .insert(offlineMutationReceipts)
-              .values({
-                mutationId: rawMutationId,
-                method,
-                path: pathname.slice(0, 255),
-                statusCode: response.status,
-                responseBody,
-              })
-              .onConflictDoNothing();
-          } catch (persistError) {
-            console.warn("Offline receipt persist skipped:", persistError);
-          }
+        if (!shouldDedupe || !sessionFarmId || !sessionUserId) {
+          return await redactApiResponseForRole(await handler(req, ...args), sessionRole, pathname);
         }
-        return response;
+
+        const url = new URL(req.url);
+        const rawBody = await req.clone().text();
+        let payload: unknown = rawBody || {};
+        if (rawBody && req.headers.get("content-type")?.includes("application/json")) {
+          payload = JSON.parse(rawBody);
+        }
+        const result = await commitOfflineMutation({
+          actorId: sessionUserId,
+          farmId: sessionFarmId,
+          mutationId: rawMutationId,
+          method,
+          path: pathname + url.search,
+          payload,
+        }, async () => {
+          const response = await handler(req, ...args);
+          if (!response.ok) throw new OfflineHandlerRejected(response);
+          const responseBody = await response.clone().json().catch(() => null);
+          return { response, responseBody, statusCode: response.status };
+        });
+
+        const replayHeaders = { "X-Idempotent-Replay": "1" };
+        const response = result.outcome?.response ?? (
+          result.receipt.statusCode === 204 || result.receipt.statusCode === 205
+            ? new NextResponse(null, { status: result.receipt.statusCode, headers: replayHeaders })
+            : NextResponse.json(result.receipt.responseBody ?? { ok: true }, {
+                status: result.receipt.statusCode,
+                headers: replayHeaders,
+              })
+        );
+        return await redactApiResponseForRole(response, sessionRole, pathname);
       } catch (e: any) {
+        if (e instanceof OfflineHandlerRejected) {
+          return await redactApiResponseForRole(e.response, sessionRole, pathname);
+        }
         if (e instanceof ApiHttpError || typeof e?.statusCode === "number") {
           return NextResponse.json(
             { error: e.message, ...(e.details || {}) },

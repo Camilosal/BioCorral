@@ -1,5 +1,8 @@
 "use client";
 
+import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
+import { clearCachedActiveFarmMeta, writeCachedActiveFarmMeta } from "@/lib/active-farm-client";
+
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
@@ -34,6 +37,7 @@ const COLLAPSED_KEY = "sidebar-collapsed";
 const ACTIVE_FARM_META_STORAGE_KEY = "galli-active-farm-meta";
 
 interface ActiveFarmMeta {
+  userId?: string | null;
   id?: string;
   farmId: string;
   code?: string | null;
@@ -163,8 +167,9 @@ export default function Sidebar() {
       .then((data) => {
         if (!active || !data?.farmId) return;
         const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
-        const nextMeta: ActiveFarmMeta = {
+        const nextMeta = {
           id: String(data.farmId),
+          userId: typeof data.id === "string" ? data.id : null,
           farmId: String(data.farmId),
           code: resolvedCode,
           farmCode: resolvedCode,
@@ -175,7 +180,7 @@ export default function Sidebar() {
         };
         setFarmMeta(nextMeta);
         try {
-          localStorage.setItem(ACTIVE_FARM_META_STORAGE_KEY, JSON.stringify(nextMeta));
+          writeCachedActiveFarmMeta(nextMeta);
           if (resolvedCode) {
             localStorage.setItem("galli-last-farm-code", resolvedCode);
           }
@@ -193,16 +198,16 @@ export default function Sidebar() {
   }, []);
 
   const logout = async () => {
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${OFFLINE_LOGOUT_COOKIE}=1; Path=/; SameSite=Lax; Max-Age=604800${secure}`;
     clearOfflineCryptoKey(true);
-    try {
-      localStorage.removeItem(ACTIVE_FARM_META_STORAGE_KEY);
-    } catch {
-      // Ignore storage clear errors
-    }
+    clearCachedActiveFarmMeta();
     clearCachedAppRole();
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.location.replace("/login");
+    }
   };
 
   const isItemActive = (href: string) => {

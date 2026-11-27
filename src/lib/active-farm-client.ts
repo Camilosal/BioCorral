@@ -8,6 +8,7 @@ export const FARM_META_CHANGED_EVENT = "iwage-farm-meta-changed";
 
 export interface ActiveFarmMeta {
   id: string;
+  userId?: string | null;
   name: string | null;
   slug: string | null;
   code: string | null;
@@ -41,6 +42,7 @@ export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
     if (!resolvedId) return null;
     return {
       id: resolvedId,
+      userId: typeof parsed.userId === "string" ? parsed.userId : null,
       name:
         typeof parsed.name === "string"
           ? parsed.name
@@ -65,8 +67,33 @@ export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
   }
 }
 
+type OfflineActor = { id: string; farmId: string };
+let tabOfflineActor: OfflineActor | undefined;
+
+export function resetOfflineActor(): void {
+  tabOfflineActor = undefined;
+}
+
+export function offlineActorChangedInTab(): boolean {
+  const meta = readCachedActiveFarmMeta();
+  if (!tabOfflineActor) {
+    readOfflineActor();
+    return false;
+  }
+  return !meta?.userId || meta.userId !== tabOfflineActor.id || meta.id !== tabOfflineActor.farmId;
+}
+
+export function readOfflineActor(): OfflineActor | null {
+  const meta = readCachedActiveFarmMeta();
+  if (!meta?.userId) return null;
+  const actor = { id: meta.userId, farmId: meta.id };
+  tabOfflineActor ??= actor;
+  return tabOfflineActor.id === actor.id && tabOfflineActor.farmId === actor.farmId ? actor : null;
+}
+
 export function writeCachedActiveFarmMeta(meta: ActiveFarmMeta) {
   if (typeof window === "undefined") return;
+  if (meta.userId) tabOfflineActor ??= { id: meta.userId, farmId: meta.id };
   try {
     window.localStorage.setItem(
       ACTIVE_FARM_META_STORAGE_KEY,
@@ -107,6 +134,7 @@ export async function fetchActiveFarmMeta(): Promise<ActiveFarmMeta | null> {
         if (!data || typeof data.farmId !== "string") return null;
         const meta: ActiveFarmMeta = {
           id: data.farmId,
+          userId: typeof data.id === "string" ? data.id : null,
           name: typeof data.farmName === "string" ? data.farmName : null,
           slug: typeof data.farmSlug === "string" ? data.farmSlug : null,
           code: typeof data.farmCode === "string" ? data.farmCode : null,
