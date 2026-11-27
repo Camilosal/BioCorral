@@ -2,7 +2,7 @@ import { db } from "@/db";
 import { feedPrograms, feedInventory, feedMovements, broilerBatches, weightLogs, catalogos } from "@/db/schema";
 import { eq, and, sql, desc, gte, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { runFeedProgramCatchup, countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
+import { countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const dateStr = startDate.toISOString().split("T")[0];
 
   // Ejecutar el programa hasta hoy para que el consumo real esté al día
-  await runFeedProgramCatchup();
 
   // 1. Contar los animales correspondientes a cada programa alimenticio.
   const stageAnimalCounts = await countAnimalsByStageForDate(today);

@@ -6,7 +6,6 @@ import {
 } from "@/db/schema";
 import { eq, and, sql, desc, gte, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { runFeedProgramCatchup } from "@/lib/feeding/runProgram";
 import { computeEggInventory, computeManureInventory, computeMeatInventory } from "@/lib/inventory";
 import { computeAnimalInventory } from "@/lib/animal-inventory";
 import { summarizeHens, summarizeRoosters } from "@/lib/animal-status";
@@ -35,7 +34,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const days = Math.min(Math.max(parseInt(searchParams.get("days") || "30", 10), 1), 365);
 
   // Asegurar que consumo automático y stock estén al día
-  await runFeedProgramCatchup();
 
   const today = new Date();
   const startDate = new Date(today);

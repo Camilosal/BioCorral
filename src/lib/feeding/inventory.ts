@@ -4,7 +4,6 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
 import type { FeedingSpecies } from "@/lib/species";
-import { runFeedProgramCatchup } from "./runProgram";
 
 export interface NormalizedMassResult {
   quantityKg: number | null;
@@ -107,19 +106,13 @@ export interface FeedInventoryProjection {
 /**
  * Devuelve el inventario de alimentos con su valor estimado, equivalente en kg canónicos
  * y proyección de días restantes según el consumo registrado en los últimos `days` días.
- *
- * DAT-09: Permite desactivar la materialización automática durante consultas de solo lectura
- * pasando `{ materializeProgramCatchup: false }`.
+
  */
 export async function getFeedInventoryProjection(
   days: number = 30,
-  options: { materializeProgramCatchup?: boolean } = {},
+  _options: { materializeProgramCatchup?: false } = {},
 ): Promise<FeedInventoryProjection[]> {
   const period = Number.isFinite(days) && days > 0 ? Math.floor(days) : 30;
-
-  if (options.materializeProgramCatchup !== false) {
-    await runFeedProgramCatchup();
-  }
 
   const inventory = await db
     .select()

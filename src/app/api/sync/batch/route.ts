@@ -1,9 +1,10 @@
+import { closeOperationalDay } from "@/lib/daily-closure";
+import { isFarmId } from "@/db/tenant-context";
 import { commitOfflineMutation } from "@/lib/offline/receipts";
 import { matchesOfflineOrigin } from "@/lib/offline/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import {
-  eggProduction,
   farmLocations,
   mortalityRecords,
   hens,
@@ -14,13 +15,9 @@ import {
   healthControl,
   reproductionEvents,
   biosecurityLogs,
-  dailyClosures,
-  eggSales,
-  chickenSales,
-  meatSales,
 } from "@/db/schema";
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import { ApiHttpError, withApiHandler, safeParseJson } from "@/lib/api-handler";
+import { ApiHttpError, operationalDayConflict, withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { HEN_PRESENT_STATUSES } from "@/lib/animal-status";
 import { addDaysIso, isDateOnly, todayColombiaIso } from "@/lib/date-validation";
 import { computeDailyGainG, computeUniformityStats, parseIndividualWeightsInput } from "@/lib/zootechnics";
@@ -154,7 +151,14 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         } else if (item.entity === "bioseguridad") {
           await processBioseguridadMutation(item);
         } else if (item.entity === "cierre_diario") {
-          await processCierreDiarioMutation(item);
+          const closure = await closeOperationalDay({
+            date: isDateOnly(item.payload?.closureDate) ? item.payload.closureDate : todayColombiaIso(),
+            actorId: isFarmId(sessionUser.id) ? sessionUser.id : null,
+            id: item.id,
+            notes: typeof item.payload?.notes === "string" ? item.payload.notes.trim() : undefined,
+            acceptClosed: true,
+          });
+          return { statusCode: closure.status, responseBody: closure.row, deduplicated: closure.deduplicated };
         }
 
         return {
@@ -170,8 +174,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         resolution: deduplicated ? "duplicate_confirmed" : "confirmed",
         ...(deduplicated ? { deduplicated: true } : {}),
       });
-    } catch (err: any) {
-      console.error(`Error procesando mutación ${item.id} (${item.entity}):`, err);
+    } catch (error: any) {
+      const conflict = operationalDayConflict(error);
+      const err = conflict ?? error;
+      if (!conflict) console.error(`Error procesando mutación ${item.id} (${item.entity}):`, err);
       const statusCode =
         err instanceof ApiHttpError
           ? err.statusCode
@@ -667,80 +673,5 @@ async function processBioseguridadMutation(item: MutationItem) {
       notes: body.notes || null,
       createdBy: user?.id && user.id !== "test-user" ? user.id : null,
     });
-  });
-}
-
-async function processCierreDiarioMutation(item: MutationItem) {
-  const { id, payload: body } = item;
-  const closureDate = isDateOnly(body?.closureDate) ? String(body.closureDate) : todayColombiaIso();
-  const [existingById] = await db
-    .select({ id: dailyClosures.id })
-    .from(dailyClosures)
-    .where(eq(dailyClosures.id, id))
-    .limit(1);
-  if (existingById) return;
-
-  const [existingByDate] = await db
-    .select()
-    .from(dailyClosures)
-    .where(eq(dailyClosures.closureDate, closureDate))
-    .limit(1);
-
-  if (existingByDate && existingByDate.status === "cerrado") {
-    // Ya cerrado para la fecha: idempotente para sincronización offline
-    return;
-  }
-
-  const [eggs, eSales, bSales, mSales, deaths, txs, health] = await Promise.all([
-    db.select({ count: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int` }).from(eggProduction).where(eq(eggProduction.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${eggSales.totalAmount}), 0)::text` }).from(eggSales).where(eq(eggSales.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${chickenSales.totalAmount}), 0)::text` }).from(chickenSales).where(eq(chickenSales.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${meatSales.totalAmount}), 0)::text` }).from(meatSales).where(eq(meatSales.date, closureDate)),
-    db.select({ total: sql<number>`coalesce(sum(${mortalityRecords.quantity}), 0)::int` }).from(mortalityRecords).where(eq(mortalityRecords.date, closureDate)),
-    db.select({
-      income: sql<string>`coalesce(sum(case when ${transactions.type} = 'ingreso' then ${transactions.amount} else 0 end), 0)::text`,
-      expense: sql<string>`coalesce(sum(case when ${transactions.type} = 'egreso' then ${transactions.amount} else 0 end), 0)::text`,
-    }).from(transactions).where(eq(transactions.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int` }).from(healthControl).where(eq(healthControl.date, closureDate)),
-  ]);
-
-  const snapshot = {
-    closureDate,
-    eggsCollected: eggs[0]?.total || 0,
-    eggRecords: eggs[0]?.count || 0,
-    mortalityUnits: deaths[0]?.total || 0,
-    sanitaryEvents: health[0]?.count || 0,
-    salesCount: (eSales[0]?.count || 0) + (bSales[0]?.count || 0) + (mSales[0]?.count || 0),
-    salesTotalCop: Math.round(Number(eSales[0]?.total || 0) + Number(bSales[0]?.total || 0) + Number(mSales[0]?.total || 0)),
-    incomeCop: Math.round(Number(txs[0]?.income || 0)),
-    expenseCop: Math.round(Number(txs[0]?.expense || 0)),
-    capturedAt: new Date().toISOString(),
-  };
-
-  const user = await getSessionUser();
-  const validUserId = user?.id && user.id !== "test-user" ? user.id : null;
-
-  if (existingByDate) {
-    await db
-      .update(dailyClosures)
-      .set({
-        status: "cerrado",
-        closedBy: validUserId,
-        closedAt: new Date(),
-        summarySnapshot: snapshot,
-        notes: typeof body?.notes === "string" && body.notes.trim() ? body.notes.trim() : existingByDate.notes,
-      })
-      .where(eq(dailyClosures.id, existingByDate.id));
-    return;
-  }
-
-  await db.insert(dailyClosures).values({
-    id,
-    closureDate,
-    status: "cerrado",
-    closedBy: validUserId,
-    closedAt: new Date(),
-    summarySnapshot: snapshot,
-    notes: typeof body?.notes === "string" && body.notes.trim() ? body.notes.trim() : null,
   });
 }

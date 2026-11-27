@@ -2,10 +2,11 @@ import { db } from "@/db";
 import { feedPrograms, feedInventory, feedMovements } from "@/db/schema";
 import { eq, and, sql, gte } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { runFeedProgramCatchup, countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
+import { countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getExternalSyncConfig, getFeedingHorizonDays } from "@/lib/settings";
-import { syncWeatherSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
+import type { WeatherSnapshotPayload } from "@/lib/external-sources/wave1-territory-weather-market";
+import { getExternalSnapshot, isSnapshotExpired } from "@/lib/external-sources/snapshot-store";
 
 export const dynamic = "force-dynamic";
 
@@ -43,18 +44,15 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   const today = new Date();
   const todayStr = dateStr(today);
 
-  // Asegurar que stock y consumo estén al día
-  await runFeedProgramCatchup();
-
   // 1. Consumo esperado por alimento (kg/día) según la especie y etapa del programa
   const [animalCounts, syncCfg, weatherSnap] = await Promise.all([
     countAnimalsByStageForDate(today),
     getExternalSyncConfig(),
-    syncWeatherSnapshot().catch(() => null),
+    getExternalSnapshot<WeatherSnapshotPayload>("open_meteo").catch(() => null),
   ]);
 
   const weatherFactor =
-    syncCfg.autoAdjustFeedByWeather && weatherSnap?.payload?.feedIntakeFactor
+    syncCfg.autoAdjustFeedByWeather && weatherSnap && !isSnapshotExpired(weatherSnap) && weatherSnap.payload.feedIntakeFactor
       ? Number(weatherSnap.payload.feedIntakeFactor) || 1
       : 1;
 

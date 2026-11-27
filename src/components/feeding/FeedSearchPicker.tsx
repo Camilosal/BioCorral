@@ -5,6 +5,7 @@ import { BookOpen, Search, X } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { Button, Modal, Tooltip } from "@/components/ui";
 import { matchesTextQuery } from "@/lib/text";
+import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
 import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
@@ -186,7 +187,7 @@ export function FeedSearchPicker({
           {feeds.map((f) => {
             const stockTxt =
               f.currentStock !== undefined && f.currentStock !== null
-                ? ` (${Number(f.currentStock).toFixed(1)} ${f.unit} disp.)`
+                ? ` (${formatFeedQuantity(f.currentStock)} ${f.unit} disp.)`
                 : "";
             return (
               <option key={f.id} value={f.id}>
@@ -337,7 +338,7 @@ export function FeedSearchPicker({
                         )}
                         {feed.currentStock !== undefined && feed.currentStock !== null && (
                           <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)] tabular-nums">
-                            Stock: {Number(feed.currentStock).toFixed(1)} {feed.unit}
+                            Stock: {formatFeedQuantity(feed.currentStock)} {feed.unit}
                           </p>
                         )}
                       </div>

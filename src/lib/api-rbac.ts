@@ -188,6 +188,7 @@ export function getApiPermission(
       : "";
     return paymentType === "cobro" && verb !== "DELETE" ? "sales:write" : "finance:write";
   }
+  if (pathname === "/api/produccion/alimentacion/programa/ejecutar" && verb === "POST") return "production:write";
   if (pathname === "/api/produccion/alimentacion/movimientos") {
     const isPurchase = body && typeof body === "object" && "isEntry" in body && (body as { isEntry?: unknown }).isEntry === true;
     return verb === "POST" && !isPurchase ? "production:write" : "finance:write";

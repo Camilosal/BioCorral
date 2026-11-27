@@ -3,7 +3,6 @@ import { db } from "@/db";
 import { feedMovements, feedInventory, catalogos, farmLocations } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { runFeedProgramCatchup } from "@/lib/feeding/runProgram";
 import { registerFeedMovement } from "@/lib/feeding/feed-movement-service";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { deleteFeedMovementAndReverseStock } from "@/lib/financial-records";
@@ -11,7 +10,6 @@ import { deleteFeedMovementAndReverseStock } from "@/lib/financial-records";
 export const dynamic = "force-dynamic";
 
 export const GET = withApiHandler(async () => {
-  await runFeedProgramCatchup();
   const data = await db
     .select({
       id: feedMovements.id,
