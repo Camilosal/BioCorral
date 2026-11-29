@@ -17,18 +17,56 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    networks:
+      - rate-limit
+    environment:
+      RATE_LIMIT_REDIS_PASSWORD: ${RATE_LIMIT_REDIS_PASSWORD:?Set a dedicated RATE_LIMIT_REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$${RATE_LIMIT_REDIS_PASSWORD}" in
+          ""|*[!A-Za-z0-9_-]*) echo "RATE_LIMIT_REDIS_PASSWORD must be URL-safe base64 or hex" >&2; exit 1 ;;
+        esac
+        if [ "$${#RATE_LIMIT_REDIS_PASSWORD}" -lt 32 ]; then echo "RATE_LIMIT_REDIS_PASSWORD must be at least 32 characters" >&2; exit 1; fi
+        umask 077
+        printf 'requirepass %s\n' "$${RATE_LIMIT_REDIS_PASSWORD}" > /dev/shm/valkey.conf
+        exec valkey-server /dev/shm/valkey.conf --appendonly yes --appendfsync everysec --maxmemory 64mb --maxmemory-policy noeviction
+    tmpfs:
+      - /dev/shm
+    volumes:
+      - rate-limit-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$RATE_LIMIT_REDIS_PASSWORD valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   app:
     build: .
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+      valkey:
+        condition: service_healthy
+    networks:
+      - default
+      - rate-limit
     environment:
       TENANT_DATABASE_URL: ${TENANT_DATABASE_URL:-}
       CONTROL_DATABASE_URL: ${CONTROL_DATABASE_URL:-}
       IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:-}
       DATABASE_URL: ${DATABASE_BOOTSTRAP_URL:-}
       PORT: ${PORT:-3000}
+      RATE_LIMIT_REDIS_HOST: valkey
+      RATE_LIMIT_REDIS_PORT: 6379
+      RATE_LIMIT_REDIS_USERNAME: ${RATE_LIMIT_REDIS_USERNAME:-}
+      RATE_LIMIT_REDIS_PASSWORD: ${RATE_LIMIT_REDIS_PASSWORD:?Set a dedicated RATE_LIMIT_REDIS_PASSWORD}
+      RATE_LIMIT_REDIS_TLS: "false"
+      RATE_LIMIT_HMAC_SECRET: ${RATE_LIMIT_HMAC_SECRET:?Set a dedicated RATE_LIMIT_HMAC_SECRET}
+      TRUSTED_PROXY_SHARED_SECRET: ${TRUSTED_PROXY_SHARED_SECRET:?Set a dedicated TRUSTED_PROXY_SHARED_SECRET}
       AUTO_MIGRATE_ON_BOOT: ${AUTO_MIGRATE_ON_BOOT:-false}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -93,6 +131,44 @@ services:
       EXTERNAL_SOURCES_SYNC_INTERVAL_MINUTES: ${EXTERNAL_SOURCES_SYNC_INTERVAL_MINUTES:-60}
       CRON_SECRET: ${CRON_SECRET:-}
     command: ["node", "scripts/external-sources-scheduler.mjs"]
+  integration-feed-retention-scheduler:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      INTEGRATION_FEED_RETENTION_URL: http://app:3000/api/cron/integration-feed-retention
+      INTEGRATION_FEED_RETENTION_DRY_RUN: ${INTEGRATION_FEED_RETENTION_DRY_RUN:-true}
+      INTEGRATION_FEED_RETENTION_STATE_FILE: /var/lib/iwagranja-retention/last-success.json
+      CRON_SECRET: ${CRON_SECRET:-}
+    volumes:
+      - integration-feed-retention-state:/var/lib/iwagranja-retention
+    healthcheck:
+      test: ["CMD", "node", "scripts/check-integration-feed-retention-health.mjs"]
+      interval: 15m
+      timeout: 5s
+      retries: 1
+      start_period: 15m
+    command: ["node", "scripts/integration-feed-retention-scheduler.mjs"]
+  farm-lifecycle-purge-scheduler:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      FARM_LIFECYCLE_PURGE_URL: http://app:3000/api/cron/farm-lifecycle-purge
+      FARM_LIFECYCLE_PURGE_DRY_RUN: ${FARM_LIFECYCLE_PURGE_DRY_RUN:-true}
+      FARM_LIFECYCLE_PURGE_STATE_FILE: /var/lib/iwagranja-farm-lifecycle/last-success.json
+      CRON_SECRET: ${CRON_SECRET:-}
+    volumes:
+      - farm-lifecycle-purge-state:/var/lib/iwagranja-farm-lifecycle
+    healthcheck:
+      test: ["CMD", "node", "scripts/check-farm-lifecycle-purge-health.mjs"]
+      interval: 15m
+      timeout: 5s
+      retries: 1
+      start_period: 15m
+    command: ["node", "scripts/farm-lifecycle-purge-scheduler.mjs"]
   agent-proactivo-scheduler:
     build: .
     restart: unless-stopped
@@ -130,3 +206,10 @@ services:
     command: ["npm", "run", "db:migrate"]
 volumes:
   pgdata:
+  integration-feed-retention-state:
+  farm-lifecycle-purge-state:
+  rate-limit-data:
+
+networks:
+  rate-limit:
+    internal: true
