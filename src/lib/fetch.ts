@@ -2,6 +2,7 @@ import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "@/lib/of
 import { getCachedRecords, setCachedRecords } from "./offline/db";
 import { syncManager } from "./offline/syncManager";
 import { readCachedActiveFarmMeta, readOfflineActor } from "./active-farm-client";
+import { recordDailyHabitStep, type DailyHabitStep } from "./micro-insights";
 
 const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/"];
 const NON_QUEUEABLE_MUTATION_PREFIXES = [
@@ -20,6 +21,34 @@ const METHOD_LABELS: Record<string, string> = {
   PUT: "Actualizar",
   DELETE: "Eliminar",
 };
+
+function confirmedHabitStep(pathname: string): DailyHabitStep | null {
+  if (pathname === "/api/produccion/huevos") return "huevos";
+  if (pathname === "/api/produccion/alimentacion/movimientos") return "alimentacion";
+  if (pathname === "/api/produccion/mortalidad") return "mortalidad";
+  if (pathname === "/api/sanidad/control") return "sanidad";
+  if (pathname === "/api/produccion/reproduccion") return "reproduccion";
+  if (pathname === "/api/finanzas/ventas" || pathname === "/api/finanzas/egresos") return "finanzas";
+  return null;
+}
+
+function persistedResponseId(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const result = data as Record<string, any>;
+  const candidates = [
+    result.id,
+    result.record?.id,
+    result.production?.id,
+    result.movement?.id,
+    result.result?.id,
+    result.data?.id,
+    result.created?.id,
+  ];
+  return candidates.find((value): value is string =>
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  ) ?? null;
+}
 
 export function getApiCacheKey(pathnameWithSearch: string, farmId?: string | null): string {
   const effectiveFarmId =
@@ -197,6 +226,26 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
       }
       const queuedRes = await enqueueOfflineAndRespond();
       if (queuedRes) return queuedRes;
+    }
+
+    if (isBrowser && res.ok && res.status !== 202 && method === "POST" && requestActor && parsedUrl) {
+      const step = confirmedHabitStep(parsedUrl.pathname);
+      if (step) {
+        const data = await res.clone().json().catch(() => null);
+        const persistedId = persistedResponseId(data);
+        const currentActor = readOfflineActor();
+        if (
+          persistedId &&
+          currentActor?.id === requestActor.id &&
+          currentActor?.farmId === requestActor.farmId
+        ) {
+          recordDailyHabitStep(step, undefined, {
+            farmId: requestActor.farmId,
+            userId: requestActor.id,
+            confirmedOperationId: persistedId,
+          });
+        }
+      }
     }
 
     return res;

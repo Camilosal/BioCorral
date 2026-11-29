@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import {
   appSettings,
+  birdAcquisitions,
   broilerBatches,
   dailyClosures,
   eggProduction,
@@ -13,15 +14,20 @@ import {
   sanitaryCalendar,
   transactions,
 } from "@/db/schema";
-import { and, eq, gte, inArray, gt } from "drizzle-orm";
+import { and, eq, gte, inArray, gt, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
+import { getSessionUser } from "@/lib/auth";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { PROGRESSIVE_CONFIG_SETTING_KEY } from "@/lib/onboarding";
 
 export const dynamic = "force-dynamic";
 
-const ADOPTION_TELEMETRY_KEY = "telemetry.adoption_metrics";
+const ADOPTION_TELEMETRY_KEY_PREFIX = "telemetry.adoption_metrics.v2:";
+
+function adoptionTelemetryKey(userId?: string | null): string | null {
+  return userId ? `${ADOPTION_TELEMETRY_KEY_PREFIX}${userId}` : null;
+}
 
 interface CaptureSample {
   mode: string;
@@ -72,13 +78,27 @@ function parseTelemetry(raw: string | undefined | null): AdoptionTelemetryState 
   }
 }
 
+function parseDatabaseTimestamp(value: unknown): Date | null {
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value : null;
+  }
+  if (typeof value !== "string" || !value.trim()) return null;
+  const normalized = value.trim().replace(" ", "T");
+  const withTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)
+    ? normalized
+    : `${normalized}Z`;
+  const parsed = new Date(withTimezone);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
 function shiftIsoDays(baseIso: string, deltaDays: number): string {
   const dt = new Date(`${baseIso}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
   return dt.toISOString().slice(0, 10);
 }
 
-export const POST = withApiHandler(async (req: NextRequest, user) => {
+export const POST = withApiHandler(async (req: NextRequest) => {
+  const user = await getSessionUser();
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "Cuerpo inválido." }, { status: 400 });
@@ -89,11 +109,15 @@ export const POST = withApiHandler(async (req: NextRequest, user) => {
     return NextResponse.json({ error: "Tipo de telemetría inválido (onboarding | capture)." }, { status: 400 });
   }
 
+  if (!user?.id) {
+    return NextResponse.json({ error: "Se requiere una sesión autenticada." }, { status: 401 });
+  }
   const farmId = getCurrentFarmId();
+  const telemetryKey = adoptionTelemetryKey(user.id)!;
   const [existing] = await db
     .select()
     .from(appSettings)
-    .where(and(eq(appSettings.farmId, farmId), eq(appSettings.key, ADOPTION_TELEMETRY_KEY)))
+    .where(and(eq(appSettings.farmId, farmId), eq(appSettings.key, telemetryKey)))
     .limit(1);
 
   const state = parseTelemetry(existing?.value);
@@ -146,7 +170,7 @@ export const POST = withApiHandler(async (req: NextRequest, user) => {
     .insert(appSettings)
     .values({
       farmId,
-      key: ADOPTION_TELEMETRY_KEY,
+      key: telemetryKey,
       value: JSON.stringify(state),
       updatedBy: user?.id ?? null,
     })
@@ -163,7 +187,9 @@ export const POST = withApiHandler(async (req: NextRequest, user) => {
 });
 
 export const GET = withApiHandler(async () => {
+  const user = await getSessionUser();
   const farmId = getCurrentFarmId();
+  const telemetryKey = adoptionTelemetryKey(user?.id);
   const todayIso = todayColombiaIso();
   const cutoff7d = shiftIsoDays(todayIso, -6);
   const cutoff21d = shiftIsoDays(todayIso, -20);
@@ -180,6 +206,11 @@ export const GET = withApiHandler(async () => {
     activeSanitaryRows,
     txRows,
     activeLocationRows,
+    firstEggRows,
+    firstFeedRows,
+    firstMortalityRows,
+    firstAcquisitionRows,
+    firstTransactionRows,
   ] = await Promise.all([
     db
       .select()
@@ -187,10 +218,13 @@ export const GET = withApiHandler(async () => {
       .where(
         and(
           eq(appSettings.farmId, farmId),
-          inArray(appSettings.key, [ADOPTION_TELEMETRY_KEY, PROGRESSIVE_CONFIG_SETTING_KEY]),
+          inArray(appSettings.key, [
+            PROGRESSIVE_CONFIG_SETTING_KEY,
+            ...(telemetryKey ? [telemetryKey] : []),
+          ]),
         ),
       ),
-    db.select().from(farms).where(eq(farms.id, farmId)).limit(1),
+    db.select({ createdAt: sql<Date | string | null>`${farms.createdAt}::text` }).from(farms).where(eq(farms.id, farmId)).limit(1),
     db
       .select({ closureDate: dailyClosures.closureDate, status: dailyClosures.status })
       .from(dailyClosures)
@@ -233,9 +267,23 @@ export const GET = withApiHandler(async () => {
       .select({ id: farmLocations.id })
       .from(farmLocations)
       .where(and(eq(farmLocations.farmId, farmId), eq(farmLocations.status, "activa"))),
+    db.select({ firstAt: sql<Date | string | null>`min(${eggProduction.createdAt})` })
+      .from(eggProduction).where(eq(eggProduction.farmId, farmId)),
+    db.select({ firstAt: sql<Date | string | null>`min(${feedMovements.createdAt})` })
+      .from(feedMovements).where(eq(feedMovements.farmId, farmId)),
+    db.select({ firstAt: sql<Date | string | null>`min(${mortalityRecords.createdAt})` })
+      .from(mortalityRecords).where(eq(mortalityRecords.farmId, farmId)),
+    db.select({ firstAt: sql<Date | string | null>`min(${birdAcquisitions.createdAt})` })
+      .from(birdAcquisitions).where(eq(birdAcquisitions.farmId, farmId)),
+    db.select({ firstAt: sql<Date | string | null>`min(${transactions.createdAt})` })
+      .from(transactions).where(eq(transactions.farmId, farmId)),
   ]);
 
-  const telemetryRaw = settingsRows.find((r) => r.key === ADOPTION_TELEMETRY_KEY)?.value;
+  const farmCreatedAt = parseDatabaseTimestamp(farmRow?.createdAt);
+
+  const telemetryRaw = telemetryKey
+    ? settingsRows.find((r) => r.key === telemetryKey)?.value
+    : undefined;
   const telemetry = parseTelemetry(telemetryRaw);
 
   const onboardingConfigRaw = settingsRows.find((r) => r.key === PROGRESSIVE_CONFIG_SETTING_KEY)?.value;
@@ -253,30 +301,34 @@ export const GET = withApiHandler(async () => {
   let timeToValueMinutes: number | null = null;
   if (telemetry.onboardingDurationSec !== null) {
     timeToValueMinutes = Math.round((telemetry.onboardingDurationSec / 60) * 100) / 100;
-  } else if (farmRow?.createdAt && onboardingCompletedAtIso) {
-    const diffMs = new Date(onboardingCompletedAtIso).getTime() - new Date(farmRow.createdAt).getTime();
+  } else if (farmCreatedAt && onboardingCompletedAtIso) {
+    const diffMs = new Date(onboardingCompletedAtIso).getTime() - farmCreatedAt.getTime();
     if (Number.isFinite(diffMs) && diffMs >= 0) {
       timeToValueMinutes = Math.round((diffMs / 60000) * 100) / 100;
     }
   }
 
-  const hasOperationalCapture =
-    telemetry.captureSamples.length > 0 ||
-    eggs21d.length > 0 ||
-    feeds21d.length > 0 ||
-    morts21d.length > 0;
+  // First value is a persisted operational event created by the server, never client telemetry.
+  const operationalTimestamps = [
+    firstEggRows[0]?.firstAt,
+    firstFeedRows[0]?.firstAt,
+    firstMortalityRows[0]?.firstAt,
+    firstAcquisitionRows[0]?.firstAt,
+    firstTransactionRows[0]?.firstAt,
+  ]
+    .map(parseDatabaseTimestamp)
+    .filter((value): value is Date => value !== null);
+  const firstOperationalAt = operationalTimestamps.reduce<Date | null>(
+    (earliest, value) => !earliest || value < earliest ? value : earliest,
+    null,
+  );
   let firstValueAchieved = false;
   let timeToFirstValueMinutes: number | null = null;
-  if (hasOperationalCapture) {
-    firstValueAchieved = true;
-    const firstCaptureSec = telemetry.captureSamples[0]?.durationSec ?? 0;
-    if (telemetry.onboardingDurationSec !== null) {
-      timeToFirstValueMinutes =
-        Math.round(((telemetry.onboardingDurationSec + firstCaptureSec) / 60) * 100) / 100;
-    } else if (firstCaptureSec > 0) {
-      timeToFirstValueMinutes = Math.round((firstCaptureSec / 60) * 100) / 100;
-    } else if (timeToValueMinutes !== null) {
-      timeToFirstValueMinutes = timeToValueMinutes;
+  if (farmCreatedAt && firstOperationalAt) {
+    const elapsedMs = firstOperationalAt.getTime() - farmCreatedAt.getTime();
+    if (Number.isFinite(elapsedMs) && elapsedMs >= 0) {
+      firstValueAchieved = true;
+      timeToFirstValueMinutes = Math.round((elapsedMs / 60000) * 100) / 100;
     }
   }
 

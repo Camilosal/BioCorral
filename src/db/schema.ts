@@ -11,6 +11,7 @@ import {
   timestamp,
   boolean,
   pgEnum,
+  foreignKey,
   index,
   uniqueIndex,
   jsonb,
@@ -699,6 +700,7 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("users_farm_username_unique_idx").on(t.farmId, sql`lower(${t.username})`),
+  uniqueIndex("users_farm_id_id_unique_idx").on(t.farmId, t.id),
 ]);
 
 // ─── Sesiones ───
@@ -1209,6 +1211,33 @@ export const appSettings = pgTable("app_settings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("app_settings_farm_key_unique_idx").on(t.farmId, t.key),
+]);
+
+// Personal onboarding purposes are scoped to one actor inside one farm.
+export const onboardingPurposeProfiles = pgTable("onboarding_purpose_profiles", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").notNull().references(() => farms.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull(),
+  purposes: jsonb("purposes").$type<string[]>().notNull(),
+  primaryPurpose: varchar("primary_purpose", { length: 40 }),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("onboarding_purpose_profiles_farm_user_unique_idx").on(t.farmId, t.userId),
+  foreignKey({
+    name: "onboarding_purpose_profiles_actor_farm_fk",
+    columns: [t.farmId, t.userId],
+    foreignColumns: [users.farmId, users.id],
+  }).onDelete("cascade"),
+  check(
+    "onboarding_purpose_profiles_purposes_valid",
+    sql`public.onboarding_purpose_values_valid(${t.purposes})`,
+  ),
+  check("onboarding_purpose_profiles_version_positive", sql`${t.version} > 0`),
+  check(
+    "onboarding_purpose_profiles_primary_in_purposes",
+    sql`${t.primaryPurpose} IS NULL OR ${t.purposes} @> jsonb_build_array(${t.primaryPurpose})`,
+  ),
 ]);
 
 // ─── Plantillas de vacunación / plan sanitario por especie o raza ───

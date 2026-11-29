@@ -415,15 +415,88 @@ export async function clearSyncedOutbox(): Promise<void> {
 // Almacenamiento de Catálogos (Cache local de Lotes, Ubicaciones, etc.)
 // ─────────────────────────────────────────────────────────────
 
-function privateCacheScope(farmId?: string | null) {
+function privateCacheScope(farmId?: string | null, expectedUserId?: string | null) {
   const actor = readOfflineActor();
-  if (!actor || (farmId != null && actor.farmId !== farmId)) return null;
+  if (!actor || (farmId != null && actor.farmId !== farmId) || (expectedUserId != null && actor.id !== expectedUserId)) return null;
   const { id: userId, farmId: activeFarmId } = actor;
   return {
     userId,
     farmId: activeFarmId,
-    prefix: `actor:${encodeURIComponent(userId)}:${encodeURIComponent(activeFarmId)}:`,
+    prefix: "actor:" + encodeURIComponent(userId) + ":" + encodeURIComponent(activeFarmId) + ":",
   };
+}
+
+function privateEncryptedRecordKey(scope: NonNullable<ReturnType<typeof privateCacheScope>>, key: string): string {
+  const clean = String(key || "").trim();
+  if (!clean) throw new Error("La llave del registro privado no puede estar vacía.");
+  return scope.prefix + "private:" + encodeURIComponent(clean);
+}
+
+export async function savePrivateEncryptedRecord<T>(
+  key: string,
+  data: T,
+  expectedActor?: { farmId: string; userId: string },
+): Promise<void> {
+  if (!isIndexedDBSupported()) throw new Error("IndexedDB no está soportado en este entorno.");
+  const scope = privateCacheScope(expectedActor?.farmId, expectedActor?.userId);
+  if (!scope) throw new Error("La cuenta o granja activa no coincide con el borrador.");
+  const cryptoKey = await outboxKey(scope, true);
+  const encryptedData = await encryptJsonPayload(data, cryptoKey);
+  if (!isEncryptedEnvelope(encryptedData)) {
+    throw new Error("El dispositivo no pudo cifrar el borrador privado.");
+  }
+  const db = await getOfflineDB();
+  const entryKey = privateEncryptedRecordKey(scope, key);
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("cached_records", "readwrite");
+    tx.objectStore("cached_records").put({ key: entryKey, data: encryptedData, updatedAt: Date.now() });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error("No se pudo guardar el borrador privado."));
+    tx.onabort = () => reject(tx.error || new Error("Se canceló el guardado del borrador privado."));
+  });
+}
+
+export async function loadPrivateEncryptedRecord<T>(
+  key: string,
+  expectedActor?: { farmId: string; userId: string },
+): Promise<T | null> {
+  if (!isIndexedDBSupported()) throw new Error("IndexedDB no está soportado en este entorno.");
+  const scope = privateCacheScope(expectedActor?.farmId, expectedActor?.userId);
+  if (!scope) throw new Error("La cuenta o granja activa no coincide con el borrador.");
+  const db = await getOfflineDB();
+  const entryKey = privateEncryptedRecordKey(scope, key);
+  const entry = await new Promise<CachedRecordEntry<unknown> | undefined>((resolve, reject) => {
+    const tx = db.transaction("cached_records", "readonly");
+    const request = tx.objectStore("cached_records").get(entryKey);
+    request.onsuccess = () => resolve(request.result as CachedRecordEntry<unknown> | undefined);
+    request.onerror = () => reject(request.error || new Error("No se pudo leer el borrador privado."));
+    tx.onabort = () => reject(tx.error || new Error("Se canceló la lectura del borrador privado."));
+  });
+  if (!entry) return null;
+  if (!isEncryptedEnvelope(entry.data)) {
+    throw new Error("El borrador guardado no tiene un sobre de cifrado válido.");
+  }
+  return decryptJsonPayload<T>(entry.data, await outboxKey(scope, false));
+}
+
+export async function deletePrivateEncryptedRecord(
+  key: string,
+  expectedActor?: { farmId: string; userId: string },
+): Promise<void> {
+  if (!isIndexedDBSupported()) throw new Error("IndexedDB no está soportado en este entorno.");
+  const scope = privateCacheScope(expectedActor?.farmId, expectedActor?.userId);
+  if (!scope) throw new Error("La cuenta o granja activa no coincide con el borrador.");
+  const db = await getOfflineDB();
+  const entryKey = privateEncryptedRecordKey(scope, key);
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("cached_records", "readwrite");
+    tx.objectStore("cached_records").delete(entryKey);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error("No se pudo limpiar el borrador privado."));
+    tx.onabort = () => reject(tx.error || new Error("Se canceló la limpieza del borrador privado."));
+  });
 }
 
 export async function setCachedCatalog<T>(key: string, data: T, farmId?: string | null): Promise<void> {

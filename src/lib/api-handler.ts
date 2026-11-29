@@ -178,7 +178,9 @@ export function withApiHandler(handler: Handler): Handler {
 
           let requestBody: unknown;
           if (
-            (pathname === "/api/pagos" || pathname === "/api/produccion/alimentacion/movimientos") &&
+            (pathname === "/api/pagos" ||
+              pathname === "/api/produccion/alimentacion/movimientos" ||
+              (pathname === "/api/onboarding" && method === "PATCH")) &&
             method !== "DELETE"
           ) {
             requestBody = await req.clone().json().catch(() => undefined);

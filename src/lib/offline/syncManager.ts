@@ -11,12 +11,19 @@ import {
   removeOutboxMutation,
   getPendingCount,
   addOutboxMutation,
+  deletePrivateEncryptedRecord,
   mutationMatchesFarm,
 } from "./db";
 import { v4 as uuidv4 } from "uuid";
 import { applyOptimisticMutationToCache } from "./optimisticCache";
 import { flushAdoptionTelemetry } from "./telemetry";
 import { readCachedActiveFarmMeta, readOfflineActor } from "../active-farm-client";
+import { recordDailyHabitStep, type DailyHabitStep } from "../micro-insights";
+import {
+  ONBOARDING_DRAFT_RECORD_KEY,
+  ONBOARDING_SYNC_ACKNOWLEDGED_EVENT,
+  ONBOARDING_SYNC_REJECTED_EVENT,
+} from "../onboarding";
 
 import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "./origin";
 
@@ -32,6 +39,57 @@ const BATCHABLE_ENTITIES = new Set<OutboxMutation["entity"]>([
 ]);
 
 export const SYNC_COMPLETED_EVENT = "gallinero-sync-completed";
+
+const HABIT_STEP_BY_ENTITY: Partial<Record<OutboxMutation["entity"], DailyHabitStep>> = {
+  huevos: "huevos",
+  alimentacion: "alimentacion",
+  mortalidad: "mortalidad",
+  sanidad: "sanidad",
+  reproduccion: "reproduccion",
+};
+
+function recordAcknowledgedHabit(mutation: OutboxMutation) {
+  const step = HABIT_STEP_BY_ENTITY[mutation.entity];
+  if (!step || !mutation.userId || !mutation.farmId) return;
+  recordDailyHabitStep(step, undefined, {
+    farmId: mutation.farmId,
+    userId: mutation.userId,
+    confirmedOperationId: mutation.id,
+  });
+}
+
+function persistedRecordId(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const record = data as Record<string, any>;
+  const candidates = [
+    record.id,
+    record.record?.id,
+    record.production?.id,
+    record.movement?.id,
+    record.result?.id,
+    record.data?.id,
+    record.created?.id,
+  ];
+  return candidates.find((value): value is string =>
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  ) ?? null;
+}
+
+function recordOnlineHabit(
+  entity: OutboxMutation["entity"],
+  data: unknown,
+  actor: { id: string; farmId: string },
+) {
+  const step = HABIT_STEP_BY_ENTITY[entity];
+  const operationId = persistedRecordId(data);
+  if (!step || !operationId) return;
+  recordDailyHabitStep(step, undefined, {
+    farmId: actor.farmId,
+    userId: actor.id,
+    confirmedOperationId: operationId,
+  });
+}
 
 export function partitionPendingMutations(pending: OutboxMutation[]): {
   batchable: OutboxMutation[];
@@ -126,6 +184,7 @@ export interface SyncStatusEventDetail {
 
 class SyncManager {
   private isSyncing = false;
+  private isCancellingMutation = false;
   private lastSyncTime: number | null = null;
   private syncError: string | null = null;
   private listeners: Set<(detail: SyncStatusEventDetail) => void> = new Set();
@@ -208,7 +267,7 @@ class SyncManager {
    * Si falla, reintenta secuencialmente endpoint por endpoint con idempotencia.
    */
   public async syncPending(): Promise<{ success: boolean; synced: number; failed: number }> {
-    if (this.isSyncing) {
+    if (this.isSyncing || this.isCancellingMutation) {
       return { success: false, synced: 0, failed: 0 };
     }
 
@@ -311,6 +370,8 @@ class SyncManager {
       for (const item of results) {
         if (!pendingIds.delete(item.id)) continue;
         if (item.status === "synced") {
+          const acknowledged = mutations.find((mutation) => mutation.id === item.id);
+          if (acknowledged) recordAcknowledgedHabit(acknowledged);
           await removeOutboxMutation(item.id);
           synced++;
         } else {
@@ -336,6 +397,8 @@ class SyncManager {
     let failed = 0;
 
     for (const mutation of mutations) {
+      const isOnboardingMutation =
+        mutation.endpoint === "/api/onboarding" && mutation.method === "POST";
       try {
         await updateOutboxMutation(mutation.id, { status: "syncing" });
 
@@ -344,7 +407,37 @@ class SyncManager {
         const resolution = classifySyncHttpResponse(res.status, res.headers, resData);
 
         if (resolution === "confirmed" || resolution === "duplicate_confirmed") {
+          recordAcknowledgedHabit(mutation);
           await removeOutboxMutation(mutation.id);
+          if (isOnboardingMutation && typeof window !== "undefined") {
+            let draftCleared = false;
+            const activeActor = readCachedActiveFarmMeta();
+            if (
+              mutation.farmId &&
+              mutation.userId &&
+              activeActor?.id === mutation.farmId &&
+              activeActor.userId === mutation.userId
+            ) {
+              try {
+                await deletePrivateEncryptedRecord(ONBOARDING_DRAFT_RECORD_KEY, {
+                  farmId: mutation.farmId,
+                  userId: mutation.userId,
+                });
+                draftCleared = true;
+              } catch {
+                // The server ACK remains valid even if local cleanup is unavailable.
+              }
+            }
+            window.dispatchEvent(new CustomEvent(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, {
+              detail: {
+                mutationId: mutation.id,
+                farmId: mutation.farmId,
+                userId: mutation.userId,
+                responseBody: resData,
+                draftCleared,
+              },
+            }));
+          }
           synced++;
         } else {
           const fallbackMsg =
@@ -354,19 +447,52 @@ class SyncManager {
                 ? `Conflicto pendiente de revisión (HTTP ${res.status})`
                 : `HTTP ${res.status}`;
           const errMsg = resData?.error || fallbackMsg;
-          await updateOutboxMutation(mutation.id, {
-            status: "failed",
-            error: errMsg,
-            retries: mutation.retries + 1,
-          });
+          const permanentOnboardingConflict =
+            isOnboardingMutation && resolution === "business_conflict";
+          if (permanentOnboardingConflict) {
+            await removeOutboxMutation(mutation.id);
+          } else {
+            await updateOutboxMutation(mutation.id, {
+              status: "failed",
+              error: errMsg,
+              retries: mutation.retries + 1,
+            });
+          }
+          if (isOnboardingMutation && typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent(ONBOARDING_SYNC_REJECTED_EVENT, {
+              detail: {
+                mutationId: mutation.id,
+                farmId: mutation.farmId,
+                userId: mutation.userId,
+                error: errMsg,
+                code: typeof resData?.code === "string" ? resData.code : null,
+                resolution,
+                queued: !permanentOnboardingConflict,
+              },
+            }));
+          }
           failed++;
         }
       } catch (err: any) {
+        const error = err instanceof Error ? err.message : "Error de red";
         await updateOutboxMutation(mutation.id, {
           status: "failed",
-          error: err.message || "Error de red",
+          error,
           retries: mutation.retries + 1,
         });
+        if (isOnboardingMutation && typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent(ONBOARDING_SYNC_REJECTED_EVENT, {
+            detail: {
+              mutationId: mutation.id,
+              farmId: mutation.farmId,
+              userId: mutation.userId,
+              error,
+              code: null,
+              resolution: "retryable_error",
+              queued: true,
+            },
+          }));
+        }
         failed++;
       }
     }
@@ -412,6 +538,34 @@ class SyncManager {
     await applyOptimisticMutationToCache(params.endpoint, params.method, payload, id);
     await this.notifyListeners();
     return stored;
+  }
+
+  public async cancelOnboardingMutation(mutationId: string): Promise<boolean> {
+    if (this.isSyncing || this.isCancellingMutation || !mutationId) return false;
+    const actor = readCachedActiveFarmMeta();
+    if (!actor?.id || !actor.userId) return false;
+
+    // Lock out a new sync while the pending row is checked and removed.
+    this.isCancellingMutation = true;
+    try {
+      const pending = await getPendingMutations(actor.id);
+      const mutation = pending.find((item) => item.id === mutationId);
+      if (
+        !mutation ||
+        mutation.endpoint !== "/api/onboarding" ||
+        mutation.method !== "POST" ||
+        mutation.farmId !== actor.id ||
+        mutation.userId !== actor.userId ||
+        mutation.status === "syncing"
+      ) {
+        return false;
+      }
+      await removeOutboxMutation(mutationId);
+      await this.notifyListeners();
+      return true;
+    } finally {
+      this.isCancellingMutation = false;
+    }
   }
 
   /**
@@ -488,6 +642,7 @@ class SyncManager {
 
       if (response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (response.status !== 202) recordOnlineHabit(params.entity, data, actor);
         return {
           ok: true,
           status: response.status,

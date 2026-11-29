@@ -196,6 +196,19 @@ export function getApiPermission(
   if (pathname === "/api/produccion/alimentacion") return "finance:write";
   if (pathname === "/api/produccion/alimentacion/alinear-catalogo") return ["catalogs:write", "finance:write"];
   if (pathname === "/api/perdidas-huevos") return "production:write";
+  if (pathname === "/api/onboarding" && verb === "PATCH") {
+    const bodyRecord = body && typeof body === "object" ? body as Record<string, unknown> : {};
+    const hasUnsupportedSharedPurpose = Object.prototype.hasOwnProperty.call(bodyRecord, "projectPurposes") ||
+      Object.prototype.hasOwnProperty.call(bodyRecord, "acceptedSharedPurposes");
+    if (hasUnsupportedSharedPurpose) return AUTHENTICATED;
+    const hasPersonalPurpose = Object.prototype.hasOwnProperty.call(bodyRecord, "purposes") ||
+      Object.prototype.hasOwnProperty.call(bodyRecord, "primaryPurpose");
+    const allowedPersonalKeys = new Set(["purposes", "primaryPurpose", "expectedPurposeVersion"]);
+    if (hasPersonalPurpose && Object.keys(bodyRecord).every((key) => allowedPersonalKeys.has(key))) {
+      return AUTHENTICATED;
+    }
+    return "settings:manage";
+  }
   if (pathname === "/api/onboarding" || pathname === "/api/onboarding/sugerir") return "settings:manage";
   if (startsWithPath(pathname, "/api/inventarios/insumos")) return "finance:write";
   if (pathname === "/api/finanzas/alinear-egresos") return ["catalogs:write", "finance:write"];

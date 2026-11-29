@@ -104,7 +104,7 @@ export interface MicroInsightPayload {
   reasonCode?: string;
 }
 
-const HABIT_STORAGE_KEY = "gallinero_daily_habit_v1";
+const HABIT_STORAGE_KEY = "gallinero_daily_habit_v2";
 
 const ESSENTIAL_DAILY_STEPS: {
   step: DailyHabitStep;
@@ -136,9 +136,40 @@ function shiftIsoDate(dateIso: string, deltaDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function resolveHabitStorageKey(farmId?: string | null): string {
-  const clean = typeof farmId === "string" ? farmId.trim() : "";
-  return clean ? `${HABIT_STORAGE_KEY}:${clean}` : HABIT_STORAGE_KEY;
+interface HabitActor {
+  farmId: string;
+  userId: string;
+}
+
+interface HabitOptions {
+  farmId?: string | null;
+  userId?: string | null;
+  species?: readonly string[];
+  purposes?: readonly FarmPurposeKey[];
+  confirmedOperationId?: string | null;
+}
+
+function readHabitActor(): HabitActor | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("galli-active-farm-meta");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { id?: unknown; farmId?: unknown; userId?: unknown };
+    const farmId = typeof parsed.id === "string" ? parsed.id : parsed.farmId;
+    if (typeof farmId !== "string" || typeof parsed.userId !== "string") return null;
+    return { farmId, userId: parsed.userId };
+  } catch {
+    return null;
+  }
+}
+
+function resolveHabitStorageKey(options?: Pick<HabitOptions, "farmId" | "userId">): string | null {
+  const actor = readHabitActor();
+  const farmId = options?.farmId ?? actor?.farmId;
+  const userId = options?.userId ?? actor?.userId;
+  if (!farmId || !userId) return null;
+  if (actor && (actor.farmId !== farmId || actor.userId !== userId)) return null;
+  return `${HABIT_STORAGE_KEY}:${farmId}:${userId}`;
 }
 
 export function resolveEssentialHabitSteps(options?: {
@@ -161,10 +192,12 @@ export function resolveEssentialHabitSteps(options?: {
   });
 }
 
-function readHabitState(farmId?: string | null): StoredHabitState {
+function readHabitState(options?: Pick<HabitOptions, "farmId" | "userId">): StoredHabitState {
   if (typeof window === "undefined") return { byDate: {} };
+  const key = resolveHabitStorageKey(options);
+  if (!key) return { byDate: {} };
   try {
-    const raw = window.localStorage.getItem(resolveHabitStorageKey(farmId));
+    const raw = window.localStorage.getItem(key);
     if (!raw) return { byDate: {} };
     const parsed = JSON.parse(raw) as StoredHabitState;
     if (!parsed || typeof parsed.byDate !== "object") return { byDate: {} };
@@ -174,8 +207,13 @@ function readHabitState(farmId?: string | null): StoredHabitState {
   }
 }
 
-function writeHabitState(state: StoredHabitState, farmId?: string | null): void {
+function writeHabitState(
+  state: StoredHabitState,
+  options?: Pick<HabitOptions, "farmId" | "userId">,
+): void {
   if (typeof window === "undefined") return;
+  const key = resolveHabitStorageKey(options);
+  if (!key) return;
   try {
     // Keep only last 45 days to stay lightweight
     const dates = Object.keys(state.byDate).sort().slice(-45);
@@ -183,7 +221,7 @@ function writeHabitState(state: StoredHabitState, farmId?: string | null): void 
     for (const dt of dates) {
       trimmed[dt] = state.byDate[dt];
     }
-    window.localStorage.setItem(resolveHabitStorageKey(farmId), JSON.stringify({ byDate: trimmed }));
+    window.localStorage.setItem(key, JSON.stringify({ byDate: trimmed }));
   } catch {
     // Ignore storage quota errors
   }
@@ -192,25 +230,35 @@ function writeHabitState(state: StoredHabitState, farmId?: string | null): void 
 export function recordDailyHabitStep(
   step: DailyHabitStep,
   dateIso?: string,
-  options?: { farmId?: string | null; species?: readonly string[]; purposes?: readonly FarmPurposeKey[] },
+  options?: HabitOptions,
 ): DailyHabitProgress {
   const targetDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : getTodayIsoLocal();
-  const state = readHabitState(options?.farmId);
+  const actor = readHabitActor();
+  const confirmedId = options?.confirmedOperationId;
+  if (
+    !confirmedId ||
+    !actor ||
+    actor.farmId !== options?.farmId ||
+    actor.userId !== options?.userId
+  ) {
+    return getDailyHabitProgress(targetDate, undefined, options);
+  }
+  const state = readHabitState({ farmId: actor.farmId, userId: actor.userId });
   const existing = state.byDate[targetDate] || [];
   const updated = existing.includes(step) ? existing : [...existing, step];
   state.byDate[targetDate] = updated;
-  writeHabitState(state, options?.farmId);
+  writeHabitState(state, { farmId: actor.farmId, userId: actor.userId });
   return getDailyHabitProgress(targetDate, state, options);
 }
 
 export function getDailyHabitProgress(
   dateIso?: string,
   preloadedState?: StoredHabitState,
-  options?: { farmId?: string | null; species?: readonly string[]; purposes?: readonly FarmPurposeKey[] },
+  options?: HabitOptions,
 ): DailyHabitProgress {
   const essentialList = options ? resolveEssentialHabitSteps(options) : ESSENTIAL_DAILY_STEPS;
   const targetDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : getTodayIsoLocal();
-  const state = preloadedState || readHabitState(options?.farmId);
+  const state = preloadedState || readHabitState(options);
   const completedSteps = state.byDate[targetDate] || [];
 
   const essentialDone = essentialList.filter((item) =>
@@ -385,7 +433,7 @@ export function buildEggMicroInsight(input: {
   quantityExcedente?: number;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("huevos", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const discarded = input.discarded || 0;
   const forIncubation = input.forIncubation || 0;
   const commercialEggs = Math.max(
@@ -616,7 +664,7 @@ export function buildFeedMicroInsight(input: {
   batch?: { species: string; ageDays: number; code?: string | null } | null;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("alimentacion", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const qtyKg = normalizeFeedQuantityToKg(input.quantity, input.unit).quantityKg;
   const bultos40Eq = qtyKg === null ? null : Math.round((qtyKg / 40) * 100) / 100;
   const remainingKg = typeof input.remainingStockAfter === "number"
@@ -753,7 +801,7 @@ export function buildMortalityMicroInsight(input: {
   notes?: string | null;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("mortalidad", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const initialOrPrior =
     typeof input.remainingPopulation === "number" && input.remainingPopulation >= 0
       ? input.remainingPopulation + input.quantity
@@ -865,7 +913,7 @@ export function buildSaleMicroInsight(input: {
   unitLabel?: string;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("finanzas", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const effectiveKind =
     input.saleKind ?? (input.isBirdSale ? "animales" : "huevos");
   const isEggSale = effectiveKind === "huevos";
@@ -1029,7 +1077,7 @@ export function buildExpenseMicroInsight(input: {
   factor?: number | null;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("finanzas", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const totalKg =
     input.presentations && input.factor && input.presentations > 0 && input.factor > 0
       ? input.presentations * input.factor
@@ -1122,7 +1170,7 @@ export function buildHealthMicroInsight(input: {
   nextScheduled?: string | null;
   locationName?: string | null;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("sanidad", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const tempNum =
     input.coldChainTempC !== undefined && input.coldChainTempC !== null && input.coldChainTempC !== ""
       ? Number(input.coldChainTempC)
@@ -1219,7 +1267,7 @@ export function buildReproductionMicroInsight(input: {
   litterDailyGainG?: string | number | null;
   weanedBatchCode?: string | null;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("reproduccion", input.eventDate);
+  const habit = getDailyHabitProgress(input.eventDate);
   const dailyGain =
     input.litterDailyGainG !== undefined && input.litterDailyGainG !== null
       ? Number(input.litterDailyGainG)
@@ -1342,7 +1390,7 @@ export function buildIncubationMicroInsight(input: {
   batchCode?: string;
   isCompletion?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("reproduccion", input.startDate);
+  const habit = getDailyHabitProgress(input.startDate);
   const sp = (input.species || "gallina").toLowerCase();
   const cycleDays = sp === "codorniz" ? 17 : sp === "pato" ? 28 : 21;
   const turnStopDay = sp === "codorniz" ? 14 : sp === "pato" ? 25 : 18;
@@ -1480,7 +1528,7 @@ export function adaptMicroInsightForPurpose(
     species?: string | null;
     activeSpecies?: readonly string[] | null;
     farmId?: string | null;
-    persistHabit?: boolean;
+    userId?: string | null;
     quantityAutoconsumo?: number;
     syncStatus?: MicroInsightSyncStatus;
   },
@@ -1539,27 +1587,11 @@ export function adaptMicroInsightForPurpose(
   let adaptedHabit = insight.habit;
   let adaptedNextAction = insight.nextAction;
   if (insight.habit && (purposes.length > 0 || speciesList.length > 0 || Boolean(context?.farmId))) {
-    const habitStep = FAMILY_TO_HABIT_STEP[resolvedFamily];
     const targetDate = insight.habit.date;
-    const baseState = readHabitState(context?.farmId);
-    const mergedSteps = Array.from(
-      new Set<DailyHabitStep>([
-        ...(baseState.byDate[targetDate] || []),
-        ...(insight.habit.completedSteps || []),
-        habitStep,
-      ]),
-    );
-    const mergedState: StoredHabitState = {
-      byDate: {
-        ...baseState.byDate,
-        [targetDate]: mergedSteps,
-      },
-    };
-    if (context?.persistHabit) {
-      writeHabitState(mergedState, context?.farmId);
-    }
-    adaptedHabit = getDailyHabitProgress(targetDate, mergedState, {
+    const baseState = readHabitState({ farmId: context?.farmId, userId: context?.userId });
+    adaptedHabit = getDailyHabitProgress(targetDate, baseState, {
       farmId: context?.farmId,
+      userId: context?.userId,
       species: speciesList,
       purposes,
     });

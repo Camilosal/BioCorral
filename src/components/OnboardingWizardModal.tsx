@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,10 +17,14 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/fetch";
+import { syncManager } from "@/lib/offline/syncManager";
 import { Tooltip } from "@/components/ui";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { COLOMBIA_DIVIPOLA_CATALOG, resolveZoneWithFallback } from "@/lib/divipola-catalog";
 import {
+  ONBOARDING_DRAFT_RECORD_KEY,
+  ONBOARDING_SYNC_ACKNOWLEDGED_EVENT,
+  ONBOARDING_SYNC_REJECTED_EVENT,
   FARM_PURPOSE_CATALOG,
   FEATURE_FLAG_BY_KEY,
   buildScaleDefaultFlags,
@@ -31,6 +35,12 @@ import {
   type ProducerScale,
 } from "@/lib/onboarding";
 import { readCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import {
+  deletePrivateEncryptedRecord,
+  loadPrivateEncryptedRecord,
+  savePrivateEncryptedRecord,
+} from "@/lib/offline/db";
+import { probeOfflineReadiness, type OfflineReadiness } from "@/lib/offline/readiness";
 import { broadcastOnboardingState, useOnboardingState } from "@/lib/useOnboardingState";
 import { openQuickCapture } from "@/lib/quick-capture-events";
 import { trackOnboardingCompletion } from "@/lib/offline/telemetry";
@@ -62,6 +72,7 @@ interface CompletedSummary {
   costPerKg: number;
   queuedOffline?: boolean;
   queuedMutationId?: string | null;
+  syncError?: string;
 }
 
 export function isQueuedOfflineOnboardingResponse(
@@ -84,6 +95,11 @@ const AGE_UNIT_MULTIPLIER: Record<AgeUnit, number> = {
 
 interface OnboardingDraftPayload {
   step: 1 | 2 | 3;
+  nombrePredio?: string;
+  ciudad?: string;
+  altitudMsnm?: string;
+  administrador?: string;
+  fechaInicio?: string;
   purposes: FarmPurposeKey[];
   primaryPurpose: FarmPurposeKey | null;
   escala: ProducerScale;
@@ -96,20 +112,71 @@ interface OnboardingDraftPayload {
   costoPorBulto40kg: string;
 }
 
-function getWizardDraftKey(): string {
-  const farmId = readCachedActiveFarmMeta()?.id || "default";
-  return `gallinero:onboarding_draft:v1:${farmId}`;
+interface WizardActorScope {
+  farmId: string;
+  userId: string;
 }
 
-function readWizardDraft(): Partial<OnboardingDraftPayload> | null {
-  if (typeof window === "undefined") return null;
+function readWizardActorScope(): WizardActorScope | null {
+  const actor = readCachedActiveFarmMeta();
+  return actor?.id && actor.userId
+    ? { farmId: actor.id, userId: actor.userId }
+    : null;
+}
+
+function sameWizardActor(left: WizardActorScope | null, right: WizardActorScope | null): boolean {
+  return Boolean(left && right && left.farmId === right.farmId && left.userId === right.userId);
+}
+
+async function readWizardDraft(actor: WizardActorScope): Promise<Partial<OnboardingDraftPayload> | null> {
+  const parsed = await loadPrivateEncryptedRecord<Partial<OnboardingDraftPayload>>(
+    ONBOARDING_DRAFT_RECORD_KEY,
+    actor,
+  );
+  return parsed && typeof parsed === "object" ? parsed : null;
+}
+
+async function prepareOfflineWizardState(): Promise<{
+  readiness: OfflineReadiness;
+  draft: Partial<OnboardingDraftPayload> | null;
+  actor: WizardActorScope | null;
+}> {
+  const actor = readWizardActorScope();
+  if (!actor) {
+    return {
+      readiness: { ready: false, reason: "No se pudo verificar la cuenta y granja activas." },
+      draft: null,
+      actor: null,
+    };
+  }
+  const readiness = await probeOfflineReadiness();
+  if (!readiness.ready) return { readiness, draft: null, actor: null };
+  if (!sameWizardActor(actor, readWizardActorScope())) {
+    return {
+      readiness: { ready: false, reason: "La cuenta o granja cambió durante la preparación. Comprueba de nuevo." },
+      draft: null,
+      actor: null,
+    };
+  }
   try {
-    const raw = window.localStorage.getItem(getWizardDraftKey());
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? (parsed as Partial<OnboardingDraftPayload>) : null;
+    const draft = await readWizardDraft(actor);
+    if (!sameWizardActor(actor, readWizardActorScope())) {
+      return {
+        readiness: { ready: false, reason: "La cuenta o granja cambió al recuperar el borrador. Comprueba de nuevo." },
+        draft: null,
+        actor: null,
+      };
+    }
+    return { readiness, draft, actor };
   } catch {
-    return null;
+    return {
+      readiness: {
+        ready: false,
+        reason: "No se pudo recuperar el borrador cifrado de esta cuenta y granja. Conservamos los datos locales y no iniciaremos otra configuración.",
+      },
+      draft: null,
+      actor: null,
+    };
   }
 }
 
@@ -166,8 +233,83 @@ export default function OnboardingWizardModal({
   onClose,
   onCompleted,
 }: OnboardingWizardModalProps) {
-  const { state } = useOnboardingState();
+  const { state, loading: stateLoading, refresh } = useOnboardingState();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [offlineReadiness, setOfflineReadiness] = useState<OfflineReadiness>({
+    ready: false,
+    reason: "Comprobando el almacenamiento local y el servicio sin conexión…",
+  });
+  const [checkingReadiness, setCheckingReadiness] = useState(false);
+  const [wizardDraft, setWizardDraft] = useState<Partial<OnboardingDraftPayload> | null>(null);
+  const [draftActor, setDraftActor] = useState<WizardActorScope | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const currentActor = readWizardActorScope();
+  const currentActorKey = currentActor ? currentActor.farmId + ":" + currentActor.userId : "";
+
+  const prepareWizard = useCallback(async () => {
+    setDraftReady(false);
+    setDraftActor(null);
+    const requestedActor = readWizardActorScope();
+    const result = await prepareOfflineWizardState();
+    if (!sameWizardActor(requestedActor, readWizardActorScope())) return;
+    setOfflineReadiness(result.readiness);
+    setWizardDraft(result.draft);
+    setDraftActor(result.actor);
+    setDraftReady(result.readiness.ready && result.actor !== null);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setDraftReady(false);
+    setDraftActor(null);
+    const requestedActorKey = currentActorKey;
+    void prepareOfflineWizardState().then((result) => {
+      const activeActor = readWizardActorScope();
+      const activeActorKey = activeActor ? activeActor.farmId + ":" + activeActor.userId : "";
+      if (!active || requestedActorKey !== activeActorKey) return;
+      setOfflineReadiness(result.readiness);
+      setWizardDraft(result.draft);
+      setDraftActor(result.actor);
+      setDraftReady(result.readiness.ready && result.actor !== null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, currentActorKey]);
+
+  useEffect(() => {
+    const onAcknowledged = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, any>>).detail;
+      const actor = readCachedActiveFarmMeta();
+      if (
+        !actor?.id ||
+        !actor.userId ||
+        detail?.farmId !== actor.id ||
+        detail?.userId !== actor.userId
+      ) {
+        return;
+      }
+      const state = detail.responseBody?.state;
+      if (state && typeof state === "object") {
+        broadcastOnboardingState(state);
+      } else {
+        void refresh();
+      }
+    };
+    window.addEventListener(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, onAcknowledged);
+    return () => window.removeEventListener(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, onAcknowledged);
+  }, [refresh]);
+
+  const retryPreparation = async () => {
+    setCheckingReadiness(true);
+    try {
+      await refresh();
+      await prepareWizard();
+    } finally {
+      setCheckingReadiness(false);
+    }
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -200,29 +342,65 @@ export default function OnboardingWizardModal({
       }}
       className="m-auto w-[min(100vw-1rem,48rem)] max-h-[92dvh] rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-xs"
     >
-      {open && (
+      {open && offlineReadiness.ready && state && draftReady && draftActor && sameWizardActor(draftActor, currentActor) ? (
         <WizardBody
-          initialFarmName={state?.farmProfile.name || ""}
-          initialCity={state?.farmProfile.city || ""}
-          initialAltitude={state?.farmProfile.altitudeMeters || ""}
-          initialAdminName={state?.farmProfile.adminName || ""}
-          initialScale={state?.config.scale || "PEQUENO"}
-          initialSpecies={state?.config.selectedSpecies?.length ? state.config.selectedSpecies : ["gallina"]}
-          initialFormalReport={Boolean(state?.config.solicitaReporteFormal)}
-          initialPurposes={state?.config.purposes ?? []}
-          initialPrimaryPurpose={state?.config.primaryPurpose ?? null}
+          initialDraft={wizardDraft}
+          draftActor={draftActor}
+          initialFarmName={state.farmProfile.name || ""}
+          initialCity={state.farmProfile.city || ""}
+          initialAltitude={state.farmProfile.altitudeMeters || ""}
+          initialAdminName={state.farmProfile.adminName || ""}
+          initialScale={state.config.scale || "PEQUENO"}
+          initialSpecies={state.config.selectedSpecies?.length ? state.config.selectedSpecies : ["gallina"]}
+          initialFormalReport={Boolean(state.config.solicitaReporteFormal)}
+          initialPurposes={state.config.purposes ?? []}
+          initialPrimaryPurpose={state.config.primaryPurpose ?? null}
+          initialPurposeVersion={state.purposeVersion}
+          onPurposeConflict={() => void refresh()}
           onClose={handleClose}
           onCompleted={() => {
             handleClose();
             onCompleted?.();
           }}
         />
-      )}
+      ) : open ? (
+        <section className="space-y-4 p-6" aria-labelledby="onboarding-wizard-title">
+          <h2 id="onboarding-wizard-title" className="text-lg font-bold text-slate-900">
+            Preparar el trabajo sin conexión
+          </h2>
+          <p role="status" aria-live="polite" className="text-sm text-slate-700">
+            {stateLoading
+              ? "Cargando tu perfil de granja…"
+              : offlineReadiness.ready && !draftReady
+                ? "Recuperando tu borrador cifrado…"
+                : offlineReadiness.reason}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void retryPreparation()}
+              disabled={checkingReadiness}
+              className="min-h-12 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              {checkingReadiness ? "Comprobando…" : "Comprobar de nuevo"}
+            </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="min-h-12 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800"
+            >
+              Cerrar
+            </button>
+          </div>
+        </section>
+      ) : null}
     </dialog>
   );
 }
 
 function WizardBody({
+  initialDraft,
+  draftActor,
   initialFarmName,
   initialCity,
   initialAltitude,
@@ -232,9 +410,13 @@ function WizardBody({
   initialFormalReport,
   initialPurposes,
   initialPrimaryPurpose,
+  initialPurposeVersion,
+  onPurposeConflict,
   onClose,
   onCompleted,
 }: {
+  initialDraft: Partial<OnboardingDraftPayload> | null;
+  draftActor: WizardActorScope;
   initialFarmName: string;
   initialCity: string;
   initialAltitude: string;
@@ -244,10 +426,11 @@ function WizardBody({
   initialFormalReport: boolean;
   initialPurposes: FarmPurposeKey[];
   initialPrimaryPurpose: FarmPurposeKey | null;
+  initialPurposeVersion: number;
+  onPurposeConflict: () => void;
   onClose: () => void;
   onCompleted: () => void;
 }) {
-  const [initialDraft] = useState<Partial<OnboardingDraftPayload> | null>(() => readWizardDraft());
   const [step, setStep] = useState<1 | 2 | 3>(() =>
     initialDraft?.step === 2 || initialDraft?.step === 3 ? initialDraft.step : 1,
   );
@@ -259,10 +442,18 @@ function WizardBody({
   }, []);
 
   // Paso 1 (sincroniza con lo cargado en useOnboardingState sin repetir captura)
-  const [nombrePredioOverride, setNombrePredioOverride] = useState<string | null>(null);
-  const [ciudadOverride, setCiudadOverride] = useState<string | null>(null);
-  const [altitudOverride, setAltitudOverride] = useState<string | null>(null);
-  const [administradorOverride, setAdministradorOverride] = useState<string | null>(null);
+  const [nombrePredioOverride, setNombrePredioOverride] = useState<string | null>(() =>
+    typeof initialDraft?.nombrePredio === "string" ? initialDraft.nombrePredio : null,
+  );
+  const [ciudadOverride, setCiudadOverride] = useState<string | null>(() =>
+    typeof initialDraft?.ciudad === "string" ? initialDraft.ciudad : null,
+  );
+  const [altitudOverride, setAltitudOverride] = useState<string | null>(() =>
+    typeof initialDraft?.altitudMsnm === "string" ? initialDraft.altitudMsnm : null,
+  );
+  const [administradorOverride, setAdministradorOverride] = useState<string | null>(() =>
+    typeof initialDraft?.administrador === "string" ? initialDraft.administrador : null,
+  );
   const [showPredioDetails, setShowPredioDetails] = useState(false);
 
   const nombrePredio = nombrePredioOverride ?? initialFarmName;
@@ -291,7 +482,9 @@ function WizardBody({
       ? initialDraft.solicitaReporteFormal
       : initialFormalReport,
   );
-  const [fechaInicio, setFechaInicio] = useState(todayColombiaIso());
+  const [fechaInicio, setFechaInicio] = useState(() =>
+    typeof initialDraft?.fechaInicio === "string" ? initialDraft.fechaInicio : todayColombiaIso(),
+  );
   const [quickDescribeText, setQuickDescribeText] = useState("");
   const [quickDescribeLoading, setQuickDescribeLoading] = useState(false);
   const [quickDescribeNote, setQuickDescribeNote] = useState<string | null>(null);
@@ -320,29 +513,45 @@ function WizardBody({
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<CompletedSummary | null>(null);
+  const [draftPersistenceError, setDraftPersistenceError] = useState<string | null>(null);
+  const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (completedSummary) return;
-    try {
-      const payload: OnboardingDraftPayload = {
-        step,
-        purposes,
-        primaryPurpose,
-        escala,
-        selectedSpecies,
-        solicitaReporteFormal,
-        unidades,
-        nombreAlimento,
-        bultos40kg,
-        kgAdicional,
-        costoPorBulto40kg,
-      };
-      window.localStorage.setItem(getWizardDraftKey(), JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
-    }
+    const payload: OnboardingDraftPayload = {
+      step,
+      nombrePredio,
+      ciudad,
+      altitudMsnm,
+      administrador,
+      fechaInicio,
+      purposes,
+      primaryPurpose,
+      escala,
+      selectedSpecies,
+      solicitaReporteFormal,
+      unidades,
+      nombreAlimento,
+      bultos40kg,
+      kgAdicional,
+      costoPorBulto40kg,
+    };
+    draftWriteQueueRef.current = draftWriteQueueRef.current
+      .catch(() => undefined)
+      .then(() => savePrivateEncryptedRecord(ONBOARDING_DRAFT_RECORD_KEY, payload, draftActor))
+      .then(() => setDraftPersistenceError(null))
+      .catch(() => {
+        setDraftPersistenceError("El borrador cifrado no se guardó. Mantén esta ventana abierta hasta confirmar el envío.");
+      });
   }, [
     step,
+    draftActor.farmId,
+    draftActor.userId,
+    nombrePredio,
+    ciudad,
+    altitudMsnm,
+    administrador,
+    fechaInicio,
     purposes,
     primaryPurpose,
     escala,
@@ -355,6 +564,82 @@ function WizardBody({
     costoPorBulto40kg,
     completedSummary,
   ]);
+
+  useEffect(() => {
+    const mutationId = completedSummary?.queuedMutationId;
+    if (!completedSummary?.queuedOffline || !mutationId) return;
+
+    const matchesCurrentActor = (detail: Record<string, any>) => {
+      const actor = readCachedActiveFarmMeta();
+      return Boolean(actor && actor.id === detail.farmId && actor.userId === detail.userId);
+    };
+
+    const onAcknowledged = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, any>>).detail;
+      if (detail?.mutationId !== mutationId || !matchesCurrentActor(detail)) return;
+      const body = detail.responseBody && typeof detail.responseBody === "object"
+        ? detail.responseBody as Record<string, any>
+        : {};
+      const created = body.created && typeof body.created === "object" ? body.created : {};
+      const startMs = wizardOpenedAtRef.current || Date.now();
+      const durationSec = Math.max(1, Math.min(3600, Math.round((Date.now() - startMs) / 1000)));
+      trackOnboardingCompletion(durationSec);
+      setDraftPersistenceError(
+        detail.draftCleared === false
+          ? "El servidor confirmó el arranque, pero el borrador local no se pudo limpiar."
+          : null,
+      );
+      setCompletedSummary((previous) => previous ? ({
+        ...previous,
+        locationsCreated: Number(created.locationsCreated ?? 0),
+        animalsCreated: Number(created.animalsCreated ?? 0),
+        feedEntriesCreated: Number(created.feedEntriesCreated ?? 0),
+        totalFeedKg: Number(created.totalFeedKg ?? 0),
+        milestonesCreated: Number(created.milestonesCreated ?? 0),
+        sanitaryEventsCreated: Number(created.sanitaryEventsCreated ?? 0),
+        queuedOffline: false,
+        queuedMutationId: null,
+        syncError: undefined,
+      }) : previous);
+    };
+
+    const onRejected = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, any>>).detail;
+      if (detail?.mutationId !== mutationId || !matchesCurrentActor(detail)) return;
+      const message = typeof detail.error === "string"
+        ? detail.error
+        : "El servidor no confirmó el arranque.";
+      if (detail.queued === false && detail.resolution === "business_conflict") {
+        setCompletedSummary(null);
+        setError(message);
+        if (detail.code === "PURPOSE_VERSION_CONFLICT") onPurposeConflict();
+      } else {
+        setCompletedSummary((previous) => previous ? { ...previous, syncError: message } : previous);
+      }
+    };
+
+    window.addEventListener(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, onAcknowledged);
+    window.addEventListener(ONBOARDING_SYNC_REJECTED_EVENT, onRejected);
+    return () => {
+      window.removeEventListener(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, onAcknowledged);
+      window.removeEventListener(ONBOARDING_SYNC_REJECTED_EVENT, onRejected);
+    };
+  }, [completedSummary?.queuedOffline, completedSummary?.queuedMutationId, onPurposeConflict]);
+
+  const returnToEditableDraft = async () => {
+    const mutationId = completedSummary?.queuedMutationId;
+    if (!mutationId) return;
+    const cancelled = await syncManager.cancelOnboardingMutation(mutationId);
+    if (cancelled) {
+      setCompletedSummary(null);
+      setError("");
+      return;
+    }
+    setCompletedSummary((previous) => previous ? {
+      ...previous,
+      syncError: "La sincronizacion ya comenzo; espera la confirmacion antes de editar.",
+    } : previous);
+  };
 
   const moveToStep = (nextStep: 1 | 2 | 3) => {
     setError("");
@@ -586,6 +871,10 @@ function WizardBody({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!sameWizardActor(draftActor, readWizardActorScope())) {
+      setError("La cuenta o granja activa cambió. Cierra y vuelve a abrir el asistente antes de continuar.");
+      return;
+    }
     if (step === 1) {
       if (validateStep1()) moveToStep(2);
       return;
@@ -606,6 +895,11 @@ function WizardBody({
     setError("");
     setSubmitting(true);
     try {
+      await draftWriteQueueRef.current.catch(() => undefined);
+      if (!sameWizardActor(draftActor, readWizardActorScope())) {
+        setError("La cuenta o granja activa cambió. Cierra y vuelve a abrir el asistente antes de enviar.");
+        return;
+      }
       const res = await apiFetch("/api/onboarding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -628,6 +922,7 @@ function WizardBody({
           solicitaReporteFormal,
           purposes,
           primaryPurpose,
+          expectedPurposeVersion: initialPurposeVersion,
           unidades: unidades.map((u) => ({
             nombreInstalacion: u.nombreInstalacion.trim(),
             tipoInstalacion: u.tipoInstalacion,
@@ -646,7 +941,12 @@ function WizardBody({
         }),
       });
       const json = await res.json().catch(() => ({}));
+      if (!sameWizardActor(draftActor, readWizardActorScope())) {
+        setError("La cuenta o granja cambió mientras se guardaba el arranque. Al volver a la sesión anterior, revisa su estado antes de reintentar.");
+        return;
+      }
       if (!res.ok) {
+        if (json.code === "PURPOSE_VERSION_CONFLICT") onPurposeConflict();
         setError(json.error || "No se pudo guardar la configuración inicial.");
         return;
       }
@@ -673,9 +973,9 @@ function WizardBody({
         broadcastOnboardingState(json.state);
       }
       try {
-        window.localStorage.removeItem(getWizardDraftKey());
+        await deletePrivateEncryptedRecord(ONBOARDING_DRAFT_RECORD_KEY, draftActor);
       } catch {
-        // Ignore storage errors
+        setDraftPersistenceError("El arranque se guardó, pero no se pudo limpiar el borrador cifrado local.");
       }
       const startMs = wizardOpenedAtRef.current || Date.now();
       const durationSec = Math.max(1, Math.min(3600, Math.round((Date.now() - startMs) / 1000)));
@@ -741,23 +1041,28 @@ function WizardBody({
               <Clock className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="text-sm font-bold text-amber-950">
-                  Guardado en este dispositivo (pendiente de confirmación del servidor)
+                  {completedSummary.syncError
+                    ? "El servidor aún no confirmó el arranque"
+                    : "Guardado en este dispositivo (pendiente de confirmación del servidor)"}
                 </p>
                 <p className="text-xs text-amber-900 mt-1 leading-relaxed">
-                  No se detectó respuesta confirmada del servidor (HTTP 202 encolado offline). Tu borrador local sigue protegido en este dispositivo y el arranque de{" "}
-                  <strong>{nombrePredio || "tu granja"}</strong> se completará automáticamente cuando regrese la conexión.
+                  {completedSummary.syncError
+                    ? `Último intento: ${completedSummary.syncError} La captura y el borrador se conservan mientras se vuelve a intentar con esta cuenta.`
+                    : <>No se detectó respuesta confirmada del servidor (HTTP 202 encolado offline). Tu borrador local sigue protegido en este dispositivo y el arranque de <strong>{nombrePredio || "tu granja"}</strong> se confirmará cuando regrese la conexión.</>}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setCompletedSummary(null)}
-                className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white hover:bg-amber-800 cursor-pointer"
-              >
-                <span>Volver al borrador / Reintentar</span>
-              </button>
+              {completedSummary.queuedMutationId ? (
+                <button
+                  type="button"
+                  onClick={() => void returnToEditableDraft()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white hover:bg-amber-800 cursor-pointer"
+                >
+                  <span>Editar borrador y cancelar envío pendiente</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={onClose}
@@ -890,6 +1195,11 @@ function WizardBody({
           </nav>
 
           {/* Form body */}
+          {draftPersistenceError && (
+            <p role="status" className="mx-5 mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {draftPersistenceError}
+            </p>
+          )}
           <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
             {error && (
               <div role="status" aria-live="polite" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start gap-2">
