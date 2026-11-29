@@ -1509,6 +1509,7 @@ const BACKUP_EXCLUDED_FIELDS = [
 ] as const;
 
 const BACKUP_PAGE_SIZE = 2_000;
+type BackupTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type BackupTableScope = "farm" | "shared_reference";
 
@@ -1578,13 +1579,13 @@ function farmScopePredicate(table: Parameters<typeof getTableColumns>[0], farmId
   return sql`${farmIdColumn as never} = ${farmId}::uuid`;
 }
 
-async function readAllTableRows(table: Parameters<typeof getTableColumns>[0], farmId: string | null) {
+async function readAllTableRows(tx: Pick<BackupTransaction, "select">, table: Parameters<typeof getTableColumns>[0], farmId: string | null) {
   const rows: Record<string, unknown>[] = [];
   let offset = 0;
   const dynamicTable = table as unknown as Record<string, never>;
   const farmPredicate = farmId ? farmScopePredicate(table, farmId) : undefined;
   while (true) {
-    let query = db.select().from(table as never);
+    let query = tx.select().from(table as never);
     if (farmPredicate) query = query.where(farmPredicate) as typeof query;
     const page = await query
       .orderBy(asc(dynamicTable.id))
@@ -1610,73 +1611,76 @@ function redactSecretSettings(tableName: string, row: Record<string, unknown>) {
  */
 export async function loadCompleteFarmBackup() {
   const farmId = getCurrentFarmId();
-  const [farmRows, userRows] = await Promise.all([
-    db
-      .select({
-        id: farmSchema.farms.id,
-        code: farmSchema.farms.code,
-        slug: farmSchema.farms.slug,
-        name: farmSchema.farms.name,
-        deploymentMode: farmSchema.farms.deploymentMode,
-        ownerUserId: farmSchema.farms.ownerUserId,
-        qrSource: farmSchema.farms.qrSource,
-        allyCode: farmSchema.farms.allyCode,
-        planCode: farmSchema.farms.planCode,
-        trialEndsAt: farmSchema.farms.trialEndsAt,
-        createdAt: farmSchema.farms.createdAt,
-        updatedAt: farmSchema.farms.updatedAt,
-      })
-      .from(farmSchema.farms)
-      .where(eq(farmSchema.farms.id, farmId))
-      .limit(1),
-    db
-      .select({
-        id: farmSchema.users.id,
-        username: farmSchema.users.username,
-        name: farmSchema.users.name,
-        role: farmSchema.users.role,
-        createdAt: farmSchema.users.createdAt,
-      })
-      .from(farmSchema.users)
-      .where(eq(farmSchema.users.farmId, farmId)),
-  ]);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`);
+    const [farmRows, userRows] = await Promise.all([
+      tx
+        .select({
+          id: farmSchema.farms.id,
+          code: farmSchema.farms.code,
+          slug: farmSchema.farms.slug,
+          name: farmSchema.farms.name,
+          deploymentMode: farmSchema.farms.deploymentMode,
+          ownerUserId: farmSchema.farms.ownerUserId,
+          qrSource: farmSchema.farms.qrSource,
+          allyCode: farmSchema.farms.allyCode,
+          planCode: farmSchema.farms.planCode,
+          trialEndsAt: farmSchema.farms.trialEndsAt,
+          createdAt: farmSchema.farms.createdAt,
+          updatedAt: farmSchema.farms.updatedAt,
+        })
+        .from(farmSchema.farms)
+        .where(eq(farmSchema.farms.id, farmId))
+        .limit(1),
+      tx
+        .select({
+          id: farmSchema.users.id,
+          username: farmSchema.users.username,
+          name: farmSchema.users.name,
+          role: farmSchema.users.role,
+          createdAt: farmSchema.users.createdAt,
+        })
+        .from(farmSchema.users)
+        .where(eq(farmSchema.users.farmId, farmId)),
+    ]);
 
-  const tableData: Record<string, {
-    scope: "farm" | "shared_reference";
-    columns: string[];
-    recordCount: number;
-    records: Record<string, unknown>[];
-  }> = {};
-  for (const table of backupExportTableDefinitions()) {
-    const rawRows = await readAllTableRows(table.table, table.scope === "farm" ? farmId : null);
-    const records = rawRows.map((row) => redactSecretSettings(table.name, row));
-    tableData[table.name] = {
-      scope: table.scope,
-      columns: table.columns,
-      recordCount: records.length,
-      records,
+    const tableData: Record<string, {
+      scope: "farm" | "shared_reference";
+      columns: string[];
+      recordCount: number;
+      records: Record<string, unknown>[];
+    }> = {};
+    for (const table of backupExportTableDefinitions()) {
+      const rawRows = await readAllTableRows(tx, table.table, table.scope === "farm" ? farmId : null);
+      const records = rawRows.map((row) => redactSecretSettings(table.name, row));
+      tableData[table.name] = {
+        scope: table.scope,
+        columns: table.columns,
+        recordCount: records.length,
+        records,
+      };
+    }
+
+    return {
+      object: "iwagranja_farm_backup",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      farmId,
+      farm: farmRows[0] ?? null,
+      farmUsers: userRows,
+      tables: tableData,
+      includedTables: Object.entries(tableData).map(([name, data]) => ({
+        name,
+        scope: data.scope,
+        recordCount: data.recordCount,
+        columns: data.columns,
+      })),
+      excludedTables: [...BACKUP_EXCLUDED_TABLES],
+      excludedFields: [...BACKUP_EXCLUDED_FIELDS],
+      sanitizedUserFields: ["id", "username", "name", "role", "createdAt"],
+      redactedSettingValues: "app_settings.value is replaced with [REDACTED] when the key suggests a secret or credential.",
     };
-  }
-
-  return {
-    object: "iwagranja_farm_backup",
-    version: 1,
-    generatedAt: new Date().toISOString(),
-    farmId,
-    farm: farmRows[0] ?? null,
-    farmUsers: userRows,
-    tables: tableData,
-    includedTables: Object.entries(tableData).map(([name, data]) => ({
-      name,
-      scope: data.scope,
-      recordCount: data.recordCount,
-      columns: data.columns,
-    })),
-    excludedTables: [...BACKUP_EXCLUDED_TABLES],
-    excludedFields: [...BACKUP_EXCLUDED_FIELDS],
-    sanitizedUserFields: ["id", "username", "name", "role", "createdAt"],
-    redactedSettingValues: "app_settings.value is replaced with [REDACTED] when the key suggests a secret or credential.",
-  };
+  });
 }
 
 export async function loadBackupTableExport(
