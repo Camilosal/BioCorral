@@ -48,6 +48,19 @@ interface ActiveFarmMeta {
   farmSlug?: string | null;
 }
 
+interface SessionAccountMeta {
+  name: string;
+  username: string;
+  role: string;
+}
+
+function accountRoleLabel(role: string): string {
+  const normalized = role.trim().toLowerCase();
+  if (normalized === "admin" || normalized === "superadmin") return "Administrador de plataforma";
+  if (normalized === "propietario") return "Propietario de granja";
+  return normalized ? normalized.replaceAll("_", " ") : "Rol no disponible";
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -57,6 +70,7 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [farmMeta, setFarmMeta] = useState<ActiveFarmMeta | null>(null);
+  const [accountMeta, setAccountMeta] = useState<SessionAccountMeta | null>(null);
   const query = searchParams.toString();
   const locationKey = query ? `${pathname}?${query}` : pathname;
   const mobileOpen = mobileOpenAt === locationKey;
@@ -166,6 +180,12 @@ export default function Sidebar() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data?.farmId) return;
+        const username = typeof data.username === "string" ? data.username.trim() : "";
+        setAccountMeta({
+          name: typeof data.name === "string" && data.name.trim() ? data.name.trim() : username || "Cuenta activa",
+          username,
+          role: typeof data.role === "string" ? data.role : "",
+        });
         const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
         const nextMeta = {
           id: String(data.farmId),
@@ -289,6 +309,39 @@ export default function Sidebar() {
             </Link>
           )}
         </div>
+
+        {accountMeta && (
+          <div className={"border-b border-[var(--iw-color-forest)] " + (collapsed ? "px-2 py-2" : "px-4 py-3")}>
+            {collapsed ? (
+              <div className="flex justify-center">
+                <span
+                  role="img"
+                  aria-label={"Sesión activa: " + accountMeta.name + ", usuario " + (accountMeta.username || "no disponible") + ", " + accountRoleLabel(accountMeta.role) + ", granja " + (farmMeta?.farmName || "no identificada")}
+                  title={accountMeta.name + (accountMeta.username ? " · @" + accountMeta.username : "") + " · " + accountRoleLabel(accountMeta.role) + " · " + (farmMeta?.farmName || "Granja no identificada")}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-[var(--iw-color-forest)] text-sm font-semibold text-[var(--iw-color-paper)]"
+                >
+                  {accountMeta.name.slice(0, 1).toLocaleUpperCase("es-CO")}
+                </span>
+              </div>
+            ) : (
+              <div className="min-w-0" aria-label="Identidad de la sesión activa">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--iw-color-sage)]">
+                  Sesión activa
+                </p>
+                <p className="mt-1 truncate text-sm font-semibold text-[var(--iw-color-white)]" title={accountMeta.name}>
+                  {accountMeta.name}
+                </p>
+                <p className="truncate text-xs text-[var(--iw-color-paper)]">
+                  {accountMeta.username ? "@" + accountMeta.username + " · " : ""}
+                  {accountRoleLabel(accountMeta.role)}
+                </p>
+                <p className="mt-1 truncate text-xs text-[var(--iw-color-sage)]" title={farmMeta?.farmName || "Granja no identificada"}>
+                  Granja activa: {farmMeta?.farmName || "No identificada"}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Collapse toggle - desktop only */}
         <button
