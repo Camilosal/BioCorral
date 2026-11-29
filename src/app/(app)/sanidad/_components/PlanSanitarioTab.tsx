@@ -153,10 +153,20 @@ export default function PlanSanitarioTab() {
   const [supplySearch, setSupplySearch] = useState("");
 
   const load = useCallback(() => {
-    apiFetch(`/api/sanidad/plan?days=${planDays}`)
-      .then((r) => r.json())
+    apiFetch("/api/sanidad/plan?days=" + planDays)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Error cargando plan sanitario (" + response.status + ")");
+        const data = await response.json();
+        if (!data || typeof data.summary !== "object" || !Array.isArray(data.stages)) {
+          throw new Error("Respuesta inválida del plan sanitario");
+        }
+        return data as PlanData;
+      })
       .then(setPlan)
-      .catch(console.error)
+      .catch((error) => {
+        console.error("Error cargando plan sanitario:", error);
+        setPlan(null);
+      })
       .finally(() => setLoading(false));
   }, [planDays]);
 

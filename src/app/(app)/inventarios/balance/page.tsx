@@ -172,9 +172,21 @@ export default function BalancePage() {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const res = await apiFetch(`/api/inventarios/huevos/consolidado?days=${period}`);
+        const res = await apiFetch("/api/inventarios/huevos/consolidado?days=" + period);
+        if (!res.ok) throw new Error("Error cargando balance (" + res.status + ")");
         const result = await res.json();
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !result.movements ||
+          typeof result.movements.entriesByType !== "object" ||
+          typeof result.movements.exitsByType !== "object"
+        ) {
+          throw new Error("Respuesta inválida del balance de inventarios");
+        }
         if (!cancelled) setData(result);
+      } catch (error) {
+        console.error("Error cargando balance de inventarios:", error);
       } finally {
         if (!cancelled) setLoading(false);
       }

@@ -154,7 +154,9 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   if (queueableMutation && !actor) {
     return buildJsonResponse({ error: "Vuelve a abrir tu sesión antes de registrar cambios." }, 409, {});
   }
-  const requestActor = actor ?? cacheActor;
+  // Only mutations are offline replays. Live GETs are authorized by the session;
+  // cached actor headers can be stale after account or farm changes.
+  const requestActor = actor;
   if (requestActor) {
     headers.set(OFFLINE_ORIGIN_FARM_HEADER, requestActor.farmId);
     headers.set(OFFLINE_ORIGIN_USER_HEADER, requestActor.id);
