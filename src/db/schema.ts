@@ -202,12 +202,6 @@ export const farmSubscriptions = pgTable("farm_subscriptions", {
   id: uuid("id").defaultRandom().primaryKey(),
   farmId: uuid("farm_id").references(() => farms.id, { onDelete: "cascade" }).notNull(),
   planCode: varchar("plan_code", { length: 40 }).default("FREEMIUM_SEMILLA").notNull(),
-  lifecycleState: varchar("lifecycle_state", { length: 24 }).default("active").notNull(),
-  lifecycleEpoch: uuid("lifecycle_epoch").defaultRandom().notNull(),
-  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
-  purgeAfter: timestamp("purge_after", { withTimezone: true }),
-  purgeStartedAt: timestamp("purge_started_at", { withTimezone: true }),
-  purgedAt: timestamp("purged_at", { withTimezone: true }),
   status: varchar("status", { length: 20 }).default("trial").notNull(), // trial | active | grace | expired
   maxActiveBatches: integer("max_active_batches"),
   maxUsers: integer("max_users").default(2).notNull(),
