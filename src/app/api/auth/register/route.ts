@@ -14,7 +14,7 @@ import { createDefaultProgressiveConfig, PROGRESSIVE_CONFIG_SETTING_KEY } from "
 import { seedStarterFeedsAndPrograms } from "@/lib/feeding/default-tenant-seed";
 import { LEGAL_CONSENT_SETTING_KEY, LEGAL_DOCS_VERSION } from "@/lib/legal";
 import { notifyNewFarmRegistration } from "@/lib/notifications";
-import { isRequestRateLimited } from "@/lib/rate-limit";
+import { rateLimitResponse } from "@/lib/rate-limit";
 import { invalidateSettingsCache } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -43,18 +43,13 @@ function toFarmSlug(farmName: string): string {
 }
 
 async function register(req: NextRequest) {
-  if (
-    isRequestRateLimited(req, {
-      namespace: "register",
-      windowMs: 15 * 60 * 1000,
-      maxAttempts: 12,
-    })
-  ) {
-    return NextResponse.json(
-      { error: "Demasiados registros recientes desde esta conexión. Espera 15 minutos antes de crear otra granja." },
-      { status: 429 },
-    );
-  }
+  const rateLimited = await rateLimitResponse(req, {
+    namespace: "register",
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 12,
+    message: "Demasiados registros recientes desde esta conexión. Espera 15 minutos antes de crear otra granja.",
+  });
+  if (rateLimited) return rateLimited;
 
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") {
@@ -225,6 +220,10 @@ async function register(req: NextRequest) {
     return { farm, owner, passwordHash, intentHash };
   });
 
+  if (created.farm.lifecycleState !== "active") {
+    return NextResponse.json({ code: "FARM_LIFECYCLE_BLOCKED", error: "Esta granja ya no admite la repetición del registro." }, { status: 410 });
+  }
+
   await seedRegisteredFarm(created.farm.id);
   invalidateSettingsCache();
 
@@ -255,6 +254,9 @@ async function register(req: NextRequest) {
         name: created.farm.name,
         planCode: created.farm.planCode,
         trialEndsAt: created.farm.trialEndsAt,
+        lifecycleState: created.farm.lifecycleState,
+        lifecycleEpoch: created.farm.lifecycleEpoch,
+        lifecycleGeneration: created.farm.lifecycleGeneration,
       },
       user: created.owner,
       redirectTo: "/inicio?wizard=1",

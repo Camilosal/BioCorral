@@ -7,8 +7,7 @@ import { getAgentTool } from "@/lib/agent/tools";
 import { executeToolExternal } from "@/lib/agent/runtime";
 import { withEphemeralSession } from "@/lib/agent/ephemeral-session";
 import {
-  EXTERNAL_RATE_LIMIT_PER_MINUTE,
-  checkExternalRateLimit,
+  externalAgentRateLimitResponse,
 } from "@/lib/agent/external-api";
 
 export const dynamic = "force-dynamic";
@@ -36,11 +35,9 @@ export async function POST(
 
   try {
     return await withIntegrationContext(req, [requiredScope], async (ctx) => {
-      if (ctx.via === "token" && ctx.tokenId && !checkExternalRateLimit(ctx.tokenId)) {
-        return NextResponse.json(
-          { error: `Límite de ${EXTERNAL_RATE_LIMIT_PER_MINUTE} solicitudes por minuto excedido. Intenta en un minuto.` },
-          { status: 429 },
-        );
+      if (ctx.via === "token" && ctx.tokenId) {
+        const rateLimited = await externalAgentRateLimitResponse(req, ctx.tokenId);
+        if (rateLimited) return rateLimited;
       }
       if (!ctx.userId) {
         return NextResponse.json(

@@ -23,6 +23,7 @@ import { formatSituationalBrief, getLiveSituationalSnapshot } from "./situationa
 import { buildDailyBriefing, listBriefings } from "./proactive";
 import { transcribeAudioBlob } from "./stt";
 import { withEphemeralSession } from "./ephemeral-session";
+import { consumeRateLimitForIdentity, resetRateLimits } from "@/lib/rate-limit";
 
 /**
  * C3: Telegram como canal de entrada bidireccional al agente.
@@ -65,22 +66,13 @@ const CONVERSATIONS_KEY = "telegram.conversations.v1";
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_MESSAGES = 20;
 
-const rateLimitBuckets = new Map<number, number[]>();
-
 export function __resetTelegramRateLimitsForTests() {
-  rateLimitBuckets.clear();
+  resetRateLimits("telegram-chat");
 }
 
-function checkRateLimit(chatId: number): boolean {
-  const now = Date.now();
-  const bucket = (rateLimitBuckets.get(chatId) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-  if (bucket.length >= RATE_LIMIT_MAX_MESSAGES) {
-    rateLimitBuckets.set(chatId, bucket);
-    return false;
-  }
-  bucket.push(now);
-  rateLimitBuckets.set(chatId, bucket);
-  return true;
+async function checkRateLimit(chatId: number): Promise<boolean> {
+  const result = await consumeRateLimitForIdentity("telegram-chat", String(chatId), RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX_MESSAGES);
+  return !result.limited;
 }
 
 // ─── Pairing ───
@@ -527,9 +519,13 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<Cha
   if (!message?.chat?.id) return { status: 200, handled: false, action: "update_no_soportado" };
   const chatId = message.chat.id;
 
-  if (!checkRateLimit(chatId)) {
-    await sendTelegramMessage(chatId, "⏳ Demasiados mensajes seguidos. Espera un minuto y sigo atendiéndote.");
-    return { status: 200, handled: true, action: "rate_limit" };
+  try {
+    if (!(await checkRateLimit(chatId))) {
+      await sendTelegramMessage(chatId, "⏳ Demasiados mensajes seguidos. Espera un minuto y sigo atendiéndote.");
+      return { status: 200, handled: true, action: "rate_limit" };
+    }
+  } catch {
+    return { status: 503, handled: false, action: "rate_limit_unavailable", error: "Rate limit store unavailable" };
   }
 
   const text = (message.text || "").trim();

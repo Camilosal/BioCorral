@@ -6,7 +6,7 @@ import { farms, sessions, users } from "@/db/schema";
 import { hashPassword, sessionCookieName } from "@/lib/auth";
 import { safeParseJson, withErrorHandler } from "@/lib/api-handler";
 import { describeFarmCodeError, isValidFarmCode, normalizeFarmCode } from "@/lib/farm-code";
-import { isRequestRateLimited } from "@/lib/rate-limit";
+import { rateLimitResponse } from "@/lib/rate-limit";
 import { isValidEmail, notifyAccountRecoveryCode } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
@@ -19,17 +19,24 @@ function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function isLimited(req: NextRequest, action: "request" | "reset", farmCode: string, username: string) {
+async function isLimited(req: NextRequest, action: "request" | "reset", farmCode: string, username: string) {
   const config = action === "request"
     ? { windowMs: 15 * 60 * 1000, maxAttempts: 5 }
     : { windowMs: 15 * 60 * 1000, maxAttempts: 8 };
-  return isRequestRateLimited(req, {
+  const message = action === "request"
+    ? "Demasiadas solicitudes. Espera 15 minutos y vuelve a intentarlo."
+    : "Demasiados intentos. Espera 15 minutos y vuelve a intentarlo.";
+  const ipLimit = await rateLimitResponse(req, {
     namespace: `recover-${action}-ip`,
     ...config,
-  }) || isRequestRateLimited(req, {
+    message,
+  });
+  if (ipLimit) return ipLimit;
+  return rateLimitResponse(req, {
     namespace: `recover-${action}-user`,
     key: `user:${farmCode || "global"}:${username}`,
     ...config,
+    message,
   });
 }
 
@@ -51,12 +58,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   }
 
   if (action === "request_code") {
-    if (isLimited(req, "request", normalizedFarmCode, username)) {
-      return NextResponse.json(
-        { error: "Demasiadas solicitudes. Espera 15 minutos y vuelve a intentarlo." },
-        { status: 429 },
-      );
-    }
+    const rateLimited = await isLimited(req, "request", normalizedFarmCode, username);
+    if (rateLimited) return rateLimited;
 
     const requested = await getIdentityDb().transaction(async (tx) => {
       let farmIdFilter: string | null = null;
@@ -125,12 +128,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       error: "No se pudo restablecer el acceso. Revisa los datos y usa una contraseña de al menos 8 caracteres.",
     }, { status: 400 });
   }
-  if (isLimited(req, "reset", normalizedFarmCode, username)) {
-    return NextResponse.json(
-      { error: "Demasiados intentos. Espera 15 minutos y vuelve a intentarlo." },
-      { status: 429 },
-    );
-  }
+  const rateLimited = await isLimited(req, "reset", normalizedFarmCode, username);
+  if (rateLimited) return rateLimited;
 
   const outcome = await getIdentityDb().transaction(async (tx) => {
     let farmIdFilter: string | null = null;

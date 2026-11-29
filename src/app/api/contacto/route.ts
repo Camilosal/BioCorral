@@ -6,7 +6,7 @@ import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
 import { RESPONSE_TIME } from "@/lib/legal";
 import { notifyContactTicket, type ContactTicketPayload } from "@/lib/notifications";
-import { isRequestRateLimited } from "@/lib/rate-limit";
+import { rateLimitResponse } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -25,18 +25,13 @@ function buildTicketCode(now: Date): string {
 }
 
 export const POST = withApiHandler(async (req: NextRequest) => {
-  if (
-    isRequestRateLimited(req, {
-      namespace: "contacto",
-      windowMs: 15 * 60 * 1000,
-      maxAttempts: 10,
-    })
-  ) {
-    return NextResponse.json(
-      { error: "Demasiadas solicitudes desde esta conexión. Intenta nuevamente en 15 minutos o escríbenos por WhatsApp." },
-      { status: 429 },
-    );
-  }
+  const rateLimited = await rateLimitResponse(req, {
+    namespace: "contacto",
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 10,
+    message: "Demasiadas solicitudes desde esta conexión. Intenta nuevamente en 15 minutos o escríbenos por WhatsApp.",
+  });
+  if (rateLimited) return rateLimited;
 
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") {
