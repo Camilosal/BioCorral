@@ -205,7 +205,6 @@ export async function GET(req: NextRequest) {
       ) {
         const snapshot = await db.transaction(async (tx) => {
           await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
-          await tx.execute(sql`SELECT public.prune_farm_integration_changes(${ctx.farmId}::uuid)`);
           const [watermarkRow] = await tx.select({
             revision: farmIntegrationCursors.revision,
             prunedThroughRevision: farmIntegrationCursors.prunedThroughRevision,
@@ -322,7 +321,6 @@ export async function GET(req: NextRequest) {
         : BigInt(0);
       const changes = await db.transaction(async (tx) => {
         await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
-        await tx.execute(sql`SELECT public.prune_farm_integration_changes(${ctx.farmId}::uuid)`);
         const [watermarkRow] = await tx.select({
           revision: farmIntegrationCursors.revision,
           prunedThroughRevision: farmIntegrationCursors.prunedThroughRevision,

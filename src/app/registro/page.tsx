@@ -128,6 +128,9 @@ export default function RegistroPage() {
           code: assignedFarmCode,
           name: data.farm?.name || farmName.trim(),
           slug: data.farm?.slug || null,
+          lifecycleState: data.farm?.lifecycleState || "active",
+          lifecycleEpoch: typeof data.farm?.lifecycleEpoch === "string" ? data.farm.lifecycleEpoch : null,
+          lifecycleGeneration: typeof data.farm?.lifecycleGeneration === "number" ? data.farm.lifecycleGeneration : 0,
         });
       }
       setCreatedAccount({

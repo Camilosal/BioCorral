@@ -11,7 +11,7 @@ function verifyIdentityRole(client: PoolClient, done: (error?: Error) => void) {
       AND pg_has_role(current_user, 'gallinero_identity_role', 'USAGE')
       AND NOT EXISTS (
         SELECT 1 FROM pg_roles forbidden
-        WHERE forbidden.rolname IN ('gallinero_tenant_role', 'gallinero_control_role')
+        WHERE forbidden.rolname IN ('gallinero_tenant_role', 'gallinero_control_role', 'gallinero_farm_purger')
           AND pg_has_role(current_user, forbidden.oid, 'MEMBER')
       )
       AND NOT has_table_privilege(current_user, 'public.transactions', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')

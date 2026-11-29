@@ -4,4 +4,5 @@ import { runtimePool } from "./runtime-pool";
 export const controlDb = drizzle(runtimePool("CONTROL_DATABASE_URL", "gallinero_control_role", [
   "gallinero_identity_role",
   "gallinero_tenant_role",
+  "gallinero_farm_purger",
 ]));

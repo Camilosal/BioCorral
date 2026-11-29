@@ -62,18 +62,33 @@ import {
   buildStaticDashboardRoutes,
   extractNextStaticAssets,
 } from "@/lib/offline/offlineMirror";
+import { resetOfflineActor } from "@/lib/active-farm-client";
 
 describe("Offline Sync Architecture", () => {
   beforeEach(() => {
     memoryRecords.clear();
     memoryOutbox.clear();
+    resetOfflineActor();
     vi.restoreAllMocks();
+    const activeFarmMeta = JSON.stringify({
+      id: "farm-offline-test",
+      userId: "user-offline-test",
+      lifecycleState: "active",
+      lifecycleEpoch: "lifecycle-epoch-test",
+    });
+    const localStorageMock = {
+      getItem: vi.fn((key: string) => key === "galli-active-farm-meta" ? activeFarmMeta : null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    };
+    vi.stubGlobal("localStorage", localStorageMock);
     vi.stubGlobal("window", {
       location: {
         origin: "https://gallinero.test",
         href: "https://gallinero.test/inicio",
         assign: vi.fn(),
       },
+      localStorage: localStorageMock,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
@@ -273,8 +288,10 @@ describe("Offline Sync Architecture", () => {
     expect(shouldCacheApiGet("/api/billing/checkout")).toBe(false);
     expect(shouldCacheApiGet("/api/billing/payments?beforeAt=2026-11-20T00%3A00%3A00.000Z")).toBe(false);
     expect(shouldCacheApiGet("/api/superadmin/billing/reconciliation")).toBe(false);
+    expect(shouldCacheApiGet("/api/farm/lifecycle")).toBe(false);
     expect(shouldCacheApiGet("/api/dashboard")).toBe(true);
     expect(shouldQueueApiMutation("/api/auth/login", "POST")).toBe(false);
+    expect(shouldQueueApiMutation("/api/farm/lifecycle", "POST")).toBe(false);
     expect(shouldQueueApiMutation("/api/ubicaciones", "POST")).toBe(true);
     expect(describeOfflineMutation("DELETE", "/api/sanidad/control")).toContain("Eliminar");
 

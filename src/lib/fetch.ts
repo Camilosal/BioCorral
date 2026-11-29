@@ -4,9 +4,10 @@ import { syncManager } from "./offline/syncManager";
 import { readCachedActiveFarmMeta, readOfflineActor } from "./active-farm-client";
 import { recordDailyHabitStep, type DailyHabitStep } from "./micro-insights";
 
-const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/"];
+const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/", "/api/farm/lifecycle"];
 const NON_QUEUEABLE_MUTATION_PREFIXES = [
   "/api/auth/",
+  "/api/farm/lifecycle",
   "/api/asistente",
   "/api/sync/",
   "/api/superadmin/",

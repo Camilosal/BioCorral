@@ -133,13 +133,31 @@ export function withApiHandler(handler: Handler): Handler {
             { status: 401 },
           );
         }
+        const method = req?.method?.toUpperCase?.() ?? "GET";
+        const lifecycleManagement = pathname === "/api/farm/lifecycle" && ["GET", "POST"].includes(method);
+        const exportDuringGrace = pathname === "/api/export" && ["GET", "HEAD"].includes(method);
+        const lifecycleState = user.lifecycleState ?? "active";
+        if (lifecycleState !== "active" && !lifecycleManagement && !exportDuringGrace) {
+          return NextResponse.json(
+            { code: "FARM_LIFECYCLE_BLOCKED", error: lifecycleState === "deletion_pending" ? "La granja está en proceso de baja. Restaura el servicio desde su flujo de cancelación." : "La granja ya no está disponible." },
+            { status: 410, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+
         const originFarmId = req.headers.get(OFFLINE_ORIGIN_FARM_HEADER);
         const originUserId = req.headers.get(OFFLINE_ORIGIN_USER_HEADER);
-        if (
-          (originFarmId !== null || originUserId !== null || req.headers.has("X-Client-Timestamp")) &&
-          !matchesOfflineOrigin({ farmId: originFarmId, userId: originUserId }, user)
-        ) {
+        const isOfflineReplay = originFarmId !== null || originUserId !== null || req.headers.has("X-Client-Timestamp");
+        if (isOfflineReplay && !matchesOfflineOrigin({ farmId: originFarmId, userId: originUserId }, user)) {
           return forbiddenResponse("La captura no corresponde a la cuenta y granja de la sesión");
+        }
+        if (isOfflineReplay) {
+          const mutationEpoch = req.headers.get("X-Farm-Lifecycle-Epoch");
+          if (!mutationEpoch && (user.lifecycleGeneration ?? 0) > 0) {
+            return NextResponse.json({ code: "FARM_LIFECYCLE_EPOCH_REQUIRED", error: "La captura offline no tiene una versión de ciclo de vida verificable y requiere revisión." }, { status: 409 });
+          }
+          if (mutationEpoch && user.lifecycleEpoch && mutationEpoch !== user.lifecycleEpoch) {
+            return NextResponse.json({ code: "FARM_LIFECYCLE_EPOCH_STALE", error: "La captura se creó antes de un cambio en el ciclo de vida de la granja y requiere revisión." }, { status: 409 });
+          }
         }
 
         sessionUserId = user.id;
@@ -186,7 +204,8 @@ export function withApiHandler(handler: Handler): Handler {
             requestBody = await req.clone().json().catch(() => undefined);
           }
           const permission = getApiPermission(pathname, method, requestBody);
-          if (!hasApiPermission(sessionRole, permission)) {
+          const lifecycleManagement = pathname === "/api/farm/lifecycle" && sessionRole === "propietario";
+          if (!hasApiPermission(sessionRole, permission) && !lifecycleManagement) {
             return forbiddenResponse();
           }
         }
@@ -264,6 +283,13 @@ export function withApiHandler(handler: Handler): Handler {
 
         // PostgreSQL error codes
         const code = e.code as string | undefined;
+        if (code === "P0001" && typeof e.message === "string" && e.message.startsWith("FARM_LIFECYCLE_")) {
+          const blocked = e.message === "FARM_LIFECYCLE_BLOCKED" || e.message === "FARM_LIFECYCLE_NOT_PURGING";
+          return NextResponse.json(
+            { code: e.message, error: blocked ? "La granja no admite escrituras durante su proceso de baja." : "No se pudo completar el proceso de baja de forma segura." },
+            { status: blocked ? 410 : 409 },
+          );
+        }
 
         if (code === "23503") {
           return NextResponse.json(

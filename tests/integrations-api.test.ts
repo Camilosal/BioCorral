@@ -75,7 +75,7 @@ vi.mock("@/lib/agent/internal-api", async (importOriginal) => {
   };
 });
 
-import { POST as pruneIntegrationChangesCron } from "@/app/api/cron/fuentes-externas/route";
+import { POST as pruneIntegrationChangesCron } from "@/app/api/cron/integration-feed-retention/route";
 import { GET as manifestGet } from "@/app/api/v1/integrations/manifest/route";
 import { GET as transactionsGet } from "@/app/api/v1/integrations/transactions/route";
 import { GET as inventoryGet } from "@/app/api/v1/integrations/inventory/route";
@@ -560,7 +560,7 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
     }
   });
 
-  it("purges expired integration payloads for every farm through the scheduled maintenance route", async () => {
+  it("retains the last 90 days, previews without deleting, and prunes every farm idempotently", async () => {
     const [cursorState] = await runWithFarmContext(farmAId, async () =>
       db.select({ revision: farmIntegrationCursors.revision })
         .from(farmIntegrationCursors)
@@ -568,43 +568,103 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
         .limit(1),
     );
     if (!cursorState) throw new Error("Missing synthetic integration cursor");
+    const staleSnapshotResponse = await transactionsGet(new NextRequest(
+      "http://localhost:3000/api/v1/integrations/transactions?profile=generic&limit=1&cursor=0",
+      { headers: { Authorization: "Bearer " + fullTokenA } },
+    ));
+    expect(staleSnapshotResponse.status).toBe(200);
+    const staleSnapshot = await staleSnapshotResponse.json();
+    expect(staleSnapshot.nextCursor).toMatch(/^s:/);
     const expiredRevision = cursorState.revision + BigInt(1);
-    const transactionId = crypto.randomUUID();
+    const retainedRevision = cursorState.revision + BigInt(2);
+    const expiredTransactionId = crypto.randomUUID();
+    const retainedTransactionId = crypto.randomUUID();
     await pool.query(
       "UPDATE public.farm_integration_cursors SET revision = $2 WHERE farm_id = $1",
-      [farmAId, expiredRevision.toString()],
+      [farmAId, retainedRevision.toString()],
     );
     await pool.query(
-      "INSERT INTO public.farm_integration_changes (farm_id, revision, transaction_id, operation, before_payload, after_payload, changed_at) VALUES ($1, $2, $3, 'upsert', NULL, $4::jsonb, NOW() - interval '181 days')",
-      [farmAId, expiredRevision.toString(), transactionId, JSON.stringify({ type: "ingreso", date: "2026-01-01" })],
+      "INSERT INTO public.farm_integration_changes (farm_id, revision, transaction_id, operation, before_payload, after_payload, changed_at) VALUES ($1, $2, $3, 'upsert', NULL, $4::jsonb, NOW() - interval '91 days'), ($1, $5, $6, 'upsert', NULL, $7::jsonb, NOW() - interval '89 days')",
+      [
+        farmAId,
+        expiredRevision.toString(),
+        expiredTransactionId,
+        JSON.stringify({ type: "ingreso", date: "2026-01-01" }),
+        retainedRevision.toString(),
+        retainedTransactionId,
+        JSON.stringify({ type: "ingreso", date: "2026-01-03" }),
+      ],
     );
 
     const previousSecret = process.env.CRON_SECRET;
     process.env.CRON_SECRET = "r7-retention-test-secret";
-    try {
-      const response = await pruneIntegrationChangesCron(
-        new NextRequest("http://localhost:3000/api/cron/fuentes-externas", {
-          method: "POST",
-          headers: { Authorization: "Bearer r7-retention-test-secret" },
-        }),
-      );
-      expect(response.status).toBe(200);
-      const retentionResult = await response.json();
-      expect(retentionResult).toMatchObject({
-        ok: true,
-        retentionFailures: 0,
+    const request = (mode?: "dry-run" | "execute") => {
+      const headers: Record<string, string> = { Authorization: "Bearer r7-retention-test-secret" };
+      if (mode) headers["X-IwaGranja-Retention-Mode"] = mode;
+      return new NextRequest("http://localhost:3000/api/cron/integration-feed-retention", {
+        method: "POST",
+        headers,
       });
-      expect(retentionResult.retentionFarmsProcessed).toBeGreaterThanOrEqual(2);
-      const oldEvent = await pool.query(
-        "SELECT count(*)::int AS count FROM public.farm_integration_changes WHERE farm_id = $1 AND revision = $2",
-        [farmAId, expiredRevision.toString()],
+    };
+    try {
+      delete process.env.CRON_SECRET;
+      expect((await pruneIntegrationChangesCron(request())).status).toBe(503);
+      process.env.CRON_SECRET = "r7-retention-test-secret";
+      const unauthorized = new NextRequest("http://localhost:3000/api/cron/integration-feed-retention", {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong-secret" },
+      });
+      expect((await pruneIntegrationChangesCron(unauthorized)).status).toBe(401);
+      const invalidMode = new NextRequest("http://localhost:3000/api/cron/integration-feed-retention", {
+        method: "POST",
+        headers: { Authorization: "Bearer r7-retention-test-secret", "X-IwaGranja-Retention-Mode": "purge-now" },
+      });
+      expect((await pruneIntegrationChangesCron(invalidMode)).status).toBe(400);
+
+      const previewResponse = await pruneIntegrationChangesCron(request());
+      expect(previewResponse.status).toBe(200);
+      const preview = await previewResponse.json();
+      expect(preview).toMatchObject({ ok: true, dryRun: true, retentionDays: 90, farmsFailed: 0 });
+      expect(preview.results.map((result: { farmId: string }) => result.farmId)).toContain(farmAId);
+      expect(preview.results.map((result: { farmId: string }) => result.farmId)).toContain(farmBId);
+      const farmPreview = preview.results.find((result: { farmId: string }) => result.farmId === farmAId);
+      expect(farmPreview).toMatchObject({ expiredRows: 1, prunedRows: 0 });
+      const beforeExecution = await pool.query(
+        "SELECT count(*)::int AS count FROM public.farm_integration_changes WHERE farm_id = $1 AND revision IN ($2, $3)",
+        [farmAId, expiredRevision.toString(), retainedRevision.toString()],
       );
-      expect(oldEvent.rows[0].count).toBe(0);
+      expect(beforeExecution.rows[0].count).toBe(2);
+
+      const executeResponse = await pruneIntegrationChangesCron(request("execute"));
+      expect(executeResponse.status).toBe(200);
+      const executed = await executeResponse.json();
+      expect(executed).toMatchObject({ ok: true, dryRun: false, retentionDays: 90, farmsFailed: 0 });
+      const farmExecution = executed.results.find((result: { farmId: string }) => result.farmId === farmAId);
+      expect(farmExecution).toMatchObject({ expiredRows: 1, prunedRows: 1 });
+      const afterExecution = await pool.query(
+        "SELECT revision, transaction_id FROM public.farm_integration_changes WHERE farm_id = $1 AND revision IN ($2, $3)",
+        [farmAId, expiredRevision.toString(), retainedRevision.toString()],
+      );
+      expect(afterExecution.rows).toHaveLength(1);
+      expect(afterExecution.rows[0].transaction_id).toBe(retainedTransactionId);
       const updatedCursor = await pool.query(
         "SELECT pruned_through_revision::text AS floor FROM public.farm_integration_cursors WHERE farm_id = $1",
         [farmAId],
       );
       expect(BigInt(updatedCursor.rows[0].floor)).toBe(expiredRevision);
+      const expiredCursorResponse = await transactionsGet(new NextRequest(
+        "http://localhost:3000/api/v1/integrations/transactions?profile=generic&limit=1&cursor=" +
+          encodeURIComponent(staleSnapshot.nextCursor),
+        { headers: { Authorization: "Bearer " + fullTokenA } },
+      ));
+      expect(expiredCursorResponse.status).toBe(410);
+      expect((await expiredCursorResponse.json()).code).toBe("CURSOR_EXPIRED");
+
+      const repeatedResponse = await pruneIntegrationChangesCron(request("execute"));
+      expect(repeatedResponse.status).toBe(200);
+      const repeated = await repeatedResponse.json();
+      const repeatedFarm = repeated.results.find((result: { farmId: string }) => result.farmId === farmAId);
+      expect(repeatedFarm).toMatchObject({ expiredRows: 0, prunedRows: 0 });
     } finally {
       if (previousSecret === undefined) delete process.env.CRON_SECRET;
       else process.env.CRON_SECRET = previousSecret;

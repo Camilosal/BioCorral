@@ -90,6 +90,7 @@ export const pool = instrumentPoolForRls(
   runtimePool("TENANT_DATABASE_URL", "gallinero_tenant_role", [
     "gallinero_identity_role",
     "gallinero_control_role",
+    "gallinero_farm_purger",
   ]),
 );
 

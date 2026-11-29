@@ -116,6 +116,7 @@ export function buildIndividualSyncRequestInit(mutation: OutboxMutation): Reques
     "X-Client-Timestamp": mutation.clientTimestamp,
     [OFFLINE_ORIGIN_FARM_HEADER]: mutation.farmId ?? "",
     [OFFLINE_ORIGIN_USER_HEADER]: mutation.userId ?? "",
+    "X-Farm-Lifecycle-Epoch": mutation.lifecycleEpoch ?? "",
   };
 
   if (!omitBody) {

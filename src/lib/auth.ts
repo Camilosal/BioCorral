@@ -120,6 +120,9 @@ export async function getSessionUser(): Promise<{
   role: string;
   farmId: string;
   homeFarmId?: string;
+  lifecycleState?: "active" | "deletion_pending" | "purging" | "purged";
+  lifecycleEpoch?: string;
+  lifecycleGeneration?: number;
 } | null> {
   const cookieStore = await cookies();
   if (cookieStore.get(OFFLINE_LOGOUT_COOKIE)?.value === "1") return null;
@@ -131,6 +134,9 @@ export async function getSessionUser(): Promise<{
       id: sessions.id,
       expiresAt: sessions.expiresAt,
       sessionFarmId: sessions.farmId,
+      lifecycleState: farms.lifecycleState,
+      lifecycleEpoch: farms.lifecycleEpoch,
+      lifecycleGeneration: farms.lifecycleGeneration,
       user: {
         id: users.id,
         username: users.username,
@@ -158,6 +164,9 @@ export async function getSessionUser(): Promise<{
     ...session.user,
     farmId: session.sessionFarmId,
     homeFarmId: session.user.farmId,
+    lifecycleState: session.lifecycleState as "active" | "deletion_pending" | "purging" | "purged",
+    lifecycleEpoch: session.lifecycleEpoch,
+    lifecycleGeneration: session.lifecycleGeneration,
   };
 }
 

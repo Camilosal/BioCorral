@@ -53,6 +53,7 @@ const AUTHENTICATED_READ_ROUTES = new Set([
   "/api/asistente/memoria",
   "/api/dashboard",
   "/api/dashboard/tareas-pendientes",
+  "/api/farm/lifecycle",
   // The handler checks the permission for the particular document.
   "/api/operaciones/entregables-ruta2",
 ]);

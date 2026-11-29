@@ -130,6 +130,13 @@ export const farms = pgTable("farms", {
   qrSource: varchar("qr_source", { length: 120 }),
   allyCode: varchar("ally_code", { length: 120 }),
   planCode: varchar("plan_code", { length: 40 }).default("FREEMIUM_SEMILLA").notNull(),
+  lifecycleState: varchar("lifecycle_state", { length: 24 }).default("active").notNull(),
+  lifecycleEpoch: uuid("lifecycle_epoch").defaultRandom().notNull(),
+  lifecycleGeneration: integer("lifecycle_generation").default(0).notNull(),
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+  purgeAfter: timestamp("purge_after", { withTimezone: true }),
+  purgeStartedAt: timestamp("purge_started_at", { withTimezone: true }),
+  purgedAt: timestamp("purged_at", { withTimezone: true }),
   trialEndsAt: timestamp("trial_ends_at"),
   sensorTokenHash: varchar("sensor_token_hash", { length: 64 }),
   sensorTokenPrefix: varchar("sensor_token_prefix", { length: 20 }),
@@ -138,7 +145,39 @@ export const farms = pgTable("farms", {
 }, (t) => [
   uniqueIndex("farms_code_unique_idx").on(t.code),
   check("farms_code_valid_check", sql`public.is_valid_farm_code_mod31(${t.code})`),
+  check("farms_lifecycle_state_check", sql`${t.lifecycleState} IN ('active', 'deletion_pending', 'purging', 'purged')`),
 ]);
+
+export const farmLifecycleEvents = pgTable("farm_lifecycle_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").notNull(),
+  actorUserId: uuid("actor_user_id"),
+  eventType: varchar("event_type", { length: 32 }).notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(),
+  details: jsonb("details").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+}, (t) => [index("farm_lifecycle_events_farm_time_idx").on(t.farmId, t.occurredAt.desc())]);
+
+export const farmLifecycleTombstones = pgTable("farm_lifecycle_tombstones", {
+  farmId: uuid("farm_id").primaryKey(),
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }).notNull(),
+  purgeAfter: timestamp("purge_after", { withTimezone: true }).notNull(),
+  purgeStartedAt: timestamp("purge_started_at", { withTimezone: true }),
+  purgedAt: timestamp("purged_at", { withTimezone: true }),
+  retainBackupUntil: timestamp("retain_backup_until", { withTimezone: true }),
+  manifest: jsonb("manifest").$type<Array<Record<string, unknown>>>().default(sql`'[]'::jsonb`).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const farmLifecyclePurgeItems = pgTable("farm_lifecycle_purge_items", {
+  farmId: uuid("farm_id").notNull(),
+  tableName: text("table_name").notNull(),
+  ordinal: integer("ordinal").notNull().default(0),
+  plannedRows: bigint("planned_rows", { mode: "bigint" }).notNull().default(BigInt(0)),
+  deletedRows: bigint("deleted_rows", { mode: "bigint" }).notNull().default(BigInt(0)),
+  status: varchar("status", { length: 16 }).default("pending").notNull(),
+  lastErrorCode: varchar("last_error_code", { length: 64 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.farmId, t.tableName] })]);
 
 export const farmIntegrationCursors = pgTable("farm_integration_cursors", {
   farmId: uuid("farm_id").primaryKey(),
@@ -163,6 +202,12 @@ export const farmSubscriptions = pgTable("farm_subscriptions", {
   id: uuid("id").defaultRandom().primaryKey(),
   farmId: uuid("farm_id").references(() => farms.id, { onDelete: "cascade" }).notNull(),
   planCode: varchar("plan_code", { length: 40 }).default("FREEMIUM_SEMILLA").notNull(),
+  lifecycleState: varchar("lifecycle_state", { length: 24 }).default("active").notNull(),
+  lifecycleEpoch: uuid("lifecycle_epoch").defaultRandom().notNull(),
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+  purgeAfter: timestamp("purge_after", { withTimezone: true }),
+  purgeStartedAt: timestamp("purge_started_at", { withTimezone: true }),
+  purgedAt: timestamp("purged_at", { withTimezone: true }),
   status: varchar("status", { length: 20 }).default("trial").notNull(), // trial | active | grace | expired
   maxActiveBatches: integer("max_active_batches"),
   maxUsers: integer("max_users").default(2).notNull(),

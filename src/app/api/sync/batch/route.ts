@@ -51,6 +51,7 @@ interface MutationItem {
   entity: BatchEntity;
   payload: Record<string, any>;
   clientTimestamp: string;
+  lifecycleEpoch?: string;
 }
 
 const BATCH_PATHS: Partial<Record<BatchEntity, string>> = {
@@ -77,6 +78,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     status: "synced" | "error";
     resolution?: "confirmed" | "duplicate_confirmed" | "validation_error" | "business_conflict" | "permission_denied";
     error?: string;
+    code?: string;
     deduplicated?: boolean;
   }> = [];
 
@@ -99,6 +101,14 @@ export const POST = withApiHandler(async (req: NextRequest) => {
           resolution: "permission_denied",
           error: "La captura pertenece a otra cuenta o granja, o no tiene un origen verificable",
         });
+        continue;
+      }
+      if (!item.lifecycleEpoch && (sessionUser?.lifecycleGeneration || 0) > 0) {
+        results.push({ id: item.id, status: "error", resolution: "business_conflict", error: "La captura no tiene una versión de ciclo de vida verificable y requiere revisión.", code: "FARM_LIFECYCLE_EPOCH_REQUIRED" });
+        continue;
+      }
+      if (item.lifecycleEpoch && item.lifecycleEpoch !== sessionUser?.lifecycleEpoch) {
+        results.push({ id: item.id, status: "error", resolution: "business_conflict", error: "La captura se creó antes de un cambio en el ciclo de vida de la granja y requiere revisión.", code: "FARM_LIFECYCLE_EPOCH_STALE" });
         continue;
       }
 

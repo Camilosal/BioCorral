@@ -45,6 +45,8 @@ const PUBLIC_EXACT = [
   "/api/pricing/quote",
   // These endpoints validate their own Bearer CRON_SECRET.
   "/api/cron/fuentes-externas",
+  "/api/cron/integration-feed-retention",
+  "/api/cron/farm-lifecycle-purge",
   "/api/cron/agente-proactivo",
   "/api/cron/suscripciones-vencidas",
   // Telegram valida su propio header X-Telegram-Bot-Api-Secret-Token.

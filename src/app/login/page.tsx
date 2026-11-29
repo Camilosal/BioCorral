@@ -135,6 +135,9 @@ export default function LoginPage() {
           code: typeof data.farmCode === "string" ? data.farmCode : normalizedFarmCode || null,
           name: typeof data.farmName === "string" ? data.farmName : null,
           slug: null,
+          lifecycleState: data.lifecycleState,
+          lifecycleEpoch: typeof data.lifecycleEpoch === "string" ? data.lifecycleEpoch : null,
+          lifecycleGeneration: typeof data.lifecycleGeneration === "number" ? data.lifecycleGeneration : 0,
         });
       }
 

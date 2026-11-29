@@ -119,6 +119,11 @@ describe("catálogo comercial, cálculo de planes y permisos de la aplicación",
     expect(offer.catalog.planEntitlementsConnected).toBe(true);
   });
 
+  it("expone el estado del ciclo de vida solo como lectura autenticada para validación del propietario", () => {
+    expect(getApiPermission("/api/farm/lifecycle", "GET")).toBe("authenticated");
+    expect(hasApiPermission("propietario", getApiPermission("/api/farm/lifecycle", "GET"))).toBe(true);
+  });
+
   it("mantiene la cobertura comercial subordinada a los permisos reales de la API", () => {
     const catalog = getPublicPricingOffer().catalog;
     const farmOperations = catalog.benefits.find((item) => item.id === "farm-operations");

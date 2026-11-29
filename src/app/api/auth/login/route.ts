@@ -24,7 +24,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   }
 
   let authenticatedUser: typeof users.$inferSelect | null = null;
-  let activeFarm: { id: string; code: string; name: string } | null = null;
+  let activeFarm: { id: string; code: string; name: string; ownerUserId: string | null; lifecycleState: string; lifecycleEpoch: string; lifecycleGeneration: number } | null = null;
 
   if (rawFarmCode) {
     const normalizedCode = normalizeFarmCode(rawFarmCode);
@@ -39,7 +39,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     }
 
     const [farm] = await getIdentityDb()
-      .select({ id: farms.id, code: farms.code, name: farms.name })
+      .select({ id: farms.id, code: farms.code, name: farms.name, ownerUserId: farms.ownerUserId, lifecycleState: farms.lifecycleState, lifecycleEpoch: farms.lifecycleEpoch, lifecycleGeneration: farms.lifecycleGeneration })
       .from(farms)
       .where(eq(farms.code, normalizedCode))
       .limit(1);
@@ -87,11 +87,21 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
     authenticatedUser = user;
     const [farm] = await getIdentityDb()
-      .select({ id: farms.id, code: farms.code, name: farms.name })
+      .select({ id: farms.id, code: farms.code, name: farms.name, ownerUserId: farms.ownerUserId, lifecycleState: farms.lifecycleState, lifecycleEpoch: farms.lifecycleEpoch, lifecycleGeneration: farms.lifecycleGeneration })
       .from(farms)
       .where(eq(farms.id, user.farmId))
       .limit(1);
     activeFarm = farm || null;
+  }
+
+  if (!activeFarm) {
+    return NextResponse.json({ error: "Usuario o contraseña incorrectos" }, { status: 401 });
+  }
+  if (activeFarm.lifecycleState === "purged" || activeFarm.lifecycleState === "purging") {
+    return NextResponse.json({ code: "FARM_LIFECYCLE_BLOCKED", error: "Esta granja ya no está disponible." }, { status: 410 });
+  }
+  if (activeFarm.lifecycleState === "deletion_pending" && activeFarm.ownerUserId !== authenticatedUser?.id) {
+    return NextResponse.json({ code: "FARM_LIFECYCLE_BLOCKED", error: "La granja está en proceso de baja. Solo su propietario puede cancelarla durante el plazo de restauración." }, { status: 410 });
   }
 
   let token: string;
@@ -117,6 +127,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     farmId: authenticatedUser.farmId,
     farmCode: activeFarm?.code || null,
     farmName: activeFarm?.name || null,
+    lifecycleState: activeFarm?.lifecycleState || "active",
+    lifecycleEpoch: activeFarm.lifecycleEpoch,
+    lifecycleGeneration: activeFarm.lifecycleGeneration,
   });
   response.cookies.set(sessionCookieName, token, {
     httpOnly: true,

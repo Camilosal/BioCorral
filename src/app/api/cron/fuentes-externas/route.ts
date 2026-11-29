@@ -1,7 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { db as tenantDb } from "@/db";
 import { controlDb as db } from "@/db/control";
 import { farms } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
@@ -31,8 +29,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   const farmIds = [...new Set([DEFAULT_FARM_ID, ...farmRows.map((row) => row.id)])];
   let checked = 0;
   let failed = 0;
-  let retentionFarmsProcessed = 0;
-  let retentionFailures = 0;
   const sourceStatus = new Map<string, {
     farmsProcessed: number;
     statuses: Record<string, number>;
@@ -41,16 +37,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     errors: string[];
   }>();
   for (const farmId of farmIds) {
-    try {
-      await runWithFarmContext(farmId, async () => {
-        await tenantDb.execute(sql`SELECT public.prune_farm_integration_changes(${farmId}::uuid)`);
-      });
-      retentionFarmsProcessed += 1;
-    } catch (error) {
-      retentionFailures += 1;
-      console.error("[cron/fuentes-externas] No se pudo depurar el historial de integraciones:", error);
-    }
-
     let result: Awaited<ReturnType<typeof syncExternalSourcesDue>>;
     try {
       result = await runWithFarmContext(farmId, () => syncExternalSourcesDue());
@@ -79,12 +65,10 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   }
 
   return NextResponse.json({
-    ok: failed === 0 && retentionFailures === 0,
+    ok: failed === 0,
     farmsProcessed: farmIds.length,
     sourcesChecked: checked,
     sourceFailures: failed,
-    retentionFarmsProcessed,
-    retentionFailures,
     sources: [...sourceStatus.entries()].map(([sourceKey, aggregate]) => ({
       sourceKey,
       farmsProcessed: aggregate.farmsProcessed,
@@ -93,5 +77,5 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       latestFetchedAt: aggregate.latestFetchedAt,
       errors: [...new Set(aggregate.errors)].slice(0, 5),
     })),
-  }, { status: failed === 0 && retentionFailures === 0 ? 200 : 207 });
+  }, { status: failed === 0 ? 200 : 207 });
 });

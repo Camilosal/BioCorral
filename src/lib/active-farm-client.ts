@@ -12,6 +12,9 @@ export interface ActiveFarmMeta {
   name: string | null;
   slug: string | null;
   code: string | null;
+  lifecycleState?: "active" | "deletion_pending" | "purging" | "purged";
+  lifecycleEpoch?: string | null;
+  lifecycleGeneration?: number;
 }
 
 let inFlightMetaPromise: Promise<ActiveFarmMeta | null> | null = null;
@@ -55,6 +58,9 @@ export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
           : typeof parsed.farmSlug === "string"
             ? parsed.farmSlug
             : null,
+      lifecycleState: parsed.lifecycleState === "active" || parsed.lifecycleState === "deletion_pending" || parsed.lifecycleState === "purging" || parsed.lifecycleState === "purged" ? parsed.lifecycleState : undefined,
+      lifecycleEpoch: typeof parsed.lifecycleEpoch === "string" ? parsed.lifecycleEpoch : null,
+      lifecycleGeneration: typeof parsed.lifecycleGeneration === "number" && Number.isInteger(parsed.lifecycleGeneration) ? parsed.lifecycleGeneration : undefined,
       code:
         typeof parsed.code === "string"
           ? parsed.code
@@ -67,7 +73,7 @@ export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
   }
 }
 
-type OfflineActor = { id: string; farmId: string };
+type OfflineActor = { id: string; farmId: string; lifecycleEpoch: string };
 let tabOfflineActor: OfflineActor | undefined;
 
 export function resetOfflineActor(): void {
@@ -80,20 +86,24 @@ export function offlineActorChangedInTab(): boolean {
     readOfflineActor();
     return false;
   }
-  return !meta?.userId || meta.userId !== tabOfflineActor.id || meta.id !== tabOfflineActor.farmId;
+  return !meta?.userId || meta.userId !== tabOfflineActor.id || meta.id !== tabOfflineActor.farmId || meta.lifecycleState !== "active" || meta.lifecycleEpoch !== tabOfflineActor.lifecycleEpoch;
 }
 
 export function readOfflineActor(): OfflineActor | null {
   const meta = readCachedActiveFarmMeta();
-  if (!meta?.userId) return null;
-  const actor = { id: meta.userId, farmId: meta.id };
+  if (!meta?.userId || meta.lifecycleState !== "active" || !meta.lifecycleEpoch) return null;
+  const actor = { id: meta.userId, farmId: meta.id, lifecycleEpoch: meta.lifecycleEpoch };
   tabOfflineActor ??= actor;
   return tabOfflineActor.id === actor.id && tabOfflineActor.farmId === actor.farmId ? actor : null;
 }
 
 export function writeCachedActiveFarmMeta(meta: ActiveFarmMeta) {
   if (typeof window === "undefined") return;
-  if (meta.userId) tabOfflineActor ??= { id: meta.userId, farmId: meta.id };
+  if (meta.userId && meta.lifecycleState === "active" && meta.lifecycleEpoch) {
+    tabOfflineActor = { id: meta.userId, farmId: meta.id, lifecycleEpoch: meta.lifecycleEpoch };
+  } else {
+    tabOfflineActor = undefined;
+  }
   try {
     window.localStorage.setItem(
       ACTIVE_FARM_META_STORAGE_KEY,
@@ -138,6 +148,9 @@ export async function fetchActiveFarmMeta(): Promise<ActiveFarmMeta | null> {
           name: typeof data.farmName === "string" ? data.farmName : null,
           slug: typeof data.farmSlug === "string" ? data.farmSlug : null,
           code: typeof data.farmCode === "string" ? data.farmCode : null,
+          lifecycleState: data.lifecycleState,
+          lifecycleEpoch: typeof data.lifecycleEpoch === "string" ? data.lifecycleEpoch : null,
+          lifecycleGeneration: typeof data.lifecycleGeneration === "number" ? data.lifecycleGeneration : undefined,
         };
         writeCachedActiveFarmMeta(meta);
         return meta;

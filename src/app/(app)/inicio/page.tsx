@@ -193,6 +193,9 @@ export default function Dashboard() {
           farmSlug: data.farmSlug ?? null,
           code: resolvedCode,
           farmCode: resolvedCode,
+          lifecycleState: data.lifecycleState,
+          lifecycleEpoch: typeof data.lifecycleEpoch === "string" ? data.lifecycleEpoch : null,
+          lifecycleGeneration: typeof data.lifecycleGeneration === "number" ? data.lifecycleGeneration : 0,
         };
         setFarmId(farmMeta.farmId);
         setFarmCode(resolvedCode);

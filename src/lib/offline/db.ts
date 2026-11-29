@@ -19,6 +19,7 @@ export interface OutboxMutation {
   originVersion?: 1;
   farmId?: string | null; // Granja origen para aislamiento multi-finca (OFF-01)
   userId?: string | null; // Usuario origen opcional
+  lifecycleEpoch?: string | null; // Valla para evitar reproducir capturas previas a una baja/restauración
   endpoint: string; // ej: '/api/produccion/huevos'
   method: "POST" | "PUT" | "DELETE";
   entity:
@@ -255,6 +256,7 @@ export async function addOutboxMutation(
     ...item,
     farmId: resolvedFarmId,
     userId: actor.id,
+    lifecycleEpoch: item.lifecycleEpoch ?? readCachedActiveFarmMeta()?.lifecycleEpoch ?? actor.lifecycleEpoch,
     originVersion: 1,
     status: item.status || "pending",
     retries: 0,
