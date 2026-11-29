@@ -44,6 +44,11 @@ import { probeOfflineReadiness, type OfflineReadiness } from "@/lib/offline/read
 import { broadcastOnboardingState, useOnboardingState } from "@/lib/useOnboardingState";
 import { openQuickCapture } from "@/lib/quick-capture-events";
 import { trackOnboardingCompletion } from "@/lib/offline/telemetry";
+import {
+  discardLegacyOnboardingDraft,
+  inspectLegacyOnboardingDraft,
+  type LegacyOnboardingDraftInspection,
+} from "@/lib/onboarding-legacy-draft";
 
 type AgeUnit = "dias" | "semanas" | "meses";
 
@@ -139,6 +144,7 @@ async function readWizardDraft(actor: WizardActorScope): Promise<Partial<Onboard
 async function prepareOfflineWizardState(): Promise<{
   readiness: OfflineReadiness;
   draft: Partial<OnboardingDraftPayload> | null;
+  legacyDraft: LegacyOnboardingDraftInspection;
   actor: WizardActorScope | null;
 }> {
   const actor = readWizardActorScope();
@@ -146,15 +152,17 @@ async function prepareOfflineWizardState(): Promise<{
     return {
       readiness: { ready: false, reason: "No se pudo verificar la cuenta y granja activas." },
       draft: null,
+      legacyDraft: { kind: "absent" },
       actor: null,
     };
   }
   const readiness = await probeOfflineReadiness();
-  if (!readiness.ready) return { readiness, draft: null, actor: null };
+  if (!readiness.ready) return { readiness, draft: null, legacyDraft: { kind: "absent" }, actor: null };
   if (!sameWizardActor(actor, readWizardActorScope())) {
     return {
       readiness: { ready: false, reason: "La cuenta o granja cambió durante la preparación. Comprueba de nuevo." },
       draft: null,
+      legacyDraft: { kind: "absent" },
       actor: null,
     };
   }
@@ -164,10 +172,20 @@ async function prepareOfflineWizardState(): Promise<{
       return {
         readiness: { ready: false, reason: "La cuenta o granja cambió al recuperar el borrador. Comprueba de nuevo." },
         draft: null,
+        legacyDraft: { kind: "absent" },
         actor: null,
       };
     }
-    return { readiness, draft, actor };
+    const legacyDraft = inspectLegacyOnboardingDraft(actor.farmId, window.localStorage);
+    if (!sameWizardActor(actor, readWizardActorScope())) {
+      return {
+        readiness: { ready: false, reason: "La cuenta o granja cambió al revisar el borrador anterior. Comprueba de nuevo." },
+        draft: null,
+        legacyDraft: { kind: "absent" },
+        actor: null,
+      };
+    }
+    return { readiness, draft, legacyDraft, actor };
   } catch {
     return {
       readiness: {
@@ -175,6 +193,7 @@ async function prepareOfflineWizardState(): Promise<{
         reason: "No se pudo recuperar el borrador cifrado de esta cuenta y granja. Conservamos los datos locales y no iniciaremos otra configuración.",
       },
       draft: null,
+      legacyDraft: { kind: "absent" },
       actor: null,
     };
   }
@@ -243,17 +262,24 @@ export default function OnboardingWizardModal({
   const [wizardDraft, setWizardDraft] = useState<Partial<OnboardingDraftPayload> | null>(null);
   const [draftActor, setDraftActor] = useState<WizardActorScope | null>(null);
   const [draftReady, setDraftReady] = useState(false);
+  const [legacyDraft, setLegacyDraft] = useState<LegacyOnboardingDraftInspection>({ kind: "absent" });
+  const [legacyDraftPromptDismissed, setLegacyDraftPromptDismissed] = useState(false);
+  const [legacyDraftBusy, setLegacyDraftBusy] = useState(false);
+  const [legacyDraftError, setLegacyDraftError] = useState("");
   const currentActor = readWizardActorScope();
   const currentActorKey = currentActor ? currentActor.farmId + ":" + currentActor.userId : "";
 
   const prepareWizard = useCallback(async () => {
     setDraftReady(false);
     setDraftActor(null);
+    setLegacyDraftPromptDismissed(false);
+    setLegacyDraftError("");
     const requestedActor = readWizardActorScope();
     const result = await prepareOfflineWizardState();
     if (!sameWizardActor(requestedActor, readWizardActorScope())) return;
     setOfflineReadiness(result.readiness);
     setWizardDraft(result.draft);
+    setLegacyDraft(result.legacyDraft);
     setDraftActor(result.actor);
     setDraftReady(result.readiness.ready && result.actor !== null);
   }, []);
@@ -263,6 +289,8 @@ export default function OnboardingWizardModal({
     let active = true;
     setDraftReady(false);
     setDraftActor(null);
+    setLegacyDraftPromptDismissed(false);
+    setLegacyDraftError("");
     const requestedActorKey = currentActorKey;
     void prepareOfflineWizardState().then((result) => {
       const activeActor = readWizardActorScope();
@@ -270,6 +298,7 @@ export default function OnboardingWizardModal({
       if (!active || requestedActorKey !== activeActorKey) return;
       setOfflineReadiness(result.readiness);
       setWizardDraft(result.draft);
+      setLegacyDraft(result.legacyDraft);
       setDraftActor(result.actor);
       setDraftReady(result.readiness.ready && result.actor !== null);
     });
@@ -300,6 +329,66 @@ export default function OnboardingWizardModal({
     window.addEventListener(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, onAcknowledged);
     return () => window.removeEventListener(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, onAcknowledged);
   }, [refresh]);
+
+  const recoverLegacyDraft = async () => {
+    if (
+      legacyDraft.kind !== "available" ||
+      !draftActor ||
+      !sameWizardActor(draftActor, readWizardActorScope())
+    ) {
+      setLegacyDraftError("La cuenta o granja cambió. Vuelve a comprobar antes de recuperar el borrador.");
+      return;
+    }
+    setLegacyDraftBusy(true);
+    setLegacyDraftError("");
+    try {
+      await savePrivateEncryptedRecord(
+        ONBOARDING_DRAFT_RECORD_KEY,
+        legacyDraft.draft,
+        draftActor,
+      );
+      const restored = await loadPrivateEncryptedRecord<Partial<OnboardingDraftPayload>>(
+        ONBOARDING_DRAFT_RECORD_KEY,
+        draftActor,
+      );
+      if (!restored || !sameWizardActor(draftActor, readWizardActorScope())) {
+        throw new Error("El borrador cifrado no pudo verificarse para la cuenta activa.");
+      }
+      setWizardDraft(restored);
+      setLegacyDraftPromptDismissed(true);
+    } catch {
+      setLegacyDraftError("No se pudo verificar la copia cifrada. El borrador anterior sigue intacto en este dispositivo.");
+    } finally {
+      setLegacyDraftBusy(false);
+    }
+  };
+
+  const discardLegacyDraft = () => {
+    if (
+      (legacyDraft.kind !== "available" && legacyDraft.kind !== "invalid") ||
+      !draftActor ||
+      !sameWizardActor(draftActor, readWizardActorScope())
+    ) {
+      setLegacyDraftError("La cuenta o granja cambió. No eliminamos ningún dato anterior.");
+      return;
+    }
+    if (!discardLegacyOnboardingDraft(legacyDraft.key, window.localStorage)) {
+      setLegacyDraftError("No se pudo eliminar la copia anterior. Sigue guardada en este dispositivo.");
+      return;
+    }
+    setLegacyDraft({ kind: "absent" });
+    setLegacyDraftError("");
+    setLegacyDraftPromptDismissed(false);
+  };
+
+  const continueWithAvailableDraft = () => {
+    if (!draftActor || !sameWizardActor(draftActor, readWizardActorScope())) {
+      setLegacyDraftError("La cuenta o granja cambió. Comprueba de nuevo antes de continuar.");
+      return;
+    }
+    setLegacyDraftPromptDismissed(true);
+    setLegacyDraftError("");
+  };
 
   const retryPreparation = async () => {
     setCheckingReadiness(true);
@@ -343,6 +432,18 @@ export default function OnboardingWizardModal({
       className="m-auto w-[min(100vw-1rem,48rem)] max-h-[92dvh] rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-xs"
     >
       {open && offlineReadiness.ready && state && draftReady && draftActor && sameWizardActor(draftActor, currentActor) ? (
+        legacyDraft.kind !== "absent" && !legacyDraftPromptDismissed ? (
+          <LegacyDraftRecoveryPanel
+            inspection={legacyDraft}
+            hasEncryptedDraft={wizardDraft !== null}
+            busy={legacyDraftBusy}
+            error={legacyDraftError}
+            onRecover={() => void recoverLegacyDraft()}
+            onContinue={continueWithAvailableDraft}
+            onDiscard={discardLegacyDraft}
+            onClose={handleClose}
+          />
+        ) : (
         <WizardBody
           initialDraft={wizardDraft}
           draftActor={draftActor}
@@ -363,6 +464,7 @@ export default function OnboardingWizardModal({
             onCompleted?.();
           }}
         />
+        )
       ) : open ? (
         <section className="space-y-4 p-6" aria-labelledby="onboarding-wizard-title">
           <h2 id="onboarding-wizard-title" className="text-lg font-bold text-slate-900">
@@ -395,6 +497,131 @@ export default function OnboardingWizardModal({
         </section>
       ) : null}
     </dialog>
+  );
+}
+
+const recoveryPrimaryButtonStyle = {
+  backgroundColor: "var(--iw-semantic-action-primary)",
+  color: "var(--iw-semantic-action-primary-text)",
+};
+const recoverySecondaryButtonStyle = {
+  backgroundColor: "var(--iw-semantic-action-secondary)",
+  color: "var(--iw-semantic-action-secondary-text)",
+  borderColor: "var(--iw-semantic-action-secondary-border)",
+};
+
+function LegacyDraftRecoveryPanel({
+  inspection,
+  hasEncryptedDraft,
+  busy,
+  error,
+  onRecover,
+  onContinue,
+  onDiscard,
+  onClose,
+}: {
+  inspection: LegacyOnboardingDraftInspection;
+  hasEncryptedDraft: boolean;
+  busy: boolean;
+  error: string;
+  onRecover: () => void;
+  onContinue: () => void;
+  onDiscard: () => void;
+  onClose: () => void;
+}) {
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const validLegacy = inspection.kind === "available";
+  const canDiscard = inspection.kind === "available" || inspection.kind === "invalid";
+
+  return (
+    <section className="space-y-4 p-6" aria-labelledby="legacy-onboarding-title">
+      <div className="space-y-2">
+        <p className="text-sm font-semibold" style={{ color: "var(--iw-semantic-status-warning)" }}>
+          Borrador guardado en este dispositivo
+        </p>
+        <h2 id="legacy-onboarding-title" className="text-lg font-bold" style={{ color: "var(--iw-semantic-text-primary)" }}>
+          Encontramos una versión anterior
+        </h2>
+        <p className="text-sm leading-6" style={{ color: "var(--iw-semantic-text-secondary)" }}>
+          Se guardó para esta granja, pero no indica qué cuenta lo creó. No lo cargamos ni lo enviamos hasta que elijas qué hacer.
+        </p>
+      </div>
+
+      {inspection.kind === "invalid" ? (
+        <p className="rounded-xl border p-4 text-sm leading-6" style={{ backgroundColor: "var(--iw-semantic-bg-subtle)", borderColor: "var(--iw-semantic-border-default)", color: "var(--iw-semantic-text-primary)" }}>
+          La copia anterior no tiene un formato que podamos convertir con seguridad. Se conserva intacta mientras eliges si empezar otra o eliminarla.
+        </p>
+      ) : null}
+      {inspection.kind === "unavailable" ? (
+        <p className="rounded-xl border p-4 text-sm leading-6" style={{ backgroundColor: "var(--iw-semantic-bg-subtle)", borderColor: "var(--iw-semantic-border-default)", color: "var(--iw-semantic-text-primary)" }}>
+          No pudimos revisar el almacenamiento anterior. No borraremos datos; puedes volver a comprobar o cerrar el asistente.
+        </p>
+      ) : null}
+      {hasEncryptedDraft ? (
+        <p className="rounded-xl border p-4 text-sm leading-6" style={{ backgroundColor: "var(--iw-semantic-bg-feature)", borderColor: "var(--iw-semantic-border-default)", color: "var(--iw-semantic-text-primary)" }}>
+          Ya existe un borrador cifrado para esta cuenta y granja. La copia cifrada se conservará, salvo que confirmes reemplazarla.
+        </p>
+      ) : null}
+      {error ? <p role="alert" className="text-sm font-medium" style={{ color: "var(--iw-semantic-status-danger)" }}>{error}</p> : null}
+
+      {confirmReplace && validLegacy ? (
+        <div role="alert" className="space-y-3 rounded-xl border p-4" style={{ backgroundColor: "var(--iw-semantic-bg-subtle)", borderColor: "var(--iw-semantic-border-default)", color: "var(--iw-semantic-text-primary)" }}>
+          <p className="text-sm leading-6">Esto reemplazará el borrador cifrado actual. La copia antigua seguirá en el dispositivo y verificaremos la nueva copia cifrada antes de abrirla.</p>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="min-h-12 rounded-lg px-4 text-sm font-semibold" style={recoveryPrimaryButtonStyle} onClick={onRecover} disabled={busy}>Confirmar reemplazo</button>
+            <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={recoverySecondaryButtonStyle} onClick={() => setConfirmReplace(false)} disabled={busy}>Mantener actual</button>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmDiscard && canDiscard ? (
+        <div role="alert" className="space-y-3 rounded-xl border p-4" style={{ backgroundColor: "var(--iw-semantic-bg-subtle)", borderColor: "var(--iw-semantic-border-default)", color: "var(--iw-semantic-text-primary)" }}>
+          <p className="text-sm leading-6">Eliminar esta copia es irreversible desde el navegador. Confirma solo si ya no necesitas sus datos.</p>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="min-h-12 rounded-lg px-4 text-sm font-semibold" style={{ backgroundColor: "var(--iw-semantic-status-danger)", color: "var(--iw-semantic-text-inverse)" }} onClick={onDiscard} disabled={busy}>Eliminar copia anterior</button>
+            <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={recoverySecondaryButtonStyle} onClick={() => setConfirmDiscard(false)} disabled={busy}>Conservarla</button>
+          </div>
+        </div>
+      ) : null}
+
+      {inspection.kind === "available" && !confirmReplace && !confirmDiscard ? (
+        <p className="rounded-xl border p-4 text-sm leading-6" style={{ backgroundColor: "var(--iw-semantic-bg-subtle)", borderColor: "var(--iw-semantic-border-default)", color: "var(--iw-semantic-text-primary)" }}>
+          Al recuperar, los campos aparecerán en el asistente y se guardarán cifrados para esta cuenta y granja. La copia anterior no se elimina.
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap gap-3">
+        {!hasEncryptedDraft && inspection.kind === "available" ? (
+          <button type="button" className="min-h-12 rounded-lg px-4 text-sm font-semibold disabled:opacity-60" style={recoveryPrimaryButtonStyle} onClick={onRecover} disabled={busy}>
+            {busy ? "Verificando copia cifrada…" : "Recuperar borrador anterior"}
+          </button>
+        ) : null}
+        {hasEncryptedDraft ? (
+          <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={recoverySecondaryButtonStyle} onClick={onContinue} disabled={busy}>
+            Continuar con el borrador cifrado
+          </button>
+        ) : null}
+        {!hasEncryptedDraft ? (
+          <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={recoverySecondaryButtonStyle} onClick={onContinue} disabled={busy}>
+            Empezar otro y conservar esta copia
+          </button>
+        ) : null}
+        {hasEncryptedDraft && validLegacy && !confirmReplace ? (
+          <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={recoverySecondaryButtonStyle} onClick={() => setConfirmReplace(true)} disabled={busy}>
+            Reemplazar con la versión anterior
+          </button>
+        ) : null}
+        {canDiscard && !confirmDiscard ? (
+          <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={{ ...recoverySecondaryButtonStyle, color: "var(--iw-semantic-status-danger)", borderColor: "var(--iw-semantic-status-danger)" }} onClick={() => setConfirmDiscard(true)} disabled={busy}>
+            Descartar copia anterior
+          </button>
+        ) : null}
+        <button type="button" className="min-h-12 rounded-lg border px-4 text-sm font-semibold" style={recoverySecondaryButtonStyle} onClick={onClose} disabled={busy}>
+          Cerrar
+        </button>
+      </div>
+    </section>
   );
 }
 
