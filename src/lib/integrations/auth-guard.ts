@@ -33,7 +33,10 @@ export interface IntegrationPagination {
   to: string | null;
 }
 
-export function parseIntegrationPagination(searchParams: URLSearchParams):
+export function parseIntegrationPagination(
+  searchParams: URLSearchParams,
+  options: { allowOpaqueCursor?: boolean } = {},
+):
   | { ok: true; value: IntegrationPagination }
   | { ok: false; error: string } {
   const limitRaw = Number(searchParams.get("limit") || "100");
@@ -42,11 +45,16 @@ export function parseIntegrationPagination(searchParams: URLSearchParams):
   const cursorRaw = searchParams.get("cursor");
   let offset = 0;
   if (cursorRaw !== null && cursorRaw.trim() !== "") {
-    const parsed = Number(cursorRaw);
-    if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) {
-      return { ok: false, error: "Parámetro cursor inválido. Debe ser un entero >= 0." };
+    if (options.allowOpaqueCursor && /^(s|r):/.test(cursorRaw)) {
+      if (cursorRaw.length > 128) return { ok: false, error: "Parámetro cursor inválido." };
+      offset = 0;
+    } else {
+      const parsed = Number(cursorRaw);
+      if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) {
+        return { ok: false, error: "Parámetro cursor inválido. Debe ser un entero >= 0." };
+      }
+      offset = parsed;
     }
-    offset = parsed;
   }
 
   const updatedSinceRaw = (searchParams.get("updated_since") || "").trim();

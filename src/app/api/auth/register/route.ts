@@ -19,11 +19,6 @@ import { invalidateSettingsCache } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
-function registrationRecoveryCode(key: string, passwordHash: string): string {
-  const suffix = authIntentSecret("registration:recovery-code", key, passwordHash).slice(0, 12);
-  return `IWG-${suffix.toUpperCase()}`;
-}
-
 async function seedRegisteredFarm(farmId: string): Promise<void> {
   await runWithFarmContext(farmId, () => db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"registration-seed:" + farmId}, 0))`);
@@ -33,10 +28,6 @@ async function seedRegisteredFarm(farmId: string): Promise<void> {
     await seedStarterFeedsAndPrograms(farmId, tx);
     await tx.insert(registrationSeedReceipts).values({ farmId });
   }));
-}
-
-function sha256(value: string): string {
-  return crypto.createHash("sha256").update(value).digest("hex");
 }
 
 function toFarmSlug(farmName: string): string {
@@ -126,21 +117,17 @@ async function register(req: NextRequest) {
         throw new AuthIntentConflict("La clave de registro ya se usó con otros datos");
       }
       const { id, farmId, username, name, role } = account;
-      const candidateCode = registrationRecoveryCode(key, account.passwordHash);
       return {
         farm,
         owner: { id, farmId, username, name, role },
         passwordHash: account.passwordHash,
         intentHash: receipt.intentHash,
-        recoveryCode: account.recoveryCodeHash === sha256(candidateCode) ? candidateCode : null,
       };
     }
 
     const now = new Date();
     const passwordHash = await hashPassword(password);
     const intentHash = fingerprint(passwordHash);
-    const recoveryCode = registrationRecoveryCode(key, passwordHash);
-    const recoveryCodeHash = sha256(recoveryCode);
     const slug = toFarmSlug(farmName);
     const code = await generateUniqueFarmCode(tx);
     const [farm] = await tx
@@ -163,8 +150,6 @@ async function register(req: NextRequest) {
         farmId: farm.id,
         username,
         passwordHash,
-        recoveryCodeHash,
-        recoveryCodeIssuedAt: now,
         name: ownerName,
         role: "propietario",
       })
@@ -237,7 +222,7 @@ async function register(req: NextRequest) {
     }
 
     await tx.insert(registrationReceipts).values({ intentKeyHash, intentHash, farmId: farm.id, ownerId: owner.id });
-    return { farm, owner, passwordHash, intentHash, recoveryCode };
+    return { farm, owner, passwordHash, intentHash };
   });
 
   await seedRegisteredFarm(created.farm.id);
@@ -250,12 +235,11 @@ async function register(req: NextRequest) {
   const [completed] = await controlDb.update(registrationReceipts).set({ completedAt: new Date() })
     .where(and(eq(registrationReceipts.intentKeyHash, intentKeyHash), isNull(registrationReceipts.completedAt)))
     .returning({ farmId: registrationReceipts.farmId });
-  if (completed && created.recoveryCode) {
+  if (completed) {
     void notifyNewFarmRegistration({
       farmName: created.farm.name,
       ownerName: created.owner.name,
       username: created.owner.username,
-      recoveryCode: created.recoveryCode,
     });
   }
 
@@ -273,7 +257,6 @@ async function register(req: NextRequest) {
         trialEndsAt: created.farm.trialEndsAt,
       },
       user: created.owner,
-      recoveryCode: created.recoveryCode,
       redirectTo: "/inicio?wizard=1",
     },
     { status: 201 },

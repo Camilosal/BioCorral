@@ -43,7 +43,7 @@ function sanitizeHeaderAddr(value: string): string {
   return value.replace(/[\r\n<>]/g, "").trim();
 }
 
-function isValidEmail(value: string): boolean {
+export function isValidEmail(value: string): boolean {
   return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value.trim());
 }
 
@@ -373,12 +373,11 @@ export async function notifyContactTicket(ticket: ContactTicketPayload): Promise
   }
 }
 
-/** Envía correo de bienvenida con código de recuperación si el usuario registró un email, y avisa al operador. */
+/** Envía correo de bienvenida sin secreto de recuperación y avisa al operador. */
 export async function notifyNewFarmRegistration(params: {
   farmName: string;
   ownerName: string;
   username: string;
-  recoveryCode: string;
 }): Promise<void> {
   if (isValidEmail(params.username)) {
     await sendTransactionalEmail({
@@ -391,7 +390,7 @@ export async function notifyNewFarmRegistration(params: {
         `Tu granja "${params.farmName}" quedó creada en ${LEGAL.marca} con el plan Gratis: 1 usuario, 1 localización y hasta 1 lote activo por especie.`,
         ``,
         `Usuario de acceso: ${params.username}`,
-        `Código de recuperación de emergencia (guárdalo en un lugar seguro): ${params.recoveryCode}`,
+        `Puedes solicitar un código temporal para recuperar el acceso desde la pantalla de inicio de sesión.`,
         ``,
         `Ingresa en: https://${LEGAL.sitio}/login`,
         `Si necesitas ayuda en cualquier momento, escríbenos en https://${LEGAL.sitio}/contacto.`,
@@ -411,6 +410,28 @@ export async function notifyNewFarmRegistration(params: {
       ].join("\n"),
     });
   }
+}
+
+/** Envía un código de restablecimiento de un solo uso al correo de la cuenta. */
+export async function notifyAccountRecoveryCode(params: {
+  username: string;
+  recoveryCode: string;
+  expiresAt: Date;
+}): Promise<void> {
+  if (!isValidEmail(params.username)) return;
+  await sendTransactionalEmail({
+    to: params.username,
+    replyTo: isValidEmail(LEGAL.email) ? LEGAL.email : undefined,
+    subject: `Código para recuperar tu cuenta · ${LEGAL.marca}`,
+    text: [
+      "Recibimos una solicitud para restablecer la contraseña de tu cuenta de IwaGranja.",
+      "",
+      `Código de un solo uso: ${params.recoveryCode}`,
+      `Vence a las ${params.expiresAt.toLocaleString("es-CO", { timeZone: "America/Bogota" })} (hora de Colombia).`,
+      "",
+      "Si no solicitaste este código, ignora este mensaje. No lo compartas con nadie.",
+    ].join("\n"),
+  });
 }
 
 /** Envía aviso interno de pago aprobado en Wompi y activación del ciclo. */

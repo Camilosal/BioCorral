@@ -3,7 +3,7 @@
 // /api/export lo serializa a CSV o XLSX reutilizando src/lib/export/xlsx.ts.
 // Todas las consultas corren dentro del contexto de granja (RLS por farm_id).
 
-import { and, asc, desc, eq, getTableColumns, getTableName, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, getTableName, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import * as farmSchema from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
@@ -1488,6 +1488,8 @@ export async function loadExportPackage(range: ExportRange): Promise<ExportSheet
 
 const BACKUP_EXCLUDED_TABLES = [
   "auth_session_receipts",
+  "farm_integration_changes",
+  "farm_integration_cursors",
   "billing_payments",
   "export_tokens",
   "farm_subscriptions",
@@ -1568,14 +1570,23 @@ function getBackupExportTable(datasetId: string): BackupTableDefinition | null {
   return backupExportTableDefinitions().find((table) => table.name === tableName) ?? null;
 }
 
-async function readAllTableRows(table: Parameters<typeof getTableColumns>[0]) {
+function farmScopePredicate(table: Parameters<typeof getTableColumns>[0], farmId: string): SQL {
+  const farmIdColumn = (getTableColumns(table) as Record<string, unknown>).farmId;
+  if (!farmIdColumn) {
+    throw new Error(`La tabla ${getTableName(table)} declara scope de granja sin columna farm_id.`);
+  }
+  return sql`${farmIdColumn as never} = ${farmId}::uuid`;
+}
+
+async function readAllTableRows(table: Parameters<typeof getTableColumns>[0], farmId: string | null) {
   const rows: Record<string, unknown>[] = [];
   let offset = 0;
   const dynamicTable = table as unknown as Record<string, never>;
+  const farmPredicate = farmId ? farmScopePredicate(table, farmId) : undefined;
   while (true) {
-    const page = await db
-      .select()
-      .from(table as never)
+    let query = db.select().from(table as never);
+    if (farmPredicate) query = query.where(farmPredicate) as typeof query;
+    const page = await query
       .orderBy(asc(dynamicTable.id))
       .limit(BACKUP_PAGE_SIZE)
       .offset(offset);
@@ -1637,7 +1648,7 @@ export async function loadCompleteFarmBackup() {
     records: Record<string, unknown>[];
   }> = {};
   for (const table of backupExportTableDefinitions()) {
-    const rawRows = await readAllTableRows(table.table);
+    const rawRows = await readAllTableRows(table.table, table.scope === "farm" ? farmId : null);
     const records = rawRows.map((row) => redactSecretSettings(table.name, row));
     tableData[table.name] = {
       scope: table.scope,
@@ -1679,10 +1690,15 @@ export async function loadBackupTableExport(
   }
 
   const table = tableDefinition.table as unknown as Record<string, never>;
-  let query = db.select().from(tableDefinition.table as never);
-  if (options.updatedSince && tableDefinition.updatedSinceColumn) {
-    query = query.where(gte(table[tableDefinition.updatedSinceColumn], options.updatedSince)) as typeof query;
+  const conditions: SQL[] = [];
+  if (tableDefinition.scope === "farm") {
+    conditions.push(farmScopePredicate(tableDefinition.table, getCurrentFarmId()));
   }
+  if (options.updatedSince && tableDefinition.updatedSinceColumn) {
+    conditions.push(gte(table[tableDefinition.updatedSinceColumn], options.updatedSince));
+  }
+  let query = db.select().from(tableDefinition.table as never);
+  if (conditions.length > 0) query = query.where(and(...conditions)) as typeof query;
   const page = await query
     .orderBy(asc(table.id))
     .limit(options.limit + 1)

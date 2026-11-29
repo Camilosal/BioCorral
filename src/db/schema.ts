@@ -140,6 +140,25 @@ export const farms = pgTable("farms", {
   check("farms_code_valid_check", sql`public.is_valid_farm_code_mod31(${t.code})`),
 ]);
 
+export const farmIntegrationCursors = pgTable("farm_integration_cursors", {
+  farmId: uuid("farm_id").primaryKey(),
+  revision: bigint("revision", { mode: "bigint" }).notNull().default(BigInt(0)),
+  prunedThroughRevision: bigint("pruned_through_revision", { mode: "bigint" }).notNull().default(BigInt(0)),
+});
+
+export const farmIntegrationChanges = pgTable("farm_integration_changes", {
+  farmId: uuid("farm_id").notNull(),
+  revision: bigint("revision", { mode: "bigint" }).notNull(),
+  transactionId: uuid("transaction_id").notNull(),
+  operation: varchar("operation", { length: 12 }).notNull(),
+  beforePayload: jsonb("before_payload").$type<Record<string, unknown> | null>(),
+  afterPayload: jsonb("after_payload").$type<Record<string, unknown> | null>(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.farmId, t.revision], name: "farm_integration_changes_pk" }),
+  index("farm_integration_changes_retention_idx").on(t.farmId, t.changedAt, t.revision),
+]);
+
 export const farmSubscriptions = pgTable("farm_subscriptions", {
   id: uuid("id").defaultRandom().primaryKey(),
   farmId: uuid("farm_id").references(() => farms.id, { onDelete: "cascade" }).notNull(),
@@ -695,6 +714,7 @@ export const users = pgTable("users", {
   passwordHash: varchar("password_hash", { length: 255 }).notNull(),
   recoveryCodeHash: varchar("recovery_code_hash", { length: 64 }),
   recoveryCodeIssuedAt: timestamp("recovery_code_issued_at"),
+  recoveryCodeExpiresAt: timestamp("recovery_code_expires_at"),
   name: varchar("name", { length: 200 }).notNull(),
   role: varchar("role", { length: 50 }).default("operario").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),

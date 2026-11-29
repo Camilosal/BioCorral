@@ -33,8 +33,14 @@ async function main() {
   const [user] = matches;
   if (!user || user.role !== "admin") throw new Error("No existe un administrador con ese nombre de usuario.");
 
-  await db.update(users).set({ recoveryCodeHash, recoveryCodeIssuedAt: new Date() }).where(eq(users.id, user.id));
-  console.log("Código de recuperación de un solo uso, válido por 30 días (guárdalo en un lugar seguro; no se volverá a mostrar):");
+  const issuedAt = new Date();
+  const expiresAt = new Date(issuedAt.getTime() + 15 * 60 * 1000);
+  await db.update(users).set({
+    recoveryCodeHash,
+    recoveryCodeIssuedAt: issuedAt,
+    recoveryCodeExpiresAt: expiresAt,
+  }).where(eq(users.id, user.id));
+  console.log(`Código de recuperación de un solo uso, válido hasta ${expiresAt.toISOString()} (no se volverá a mostrar):`);
   console.log(code);
 }
 

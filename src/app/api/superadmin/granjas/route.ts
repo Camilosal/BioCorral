@@ -434,6 +434,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const passwordHash = await hashPassword(ownerPassword);
   const recoveryCode = `IWG-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
   const recoveryCodeHash = crypto.createHash("sha256").update(recoveryCode).digest("hex");
+  const recoveryCodeExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
   const slug = toFarmSlug(farmName);
 
   const created = await controlDb.transaction(async (tx) => {
@@ -460,6 +461,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         passwordHash,
         recoveryCodeHash,
         recoveryCodeIssuedAt: now,
+        recoveryCodeExpiresAt,
         name: ownerName,
         role: "propietario",
       })
@@ -984,6 +986,9 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
   }
 
   let issuedRecoveryCode: string | null = null;
+  const issuedRecoveryCodeExpiresAt = issueRecoveryCode
+    ? new Date(now.getTime() + 15 * 60 * 1000)
+    : null;
   let ownerPasswordUpdated = false;
 
   if (ownerNewPassword || issueRecoveryCode) {
@@ -1004,6 +1009,9 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
       const updateFields: Partial<typeof users.$inferInsert> = {};
       if (ownerNewPassword) {
         updateFields.passwordHash = await hashPassword(ownerNewPassword);
+        updateFields.recoveryCodeHash = null;
+        updateFields.recoveryCodeIssuedAt = null;
+        updateFields.recoveryCodeExpiresAt = null;
         ownerPasswordUpdated = true;
       }
       if (issueRecoveryCode) {
@@ -1013,6 +1021,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
           .update(issuedRecoveryCode)
           .digest("hex");
         updateFields.recoveryCodeIssuedAt = now;
+        updateFields.recoveryCodeExpiresAt = issuedRecoveryCodeExpiresAt;
       }
 
       if (Object.keys(updateFields).length > 0) {
@@ -1031,6 +1040,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     subscription: computeEffectiveSubscription(updatedFarm, updatedSub),
     ownerPasswordUpdated,
     issuedRecoveryCode,
+    issuedRecoveryCodeExpiresAt: issuedRecoveryCodeExpiresAt?.toISOString() ?? null,
   });
 });
 

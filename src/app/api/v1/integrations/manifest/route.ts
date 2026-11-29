@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
               path: "/api/v1/integrations/transactions",
               requiredScope: "read:finance",
               queryParams: ["profile", "from", "to", "updated_since", "type", "limit", "cursor"],
-              description: "Ingresos y gastos contables adaptados al perfil ERP.",
+              description: "Cursor v2 ligado a granja, perfil, mapeo y filtros. Descarga una instantanea por clave y luego recibe altas, cambios, bajas y cambios de ubicacion por revision. updated_since filtra changed_at; el historial dura 180 dias y responde 410 para exigir snapshot completo cuando vence.",
             },
             {
               id: "inventory",

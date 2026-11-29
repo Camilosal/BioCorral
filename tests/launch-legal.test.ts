@@ -2,11 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { and, eq, like } from "drizzle-orm";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { POST as recoverPassword } from "@/app/api/auth/recover/route";
 import { POST as registerFarm } from "@/app/api/auth/register/route";
 import { POST as submitContact } from "@/app/api/contacto/route";
-import { db } from "@/db";
+import { db, pool } from "@/db";
+import { getIdentityDb } from "@/db/identity";
+import { runPendingMigrations } from "@/db/migrate-prod";
 import {
   appSettings,
   billingPayments,
@@ -47,6 +49,10 @@ const flat = (d: ReturnType<typeof getTerminos>) =>
 describe("Lanzamiento: legal, confianza, soporte, recuperación y bitácora", () => {
   const createdFarmIds: string[] = [];
   const createdContactMarkers: string[] = [];
+
+  beforeAll(async () => {
+    await runPendingMigrations(pool);
+  });
 
   afterEach(async () => {
     clearSentNotificationsLog();
@@ -290,21 +296,21 @@ describe("Lanzamiento: legal, confianza, soporte, recuperación y bitácora", ()
     expect(sent.some((n) => n.subject.includes(payload.ticketCode))).toBe(true);
   });
 
-  it("propietario registrado recibe recoveryCode, recupera acceso y el checkout rechaza payloads sin segmento válido", async () => {
+  it("emits an expiring email recovery code, consumes it once, and keeps checkout validation", async () => {
     clearSentNotificationsLog();
-    const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const username = `prop_${suffix}`;
+    const suffix = Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+    const username = "prop_" + suffix + "@example.test";
 
     const regRes = await registerFarm(
       new NextRequest("http://localhost:3000/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          farmName: `Granja Recuperación ${suffix}`,
+          farmName: "Recovery Farm " + suffix,
           ownerName: "Rosa Elena Rojas",
           username,
           password: "PasswordInicial9",
-          municipality: "Ibagué",
+          municipality: "Ibague",
           acceptLegal: true,
         }),
       }),
@@ -313,24 +319,77 @@ describe("Lanzamiento: legal, confianza, soporte, recuperación y bitácora", ()
     const regBody = await regRes.json();
     const farmId = String(regBody.farmId);
     createdFarmIds.push(farmId);
-
     expect(regBody.user.role).toBe("propietario");
-    expect(regBody.recoveryCode).toMatch(/^IWG-/);
+    expect(regBody.recoveryCode).toBeUndefined();
 
-    const recoverRes = await recoverPassword(
+    const requestCode = (ip: string) => recoverPassword(
       new NextRequest("http://localhost:3000/api/auth/recover", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
+        body: JSON.stringify({ action: "request_code", username }),
+      }),
+    );
+    const requestRes = await requestCode("10.20.1.11");
+    expect(requestRes.status).toBe(200);
+    const requestBody = await requestRes.json();
+    expect(requestBody).toMatchObject({ ok: true });
+    expect(JSON.stringify(requestBody)).not.toContain("IWG-");
+
+    const recoveryNotification = () =>
+      getSentNotificationsLog().filter((n) => n.subject.includes("para recuperar")).at(-1);
+    const firstMail = recoveryNotification();
+    expect(firstMail).toBeTruthy();
+    const firstCode = firstMail!.text.match(/IWG-[A-F0-9]{32}/)?.[0];
+    expect(firstCode).toBeTruthy();
+
+    const [user] = await getIdentityDb().select({
+      id: users.id,
+      recoveryCodeExpiresAt: users.recoveryCodeExpiresAt,
+    }).from(users).where(eq(users.farmId, farmId)).limit(1);
+    expect(user?.recoveryCodeExpiresAt).toBeInstanceOf(Date);
+    expect(user!.recoveryCodeExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(user!.recoveryCodeExpiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + 16 * 60 * 1000);
+
+    await getIdentityDb().update(users).set({
+      recoveryCodeExpiresAt: new Date(Date.now() - 1000),
+    }).where(eq(users.id, user.id));
+    const expiredRes = await recoverPassword(
+      new NextRequest("http://localhost:3000/api/auth/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.20.1.12" },
         body: JSON.stringify({
           username,
-          recoveryCode: regBody.recoveryCode,
+          recoveryCode: firstCode,
           newPassword: "NuevaClave88",
         }),
       }),
     );
+    expect(expiredRes.status).toBe(400);
+
+    const secondRequest = await requestCode("10.20.1.13");
+    expect(secondRequest.status).toBe(200);
+    const secondMail = recoveryNotification();
+    const secondCode = secondMail!.text.match(/IWG-[A-F0-9]{32}/)?.[0];
+    expect(secondCode).toBeTruthy();
+
+    const recoverRes = await recoverPassword(
+      new NextRequest("http://localhost:3000/api/auth/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.20.1.14" },
+        body: JSON.stringify({ username, recoveryCode: secondCode, newPassword: "NuevaClave88" }),
+      }),
+    );
     expect(recoverRes.status).toBe(200);
-    const recoverJson = await recoverRes.json();
-    expect(recoverJson).toEqual({ ok: true });
+    expect(await recoverRes.json()).toEqual({ ok: true });
+
+    const replayRes = await recoverPassword(
+      new NextRequest("http://localhost:3000/api/auth/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.20.1.15" },
+        body: JSON.stringify({ username, recoveryCode: secondCode, newPassword: "OtraClave99" }),
+      }),
+    );
+    expect(replayRes.status).toBe(400);
 
     const checkout = await startCheckout(
       new NextRequest("http://localhost:3000/api/billing/checkout", { method: "POST" }),

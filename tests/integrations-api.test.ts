@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
@@ -10,6 +10,7 @@ import {
   contacts,
   exportTokens,
   farmLocations,
+  farmIntegrationCursors,
   farms,
   feedInventory,
   feedMovements,
@@ -74,6 +75,7 @@ vi.mock("@/lib/agent/internal-api", async (importOriginal) => {
   };
 });
 
+import { POST as pruneIntegrationChangesCron } from "@/app/api/cron/fuentes-externas/route";
 import { GET as manifestGet } from "@/app/api/v1/integrations/manifest/route";
 import { GET as transactionsGet } from "@/app/api/v1/integrations/transactions/route";
 import { GET as inventoryGet } from "@/app/api/v1/integrations/inventory/route";
@@ -87,6 +89,10 @@ import { GET as agentToolsGet } from "@/app/api/v1/agent/tools/route";
 import { POST as agentToolPost } from "@/app/api/v1/agent/tools/[name]/route";
 import { POST as actionConfirmPost } from "@/app/api/asistente/acciones/[id]/confirmar/route";
 import { POST as actionCancelPost } from "@/app/api/asistente/acciones/[id]/cancelar/route";
+vi.mock("@/lib/external-sources/sync-orchestrator", () => ({
+  syncExternalSourcesDue: vi.fn(async () => ({ checked: [], failed: [], results: [] })),
+}));
+
 import { __resetExternalRateLimitsForTests } from "@/lib/agent/external-api";
 
 async function cleanupIntegrationFarm(farmId: string) {
@@ -100,6 +106,8 @@ async function cleanupIntegrationFarm(farmId: string) {
     await db.delete(appSettings).where(eq(appSettings.farmId, farmId));
     await db.delete(users).where(eq(users.farmId, farmId));
   });
+  await pool.query("DELETE FROM public.farm_integration_changes WHERE farm_id = $1", [farmId]);
+  await pool.query("DELETE FROM public.farm_integration_cursors WHERE farm_id = $1", [farmId]);
   await db.delete(exportTokens).where(eq(exportTokens.farmId, farmId));
   await db.delete(farms).where(eq(farms.id, farmId));
 }
@@ -217,7 +225,7 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
       const tFull = await issueExportToken({
         name: "SIIGO Principal",
         profile: "siigo",
-        scopes: ["read:finance", "read:inventory", "read:contacts", "read:production"],
+        scopes: ["read:finance", "read:inventory", "read:contacts", "read:production", "read:backup"],
         replacePrevious: false,
       });
       fullTokenA = tFull.token;
@@ -359,7 +367,8 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
       )
     ).json();
     expect(alegraBody.hasMore).toBe(true);
-    expect(alegraBody.nextCursor).toBe("1");
+    expect(alegraBody.nextCursor).toMatch(/^s:\d+:[0-9a-f-]{36}:[0-9a-f]{16}$/i);
+    expect(alegraBody.cursorVersion).toBe(2);
     expect(alegraBody.items[0]).toHaveProperty("categoryAccount");
 
     const odooBody = await (
@@ -427,6 +436,181 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
     expect(jsonExport.hasMore).toBe(true);
     expect(jsonExport.nextCursor).toBe("1");
   });
+
+  it("mantiene snapshot completo y entrega altas, cambios, bajas y ubicaciones por cursor de revision", async () => {
+    const request = (cursor: string, extra = "") => transactionsGet(
+      new NextRequest(
+        "http://localhost:3000/api/v1/integrations/transactions?profile=generic&limit=1&cursor=" + encodeURIComponent(cursor) + extra,
+        { headers: { Authorization: "Bearer " + fullTokenA } },
+      ),
+    );
+
+    const firstSnapshotResponse = await request("0");
+    expect(firstSnapshotResponse.status).toBe(200);
+    const firstSnapshot = await firstSnapshotResponse.json();
+    expect(firstSnapshot.mode).toBe("snapshot");
+    expect(firstSnapshot.cursorVersion).toBe(2);
+    expect(firstSnapshot.hasMore).toBe(true);
+    expect(firstSnapshot.nextCursor).toMatch(/^s:\d+:[0-9a-f-]{36}:[0-9a-f]{16}$/i);
+
+    const mismatchedFilterResponse = await request(firstSnapshot.nextCursor, "&type=ingreso");
+    expect(mismatchedFilterResponse.status).toBe(409);
+    expect((await mismatchedFilterResponse.json()).code).toBe("CURSOR_CONTEXT_MISMATCH");
+
+    const secondSnapshotResponse = await request(firstSnapshot.nextCursor);
+    const secondSnapshot = await secondSnapshotResponse.json();
+    expect(secondSnapshot.mode).toBe("snapshot");
+    expect(secondSnapshot.items[0].id).not.toBe(firstSnapshot.items[0].id);
+    expect(secondSnapshot.hasMore).toBe(false);
+    expect(secondSnapshot.nextCursor).toMatch(/^r:\d+:[0-9a-f]{16}$/i);
+    const baselineCursor = secondSnapshot.nextCursor;
+    const futureCursor = baselineCursor.replace(/^r:\d+:/, "r:999999999:");
+    const futureCursorResponse = await request(futureCursor);
+    expect(futureCursorResponse.status).toBe(409);
+    expect((await futureCursorResponse.json()).code).toBe("CURSOR_AHEAD");
+
+    const backupResponse = await exportGet(
+      new NextRequest(
+        "http://localhost:3000/api/export?dataset=respaldo-completo&format=json",
+        { headers: { "X-Export-Token": fullTokenA } },
+      ),
+    );
+    expect(backupResponse.status).toBe(200);
+    const backupBody = await backupResponse.json();
+    expect(backupBody.farmId).toBe(farmAId);
+    expect(JSON.stringify(backupBody)).not.toContain("Beta");
+
+    const [sale] = await runWithFarmContext(farmAId, async () =>
+      db.select({ id: transactions.id, locationId: transactions.locationId })
+        .from(transactions)
+        .where(and(eq(transactions.farmId, farmAId), eq(transactions.type, "ingreso")))
+        .limit(1),
+    );
+    const [expense] = await runWithFarmContext(farmAId, async () =>
+      db.select({ id: transactions.id })
+        .from(transactions)
+        .where(and(eq(transactions.farmId, farmAId), eq(transactions.type, "egreso")))
+        .limit(1),
+    );
+    expect(sale).toBeTruthy();
+    expect(expense).toBeTruthy();
+    if (!sale || !expense) throw new Error("Missing synthetic integration transactions");
+
+    await runWithFarmContext(farmAId, async () => {
+      await db.update(transactions).set({ description: "Venta Alfa R7 actualizada" })
+        .where(eq(transactions.id, sale.id));
+      if (sale.locationId) {
+        await db.update(farmLocations).set({ code: "GALP-A1-R7" })
+          .where(eq(farmLocations.id, sale.locationId));
+      }
+      await db.delete(transactions).where(eq(transactions.id, expense.id));
+    });
+    await runWithFarmContext(farmBId, async () => {
+      await db.update(transactions).set({ description: "Cambio confidencial Beta" })
+        .where(eq(transactions.farmId, farmBId));
+    });
+
+    let cursor = baselineCursor;
+    let hasMore = true;
+    let pages = 0;
+    const changes: Record<string, unknown>[] = [];
+    while (hasMore && pages < 6) {
+      const response = await request(cursor);
+      expect(response.status).toBe(200);
+      const page = await response.json();
+      expect(page.mode).toBe("changes");
+      changes.push(...page.items);
+      cursor = page.nextCursor;
+      hasMore = page.hasMore;
+      pages += 1;
+    }
+    expect(hasMore).toBe(false);
+    expect(pages).toBe(3);
+    expect(changes.some((item) => item.operation === "delete" && item.id === expense.id)).toBe(true);
+    expect(changes.some((item) =>
+      item.operation === "upsert" &&
+      item.id === sale.id &&
+      item.description === "Venta Alfa R7 actualizada",
+    )).toBe(true);
+    expect(changes.some((item) => item.id === sale.id && item.locationCode === "GALP-A1-R7")).toBe(true);
+    expect(JSON.stringify(changes)).not.toContain("Beta");
+    expect(new Set(changes.map((item) => item.revision)).size).toBe(changes.length);
+
+    const [cursorState] = await runWithFarmContext(farmAId, async () =>
+      db.select({ pruned: farmIntegrationCursors.prunedThroughRevision })
+        .from(farmIntegrationCursors)
+        .where(eq(farmIntegrationCursors.farmId, farmAId))
+        .limit(1),
+    );
+    if (!cursorState) throw new Error("Missing synthetic integration cursor");
+    const forcedFloor = BigInt(cursor.split(":")[1]);
+    await pool.query(
+      "UPDATE public.farm_integration_cursors SET pruned_through_revision = $2 WHERE farm_id = $1",
+      [farmAId, forcedFloor.toString()],
+    );
+    try {
+      const expiredResponse = await request(baselineCursor);
+      expect(expiredResponse.status).toBe(410);
+      expect((await expiredResponse.json()).code).toBe("CURSOR_EXPIRED");
+    } finally {
+      await pool.query(
+        "UPDATE public.farm_integration_cursors SET pruned_through_revision = $2 WHERE farm_id = $1",
+        [farmAId, cursorState.pruned.toString()],
+      );
+    }
+  });
+
+  it("purges expired integration payloads for every farm through the scheduled maintenance route", async () => {
+    const [cursorState] = await runWithFarmContext(farmAId, async () =>
+      db.select({ revision: farmIntegrationCursors.revision })
+        .from(farmIntegrationCursors)
+        .where(eq(farmIntegrationCursors.farmId, farmAId))
+        .limit(1),
+    );
+    if (!cursorState) throw new Error("Missing synthetic integration cursor");
+    const expiredRevision = cursorState.revision + BigInt(1);
+    const transactionId = crypto.randomUUID();
+    await pool.query(
+      "UPDATE public.farm_integration_cursors SET revision = $2 WHERE farm_id = $1",
+      [farmAId, expiredRevision.toString()],
+    );
+    await pool.query(
+      "INSERT INTO public.farm_integration_changes (farm_id, revision, transaction_id, operation, before_payload, after_payload, changed_at) VALUES ($1, $2, $3, 'upsert', NULL, $4::jsonb, NOW() - interval '181 days')",
+      [farmAId, expiredRevision.toString(), transactionId, JSON.stringify({ type: "ingreso", date: "2026-01-01" })],
+    );
+
+    const previousSecret = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "r7-retention-test-secret";
+    try {
+      const response = await pruneIntegrationChangesCron(
+        new NextRequest("http://localhost:3000/api/cron/fuentes-externas", {
+          method: "POST",
+          headers: { Authorization: "Bearer r7-retention-test-secret" },
+        }),
+      );
+      expect(response.status).toBe(200);
+      const retentionResult = await response.json();
+      expect(retentionResult).toMatchObject({
+        ok: true,
+        retentionFailures: 0,
+      });
+      expect(retentionResult.retentionFarmsProcessed).toBeGreaterThanOrEqual(2);
+      const oldEvent = await pool.query(
+        "SELECT count(*)::int AS count FROM public.farm_integration_changes WHERE farm_id = $1 AND revision = $2",
+        [farmAId, expiredRevision.toString()],
+      );
+      expect(oldEvent.rows[0].count).toBe(0);
+      const updatedCursor = await pool.query(
+        "SELECT pruned_through_revision::text AS floor FROM public.farm_integration_cursors WHERE farm_id = $1",
+        [farmAId],
+      );
+      expect(BigInt(updatedCursor.rows[0].floor)).toBe(expiredRevision);
+    } finally {
+      if (previousSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = previousSecret;
+    }
+  });
+
 });
 
 describe("Bloque D1: API v1 de herramientas del agente con scopes de escritura", () => {
