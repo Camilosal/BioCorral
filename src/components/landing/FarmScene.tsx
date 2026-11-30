@@ -145,7 +145,7 @@ export function FarmScene() {
                     task.current?.focus({ preventScroll: true });
                     task.current?.scrollIntoView({ block: "nearest" });
                   }}
-                ><Icon size={20} aria-hidden="true" /></button>
+                ><Icon size={20} aria-hidden="true" /><span className={styles.tooltip} aria-hidden="true">{stops[key].label}</span></button>
               );
             })}
           </div>

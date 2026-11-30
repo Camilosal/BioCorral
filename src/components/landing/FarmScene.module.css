@@ -42,6 +42,25 @@
   box-shadow: 0 .125rem .375rem color-mix(in srgb, var(--iw-color-forest-dark) 20%, transparent);
 }
 .marker[aria-pressed="true"] { z-index: 1; }
+.marker:hover, .marker:focus-visible { z-index: 3; }
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + .4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 11rem;
+  padding: .35rem .55rem;
+  border-radius: var(--iw-radius-control);
+  background: var(--iw-color-forest-dark);
+  color: var(--iw-color-paper);
+  font-size: .75rem;
+  line-height: 1.25;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.marker:hover .tooltip, .marker:focus-visible .tooltip { opacity: 1; visibility: visible; }
 .marker[aria-pressed="true"], .action {
   background: var(--iw-semantic-action-primary);
   color: var(--iw-semantic-action-primary-text);
