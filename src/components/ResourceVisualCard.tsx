@@ -28,7 +28,7 @@ export function ResourceVisualCard({
           src={image}
           alt={imageAlt}
           fill
-          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 360px"
+          sizes="(max-width: 1023px) 46vw, 280px"
           className="object-cover transition duration-300 group-hover:scale-[1.02]"
         />
       </Link>

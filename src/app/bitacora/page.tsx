@@ -21,6 +21,15 @@ export const metadata: Metadata = buildPageMetadata({
   ogImageAlt: "Bitácora técnica de campo de IwaGranja",
 });
 
+const articleImages: Record<string, string> = {
+  "cuanto-cuesta-producir-un-huevo": "costos",
+  "tiempos-de-retiro-medicamentos-veterinarios": "sanidad",
+  "clasificacion-de-huevo-ntc-1240": "huevos",
+  "registrar-en-la-finca-sin-senal": "offline",
+  "compostaje-de-gallinaza": "compost",
+  "normas-y-guias-granja-mixta": "normas",
+};
+
 export default function BitacoraPage() {
   return (
     <PublicPageShell
@@ -35,7 +44,7 @@ export default function BitacoraPage() {
       ]}
       headerAction={{ href: "/recursos", label: "Todos los recursos" }}
     >
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
         {BITACORA_ARTICLES.map((article) => {
           const words = countArticleWords(article);
           return (
@@ -46,16 +55,16 @@ export default function BitacoraPage() {
               <Link href={`/bitacora/${article.slug}`} className="block bg-[var(--iw-semantic-bg-page)]">
                 <div className="relative aspect-[16/10] w-full overflow-hidden">
                   <Image
-                    src={article.image.src}
-                    alt={article.image.alt}
+                    src={articleImages[article.slug] ? `/media/bitacora/${articleImages[article.slug]}.webp` : article.image.src}
+                    alt=""
                     fill
-                    sizes="(max-width: 768px) 100vw, 50vw"
+                    sizes="(max-width: 1023px) 46vw, 280px"
                     className="object-cover"
                   />
                 </div>
               </Link>
 
-              <div className="flex flex-1 flex-col p-5">
+              <div className="flex flex-1 flex-col p-3 sm:p-4">
                 <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--iw-semantic-text-secondary)]">
                   <span className="rounded-full bg-[var(--iw-semantic-bg-page)] px-2.5 py-0.5 text-[var(--iw-semantic-text-primary)]">
                     {article.category}
@@ -65,7 +74,7 @@ export default function BitacoraPage() {
                   <span>{article.readingMinutes} min ({words} palabras)</span>
                 </div>
 
-                <h2 className="text-lg font-bold leading-snug text-[var(--iw-semantic-text-primary)]">
+                <h2 className="text-base font-bold leading-snug text-[var(--iw-semantic-text-primary)]">
                   <Link href={`/bitacora/${article.slug}`} className="hover:text-[var(--iw-semantic-action-primary-hover)]">
                     {article.title}
                   </Link>
@@ -95,7 +104,7 @@ export default function BitacoraPage() {
           <h2 id="bitacora-materiales" className="mt-1 text-xl font-bold text-[var(--iw-semantic-text-primary)]">Guías y documentación disponibles</h2>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">Otros materiales existentes en el sitio para conocer el uso de la aplicación, el contexto de campo y el proyecto abierto.</p>
         </div>
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
           <ResourceVisualCard
             href="/guia"
             category="Manual de uso"
