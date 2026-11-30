@@ -85,6 +85,7 @@ export function FarmScene() {
   const [selected, setSelected] = useState<Stop>("hens");
   const [completed, setCompleted] = useState<Stop[]>([]);
   const [dragging, setDragging] = useState(false);
+  const task = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; start: number; angle: number } | null>(null);
   const scene = farmProjection(angle);
   const active = stops[selected];
@@ -92,7 +93,7 @@ export function FarmScene() {
   return (
     <section id="granja-3d" aria-labelledby="farm-title" className={styles.section}>
       <h2 id="farm-title">Explora una granja mixta en 3D</h2>
-      <p className={styles.intro}>Gira la maqueta y elige un lugar para probar una tarea.</p>
+      <p className={styles.intro}>Gira la maqueta y toca un icono para abrir la tarea.</p>
       <div className={styles.layout}>
         <div className={styles.viewer}>
           <div className={styles.viewport}>
@@ -139,7 +140,11 @@ export function FarmScene() {
                   aria-controls="farm-task"
                   className={styles.marker}
                   style={{ left: `${point.x/farmView.width*100}%`, top: `${point.y/farmView.height*100}%` }}
-                  onClick={() => setSelected(key)}
+                  onClick={() => {
+                    setSelected(key);
+                    task.current?.focus({ preventScroll: true });
+                    task.current?.scrollIntoView({ block: "nearest" });
+                  }}
                 ><Icon size={20} aria-hidden="true" /></button>
               );
             })}
@@ -151,12 +156,7 @@ export function FarmScene() {
           </div>
         </div>
         <div className={styles.panel}>
-          <div className={styles.places} role="group" aria-label="Lugares de la granja">
-            {order.map(key => (
-              <button type="button" key={key} aria-controls="farm-task" aria-pressed={key === selected} onClick={() => setSelected(key)}>{stops[key].label}</button>
-            ))}
-          </div>
-          <div id="farm-task" className={styles.task}>
+          <div ref={task} id="farm-task" className={styles.task} role="region" aria-labelledby="farm-task-title" tabIndex={-1}>
             <div aria-live="polite" aria-atomic="true">
               <Image
                 src={`/media/acciones/${active.image}.webp`}
@@ -166,7 +166,7 @@ export function FarmScene() {
                 sizes="(max-width: 859px) 92vw, 380px"
                 className={styles.illustration}
               />
-              <h3>{active.title}</h3>
+              <h3 id="farm-task-title">{active.title}</h3>
               <p>{active.detail}</p>
             </div>
             <button

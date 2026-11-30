@@ -5,12 +5,10 @@ import Link from "next/link";
 import { ArrowRight, Check, Egg, House, LoaderCircle, Minus, Plus, Users } from "lucide-react";
 import type {
   PricingCatalogBenefit,
-  PricingMatrix,
   PricingQuote,
   PricingSegment,
   PublicPricingOffer,
 } from "@/lib/pricing/types";
-import { getPricingPlanCardBenefits } from "@/lib/pricing/plan-card-benefits";
 import { isValidFarmCode, normalizeFarmCode } from "@/lib/farm-code";
 
 type QuoteInput =
@@ -88,11 +86,9 @@ function includedSubscriptionBenefits(offer: PublicPricingOffer, quote: PricingQ
     } else if (quote.periodMonths < offer.producer.physicalKitMinMonths) {
       benefits.push(`El kit físico se incluye desde ${offer.producer.physicalKitMinMonths} meses.`);
     }
-    benefits.push("Guías de campo y portal de formación disponibles.");
     benefits.push("Participación voluntaria en la red de contactos Iwagé.");
     benefits.push(quote.renewal ? "Acceso a los módulos y servicios incluidos durante el nuevo período." : "Formación digital y bienvenida virtual de inicio.");
   } else {
-    benefits.push(`Activaciones bonificadas: ${COUNT.format(quote.beneficiaries?.bonus ?? 0)} sin cargo de suscripción.`);
     if (quote.renewal) {
       benefits.push("Para continuar con la misma cohorte, no se repiten la implementación, la formación inicial ni el kit QR.");
     } else if ((quote.kit.estimatedPlates ?? 0) > 0) {
@@ -112,12 +108,6 @@ export default function InteractivePricingPage() {
   const id = useId();
   const [offer, setOffer] = useState<PublicPricingOffer | null>(null);
   const [offerError, setOfferError] = useState("");
-  const [matrixResult, setMatrixResult] = useState<{
-    segment: PricingSegment;
-    matrix: PricingMatrix | null;
-    error: string;
-  } | null>(null);
-  const [matrixAttempt, setMatrixAttempt] = useState(0);
   const [segment, setSegment] = useState<PricingSegment>("producer");
   const [users, setUsers] = useState(1);
   const [beneficiaries, setBeneficiaries] = useState(1);
@@ -198,38 +188,6 @@ export default function InteractivePricingPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [offer]);
-
-  useEffect(() => {
-    if (!offer) return;
-    const controller = new AbortController();
-    void fetch("/api/pricing/matrix?segment=" + segment, { signal: controller.signal })
-      .then(async (response) => {
-        const data = await response.json().catch(() => null) as { matrix?: PricingMatrix; error?: string } | null;
-        if (!response.ok || !data?.matrix) {
-          setMatrixResult({
-            segment,
-            matrix: null,
-            error: data?.error || "No pudimos mostrar la comparación ahora. Inténtalo de nuevo más tarde.",
-          });
-          return;
-        }
-        setMatrixResult({ segment, matrix: data.matrix, error: "" });
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        setMatrixResult({
-          segment,
-          matrix: null,
-          error: "No pudimos conectarnos para mostrar la comparación. Inténtalo de nuevo más tarde.",
-        });
-      });
-    return () => controller.abort();
-  }, [offer, segment, matrixAttempt]);
-
-  const currentMatrixResult = matrixResult?.segment === segment ? matrixResult : null;
-  const matrix = currentMatrixResult?.matrix ?? null;
-  const matrixError = currentMatrixResult?.error ?? "";
-  const matrixLoading = Boolean(offer && !currentMatrixResult);
 
   const verifiedRenewalFarm = renewalVerification.farm?.id.toLowerCase() === farmId.trim().toLowerCase()
     ? renewalVerification.farm
@@ -323,14 +281,6 @@ export default function InteractivePricingPage() {
     if (terms && !terms.some((term) => term.months === months)) {
       setMonths(next === "producer" && offer ? defaultProducerTerm(offer) : terms[0]?.months ?? 1);
     }
-  }
-
-  function chooseMatrixCell(quantity: number, term: number) {
-    if (segment === "producer") setUsers(quantity);
-    else setBeneficiaries(quantity);
-    setMonths(term);
-    setAcceptedTerms(false);
-    setCheckoutState({ loading: false, error: "", loginRequired: false });
   }
 
   function chooseQuantity(value: number) {
@@ -529,22 +479,28 @@ export default function InteractivePricingPage() {
           {segment === "producer" ? (
             <>
               <PlanCard
-                eyebrow="Para empezar"
                 title="Gratis"
-                description="Organiza tus primeros registros y descubre IwaGranja."
+                description="Para llevar tu granja por cuenta propia y empezar con los lotes que ya tienes."
                 price="$0"
                 priceNote="para siempre"
-                benefits={offer ? getPricingPlanCardBenefits(offer, "free") : []}
+                benefits={offer ? [
+                  `${offer.free.users} cuenta, ${offer.free.locations} lugar de manejo y hasta ${offer.free.activeBatchesPerSpecies} lote activo por especie.`,
+                  `Gina: ${offer.free.gina.queriesPerUser} consultas, ${offer.free.gina.audiosPerUser} audios y ${offer.free.gina.attachmentsPerUser} adjuntos al mes.`,
+                  "Guías públicas y etiquetas QR digitales. El kit de placas físicas se ofrece en los planes pagos que lo incluyen.",
+                ] : []}
                 action={<Link href="/registro" className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-action-secondary-border)] bg-[var(--iw-semantic-action-secondary)] px-4 text-sm font-bold text-[var(--iw-semantic-action-secondary-text)] hover:bg-[var(--iw-semantic-bg-feature)] transition">Empezar gratis <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>}
               />
               <PlanCard
                 recommended
-                eyebrow="La opción completa"
                 title="Productor"
-                description="Tu operación, tu equipo y tus registros en un solo lugar."
+                description="Para granjas donde varias personas registran tareas o trabajan en distintos lugares."
                 price={offer ? money(offer.producer.userTiers[0]?.priceCop ?? 0) : "…"}
                 priceNote="por usuario / mes desde"
-                benefits={offer ? getPricingPlanCardBenefits(offer, "producer") : []}
+                benefits={offer ? [
+                  `Hasta ${offer.producer.maxUsers} usuarios y ${offer.producer.maxLocations} localizaciones, según el número de cuentas contratado.`,
+                  `Gina por persona al mes: ${offer.producer.gina.queriesPerUser} consultas, ${offer.producer.gina.audiosPerUser} audios y ${offer.producer.gina.attachmentsPerUser} adjuntos.`,
+                  `Kit físico QR en el alta inicial desde ${offer.producer.physicalKitMinMonths} meses. Bienvenida virtual y acceso al portal de formación.`,
+                ] : []}
                 action={<button type="button" onClick={() => selectPlan("producer")} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] hover:bg-[var(--iw-semantic-action-primary-hover)] transition">Configurar Productor <ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}
               />
             </>
@@ -552,34 +508,29 @@ export default function InteractivePricingPage() {
             <>
               <PlanCard
                 recommended
-                eyebrow="Redes productivas"
                 title="Organización"
-                description="Conecta, forma y acompaña a todos tus beneficiarios."
+                description="Para programas que llevan la formación al campo y acompañan a un grupo de familias entre visitas."
                 price={offer ? money(offer.aggregator.beneficiaryTiers[0]?.priceCop ?? 0) : "…"}
                 priceNote="por beneficiario / mes desde"
-                benefits={offer ? getPricingPlanCardBenefits(offer, "aggregator") : []}
+                benefits={offer ? [
+                  `Desde ${offer.aggregator.minPaidBeneficiaries} beneficiarios con suscripción pagada. Se suman las activaciones bonificadas que correspondan.`,
+                  `${offer.aggregator.training.includedHours} horas de formación compartidas por cohorte inicial, entre sesiones virtuales, recursos autoguiados y práctica presencial grupal.`,
+                  "Kit QR estimado por beneficiario activado. El equipo confirma la implementación y la logística antes de contratar.",
+                ] : []}
                 action={<button type="button" onClick={() => selectPlan("aggregator")} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] hover:bg-[var(--iw-semantic-action-primary-hover)] transition">Configurar Organización <ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}
               />
               <PlanCard
-                eyebrow="Programas especiales"
                 title="A la medida"
-                description="Para organizaciones que necesitan una operación diseñada para su proyecto."
+                description="Para proyectos que requieren integrar otros sistemas o acordar indicadores y servicios propios."
                 price="Hablemos"
                 priceNote="de tu proyecto"
-                benefits={["Diseñamos el plan según las necesidades de tu organización", "Acompañamiento durante la puesta en marcha", "Formación e indicadores acordes al proyecto", "Integraciones según los objetivos acordados"]}
+                benefits={["Acordamos entregables, responsables y etapas de la puesta en marcha.", "La propuesta detalla la formación, el seguimiento y las integraciones que se aprueben."]}
                 action={<Link href="/contacto" className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-action-secondary-border)] bg-[var(--iw-semantic-action-secondary)] px-4 text-sm font-bold text-[var(--iw-semantic-action-secondary-text)] hover:bg-[var(--iw-semantic-bg-feature)] transition">Diseñar el alcance <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>}
               />
             </>
           )}
         </div>
 
-        <p className="mx-auto mt-5 max-w-4xl text-center text-xs leading-5 text-[var(--iw-semantic-text-secondary)]">
-            {!offer
-            ? "Estamos preparando las opciones para ti."
-            : segment === "producer"
-              ? "Elige entre " + offer.producer.terms.map((term) => term.months + (term.months === 1 ? " mes" : " meses")).join(", ") + ". El kit inicial se incluye desde " + offer.producer.physicalKitMinMonths + " meses."
-              : "Planes para grupos desde " + offer.aggregator.minPaidBeneficiaries + " beneficiarios, con permanencias de " + offer.aggregator.terms.map((term) => term.months + (term.months === 1 ? " mes" : " meses")).join(", ") + ". Nuestro equipo te acompaña en la puesta en marcha."}
-        </p>
       </section>
 
       <section id="calculadora" aria-labelledby={id + "-calculator-heading"} className="scroll-mt-56">
@@ -588,7 +539,7 @@ export default function InteractivePricingPage() {
           <h2 id={id + "-calculator-heading"} className="mt-2 font-display text-3xl font-medium leading-tight text-[var(--iw-semantic-text-primary)] sm:text-4xl">
             Configura {planName(segment)}
           </h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán IwaGranja y por cuánto tiempo." : "Elige el tamaño de tu grupo y el tiempo de permanencia."}</p>
+          <p className="mt-2 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán IwaGranja y por cuánto tiempo." : "Indica cuántos beneficiarios tendrán una suscripción pagada y por cuántos meses. El cálculo añade las activaciones bonificadas que correspondan y separa la suscripción de la implementación inicial."}</p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -596,8 +547,8 @@ export default function InteractivePricingPage() {
             <div className="flex items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--iw-semantic-bg-feature)] text-sm font-extrabold text-[var(--iw-semantic-action-primary)]">1</span>
               <div>
-                <h3 className="font-bold text-[var(--iw-semantic-text-primary)]">{segment === "producer" ? "Usuarios de tu granja" : "Beneficiarios de tu grupo"}</h3>
-                <p className="mt-1 text-xs leading-5 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán IwaGranja." : "Indica cuántas unidades productivas quieres incluir."}</p>
+                <h3 className="font-bold text-[var(--iw-semantic-text-primary)]">{segment === "producer" ? "Usuarios de tu granja" : "Beneficiarios con suscripción pagada"}</h3>
+                <p className="mt-1 text-xs leading-5 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán IwaGranja." : "Cuenta las familias o unidades productivas que vas a habilitar con una suscripción pagada. Las activaciones bonificadas aparecen en el resumen."}</p>
               </div>
             </div>
 
@@ -744,11 +695,11 @@ export default function InteractivePricingPage() {
                 </div>
               ) : (
                 <div className="mt-5 border-t border-white/15 pt-4">
-                  <p className="text-xs leading-5 text-[var(--iw-color-paper)]">{renewal ? renewalApplied ? "El equipo revisará el contrato y el tamaño de la cohorte antes de confirmar la renovación." : "Comprueba el FarmID para validar el contrato y asociar la solicitud de renovación." : "Nuestro equipo te ayudará a concretar la activación de tu grupo."}</p>
+                  <p className="text-xs leading-5 text-[var(--iw-color-paper)]">{renewal ? renewalApplied ? "El equipo revisará el contrato y el tamaño de la cohorte antes de confirmar la renovación." : "Comprueba el FarmID para validar el contrato y asociar la solicitud de renovación." : "Este cálculo sirve para preparar la propuesta. El equipo confirma el alcance, las placas QR y la logística antes de activar el grupo."}</p>
                   {renewal && !renewalApplied ? (
                     <button type="button" disabled className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-paper)]/60 px-4 text-sm font-bold text-[var(--iw-color-ink-strong)]/70">Comprueba el FarmID para continuar</button>
                   ) : (
-                    <Link href={organizationContactHref} className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-paper)] px-4 text-sm font-bold text-[var(--iw-color-ink-strong)] hover:bg-[var(--iw-color-white)]">{renewalApplied ? "Solicitar renovación de Organización" : "Solicitar activación de Organización"} <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+                    <Link href={organizationContactHref} className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-paper)] px-4 text-sm font-bold text-[var(--iw-color-ink-strong)] hover:bg-[var(--iw-color-white)]">{renewalApplied ? "Solicitar renovación de Organización" : "Revisar el alcance con el equipo"} <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
                   )}
                 </div>
               )}
@@ -757,60 +708,6 @@ export default function InteractivePricingPage() {
           {!quote && !quoteLoading && !currentResult?.error && <p role="alert" className="text-sm text-[var(--iw-color-paper)]">No pudimos actualizar el precio. Inténtalo de nuevo.</p>}
         </aside>
       </section>
-
-      {offer && (
-        <section aria-labelledby={id + "-matrix-heading"} className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4 shadow-[var(--iw-shadow-card)] sm:p-5">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="font-mono text-[10px] font-extrabold uppercase tracking-[.14em] text-[var(--iw-semantic-action-primary)]">Compara antes de elegir</p>
-              <h2 id={id + "-matrix-heading"} className="mt-1 font-display text-2xl font-medium text-[var(--iw-semantic-text-primary)]">Cantidad × duración</h2>
-              <p className="mt-1 max-w-3xl text-xs leading-5 text-[var(--iw-semantic-text-secondary)]">Selecciona una celda para aplicar esa opción al resumen. Los importes corresponden a la suscripción prepaga; la implementación se muestra aparte.</p>
-            </div>
-            {matrixLoading && <LoaderCircle className="h-5 w-5 animate-spin text-[var(--iw-semantic-action-primary)]" aria-label="Cargando matriz" />}
-          </div>
-          {matrixError && (
-            <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-status-danger)]/35 bg-[var(--iw-semantic-bg-subtle)] p-3 text-sm text-[var(--iw-semantic-status-danger)]">
-              <span>{matrixError}</span>
-              <button type="button" onClick={() => { setMatrixResult(null); setMatrixAttempt((attempt) => attempt + 1); }} className="min-h-9 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-status-danger)]/40 px-3 text-xs font-bold hover:bg-white/60">Intentar de nuevo</button>
-            </div>
-          )}
-          {matrix && matrix.segment === segment && (
-            <div className="mt-4 overflow-x-auto rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)]" aria-busy={matrixLoading}>
-              <table className="w-full min-w-[700px] border-collapse text-left text-xs tabular-nums">
-                <caption className="sr-only">Comparación interactiva de cantidad y plazo para {segment === "producer" ? "usuarios" : "beneficiarios"}</caption>
-                <thead className="bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)]">
-                  <tr>
-                    <th scope="col" className="p-3">{segment === "producer" ? "Usuarios" : "Beneficiarios pagos"}</th>
-                    {matrix.terms.map((term) => <th scope="col" key={term.months} className="p-3">{term.months} {term.months === 1 ? "mes" : "meses"}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {matrix.quantityOptions.map((quantity) => (
-                    <tr key={quantity} className="border-t border-[var(--iw-semantic-border-default)]">
-                      <th scope="row" className="whitespace-nowrap p-3 font-bold text-[var(--iw-semantic-text-primary)]">{COUNT.format(quantity)} {segment === "producer" ? "usuarios" : "pagos"}</th>
-                      {matrix.terms.map((term) => {
-                        const cell = matrix.cells.find((item) => item.quantity === quantity && item.months === term.months);
-                        if (!cell) return <td key={term.months} className="p-2">—</td>;
-                        const selected = (segment === "producer" ? users : beneficiaries) === quantity && months === term.months;
-                        return (
-                          <td key={term.months} className="min-w-[150px] p-2">
-                            <button type="button" aria-pressed={selected} onClick={() => chooseMatrixCell(quantity, term.months)} className={"min-h-[5.5rem] w-full rounded-[var(--iw-radius-control)] border p-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--iw-semantic-focus-ring)] " + (selected ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)] shadow-[inset_0_0_0_1px_var(--iw-semantic-action-primary)]" : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)] hover:border-[var(--iw-semantic-action-primary)]")}>
-                              <span className="block font-bold text-[var(--iw-semantic-text-primary)]">{money(cell.effectiveUnitMonthlyCop)} / {segment === "producer" ? "usuario" : "beneficiario habilitado"} / mes</span>
-                              <span className="mt-1 block text-[10px]">Prepago: {money(cell.subscriptionTotalCop)}</span>
-                              {segment === "aggregator" && <span className="mt-1 block text-[10px]">+ {COUNT.format(cell.bonusActivations ?? 0)} bonificados = {COUNT.format(cell.totalActivated ?? quantity)} activados</span>}
-                              <span className="mt-1 block text-[10px]">Ahorro: {money(cell.combinedSavingsCop)} ({cell.combinedSavingsPct.toLocaleString("es-CO", { maximumFractionDigits: 1 })}%)</span>
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
 
       {offer && (
         <>
@@ -1010,7 +907,6 @@ export default function InteractivePricingPage() {
 }
 
 function PlanCard({
-  eyebrow,
   title,
   description,
   price,
@@ -1019,7 +915,6 @@ function PlanCard({
   action,
   recommended = false,
 }: {
-  eyebrow: string;
   title: string;
   description: string;
   price: string;
@@ -1030,11 +925,7 @@ function PlanCard({
 }) {
   return (
     <article className={"relative flex h-full flex-col rounded-2xl border p-6 shadow-[var(--iw-shadow-card)] sm:p-8 " + (recommended ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-subtle)]" : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]")}>
-      <div className="flex min-h-6 items-start justify-between gap-3">
-        <p className="font-mono text-[10px] font-extrabold uppercase tracking-[.15em] text-[var(--iw-semantic-text-secondary)]">{eyebrow}</p>
-        {recommended && <span className="rounded-full bg-[var(--iw-semantic-bg-feature)] px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[var(--iw-semantic-action-primary)]">Recomendado</span>}
-      </div>
-      <h3 className="mt-3 font-display text-3xl font-medium text-[var(--iw-semantic-text-primary)]">{title}</h3>
+      <h3 className="font-display text-3xl font-medium text-[var(--iw-semantic-text-primary)]">{title}</h3>
       <p className="mt-1 min-h-12 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{description}</p>
       <div className="mt-5 flex min-h-12 flex-wrap items-baseline gap-x-2">
         <span className="font-display text-4xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)] tabular-nums">{price}</span>

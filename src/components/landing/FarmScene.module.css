@@ -21,11 +21,10 @@
 .model [data-material="water"] { fill: color-mix(in srgb, var(--iw-color-info) 65%, var(--iw-color-sage)); }
 .model [data-material="paper"] { fill: var(--iw-color-paper-light); }
 .model [data-material="ink"] { fill: var(--iw-color-forest-dark); }
-.controls, .places { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
 .controls { justify-content: center; padding: .5rem; }
 .panel { background: var(--iw-semantic-bg-surface); }
-.places { padding: .75rem; border-bottom: 1px solid var(--iw-semantic-border-default); }
-.controls button, .places button, .action, .marker {
+.controls button, .action, .marker {
   min-height: 3rem;
   padding: .5rem .65rem;
   font-size: .85rem;
@@ -47,14 +46,11 @@
   background: var(--iw-semantic-action-primary);
   color: var(--iw-semantic-action-primary-text);
 }
-.places button[aria-pressed="true"] {
-  background: var(--iw-semantic-bg-feature);
-  border-color: var(--iw-semantic-action-primary);
-}
 .section :is(button, a):focus-visible { outline: 2px solid var(--iw-semantic-action-primary); outline-offset: 3px; }
 .marker:focus-visible { z-index: 2; }
 .task { padding: .875rem; }
-.illustration { width: 100%; height: 7rem; object-fit: cover; border-radius: .5rem; }
+.illustration { display: block; width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: .5rem; }
+.task:focus-visible { outline: 2px solid var(--iw-semantic-action-primary); outline-offset: -.2rem; }
 .task h3 { margin-block: .75rem .375rem; font: 700 1.28rem/1.2 var(--iw-font-display); }
 .task p { font-size: .875rem; line-height: 1.5; }
 .action { margin-top: .65rem; }
