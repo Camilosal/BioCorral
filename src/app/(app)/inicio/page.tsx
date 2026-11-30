@@ -53,10 +53,10 @@ interface StockProjection {
 }
 
 interface FcrData {
-  feedConsumed30d: number;
-  fcrEggs: number;
-  fcrChicks: number;
-  fcrMeat: number;
+  feedConsumed30d: number | null;
+  fcrEggs: number | null;
+  fcrChicks: number | null;
+  fcrMeat: number | null;
   incubationEfficiency: number;
   totalHatched: number;
   totalMeatKg: number;
@@ -66,13 +66,13 @@ interface FcrData {
 
 interface FeedChartPoint {
   fecha: string;
-  alimento: number;
+  alimento: number | null;
   huevos: number;
 }
 
 interface DashboardData {
   hens: { total: number; active: number; laying?: number; broody: number; sick: number; recommendedForSlaughter: number };
-  roosters: { required: number; active: number; deficit: number; surplus: number };
+  roosters: { required: number; active: number; deficit: number; surplus: number } | null;
   totalAnimals?: number;
   totalBirds?: number;
   species?: { species: string; label: string; count: number }[];
@@ -1105,12 +1105,12 @@ export default function Dashboard() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
-                  <p className="text-lg font-bold text-slate-900">{data.fcr.feedConsumed30d}</p>
+                  <p className="text-lg font-bold text-slate-900">{data.fcr.feedConsumed30d ?? "—"}</p>
                   <p className="text-xs text-slate-500">kg de alimento</p>
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
-                  <p className="text-lg font-bold text-slate-900">{data.fcr.fcrEggs}</p>
-                  <p className="text-xs text-slate-500">kg por huevo</p>
+                  <p className="text-lg font-bold text-slate-900">{data.fcr.fcrEggs ?? "—"}</p>
+                  <p className="text-xs text-slate-500">kg de alimento/kg de huevo</p>
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
                   <p className="text-lg font-bold text-slate-900">{data.fcr.totalBirdsSold}</p>
