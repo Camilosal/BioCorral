@@ -5,8 +5,6 @@ import { PublicPageShell } from "@/components/LegalPage";
 import { ResourceVisualCard } from "@/components/ResourceVisualCard";
 import {
   BITACORA_ARTICLES,
-  BITACORA_CADENCE_NOTE,
-  BITACORA_CTA_LABEL,
   countArticleWords,
 } from "@/lib/bitacora-content";
 import { buildPageMetadata } from "@/lib/seo";
@@ -37,16 +35,6 @@ export default function BitacoraPage() {
       ]}
       headerAction={{ href: "/recursos", label: "Todos los recursos" }}
     >
-      <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">{BITACORA_CADENCE_NOTE}</p>
-        <Link
-          href="/registro"
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-[var(--iw-semantic-action-primary)] px-4 py-2 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] transition hover:bg-[var(--iw-semantic-action-primary-hover)]"
-        >
-          {BITACORA_CTA_LABEL}
-        </Link>
-      </div>
-
       <div className="grid gap-6 md:grid-cols-2">
         {BITACORA_ARTICLES.map((article) => {
           const words = countArticleWords(article);
@@ -93,12 +81,6 @@ export default function BitacoraPage() {
                     className="inline-flex min-h-[40px] items-center text-sm font-bold text-[var(--iw-semantic-action-primary)] underline underline-offset-4 hover:text-[var(--iw-semantic-action-primary-hover)]"
                   >
                     Leer artículo completo
-                  </Link>
-                  <Link
-                    href="/registro"
-                    className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-3.5 py-2 text-xs font-bold text-[var(--iw-semantic-action-primary-text)] transition hover:bg-[var(--iw-semantic-action-primary-hover)]"
-                  >
-                    {BITACORA_CTA_LABEL}
                   </Link>
                 </div>
               </div>

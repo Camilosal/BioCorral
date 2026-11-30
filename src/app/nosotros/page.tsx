@@ -72,22 +72,22 @@ export default function NosotrosPage() {
 
           <div className="flex flex-wrap items-center gap-4 pt-1">
             <Link
-              href="/planes"
+              href="/#como-funciona"
               className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2"
             >
-              Calcular el costo del plan →
+              Conocer IwaGranja →
             </Link>
             <Link
               href="/bitacora"
               className="font-semibold text-[var(--iw-semantic-text-primary)] hover:text-[var(--iw-semantic-text-primary)] underline underline-offset-2"
             >
-              Leer notas técnicas de campo en la Bitácora →
+              Leer la Bitácora de campo →
             </Link>
             <Link
               href="/contacto"
               className="font-semibold text-[var(--iw-semantic-text-primary)] hover:text-[var(--iw-semantic-text-primary)] underline underline-offset-2"
             >
-              Escribirnos desde Contacto →
+              Contactar al equipo →
             </Link>
           </div>
         </div>

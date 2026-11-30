@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PublicPageShell } from "@/components/LegalPage";
 import { ResourceVisualCard } from "@/components/ResourceVisualCard";
+import { IllustratedFieldStory } from "@/components/landing/IllustratedFieldStory";
 import { BITACORA_ARTICLES } from "@/lib/bitacora-content";
 import { buildPageMetadata } from "@/lib/seo";
 
 const TITLE = "Recursos para granjas y proyectos rurales · IwaGranja";
 const DESCRIPTION =
-  "Explora artículos y bitácoras, herramientas y calculadoras, y el espacio de noticias de IwaGranja, cada uno en su propia página.";
+  "Consulta guías prácticas, bitácoras de campo y herramientas para diseñar proyectos rurales con producción animal.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
@@ -19,30 +21,30 @@ export const metadata: Metadata = buildPageMetadata({
 const RESOURCE_GROUPS = [
   {
     href: "/bitacora",
-    category: "01 · Aprender y consultar",
+    category: "Bitácora de campo",
     title: "Artículos y bitácoras",
     summary: `${BITACORA_ARTICLES.length} artículos publicados sobre operación de granjas mixtas, con guías y documentación existentes para profundizar.`,
-    image: "/images/guia/produccion-huevos.webp",
-    imageAlt: "Captura real del registro de producción de huevos en IwaGranja, usada como imagen del grupo de artículos y bitácoras",
+    image: "/media/recorridos/granja.webp",
+    imageAlt: "Ilustración de una productora que recoge huevos en el galpón",
     actionLabel: "Ver artículos y guías",
   },
   {
     href: "/recursos/herramientas",
-    category: "02 · Explorar y formular",
+    category: "Proyectos rurales",
     title: "Herramientas y calculadoras",
     summary: "Una herramienta para diseñar proyectos rurales con producción animal y funciones operativas disponibles dentro de IwaGranja.",
-    image: "/images/guia/plan-parvada.webp",
-    imageAlt: "Captura real de la herramienta de planeación de parvada de IwaGranja",
+    image: "/media/recorridos/proyecto.webp",
+    imageAlt: "Ilustración de una gestora conversando con una familia en la finca",
     actionLabel: "Ver herramientas",
   },
   {
-    href: "/recursos/novedades",
-    category: "03 · Seguir el proyecto",
-    title: "Noticias y novedades",
-    summary: "Página preparada para novedades verificables. Aún no hay publicaciones en esta categoría.",
-    image: "/hero-illustration.webp",
-    imageAlt: "Ilustración institucional de IwaGranja que identifica el espacio de noticias y novedades",
-    actionLabel: "Consultar el estado",
+    href: "/guia",
+    category: "Manual de IwaGranja",
+    title: "Guías de uso",
+    summary: "Aprende a crear tu granja, registrar sin señal y consultar inventarios y cuentas.",
+    image: "/images/heroes/guia-2x.webp",
+    imageAlt: "",
+    actionLabel: "Consultar las guías",
   },
 ] as const;
 
@@ -50,18 +52,25 @@ export default function RecursosPage() {
   return (
     <PublicPageShell
       title="Recursos"
-      intro="Consulta contenidos, herramientas y novedades desde páginas dedicadas. Aquí solo se muestran categorías y recursos que ya existen en el sitio."
+      intro="Resuelve una duda de campo, aprende a usar la app o abre el formulador de proyectos."
       path="/recursos"
       description={DESCRIPTION}
       pageType="CollectionPage"
       breadcrumbs={[{ name: "Recursos", path: "/recursos" }]}
-      headerAction={{ href: "/contacto", label: "Contacto" }}
+      headerAction={{ href: "/recursos/herramientas/p1", label: "Abrir el formulador" }}
     >
       <section aria-label="Categorías de recursos" className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {RESOURCE_GROUPS.map((group) => (
           <ResourceVisualCard key={group.href} {...group} />
         ))}
       </section>
+      <div id="microleccion" className="mt-6 scroll-mt-20">
+        <IllustratedFieldStory kind="practice" />
+      </div>
+      <p className="mt-5 text-sm text-[var(--iw-semantic-text-secondary)]">
+        ¿Necesitas ayuda con tu cuenta?{" "}
+        <Link href="/ayuda" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">Consulta las preguntas frecuentes</Link>.
+      </p>
     </PublicPageShell>
   );
 }

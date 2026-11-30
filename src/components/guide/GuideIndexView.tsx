@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -51,188 +52,203 @@ export function GuideIndexView({ basePath }: GuideIndexViewProps) {
 
   const activeFilters = Boolean(query.trim()) || selectedModule !== "all";
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-8">
-      <HeroBanner
-        theme="guia"
-        icon={<BookOpen className="h-3.5 w-3.5 text-[var(--iw-color-paper)]" aria-hidden="true" />}
-        eyebrow="Centro de aprendizaje · IwaGranja"
-        title="Guía completa de uso del sistema"
-        description="Recorre cada pantalla con capturas reales, pasos claros y flujos de trabajo alineados con tu barra lateral, escáner QR, modo offline e interfaz actual."
-        badge={
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white backdrop-blur-xs">
-            <Layers className="h-3.5 w-3.5 text-[var(--iw-color-paper)]" aria-hidden="true" />
-            {guideModules.filter((m) => m.kind === "modulo").length} módulos de la app + {guideModules.filter((m) => m.kind === "complementario").length} complementarios · {guides.length} guías ilustradas
-          </span>
-        }
-      />
-
-      {/* Buscador y filtros rápidos por categoría */}
-      <section aria-label="Filtros del manual" className="space-y-4">
-        <div className="flex flex-col gap-3 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4 shadow-2xs sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--iw-semantic-text-secondary)]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtra por tema o función: ej. QR, offline, voz, peso, CxC, incubación, soberanía..."
-              aria-label="Filtrar guías del manual"
-              className="w-full rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] py-2.5 pl-10 pr-9 text-sm text-[var(--iw-semantic-text-primary)] transition-colors focus:border-[var(--iw-semantic-border-strong)] focus:bg-[var(--iw-semantic-bg-surface)] focus:outline-none"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Limpiar filtro de búsqueda"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--iw-semantic-text-secondary)] hover:bg-[var(--iw-semantic-bg-page)] hover:text-[var(--iw-semantic-text-primary)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center justify-between gap-2 text-xs text-[var(--iw-semantic-text-secondary)] sm:justify-end">
-            <span>
-              <strong className="text-[var(--iw-semantic-text-primary)]">{visibleGuides.length}</strong> de {guides.length} guías
-            </span>
-            {activeFilters && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setSelectedModule("all");
-                }}
-                className="rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-2.5 py-1.5 font-medium text-[var(--iw-semantic-text-primary)] transition-colors hover:bg-[var(--iw-semantic-bg-subtle)] cursor-pointer"
-              >
-                Reiniciar filtros
-              </button>
-            )}
-          </div>
+  const isPublicGuide = basePath === "/guia";
+  const filters = (
+    <section aria-label="Filtros del manual" className="space-y-4">
+      <div className="flex flex-col gap-3 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4 shadow-2xs sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--iw-semantic-text-secondary)]"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={isPublicGuide ? "Busca por tarea o función" : "Filtra por tema o función: ej. QR, offline, voz, peso, CxC, incubación, soberanía..."}
+            aria-label="Filtrar guías del manual"
+            className="w-full rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] py-2.5 pl-10 pr-9 text-sm text-[var(--iw-semantic-text-primary)] transition-colors focus:border-[var(--iw-semantic-border-strong)] focus:bg-[var(--iw-semantic-bg-surface)] focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Limpiar filtro de búsqueda"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--iw-semantic-text-secondary)] hover:bg-[var(--iw-semantic-bg-page)] hover:text-[var(--iw-semantic-text-primary)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
-        {/* Píldoras de módulo */}
-        <div
-          role="tablist"
-          aria-label="Filtrar por módulo"
-          className="flex items-center gap-2 overflow-x-auto pb-1"
+        <div className="flex shrink-0 items-center justify-between gap-2 text-xs text-[var(--iw-semantic-text-secondary)] sm:justify-end">
+          <span>
+            <strong className="text-[var(--iw-semantic-text-primary)]">{visibleGuides.length}</strong> de {guides.length} guías
+          </span>
+          {activeFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setSelectedModule("all");
+              }}
+              className="rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-2.5 py-1.5 font-medium text-[var(--iw-semantic-text-primary)] transition-colors hover:bg-[var(--iw-semantic-bg-subtle)] cursor-pointer"
+            >
+              Reiniciar filtros
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Píldoras de módulo */}
+      <div
+        role="tablist"
+        aria-label="Filtrar por módulo"
+        className="flex items-center gap-2 overflow-x-auto pb-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={selectedModule === "all"}
+          onClick={() => setSelectedModule("all")}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            selectedModule === "all"
+              ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-action-primary)] text-white shadow-2xs"
+              : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] hover:border-[var(--iw-semantic-border-strong)] hover:bg-[var(--iw-semantic-bg-subtle)]"
+          }`}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedModule === "all"}
-            onClick={() => setSelectedModule("all")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-              selectedModule === "all"
-                ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-action-primary)] text-white shadow-2xs"
-                : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] hover:border-[var(--iw-semantic-border-strong)] hover:bg-[var(--iw-semantic-bg-subtle)]"
+          <span>Todos</span>
+          <span
+            className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+              selectedModule === "all" ? "bg-white/20 text-white" : "bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-secondary)]"
             }`}
           >
-            <span>Todos</span>
-            <span
-              className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                selectedModule === "all" ? "bg-white/20 text-white" : "bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-secondary)]"
+            {guides.length}
+          </span>
+        </button>
+
+        {guideModules.map((mod) => {
+          const active = selectedModule === mod.id;
+          const modCount = guides.filter((g) => g.module === mod.id).length;
+          return (
+            <button
+              key={mod.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSelectedModule(mod.id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                active
+                  ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-action-primary)] text-white shadow-2xs"
+                  : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] hover:border-[var(--iw-semantic-border-strong)] hover:bg-[var(--iw-semantic-bg-subtle)]"
               }`}
             >
-              {guides.length}
-            </span>
-          </button>
-
-          {guideModules.map((mod) => {
-            const active = selectedModule === mod.id;
-            const modCount = guides.filter((g) => g.module === mod.id).length;
-            return (
-              <button
-                key={mod.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSelectedModule(mod.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  active
-                    ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-action-primary)] text-white shadow-2xs"
-                    : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] hover:border-[var(--iw-semantic-border-strong)] hover:bg-[var(--iw-semantic-bg-subtle)]"
+              <AppIcon icon={mod.icon} className="h-3.5 w-3.5" />
+              <span>{mod.label}</span>
+              <span
+                className={`rounded-full px-1.5 text-[10px] ${
+                  active ? "bg-white/20 text-white" : "bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-secondary)]"
                 }`}
               >
-                <AppIcon icon={mod.icon} className="h-3.5 w-3.5" />
-                <span>{mod.label}</span>
-                <span
-                  className={`rounded-full px-1.5 text-[10px] ${
-                    active ? "bg-white/20 text-white" : "bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-secondary)]"
-                  }`}
-                >
-                  {modCount}
-                </span>
-              </button>
-            );
-          })}
+                {modCount}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+  const workflows = !activeFilters && (
+    <section aria-labelledby="recorridos-heading" className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 id="recorridos-heading" className="flex items-center gap-2 text-lg font-bold text-[var(--iw-semantic-text-primary)]">
+            <Sparkles className="h-4 w-4 text-[var(--iw-semantic-status-warning)]" aria-hidden="true" />
+            <span>Recorridos recomendados según tu labor</span>
+          </h2>
+          <p className="text-xs text-[var(--iw-semantic-text-secondary)] sm:text-sm">
+            Rutas directas que enlazan las pantallas clave para cada rutina del galpón.
+          </p>
         </div>
-      </section>
+      </div>
 
-      {/* Recorridos guiados recomendados (visibles cuando no hay búsqueda activa) */}
-      {!activeFilters && (
-        <section aria-labelledby="recorridos-heading" className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+      <div className={isPublicGuide ? "grid gap-3 sm:grid-cols-2 sm:gap-4" : "grid grid-cols-2 gap-2.5 sm:gap-4"}>
+        {GUIDE_WORKFLOWS.map((flow) => (
+          <div
+            key={flow.id}
+            className="flex flex-col justify-between min-w-0 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3 sm:p-5 shadow-2xs transition-shadow hover:shadow-md"
+          >
             <div>
-              <h2 id="recorridos-heading" className="flex items-center gap-2 text-lg font-bold text-[var(--iw-semantic-text-primary)]">
-                <Sparkles className="h-4 w-4 text-[var(--iw-semantic-status-warning)]" aria-hidden="true" />
-                <span>Recorridos recomendados según tu labor</span>
-              </h2>
-              <p className="text-xs text-[var(--iw-semantic-text-secondary)] sm:text-sm">
-                Rutas directas que enlazan las pantallas clave para cada rutina del galpón.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-            {GUIDE_WORKFLOWS.map((flow) => (
-              <div
-                key={flow.id}
-                className="flex flex-col justify-between min-w-0 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3 sm:p-5 shadow-2xs transition-shadow hover:shadow-md"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2 sm:gap-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
-                      <span className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)] border border-[var(--iw-semantic-border-default)]">
-                        <AppIcon icon={flow.icon} className="h-4 w-4 sm:h-5 sm:w-5" />
-                      </span>
-                      <div className="min-w-0">
-                        <span className="inline-flex rounded-full bg-[var(--iw-semantic-bg-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--iw-semantic-status-warning)] border border-[var(--iw-color-ochre)]/45">
-                          {flow.badge}
-                        </span>
-                        <h3 className="mt-1 text-xs sm:text-base font-bold text-[var(--iw-semantic-text-primary)] leading-snug">{flow.title}</h3>
-                      </div>
-                    </div>
+              <div className="flex items-start justify-between gap-2 sm:gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
+                  <span className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)] border border-[var(--iw-semantic-border-default)]">
+                    <AppIcon icon={flow.icon} className="h-4 w-4 sm:h-5 sm:w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="inline-flex rounded-full bg-[var(--iw-semantic-bg-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--iw-semantic-status-warning)] border border-[var(--iw-color-ochre)]/45">
+                      {flow.badge}
+                    </span>
+                    <h3 className="mt-1 text-xs sm:text-base font-bold text-[var(--iw-semantic-text-primary)] leading-snug">{flow.title}</h3>
                   </div>
-                  <p className="mt-2 text-[11px] sm:text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)] line-clamp-2 sm:line-clamp-none">
-                    {flow.description}
-                  </p>
-                </div>
-
-                <div className="mt-3 sm:mt-4 flex flex-wrap gap-1 sm:gap-1.5 border-t border-[var(--iw-semantic-border-default)] pt-2.5 sm:pt-3">
-                  {flow.slugs.map((slug, idx) => {
-                    const target = getGuide(slug);
-                    if (!target) return null;
-                    return (
-                      <Link
-                        key={slug}
-                        href={`${basePath}/${target.slug}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-medium text-[var(--iw-semantic-text-primary)] transition-colors hover:border-[var(--iw-semantic-border-strong)] hover:bg-[var(--iw-semantic-bg-feature)] hover:text-[var(--iw-semantic-action-primary-hover)]"
-                      >
-                        <span className="font-bold text-[var(--iw-semantic-action-primary)]">{idx + 1}.</span>
-                        <span className="truncate max-w-[115px] sm:max-w-none">{target.title}</span>
-                      </Link>
-                    );
-                  })}
                 </div>
               </div>
-            ))}
+              <p className={`mt-2 leading-relaxed text-[var(--iw-semantic-text-secondary)] ${isPublicGuide ? "text-sm" : "line-clamp-2 text-[11px] sm:line-clamp-none sm:text-sm"}`}>
+                {flow.description}
+              </p>
+            </div>
+
+            <div className="mt-3 sm:mt-4 flex flex-wrap gap-1 sm:gap-1.5 border-t border-[var(--iw-semantic-border-default)] pt-2.5 sm:pt-3">
+              {flow.slugs.map((slug, idx) => {
+                const target = getGuide(slug);
+                if (!target) return null;
+                return (
+                  <Link
+                    key={slug}
+                    href={`${basePath}/${target.slug}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-medium text-[var(--iw-semantic-text-primary)] transition-colors hover:border-[var(--iw-semantic-border-strong)] hover:bg-[var(--iw-semantic-bg-feature)] hover:text-[var(--iw-semantic-action-primary-hover)]"
+                  >
+                    <span className="font-bold text-[var(--iw-semantic-action-primary)]">{idx + 1}.</span>
+                    <span className="truncate max-w-[115px] sm:max-w-none">{target.title}</span>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
-        </section>
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-8">
+      {isPublicGuide ? (
+        <header className="grid items-center gap-5 md:grid-cols-[1fr_0.8fr]">
+          <div>
+            <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Guía de uso de IwaGranja</h1>
+            <p className="mt-2 max-w-prose text-[var(--iw-semantic-text-secondary)]">Empieza con la configuración de tu granja y consulta el manual cuando necesites completar una tarea.</p>
+            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+              <Link href={`${basePath}/primeros-pasos`} className="inline-flex min-h-12 items-center rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)]">Ver primeros pasos</Link>
+              <Link href={`${basePath}/modo-offline-voz`} className="inline-flex min-h-12 items-center font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">Registrar sin señal</Link>
+            </div>
+          </div>
+          <Image src="/images/heroes/guia-2x.webp" alt="" width={800} height={450} sizes="(max-width: 767px) 100vw, 42vw" className="aspect-[2/1] w-full rounded-2xl object-cover" />
+        </header>
+      ) : (
+        <HeroBanner
+          theme="guia"
+          icon={<BookOpen className="h-3.5 w-3.5 text-[var(--iw-color-paper)]" aria-hidden="true" />}
+          eyebrow="Centro de aprendizaje · IwaGranja"
+          title="Guía completa de uso del sistema"
+          description="Recorre cada pantalla con capturas reales, pasos claros y flujos de trabajo alineados con tu barra lateral, escáner QR, modo offline e interfaz actual."
+          badge={
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white backdrop-blur-xs">
+              <Layers className="h-3.5 w-3.5 text-[var(--iw-color-paper)]" aria-hidden="true" />
+              {guideModules.filter((m) => m.kind === "modulo").length} módulos de la app + {guideModules.filter((m) => m.kind === "complementario").length} complementarios · {guides.length} guías ilustradas
+            </span>
+          }
+        />
       )}
+      {isPublicGuide ? <>{workflows}{filters}</> : <>{filters}{workflows}</>}
 
       {/* Listado completo por módulo con previsualización de capturas */}
       {groupedResults.length === 0 ? (

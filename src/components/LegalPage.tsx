@@ -86,7 +86,7 @@ export function PublicPageShell({
             })}
           </nav>
         )}
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--iw-semantic-text-primary)] tracking-tight">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--iw-semantic-text-primary)] tracking-tight">
           {title}
         </h1>
         {intro && (
@@ -94,7 +94,7 @@ export function PublicPageShell({
             {intro}
           </p>
         )}
-        <div className="mt-6">{children}</div>
+        <div className="mt-8">{children}</div>
       </main>
       <LegalFooter />
     </div>

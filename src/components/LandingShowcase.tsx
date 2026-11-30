@@ -550,12 +550,12 @@ export function LandingShowcase({
   );
   const [activeIndex, setActiveIndex] = useState(0);
   const [secondaryView, setSecondaryView] = useState(false);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(true);
   const [inView, setInView] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const [galleryIndex, setGalleryIndex] = useState(0);
-  const [galleryPaused, setGalleryPaused] = useState(false);
+  const [galleryPaused, setGalleryPaused] = useState(true);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryAnnouncement, setGalleryAnnouncement] = useState("");
 
@@ -878,8 +878,7 @@ export function LandingShowcase({
         {!isHero && (
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
             <div>
-              <p className="land-eyebrow">1 · Así se ve por dentro</p>
-              <h2 id="vitrina-heading" className="land-h2">
+              <h2 id="vitrina-heading" className="land-h2 text-2xl sm:text-3xl">
                 Pantallas reales y pruebas interactivas
               </h2>
               <p className="land-section-sub" style={{ marginBottom: 0 }}>
@@ -895,7 +894,7 @@ export function LandingShowcase({
               {paused || prefersReducedMotion ? (
                 <>
                   <Play className="w-3.5 h-3.5 text-[var(--iw-semantic-action-primary)]" />
-                  Reanudar
+                  Reproducir recorrido
                 </>
               ) : (
                 <>

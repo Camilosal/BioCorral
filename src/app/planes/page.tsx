@@ -19,7 +19,7 @@ export default function PlanesIndexPage() {
   return (
     <PublicPageShell
       title="Planes de IwaGranja"
-      intro="Elige el plan para tu granja o proyecto y calcula su costo."
+      intro="Compara los planes para tu granja u organización. Configura cuántas personas lo usarán y por cuánto tiempo."
       path="/planes"
       description={DESCRIPTION}
       extraJsonLdNodes={[buildSoftwareNode()]}

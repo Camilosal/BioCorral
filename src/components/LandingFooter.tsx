@@ -8,8 +8,7 @@ const FOOTER_GROUPS = [
     title: "La app",
     links: [
       { href: "/#como-funciona", label: "Cómo funciona" },
-      { href: "/#modulos", label: "Módulos y normas" },
-      { href: "/funcionalidades", label: "Todas las funcionalidades" },
+      { href: "/funcionalidades", label: "Funcionalidades" },
       { href: "/guia", label: "Guía de uso" },
       { href: "/realidad-campo", label: "Realidad del campo" },
     ],
@@ -21,11 +20,10 @@ const FOOTER_GROUPS = [
       { href: "/recursos", label: "Centro de recursos" },
       { href: "/bitacora", label: "Artículos y bitácoras" },
       { href: "/recursos/herramientas", label: "Herramientas y calculadoras" },
-      { href: "/recursos/novedades", label: "Noticias y novedades" },
     ],
   },
   {
-    title: "Más · información, ayuda y legal",
+    title: "Ayuda e información legal",
     links: [
       { href: "/nosotros", label: "Quiénes somos" },
       { href: "/open-source", label: "Código abierto" },

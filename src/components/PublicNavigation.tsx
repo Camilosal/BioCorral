@@ -1,13 +1,18 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
-import LandingDesktopNav from "@/components/LandingDesktopNav";
 import MobileNav from "@/components/MobileNav";
 
 export interface PublicNavigationAction {
   href: string;
   label: string;
 }
+
+const publicLinks = [
+  { href: "/#como-funciona", label: "Cómo funciona" },
+  { href: "/planes", label: "Planes" },
+  { href: "/recursos", label: "Recursos" },
+] as const;
 
 export function PublicNavigation({
   brandHref = "/",
@@ -38,27 +43,31 @@ export function PublicNavigation({
           </span>
         </Link>
 
-        <div className="hidden items-center gap-4 md:flex">
-          <LandingDesktopNav />
-        </div>
+        <nav aria-label="Navegación principal" className="hidden items-center gap-6 text-sm font-medium lg:flex">
+          {publicLinks.map(({ href, label }) => (
+            <Link key={href} href={href} className="inline-flex min-h-12 items-center hover:underline underline-offset-4">
+              {label}
+            </Link>
+          ))}
+        </nav>
 
         <div className="flex items-center gap-2">
           <Link
             href="/login"
-            className="hidden min-h-11 items-center rounded-[var(--iw-radius-control)] border border-white/30 bg-white/10 px-4 py-2 text-xs font-semibold text-[var(--iw-color-white)] transition hover:bg-white/20 sm:inline-flex"
+            className="hidden min-h-11 items-center rounded-[var(--iw-radius-control)] border border-white/30 bg-white/10 px-4 py-2 text-xs font-semibold text-[var(--iw-color-white)] transition hover:bg-white/20 lg:inline-flex"
           >
             Entrar
           </Link>
           {action && (
             <Link
               href={action.href}
-              className="hidden min-h-11 items-center gap-1.5 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-paper)] px-4 py-2 text-xs font-bold text-[var(--iw-color-ink-strong)] shadow-xs transition hover:bg-[var(--iw-color-white)] sm:inline-flex"
+              className="hidden min-h-11 items-center gap-1.5 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-paper)] px-4 py-2 text-xs font-bold text-[var(--iw-color-ink-strong)] shadow-xs transition hover:bg-[var(--iw-color-white)] lg:inline-flex"
             >
               {action.label}
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           )}
-          <MobileNav />
+          <MobileNav links={publicLinks} action={action} />
         </div>
       </div>
     </header>

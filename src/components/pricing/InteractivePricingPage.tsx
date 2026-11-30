@@ -503,13 +503,7 @@ export default function InteractivePricingPage() {
         </div>
       )}
 
-      <section aria-labelledby={id + "-plans-heading"}>
-        <div className="mx-auto mb-7 max-w-3xl text-center">
-          <p className="font-mono text-[11px] font-bold uppercase tracking-[.16em] text-[var(--iw-semantic-action-primary)]">Planes y precios</p>
-          <h2 id={id + "-plans-heading"} className="mt-2 font-display text-4xl font-medium leading-tight text-[var(--iw-semantic-text-primary)] sm:text-5xl">Elige cómo quieres crecer.</h2>
-          <p className="mt-3 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">Dos formas de usar IwaGranja, con herramientas adecuadas para cada escala.</p>
-        </div>
-
+      <section aria-label="Comparar planes">
         <div className="mx-auto mb-7 flex w-fit max-w-full rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-1" role="group" aria-label="Grupo de planes">
           <button
             type="button"

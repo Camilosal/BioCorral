@@ -84,7 +84,7 @@ export default async function ContactoPage({
   return (
     <PublicPageShell
       title="Contacto"
-      intro={`Escríbenos por soporte, para implementar IwaGranja en tu finca o por temas de datos personales. Respondemos en ${RESPONSE_TIME}.`}
+      intro={`Escríbenos para recibir soporte, implementar IwaGranja en tu finca u organización, o consultar sobre el manejo de datos. Respondemos en ${RESPONSE_TIME}.`}
       path="/contacto"
       description={DESCRIPTION}
       pageType="ContactPage"
