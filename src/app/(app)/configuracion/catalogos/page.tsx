@@ -85,7 +85,9 @@ const CATEGORIES: CatalogCategoryDef[] = [
   { key: "alcance_proyecto", label: "Alcances del proyecto", icon: "boxes", group: "proyectos" },
   { key: "componente_gallinero", label: "Componentes de El Gallinero", icon: "folder", group: "proyectos" },
   { key: "medicion_proyecto", label: "Medición del proyecto", icon: "chart", group: "proyectos" },
-  { key: "continuidad_proyecto", label: "Continuidad y sostenibilidad", icon: "refresh", group: "proyectos" },
+  { key: "actividad_proyecto", label: "Actividades para proyectos", icon: "clipboard", group: "proyectos" },
+  { key: "supuesto_proyecto", label: "Supuestos de proyectos", icon: "target", group: "proyectos" },
+  { key: "continuidad_proyecto", label: "Acciones de continuidad y sostenibilidad", icon: "refresh", group: "proyectos" },
 ];
 
 const CATEGORIES_WITH_TIPO_TEXT = new Set([
