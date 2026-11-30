@@ -10,8 +10,8 @@ import styles from "./LandingJourneys.module.css";
 const profiles = {
   producer: {
     label: "Tengo una granja",
-    title: "¿Cuánto alimento queda por lote?",
-    intro: "Seis especies en una sola granja. Prueba la cobertura por lote.",
+    title: "Tu granja mixta, más clara cada día.",
+    intro: "Registra tus animales, aprende en campo y toma decisiones con Gina, incluso sin señal.",
     cta: "Crear mi granja gratis",
     href: "/registro",
   },

@@ -4,6 +4,18 @@ import { ArrowRight } from "lucide-react";
 
 const actions = [
   {
+    image: "especies",
+    title: "Gestiona varias especies",
+    description: "Registra producción, alimentación y sanidad por especie y lote en una misma granja.",
+    href: "/funcionalidades#funcionalidades-especies",
+  },
+  {
+    image: "fuentes",
+    title: "Consulta clima y entorno",
+    description: "Relaciona el clima y otras fuentes externas con las decisiones de tu granja.",
+    href: "/guia/fuentes-externas",
+  },
+  {
     image: "gina",
     title: "Habla con Gina",
     description: "Dicta una compra, pregunta por un lote o pide el parte del día.",
@@ -45,7 +57,7 @@ export function FieldActions() {
   return (
     <section id="acciones" aria-labelledby="acciones-title" className="scroll-mt-24">
       <h2 id="acciones-title" className="font-display text-3xl font-bold leading-tight sm:text-4xl">Así se usa IwaGranja en campo</h2>
-      <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {actions.map(({ image, title, description, href }) => (
           <li key={image} className="overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">
             <Image
@@ -53,11 +65,11 @@ export function FieldActions() {
               alt=""
               width={540}
               height={540}
-              sizes="(max-width: 639px) 92vw, (max-width: 1023px) 46vw, 380px"
+              sizes="(max-width: 1023px) 46vw, 280px"
               className="aspect-[4/3] w-full object-cover"
             />
-            <div className="px-4 pb-4 pt-2">
-              <h3 className="font-display text-xl font-bold">
+            <div className="px-3 pb-3 pt-2 sm:px-4">
+              <h3 className="font-display text-base font-bold sm:text-xl">
                 <Link href={href} className="inline-flex min-h-12 items-center gap-2 underline decoration-[var(--iw-semantic-border-strong)] underline-offset-4 hover:text-[var(--iw-semantic-action-primary)]">
                   {title} <ArrowRight size={15} className="shrink-0" aria-hidden="true" />
                 </Link>

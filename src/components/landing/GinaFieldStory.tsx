@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 const requests = [
   {
@@ -24,6 +25,9 @@ export function GinaFieldStory() {
       <div>
         <h2 id="gina-heading" className="font-display text-3xl font-bold leading-tight sm:text-4xl">¿Qué puedes pedirle a Gina?</h2>
         <p className="mt-3 text-sm leading-relaxed">Habla o escríbele a la asistente de IwaGranja. Estos ejemplos muestran qué puedes pedirle y cuándo confirmar un registro.</p>
+        <figure className="mt-4 overflow-hidden rounded-xl">
+          <Image src="/media/acciones/gina.webp" alt="Una productora habla con su celular durante la ronda de la granja" width={720} height={720} sizes="(max-width: 767px) 92vw, 48vw" className="aspect-[16/9] w-full object-cover object-[center_40%]" />
+        </figure>
         <div className="mt-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
           <Link className="inline-flex min-h-12 items-center" href="/guia/asistente-operativo">Ver qué puedes pedirle a Gina</Link>
         </div>

@@ -92,7 +92,7 @@ export function FarmScene() {
 
   return (
     <section id="granja-3d" aria-labelledby="farm-title" className={styles.section}>
-      <h2 id="farm-title">Explora una granja mixta en 3D</h2>
+      <h2 id="farm-title">Da una vuelta por la granja</h2>
       <p className={styles.intro}>Gira la maqueta y toca un icono para abrir la tarea.</p>
       <div className={styles.layout}>
         <div className={styles.viewer}>

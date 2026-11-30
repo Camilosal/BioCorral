@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 const examples = [
   {
@@ -29,6 +30,9 @@ export function AdoptionStory() {
       <div>
         <h2 id="adopcion-title" className="font-display text-3xl font-bold leading-tight">¿Cómo se vuelve rutina revisar el alimento?</h2>
         <p className="mt-2 max-w-prose text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">Sigue el mismo caso desde la primera captura hasta la revisión semanal. El equipo puede empezar por una tarea y ver qué le aporta antes de sumar más módulos.</p>
+        <figure className="mt-4 overflow-hidden rounded-xl">
+          <Image src="/media/acciones/rutinas.webp" alt="Una productora marca las tareas de su ronda en un cuaderno de campo" width={720} height={720} sizes="(max-width: 767px) 92vw, 48vw" className="aspect-[16/9] w-full object-cover object-[center_40%]" />
+        </figure>
       </div>
       <div className="divide-y divide-[var(--iw-semantic-border-default)] border-y border-[var(--iw-semantic-border-default)]">
         {examples.map(({ title, example, detail }, index) => (
