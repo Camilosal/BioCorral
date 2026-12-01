@@ -438,6 +438,7 @@ export default function OnboardingWizardModal({
   }, [open]);
 
   const handleClose = () => {
+    setDraftReady(false);
     const dialog = dialogRef.current;
     if (dialog) dialog.returnValue = "";
     onClose();
@@ -454,7 +455,7 @@ export default function OnboardingWizardModal({
       onClose={() => {
         const dialog = dialogRef.current;
         if (dialog) dialog.returnValue = "";
-        if (open) onClose();
+        if (open) handleClose();
       }}
       className="m-auto w-[min(100vw-1rem,48rem)] max-h-[92dvh] rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-xs"
     >
@@ -773,6 +774,8 @@ function WizardBody({
   const [submitting, setSubmitting] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<CompletedSummary | null>(() => initialPending ? pendingSummary(initialPending.id, initialPending.error) : null);
   const [draftPersistenceError, setDraftPersistenceError] = useState<string | null>(null);
+  const [draftSaved, setDraftSaved] = useState(initialDraft !== null);
+  const draftSnapshotRef = useRef<string | null>(null);
   const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
@@ -795,12 +798,23 @@ function WizardBody({
       kgAdicional,
       costoPorBulto40kg,
     };
+    const snapshot = JSON.stringify(payload);
+    const previous = draftSnapshotRef.current;
+    draftSnapshotRef.current = snapshot;
+    if (previous === null || previous === snapshot) return;
+    setDraftSaved(false);
     draftWriteQueueRef.current = draftWriteQueueRef.current
       .catch(() => undefined)
       .then(() => savePrivateEncryptedRecord(ONBOARDING_DRAFT_RECORD_KEY, payload, draftActor))
-      .then(() => setDraftPersistenceError(null))
+      .then(() => {
+        if (draftSnapshotRef.current !== snapshot) return;
+        setDraftSaved(true);
+        setDraftPersistenceError(null);
+      })
       .catch(() => {
-        setDraftPersistenceError("El borrador cifrado no se guardó. Mantén esta ventana abierta hasta confirmar el envío.");
+        if (draftSnapshotRef.current === snapshot) {
+          setDraftPersistenceError("El borrador cifrado no se guardó. Mantén esta ventana abierta hasta confirmar el envío.");
+        }
       });
   }, [
     step,
@@ -1458,6 +1472,9 @@ function WizardBody({
           </nav>
 
           {/* Form body */}
+          {draftSaved && !draftPersistenceError && (
+            <p role="status" className="mx-5 mt-3 text-xs text-slate-600">Borrador guardado en este dispositivo.</p>
+          )}
           {draftPersistenceError && (
             <p role="status" className="mx-5 mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               {draftPersistenceError}

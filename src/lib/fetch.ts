@@ -146,7 +146,8 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   }
   const isCurrentScope = () => {
     const current = readCachedActiveFarmMeta();
-    return !offlineActorChangedInTab() && current?.id === meta?.id && current?.userId === meta?.userId;
+    return !offlineActorChangedInTab() && current?.id === meta?.id && current?.userId === meta?.userId &&
+      current?.lifecycleEpoch === meta?.lifecycleEpoch;
   };
   const cacheableGet = Boolean(cacheActor);
   const cacheKey = getApiCacheKey(endpoint, cacheActor?.farmId ?? null);
