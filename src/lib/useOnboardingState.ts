@@ -28,7 +28,7 @@ async function fetchOnboardingShared(): Promise<OnboardingStatePayload | null> {
   if (inflightPromise && inflightActorKey === actorKey) return inflightPromise;
   inflightActorKey = actorKey;
   const previousState = cachedActorKey === actorKey ? cachedState : null;
-  const request = apiFetch("/api/onboarding")
+  const request: Promise<OnboardingStatePayload | null> = apiFetch("/api/onboarding")
     .then(async (res) => {
       if (!res.ok) return actorKey === onboardingActorKey() ? previousState : null;
       const json = (await res.json()) as OnboardingStatePayload;
