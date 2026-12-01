@@ -27,6 +27,8 @@ import {
 
 import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "./origin";
 
+const ONBOARDING_SYNC_CHANNEL = "iwagranja-onboarding-sync";
+
 const BATCHABLE_ENTITIES = new Set<OutboxMutation["entity"]>([
   "huevos",
   "mortalidad",
@@ -190,11 +192,35 @@ class SyncManager {
   private syncError: string | null = null;
   private listeners: Set<(detail: SyncStatusEventDetail) => void> = new Set();
   private autoSyncInterval: any = null;
+  private onboardingChannel: BroadcastChannel | null = null;
 
   constructor() {
     if (typeof window !== "undefined") {
       this.initEventListeners();
+      if ("BroadcastChannel" in window) {
+        this.onboardingChannel = new BroadcastChannel(ONBOARDING_SYNC_CHANNEL);
+        this.onboardingChannel.onmessage = ({ data }) => {
+          if (data?.type !== ONBOARDING_SYNC_ACKNOWLEDGED_EVENT && data?.type !== ONBOARDING_SYNC_REJECTED_EVENT) return;
+          const actor = readOfflineActor();
+          if (!actor || actor.id !== data.detail?.userId || actor.farmId !== data.detail?.farmId ||
+              actor.lifecycleEpoch !== data.detail?.lifecycleEpoch) return;
+          window.dispatchEvent(new CustomEvent(data.type, { detail: { ...data.detail, fromOtherTab: true } }));
+          void this.notifyListeners();
+        };
+      }
     }
+  }
+
+  private notifyOnboardingResult(type: string, mutation: OutboxMutation, result: Record<string, unknown>) {
+    const detail = {
+      ...result,
+      mutationId: mutation.id,
+      farmId: mutation.farmId,
+      userId: mutation.userId,
+      lifecycleEpoch: mutation.lifecycleEpoch,
+    };
+    window.dispatchEvent(new CustomEvent(type, { detail }));
+    this.onboardingChannel?.postMessage({ type, detail });
   }
 
   private initEventListeners() {
@@ -268,6 +294,17 @@ class SyncManager {
    * Si falla, reintenta secuencialmente endpoint por endpoint con idempotencia.
    */
   public async syncPending(): Promise<{ success: boolean; synced: number; failed: number }> {
+    const actor = readOfflineActor();
+    if (actor && typeof navigator !== "undefined" && navigator.locks) {
+      const lock = `iwagranja-sync:${actor.id}:${actor.farmId}`;
+      return navigator.locks.request(lock, { ifAvailable: true }, (granted) => granted
+        ? this.syncPendingInTab()
+        : { success: false, synced: 0, failed: 0 });
+    }
+    return this.syncPendingInTab();
+  }
+
+  private async syncPendingInTab(): Promise<{ success: boolean; synced: number; failed: number }> {
     if (this.isSyncing || this.isCancellingMutation) {
       return { success: false, synced: 0, failed: 0 };
     }
@@ -309,7 +346,7 @@ class SyncManager {
         failedCount += individualResult.failed;
       }
 
-      this.lastSyncTime = Date.now();
+      if (syncedCount > 0) this.lastSyncTime = Date.now();
       if (failedCount > 0) {
         this.syncError = `${failedCount} registro(s) no pudieron sincronizarse. Revisa los detalles.`;
       } else {
@@ -432,15 +469,11 @@ class SyncManager {
                 // The server ACK remains valid even if local cleanup is unavailable.
               }
             }
-            window.dispatchEvent(new CustomEvent(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, {
-              detail: {
-                mutationId: mutation.id,
-                farmId: mutation.farmId,
-                userId: mutation.userId,
-                responseBody: resData,
-                draftCleared,
-              },
-            }));
+            this.notifyOnboardingResult(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, mutation, {
+              responseBody: resData,
+              draftCleared,
+              replayed: resolution === "duplicate_confirmed",
+            });
           }
           synced++;
         } else {
@@ -463,17 +496,12 @@ class SyncManager {
             });
           }
           if (isOnboardingMutation && typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent(ONBOARDING_SYNC_REJECTED_EVENT, {
-              detail: {
-                mutationId: mutation.id,
-                farmId: mutation.farmId,
-                userId: mutation.userId,
-                error: errMsg,
-                code: typeof resData?.code === "string" ? resData.code : null,
-                resolution,
-                queued: !permanentOnboardingConflict,
-              },
-            }));
+            this.notifyOnboardingResult(ONBOARDING_SYNC_REJECTED_EVENT, mutation, {
+              error: errMsg,
+              code: typeof resData?.code === "string" ? resData.code : null,
+              resolution,
+              queued: !permanentOnboardingConflict,
+            });
           }
           failed++;
         }
@@ -485,17 +513,12 @@ class SyncManager {
           retries: mutation.retries + 1,
         });
         if (isOnboardingMutation && typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent(ONBOARDING_SYNC_REJECTED_EVENT, {
-            detail: {
-              mutationId: mutation.id,
-              farmId: mutation.farmId,
-              userId: mutation.userId,
-              error,
-              code: null,
-              resolution: "retryable_error",
-              queued: true,
-            },
-          }));
+          this.notifyOnboardingResult(ONBOARDING_SYNC_REJECTED_EVENT, mutation, {
+            error,
+            code: null,
+            resolution: "retryable_error",
+            queued: true,
+          });
         }
         failed++;
       }

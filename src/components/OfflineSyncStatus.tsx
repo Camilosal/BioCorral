@@ -156,11 +156,11 @@ export default function OfflineSyncStatus() {
                   <div className="flex items-start gap-2">
                     <Smartphone className="w-4 h-4 text-[var(--iw-semantic-action-primary)] mt-0.5 shrink-0" />
                     <div>
-                      <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">Copia completa en el dispositivo</p>
+                      <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">Datos disponibles sin conexión</p>
                       <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
                         {mirrorState.lastSyncedAt
                           ? `Guardada: ${mirrorState.endpointsCached} módulos de datos`
-                          : "Guarda toda la app y datos para navegar cualquier módulo sin internet"}
+                          : "Guarda una copia para consultar datos desde las pantallas abiertas."}
                       </p>
                       {mirrorState.lastSyncedAt && (
                         <p className="text-[10px] text-[var(--iw-semantic-text-secondary)] mt-0.5">
@@ -228,7 +228,7 @@ export default function OfflineSyncStatus() {
                   <div className="text-center py-6 border border-dashed border-[var(--iw-semantic-border-default)] rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-subtle)]">
                     <CheckCircle2 className="w-8 h-8 text-[var(--iw-semantic-status-success)] mx-auto mb-1 opacity-85" />
                     <p className="text-xs text-[var(--iw-semantic-text-primary)] font-medium">No hay registros pendientes</p>
-                    <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">Todos los datos de tu granja están sincronizados</p>
+                    <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">Las nuevas capturas sin conexión aparecerán aquí.</p>
                   </div>
                 ) : (
                   <div className="max-h-56 overflow-y-auto space-y-2 pr-1">

@@ -341,7 +341,8 @@ export default function OnboardingWizardModal({
         !actor?.id ||
         !actor.userId ||
         detail?.farmId !== actor.id ||
-        detail?.userId !== actor.userId
+        detail?.userId !== actor.userId ||
+        detail?.lifecycleEpoch !== actor.lifecycleEpoch
       ) {
         return;
       }
@@ -828,8 +829,9 @@ function WizardBody({
     if (!completedSummary?.queuedOffline || !mutationId) return;
 
     const matchesCurrentActor = (detail: Record<string, any>) => {
-      const actor = readCachedActiveFarmMeta();
-      return Boolean(actor && actor.id === detail.farmId && actor.userId === detail.userId);
+      const actor = readWizardActorScope();
+      return Boolean(actor && actor.farmId === detail.farmId && actor.userId === detail.userId &&
+        actor.lifecycleEpoch === detail.lifecycleEpoch);
     };
 
     const onAcknowledged = (event: Event) => {
@@ -841,7 +843,7 @@ function WizardBody({
       const created = body.created && typeof body.created === "object" ? body.created : {};
       const startMs = wizardOpenedAtRef.current || Date.now();
       const durationSec = Math.max(1, Math.min(3600, Math.round((Date.now() - startMs) / 1000)));
-      trackOnboardingCompletion(durationSec);
+      if (!detail.replayed && !detail.fromOtherTab) trackOnboardingCompletion(durationSec);
       setDraftPersistenceError(
         detail.draftCleared === false
           ? "El servidor confirmó el arranque, pero el borrador local no se pudo limpiar."

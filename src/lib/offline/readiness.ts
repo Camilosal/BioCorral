@@ -12,6 +12,25 @@ export interface OfflineReadiness {
 const SERVICE_WORKER_TIMEOUT_MS = 5000;
 const STORAGE_PROBE_TIMEOUT_MS = 5000;
 
+function waitForPageController(): Promise<void> {
+  const worker = navigator.serviceWorker;
+  if (worker.controller) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const ready = () => {
+      if (!worker.controller) return;
+      clearTimeout(timer);
+      worker.removeEventListener("controllerchange", ready);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      worker.removeEventListener("controllerchange", ready);
+      reject(new Error("El servicio sin conexión aún no controla esta página. Comprueba de nuevo cuando termine de prepararse."));
+    }, SERVICE_WORKER_TIMEOUT_MS);
+    worker.addEventListener("controllerchange", ready);
+    ready();
+  });
+}
+
 export async function probeOfflineReadiness(): Promise<OfflineReadiness> {
   if (typeof window === "undefined") {
     return { ready: false, reason: "La preparación debe comprobarse desde el navegador." };
@@ -20,28 +39,12 @@ export async function probeOfflineReadiness(): Promise<OfflineReadiness> {
     return { ready: false, reason: "Este navegador no tiene habilitado el soporte de trabajo sin conexión." };
   }
 
-  let registration: ServiceWorkerRegistration;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    registration = await Promise.race([
-      navigator.serviceWorker.ready,
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error("El servicio sin conexión no respondió.")), SERVICE_WORKER_TIMEOUT_MS);
-      }),
-    ]);
+    await waitForPageController();
   } catch (error) {
     return {
       ready: false,
       reason: error instanceof Error ? error.message : "No se pudo preparar el servicio sin conexión.",
-    };
-  } finally {
-    if (timeout) clearTimeout(timeout);
-  }
-
-  if (!registration.active || !navigator.serviceWorker.controller) {
-    return {
-      ready: false,
-      reason: "El servicio sin conexión está instalado, pero aún no controla esta página. Recarga y vuelve a comprobar.",
     };
   }
 
