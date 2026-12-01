@@ -1,7 +1,7 @@
-import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "@/lib/offline/origin";
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER, TAB_FARM_HEADER, TAB_USER_HEADER } from "@/lib/offline/origin";
 import { getCachedRecords, setCachedRecords } from "./offline/db";
 import { syncManager } from "./offline/syncManager";
-import { readCachedActiveFarmMeta, readOfflineActor } from "./active-farm-client";
+import { fetchActiveFarmMeta, offlineActorChangedInTab, readCachedActiveFarmMeta, readOfflineActor } from "./active-farm-client";
 import { recordDailyHabitStep, type DailyHabitStep } from "./micro-insights";
 
 const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/", "/api/farm/lifecycle"];
@@ -120,7 +120,6 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   const parsedUrl = isBrowser ? new URL(url, window.location.origin) : null;
   const isSameOriginApi = Boolean(parsedUrl && parsedUrl.origin === window.location.origin);
   const endpoint = parsedUrl ? `${parsedUrl.pathname}${parsedUrl.search}` : url;
-  const activeFarmId = isBrowser ? readCachedActiveFarmMeta()?.id ?? null : null;
   let clientMutationId = headers.get("X-Client-Mutation-Id")?.trim() || undefined;
   if (
     isSameOriginApi &&
@@ -131,17 +130,31 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     headers.set("X-Client-Mutation-Id", clientMutationId);
   }
   const wantsCachedGet = Boolean(isSameOriginApi && method === "GET" && parsedUrl && shouldCacheApiGet(parsedUrl.pathname));
-  const cacheActor = wantsCachedGet ? readOfflineActor() : null;
-  if (wantsCachedGet && !cacheActor && readCachedActiveFarmMeta()?.userId) {
-    return buildJsonResponse({ error: "La sesión de esta pestaña cambió. Vuelve a abrirla para consultar datos." }, 409, {});
+  const scopedRequest = wantsCachedGet || (isSameOriginApi && parsedUrl?.pathname === "/api/onboarding" && method === "PATCH");
+  if (scopedRequest && offlineActorChangedInTab()) {
+    return buildJsonResponse({ error: "La sesión de esta pestaña cambió. Vuelve a abrirla para consultar datos." }, 409);
   }
+  if (scopedRequest && navigator.onLine !== false && !readOfflineActor()) {
+    await fetchActiveFarmMeta();
+  }
+
+  const meta = scopedRequest ? readCachedActiveFarmMeta() : null;
+  const cacheActor = wantsCachedGet ? readOfflineActor() : null;
+  if (meta?.userId) {
+    headers.set(TAB_FARM_HEADER, meta.id);
+    headers.set(TAB_USER_HEADER, meta.userId);
+  }
+  const isCurrentScope = () => {
+    const current = readCachedActiveFarmMeta();
+    return !offlineActorChangedInTab() && current?.id === meta?.id && current?.userId === meta?.userId;
+  };
   const cacheableGet = Boolean(cacheActor);
-  const cacheKey = getApiCacheKey(endpoint, activeFarmId);
+  const cacheKey = getApiCacheKey(endpoint, cacheActor?.farmId ?? null);
 
   // En modo offline para GET: responder inmediatamente desde IndexedDB si existe copia local
   if (cacheableGet && isBrowser && navigator.onLine === false) {
     const cached = await getCachedRecords(cacheKey).catch(() => null);
-    if (cached !== null) {
+    if (cached !== null && isCurrentScope()) {
       return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
     }
   }
@@ -160,6 +173,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   if (requestActor) {
     headers.set(OFFLINE_ORIGIN_FARM_HEADER, requestActor.farmId);
     headers.set(OFFLINE_ORIGIN_USER_HEADER, requestActor.id);
+    headers.set("X-Farm-Lifecycle-Epoch", requestActor.lifecycleEpoch);
   }
   const enqueueOfflineAndRespond = async (): Promise<Response | null> => {
     if (!queueableMutation || !parsedUrl) return null;
@@ -195,6 +209,10 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
       headers,
     });
 
+    if (scopedRequest && !isCurrentScope()) {
+      return buildJsonResponse({ error: "La sesión de esta pestaña cambió." }, 409);
+    }
+
     if (res.status === 401) {
       if (typeof window !== "undefined") {
         window.location.assign(new URL("/login", window.location.origin).toString());
@@ -209,8 +227,8 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
         try {
           const clonedData = await res.clone().json();
           const currentActor = readOfflineActor();
-          if (currentActor?.id === cacheActor?.id && currentActor?.farmId === cacheActor?.farmId) {
-            await setCachedRecords(cacheKey, clonedData);
+          if (isCurrentScope() && currentActor?.lifecycleEpoch === cacheActor?.lifecycleEpoch) {
+            await setCachedRecords(cacheKey, clonedData, cacheActor?.farmId);
           }
         } catch {
           // Ignorar errores al parsear o persistir caché
@@ -223,7 +241,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     if (res.status >= 502) {
       if (cacheableGet) {
         const cached = await getCachedRecords(cacheKey).catch(() => null);
-        if (cached !== null) {
+        if (cached !== null && isCurrentScope()) {
           return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
         }
       }
@@ -260,7 +278,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     // Fallback offline para GET cuando la red falla en caliente
     if (cacheableGet) {
       const cached = await getCachedRecords(cacheKey).catch(() => null);
-      if (cached !== null) {
+      if (cached !== null && isCurrentScope()) {
         return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
       }
     }

@@ -51,7 +51,7 @@ export default function OfflineSyncStatus() {
     if (result.lastError) {
       setSyncFeedback(result.lastError);
     } else {
-      setSyncFeedback(`Copia offline guardada (${result.routesCached} pantallas y ${result.endpointsCached} módulos).`);
+      setSyncFeedback(`Copia offline guardada (${result.routesCached} pantallas preparadas y ${result.endpointsCached} módulos de datos).`);
     }
     setTimeout(() => setSyncFeedback(null), 6000);
   };
@@ -159,7 +159,7 @@ export default function OfflineSyncStatus() {
                       <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">Copia completa en el dispositivo</p>
                       <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
                         {mirrorState.lastSyncedAt
-                          ? `Guardada: ${mirrorState.routesCached} pantallas · ${mirrorState.endpointsCached} módulos de datos`
+                          ? `Guardada: ${mirrorState.endpointsCached} módulos de datos`
                           : "Guarda toda la app y datos para navegar cualquier módulo sin internet"}
                       </p>
                       {mirrorState.lastSyncedAt && (

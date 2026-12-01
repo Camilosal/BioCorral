@@ -28,28 +28,31 @@ async function fetchOnboardingShared(): Promise<OnboardingStatePayload | null> {
   if (inflightPromise && inflightActorKey === actorKey) return inflightPromise;
   inflightActorKey = actorKey;
   const previousState = cachedActorKey === actorKey ? cachedState : null;
-  inflightPromise = apiFetch("/api/onboarding")
+  const request = apiFetch("/api/onboarding")
     .then(async (res) => {
-      if (!res.ok) return previousState;
+      if (!res.ok) return actorKey === onboardingActorKey() ? previousState : null;
       const json = (await res.json()) as OnboardingStatePayload;
-      if (actorKey === onboardingActorKey()) {
+      if (inflightPromise === request && actorKey === onboardingActorKey()) {
         cachedState = json;
         cachedActorKey = actorKey;
         return json;
       }
       return null;
     })
-    .catch(() => actorKey === onboardingActorKey() ? previousState : null)
+    .catch(() => inflightPromise === request && actorKey === onboardingActorKey() ? previousState : null)
     .finally(() => {
-      if (inflightActorKey === actorKey) {
+      if (inflightPromise === request) {
         inflightPromise = null;
         inflightActorKey = undefined;
       }
     });
-  return inflightPromise;
+  inflightPromise = request;
+  return request;
 }
 
 export function broadcastOnboardingState(next: OnboardingStatePayload | null) {
+  inflightPromise = null;
+  inflightActorKey = undefined;
   cachedState = next;
   cachedActorKey = onboardingActorKey();
   if (typeof window !== "undefined") {
@@ -64,9 +67,12 @@ export function useOnboardingState() {
   const [loading, setLoading] = useState(!initialState);
 
   const refresh = useCallback(async () => {
-    inflightPromise = null;
+    const requestActorKey = onboardingActorKey();
     const next = await fetchOnboardingShared();
-    if (next) broadcastOnboardingState(next);
+    if (requestActorKey !== onboardingActorKey()) return null;
+    if (next && cachedState === next) {
+      window.dispatchEvent(new CustomEvent(ONBOARDING_UPDATED_EVENT, { detail: next }));
+    }
     setLoading(false);
     return next;
   }, []);

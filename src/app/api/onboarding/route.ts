@@ -5,12 +5,6 @@ import { getSessionUser } from "@/lib/auth";
 import { resolveZoneWithFallback } from "@/lib/divipola-catalog";
 import { updateSettings } from "@/lib/settings";
 import {
-  syncDivipolaSnapshot,
-  syncMarketPricesSnapshot,
-  syncWeatherSnapshot,
-} from "@/lib/external-sources/wave1-territory-weather-market";
-import { syncIcaVademecumAndAlertsSnapshot } from "@/lib/external-sources/wave2-standards-sanitary-ica";
-import {
   executeDay1Setup,
   getProgressiveOnboardingState,
   normalizeStarterUnits,
@@ -222,14 +216,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
           user?.id ?? null,
         );
       }
-      await Promise.allSettled([
-        syncDivipolaSnapshot({ forceRefresh: true }),
-        syncWeatherSnapshot({ forceRefresh: true }),
-        syncMarketPricesSnapshot({ forceRefresh: true }),
-        syncIcaVademecumAndAlertsSnapshot({ forceRefresh: true }),
-      ]);
-    } catch {
-      // No bloquear arranque Día 1 si la sincronización externa falla
+    } catch (error) {
+      console.error("No se pudo actualizar la zona del arranque Día 1", error);
     }
 
     return NextResponse.json(result, { status: 201 });

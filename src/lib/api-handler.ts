@@ -1,5 +1,5 @@
 import { commitOfflineMutation } from "@/lib/offline/receipts";
-import { matchesOfflineOrigin, OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "@/lib/offline/origin";
+import { matchesOfflineOrigin, OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER, TAB_FARM_HEADER, TAB_USER_HEADER } from "@/lib/offline/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { isFarmId, runWithFarmContext } from "@/db/tenant-context";
@@ -142,6 +142,13 @@ export function withApiHandler(handler: Handler): Handler {
             { code: "FARM_LIFECYCLE_BLOCKED", error: lifecycleState === "deletion_pending" ? "La granja está en proceso de baja. Restaura el servicio desde su flujo de cancelación." : "La granja ya no está disponible." },
             { status: 410, headers: { "Cache-Control": "no-store" } },
           );
+        }
+
+        const tabFarmId = req.headers.get(TAB_FARM_HEADER);
+        const tabUserId = req.headers.get(TAB_USER_HEADER);
+        if ((tabFarmId !== null || tabUserId !== null) &&
+            !matchesOfflineOrigin({ farmId: tabFarmId, userId: tabUserId }, user)) {
+          return NextResponse.json({ code: "TAB_SESSION_CHANGED", error: "La sesión de esta pestaña cambió." }, { status: 409 });
         }
 
         const originFarmId = req.headers.get(OFFLINE_ORIGIN_FARM_HEADER);

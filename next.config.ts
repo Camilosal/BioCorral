@@ -4,6 +4,12 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: process.cwd(),
   },
+  async headers() {
+    return [{
+      source: "/sw.js",
+      headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+    }];
+  },
   async redirects() {
     return ["semilla", "ciclo-60d", "semestral-ponedora", "mediano-mensual"].map((slug) => ({
       source: `/planes/${slug}`,

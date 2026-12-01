@@ -34,9 +34,11 @@ import {
   type FarmPurposeKey,
   type ProducerScale,
 } from "@/lib/onboarding";
-import { readCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import { readCachedActiveFarmMeta, readOfflineActor } from "@/lib/active-farm-client";
 import {
   deletePrivateEncryptedRecord,
+  getPendingMutations,
+  type OutboxMutation,
   loadPrivateEncryptedRecord,
   savePrivateEncryptedRecord,
 } from "@/lib/offline/db";
@@ -120,17 +122,16 @@ interface OnboardingDraftPayload {
 interface WizardActorScope {
   farmId: string;
   userId: string;
+  lifecycleEpoch: string;
 }
 
 function readWizardActorScope(): WizardActorScope | null {
-  const actor = readCachedActiveFarmMeta();
-  return actor?.id && actor.userId
-    ? { farmId: actor.id, userId: actor.userId }
-    : null;
+  const actor = readOfflineActor();
+  return actor ? { farmId: actor.farmId, userId: actor.id, lifecycleEpoch: actor.lifecycleEpoch } : null;
 }
 
 function sameWizardActor(left: WizardActorScope | null, right: WizardActorScope | null): boolean {
-  return Boolean(left && right && left.farmId === right.farmId && left.userId === right.userId);
+  return Boolean(left && right && left.farmId === right.farmId && left.userId === right.userId && left.lifecycleEpoch === right.lifecycleEpoch);
 }
 
 async function readWizardDraft(actor: WizardActorScope): Promise<Partial<OnboardingDraftPayload> | null> {
@@ -141,11 +142,33 @@ async function readWizardDraft(actor: WizardActorScope): Promise<Partial<Onboard
   return parsed && typeof parsed === "object" ? parsed : null;
 }
 
+async function findPendingOnboarding(actor: WizardActorScope) {
+  const pending = await getPendingMutations(actor.farmId);
+  return pending.find((mutation) => mutation.endpoint === "/api/onboarding" && mutation.method === "POST" &&
+    mutation.userId === actor.userId && mutation.farmId === actor.farmId);
+}
+
+function pendingSummary(mutationId: string | null, syncError?: string): CompletedSummary {
+  return {
+    locationsCreated: 0,
+    animalsCreated: 0,
+    feedEntriesCreated: 0,
+    totalFeedKg: 0,
+    milestonesCreated: 0,
+    sanitaryEventsCreated: 0,
+    costPerKg: 0,
+    queuedOffline: true,
+    queuedMutationId: mutationId,
+    syncError,
+  };
+}
+
 async function prepareOfflineWizardState(): Promise<{
   readiness: OfflineReadiness;
   draft: Partial<OnboardingDraftPayload> | null;
   legacyDraft: LegacyOnboardingDraftInspection;
   actor: WizardActorScope | null;
+  pending?: OutboxMutation;
 }> {
   const actor = readWizardActorScope();
   if (!actor) {
@@ -167,7 +190,7 @@ async function prepareOfflineWizardState(): Promise<{
     };
   }
   try {
-    const draft = await readWizardDraft(actor);
+    const [draft, pending] = await Promise.all([readWizardDraft(actor), findPendingOnboarding(actor)]);
     if (!sameWizardActor(actor, readWizardActorScope())) {
       return {
         readiness: { ready: false, reason: "La cuenta o granja cambió al recuperar el borrador. Comprueba de nuevo." },
@@ -185,7 +208,7 @@ async function prepareOfflineWizardState(): Promise<{
         actor: null,
       };
     }
-    return { readiness, draft, legacyDraft, actor };
+    return { readiness, draft, legacyDraft, actor, pending };
   } catch {
     return {
       readiness: {
@@ -261,13 +284,14 @@ export default function OnboardingWizardModal({
   const [checkingReadiness, setCheckingReadiness] = useState(false);
   const [wizardDraft, setWizardDraft] = useState<Partial<OnboardingDraftPayload> | null>(null);
   const [draftActor, setDraftActor] = useState<WizardActorScope | null>(null);
+  const [pending, setPending] = useState<OutboxMutation>();
   const [draftReady, setDraftReady] = useState(false);
   const [legacyDraft, setLegacyDraft] = useState<LegacyOnboardingDraftInspection>({ kind: "absent" });
   const [legacyDraftPromptDismissed, setLegacyDraftPromptDismissed] = useState(false);
   const [legacyDraftBusy, setLegacyDraftBusy] = useState(false);
   const [legacyDraftError, setLegacyDraftError] = useState("");
   const currentActor = readWizardActorScope();
-  const currentActorKey = currentActor ? currentActor.farmId + ":" + currentActor.userId : "";
+  const currentActorKey = currentActor ? currentActor.farmId + ":" + currentActor.userId + ":" + currentActor.lifecycleEpoch : "";
 
   const prepareWizard = useCallback(async () => {
     setDraftReady(false);
@@ -280,6 +304,7 @@ export default function OnboardingWizardModal({
     setOfflineReadiness(result.readiness);
     setWizardDraft(result.draft);
     setLegacyDraft(result.legacyDraft);
+    setPending(result.pending);
     setDraftActor(result.actor);
     setDraftReady(result.readiness.ready && result.actor !== null);
   }, []);
@@ -294,11 +319,12 @@ export default function OnboardingWizardModal({
     const requestedActorKey = currentActorKey;
     void prepareOfflineWizardState().then((result) => {
       const activeActor = readWizardActorScope();
-      const activeActorKey = activeActor ? activeActor.farmId + ":" + activeActor.userId : "";
+      const activeActorKey = activeActor ? activeActor.farmId + ":" + activeActor.userId + ":" + activeActor.lifecycleEpoch : "";
       if (!active || requestedActorKey !== activeActorKey) return;
       setOfflineReadiness(result.readiness);
       setWizardDraft(result.draft);
       setLegacyDraft(result.legacyDraft);
+      setPending(result.pending);
       setDraftActor(result.actor);
       setDraftReady(result.readiness.ready && result.actor !== null);
     });
@@ -432,7 +458,7 @@ export default function OnboardingWizardModal({
       className="m-auto w-[min(100vw-1rem,48rem)] max-h-[92dvh] rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-xs"
     >
       {open && offlineReadiness.ready && state && draftReady && draftActor && sameWizardActor(draftActor, currentActor) ? (
-        legacyDraft.kind !== "absent" && !legacyDraftPromptDismissed ? (
+        !pending && legacyDraft.kind !== "absent" && !legacyDraftPromptDismissed ? (
           <LegacyDraftRecoveryPanel
             inspection={legacyDraft}
             hasEncryptedDraft={wizardDraft !== null}
@@ -446,6 +472,7 @@ export default function OnboardingWizardModal({
         ) : (
         <WizardBody
           initialDraft={wizardDraft}
+          initialPending={pending}
           draftActor={draftActor}
           initialFarmName={state.farmProfile.name || ""}
           initialCity={state.farmProfile.city || ""}
@@ -475,7 +502,9 @@ export default function OnboardingWizardModal({
               ? "Cargando tu perfil de granja…"
               : offlineReadiness.ready && !draftReady
                 ? "Recuperando tu borrador cifrado…"
-                : offlineReadiness.reason}
+                : !state && offlineReadiness.ready
+                  ? "El perfil de la granja no está disponible. Vuelve a conectarte para consultarlo."
+                  : offlineReadiness.reason}
           </p>
           <div className="flex flex-wrap gap-3">
             <button
@@ -627,6 +656,7 @@ function LegacyDraftRecoveryPanel({
 
 function WizardBody({
   initialDraft,
+  initialPending,
   draftActor,
   initialFarmName,
   initialCity,
@@ -643,6 +673,7 @@ function WizardBody({
   onCompleted,
 }: {
   initialDraft: Partial<OnboardingDraftPayload> | null;
+  initialPending?: OutboxMutation;
   draftActor: WizardActorScope;
   initialFarmName: string;
   initialCity: string;
@@ -739,7 +770,7 @@ function WizardBody({
   // Envío, confirmación y errores
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [completedSummary, setCompletedSummary] = useState<CompletedSummary | null>(null);
+  const [completedSummary, setCompletedSummary] = useState<CompletedSummary | null>(() => initialPending ? pendingSummary(initialPending.id, initialPending.error) : null);
   const [draftPersistenceError, setDraftPersistenceError] = useState<string | null>(null);
   const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -1127,6 +1158,12 @@ function WizardBody({
         setError("La cuenta o granja activa cambió. Cierra y vuelve a abrir el asistente antes de enviar.");
         return;
       }
+      const pending = await findPendingOnboarding(draftActor);
+      if (pending) {
+        setCompletedSummary(pendingSummary(pending.id, pending.error));
+        return;
+      }
+      if (!sameWizardActor(draftActor, readWizardActorScope())) return;
       const res = await apiFetch("/api/onboarding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1182,23 +1219,15 @@ function WizardBody({
       if (isQueuedOfflineOnboardingResponse(res.status, res.headers, json)) {
         // OFF-02: HTTP 202 (encolado offline) NO es configuración confirmada.
         // Conservamos el borrador local intacto y evitamos declarar lotes creados ni telemetría.
-        setCompletedSummary({
-          locationsCreated: 0,
-          animalsCreated: 0,
-          feedEntriesCreated: 0,
-          totalFeedKg: 0,
-          milestonesCreated: 0,
-          sanitaryEventsCreated: 0,
-          costPerKg: Math.round(validBagCost / 40),
-          queuedOffline: true,
-          queuedMutationId: typeof json?.mutationId === "string" ? json.mutationId : null,
-        });
+        setCompletedSummary(pendingSummary(typeof json?.mutationId === "string" ? json.mutationId : null));
         return;
       }
 
-      if (json.state) {
-        broadcastOnboardingState(json.state);
+      if (res.headers.get("X-Mutation-Receipt") !== "1" || !json.created || json.state?.config?.onboardingCompleted !== true) {
+        setError("No se pudo verificar la confirmación del servidor. El borrador sigue guardado.");
+        return;
       }
+      broadcastOnboardingState(json.state);
       try {
         await deletePrivateEncryptedRecord(ONBOARDING_DRAFT_RECORD_KEY, draftActor);
       } catch {
@@ -1219,7 +1248,12 @@ function WizardBody({
         queuedOffline: false,
       });
     } catch {
-      setError("Error de red al guardar el arranque Día 1.");
+      const pending = await findPendingOnboarding(draftActor).catch(() => undefined);
+      if (pending && sameWizardActor(draftActor, readWizardActorScope())) {
+        setCompletedSummary(pendingSummary(pending.id, pending.error));
+      } else {
+        setError("No se pudo guardar el arranque Día 1. El borrador sigue disponible.");
+      }
     } finally {
       setSubmitting(false);
     }

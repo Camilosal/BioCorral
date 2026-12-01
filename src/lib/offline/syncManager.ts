@@ -405,7 +405,10 @@ class SyncManager {
 
         const res = await fetch(mutation.endpoint, buildIndividualSyncRequestInit(mutation));
         const resData = await res.clone().json().catch(() => ({}));
-        const resolution = classifySyncHttpResponse(res.status, res.headers, resData);
+        const resolution = isOnboardingMutation && res.ok &&
+          (res.headers.get("X-Mutation-Receipt") !== "1" || !resData.created || resData.state?.config?.onboardingCompleted !== true)
+          ? "retryable_error"
+          : classifySyncHttpResponse(res.status, res.headers, resData);
 
         if (resolution === "confirmed" || resolution === "duplicate_confirmed") {
           recordAcknowledgedHabit(mutation);

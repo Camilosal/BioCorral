@@ -1,7 +1,7 @@
 "use client";
 
 import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
-import { clearCachedActiveFarmMeta, writeCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import { clearCachedActiveFarmMeta, fetchActiveFarmMeta } from "@/lib/active-farm-client";
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -176,41 +176,20 @@ export default function Sidebar() {
       // Ignore storage read errors
     }
 
-    fetch("/api/auth/me", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data?.farmId) return;
-        const username = typeof data.username === "string" ? data.username.trim() : "";
-        setAccountMeta({
-          name: typeof data.name === "string" && data.name.trim() ? data.name.trim() : username || "Cuenta activa",
-          username,
-          role: typeof data.role === "string" ? data.role : "",
-        });
-        const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
-        const nextMeta = {
-          id: String(data.farmId),
-          userId: typeof data.id === "string" ? data.id : null,
-          farmId: String(data.farmId),
-          code: resolvedCode,
-          farmCode: resolvedCode,
-          name: data.farmName ?? null,
-          farmName: data.farmName ?? null,
-          slug: data.farmSlug ?? null,
-          farmSlug: data.farmSlug ?? null,
-        };
-        setFarmMeta(nextMeta);
-        try {
-          writeCachedActiveFarmMeta(nextMeta);
-          if (resolvedCode) {
-            localStorage.setItem("galli-last-farm-code", resolvedCode);
-          }
-        } catch {
-          // Ignore storage write errors
-        }
-      })
-      .catch(() => {
-        // Offline / unauthenticated fallback keeps cached FarmID if available
+    void fetchActiveFarmMeta().then((meta) => {
+      if (!active || !meta) return;
+      setAccountMeta({
+        name: meta.accountName || meta.username || "Cuenta activa",
+        username: meta.username,
+        role: meta.role,
       });
+      setFarmMeta({
+        farmId: meta.id,
+        farmCode: meta.code,
+        farmName: meta.name,
+        farmSlug: meta.slug,
+      });
+    });
 
     return () => {
       active = false;

@@ -1,6 +1,6 @@
 "use client";
 
-import { writeCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import { fetchActiveFarmMeta } from "@/lib/active-farm-client";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -178,37 +178,11 @@ export default function Dashboard() {
 
   useEffect(() => {
     let active = true;
-    apiFetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data?.farmId) return;
-        const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
-        const farmMeta = {
-          id: String(data.farmId),
-          userId: typeof data.id === "string" ? data.id : null,
-          farmId: String(data.farmId),
-          name: data.farmName ?? null,
-          farmName: data.farmName ?? null,
-          slug: data.farmSlug ?? null,
-          farmSlug: data.farmSlug ?? null,
-          code: resolvedCode,
-          farmCode: resolvedCode,
-          lifecycleState: data.lifecycleState,
-          lifecycleEpoch: typeof data.lifecycleEpoch === "string" ? data.lifecycleEpoch : null,
-          lifecycleGeneration: typeof data.lifecycleGeneration === "number" ? data.lifecycleGeneration : 0,
-        };
-        setFarmId(farmMeta.farmId);
-        setFarmCode(resolvedCode);
-        try {
-          writeCachedActiveFarmMeta(farmMeta);
-          if (resolvedCode) {
-            localStorage.setItem("galli-last-farm-code", resolvedCode);
-          }
-        } catch {
-          // El valor de la sesión sigue disponible aunque no se pueda guardar en caché.
-        }
-      })
-      .catch(() => undefined);
+    void fetchActiveFarmMeta().then((meta) => {
+      if (!active || !meta) return;
+      setFarmId(meta.id);
+      setFarmCode(meta.code);
+    });
 
     return () => {
       active = false;
@@ -239,8 +213,13 @@ export default function Dashboard() {
 
   const loadHomeData = useCallback(() => {
     apiFetch("/api/dashboard")
-      .then((r) => r.json())
-      .then((d: DashboardData) => {
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`No se pudo cargar el tablero (${response.status})`);
+        const data = await response.json();
+        if (!Array.isArray(data?.stockProjection)) throw new Error("Respuesta inválida del tablero");
+        return data as DashboardData;
+      })
+      .then((d) => {
         setData(d);
         setLoadedAtMs(Date.now());
       })
@@ -248,7 +227,7 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
     apiFetch("/api/dashboard/tareas-pendientes")
       .then((r) => (r.ok ? r.json() : null))
-      .then(setTareas)
+      .then((data) => setTareas(data?.setup ? data : null))
       .catch(() => { });
     void refreshOnboarding();
   }, [refreshOnboarding]);
@@ -344,8 +323,17 @@ export default function Dashboard() {
         <p className="text-xs text-slate-600 mt-1">
           {isOffline
             ? "Conéctate a Internet una vez y abre 'Guardar copia offline' en el indicador superior."
-            : "Intenta recargar la página o verifica la conexión con el servidor."}
+            : "Verifica la conexión con el servidor."}
         </p>
+        <button type="button" className="min-h-12 font-semibold text-emerald-800" onClick={loadHomeData}>
+          Volver a intentar
+        </button>
+        {onboardingState && canManageSetup && (
+          <button type="button" className="ml-4 min-h-12 font-semibold text-emerald-800" onClick={() => setWizardOpen(true)}>
+            Asistente inicial
+          </button>
+        )}
+        <OnboardingWizardModal open={wizardOpen} onClose={() => setWizardOpen(false)} onCompleted={loadHomeData} />
       </div>
     );
   }

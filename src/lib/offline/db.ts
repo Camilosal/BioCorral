@@ -275,7 +275,19 @@ export async function addOutboxMutation(
         tx.abort();
         return;
       }
-      store.add(storedMutation);
+      if (mutation.endpoint === "/api/onboarding" && mutation.method === "POST") {
+        const all = store.getAll();
+        all.onsuccess = () => {
+          const alreadyPending = all.result.some((row) =>
+            row.endpoint === mutation.endpoint && row.method === mutation.method &&
+            row.farmId === mutation.farmId && row.userId === mutation.userId &&
+            (row.status === "pending" || row.status === "failed" || row.status === "syncing"));
+          if (alreadyPending) tx.abort();
+          else store.add(storedMutation);
+        };
+      } else {
+        store.add(storedMutation);
+      }
     };
     tx.oncomplete = () => resolve(mutation);
     tx.onabort = () => reject(tx.error ?? new Error("No se pudo guardar la captura o su identificador ya existe"));

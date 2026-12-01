@@ -17,7 +17,13 @@ export interface ActiveFarmMeta {
   lifecycleGeneration?: number;
 }
 
-let inFlightMetaPromise: Promise<ActiveFarmMeta | null> | null = null;
+interface ActiveSessionDetails extends ActiveFarmMeta {
+  username: string;
+  accountName: string;
+  role: string;
+}
+
+let inFlightMetaPromise: Promise<ActiveSessionDetails | null> | null = null;
 
 function notifyFarmMetaChanged() {
   if (typeof window !== "undefined") {
@@ -94,7 +100,9 @@ export function readOfflineActor(): OfflineActor | null {
   if (!meta?.userId || meta.lifecycleState !== "active" || !meta.lifecycleEpoch) return null;
   const actor = { id: meta.userId, farmId: meta.id, lifecycleEpoch: meta.lifecycleEpoch };
   tabOfflineActor ??= actor;
-  return tabOfflineActor.id === actor.id && tabOfflineActor.farmId === actor.farmId ? actor : null;
+  return tabOfflineActor.id === actor.id &&
+    tabOfflineActor.farmId === actor.farmId &&
+    tabOfflineActor.lifecycleEpoch === actor.lifecycleEpoch ? actor : null;
 }
 
 export function writeCachedActiveFarmMeta(meta: ActiveFarmMeta) {
@@ -105,19 +113,16 @@ export function writeCachedActiveFarmMeta(meta: ActiveFarmMeta) {
     tabOfflineActor = undefined;
   }
   try {
-    window.localStorage.setItem(
-      ACTIVE_FARM_META_STORAGE_KEY,
-      JSON.stringify({
-        ...meta,
-        farmId: meta.id,
-        farmName: meta.name,
-        farmSlug: meta.slug,
-        farmCode: meta.code,
-      }),
-    );
-    if (meta.code) {
-      window.localStorage.setItem(LAST_FARM_CODE_STORAGE_KEY, meta.code);
-    }
+    const serialized = JSON.stringify({
+      ...meta,
+      farmId: meta.id,
+      farmName: meta.name,
+      farmSlug: meta.slug,
+      farmCode: meta.code,
+    });
+    if (window.localStorage.getItem(ACTIVE_FARM_META_STORAGE_KEY) === serialized) return;
+    window.localStorage.setItem(ACTIVE_FARM_META_STORAGE_KEY, serialized);
+    if (meta.code) window.localStorage.setItem(LAST_FARM_CODE_STORAGE_KEY, meta.code);
   } catch {
     // Ignore storage restrictions
   }
@@ -134,15 +139,23 @@ export function clearCachedActiveFarmMeta() {
   notifyFarmMetaChanged();
 }
 
-export async function fetchActiveFarmMeta(): Promise<ActiveFarmMeta | null> {
+export async function fetchActiveFarmMeta(): Promise<ActiveSessionDetails | null> {
   if (typeof window === "undefined") return null;
   if (!inFlightMetaPromise) {
+    const before = readCachedActiveFarmMeta();
     inFlightMetaPromise = fetch("/api/auth/me", { credentials: "include", cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) return null;
         const data = await res.json();
-        if (!data || typeof data.farmId !== "string") return null;
-        const meta: ActiveFarmMeta = {
+        if (!data || typeof data.farmId !== "string" || typeof data.id !== "string") return null;
+        const current = readCachedActiveFarmMeta();
+        if (before?.id !== current?.id || before?.userId !== current?.userId ||
+            before?.lifecycleEpoch !== current?.lifecycleEpoch || offlineActorChangedInTab()) return null;
+        if (before?.userId && (before.userId !== data.id || before.id !== data.farmId)) return null;
+        const meta: ActiveSessionDetails = {
+          username: typeof data.username === "string" ? data.username.trim() : "",
+          accountName: typeof data.name === "string" ? data.name.trim() : "",
+          role: typeof data.role === "string" ? data.role : "",
           id: data.farmId,
           userId: typeof data.id === "string" ? data.id : null,
           name: typeof data.farmName === "string" ? data.farmName : null,
@@ -152,8 +165,9 @@ export async function fetchActiveFarmMeta(): Promise<ActiveFarmMeta | null> {
           lifecycleEpoch: typeof data.lifecycleEpoch === "string" ? data.lifecycleEpoch : null,
           lifecycleGeneration: typeof data.lifecycleGeneration === "number" ? data.lifecycleGeneration : undefined,
         };
-        writeCachedActiveFarmMeta(meta);
-        return meta;
+        const { username, accountName, role, ...farm } = meta;
+        writeCachedActiveFarmMeta(farm);
+        return { ...farm, username, accountName, role };
       })
       .catch(() => null)
       .finally(() => {
