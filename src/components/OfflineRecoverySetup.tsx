@@ -30,7 +30,7 @@ export default function OfflineRecoverySetup({ isOnline }: { isOnline: boolean }
       <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
         Crea una frase local distinta de tu contraseña. El acceso dura 24 horas y queda ligado a esta cuenta y granja.
       </p>
-      <Input label="Nueva frase local" type="password" autoComplete="new-password" value={secret} required minLength={12} maxLength={128}
+      <Input label="Nueva frase local" touchSize="field" type="password" autoComplete="new-password" value={secret} required minLength={12} maxLength={128}
         onChange={(event) => setSecret(event.target.value)} />
       <Button touchSize="field" type="submit" disabled={!isOnline || busy}>{busy ? "Preparando…" : "Preparar dispositivo"}</Button>
       {message && <p role="status" className="text-sm">{message}</p>}

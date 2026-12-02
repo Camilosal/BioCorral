@@ -1,6 +1,8 @@
 const CACHE_VERSION = 'v16';
 const RECOVERY_PATH = '/sin-conexion';
-const APP_CACHE = `gallinero-app-${CACHE_VERSION}`;
+const build = new URL(self.location.href).searchParams.get('build') || '';
+const buildSuffix = /^[a-f0-9]{7,64}$/.test(build) ? '-' + build : '';
+const APP_CACHE = `gallinero-app-${CACHE_VERSION}${buildSuffix}`;
 const PRECACHE = [
   '/manifest.json',
   '/logo-iwagranja-horizontal.webp',

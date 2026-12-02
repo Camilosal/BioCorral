@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  deploymentId: process.env.NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION || undefined,
   turbopack: {
     root: process.cwd(),
   },

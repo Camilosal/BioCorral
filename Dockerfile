@@ -15,6 +15,8 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+ARG BUILD_REVISION
+ENV NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION=$BUILD_REVISION
 # Next collects API route data at build time, and the database module requires
 # a URL even though the production database must only be provided at runtime.
 RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build npm run build
@@ -22,6 +24,8 @@ RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build npm run build
 # ── Production Stage ─────────────────────────────────────
 FROM node:22-alpine AS runner
 WORKDIR /app
+ARG BUILD_REVISION
+ENV NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION=$BUILD_REVISION
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 

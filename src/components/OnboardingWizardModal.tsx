@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/fetch";
+import { isRecoveryPage } from "@/lib/offline/recovery-scope";
 import { syncManager } from "@/lib/offline/syncManager";
 import { Tooltip } from "@/components/ui";
 import { todayColombiaIso } from "@/lib/date-validation";
@@ -924,6 +925,10 @@ function WizardBody({
   };
 
   const handleQuickDescribe = async () => {
+    if (isRecoveryPage()) {
+      setQuickDescribeNote("La preconfiguración por texto requiere conexión. Puedes completar los campos directamente.");
+      return;
+    }
     const clean = quickDescribeText.trim();
     if (clean.length < 3) {
       setQuickDescribeNote("Escribe al menos una frase corta (ej: 300 ponedoras y 100 pollos).");

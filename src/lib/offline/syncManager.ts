@@ -14,6 +14,7 @@ import {
   addOutboxMutation,
   deletePrivateEncryptedRecord,
   mutationMatchesFarm,
+  setCachedRecords,
 } from "./db";
 import { v4 as uuidv4 } from "uuid";
 import { applyOptimisticMutationToCache } from "./optimisticCache";
@@ -26,7 +27,7 @@ import {
   ONBOARDING_SYNC_REJECTED_EVENT,
 } from "../onboarding";
 
-import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER } from "./origin";
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER, TAB_FARM_HEADER, TAB_USER_HEADER } from "./origin";
 
 const ONBOARDING_SYNC_CHANNEL = "iwagranja-onboarding-sync";
 
@@ -438,6 +439,29 @@ class SyncManager {
     }
   }
 
+  private async refreshRecoveryLocations(): Promise<void> {
+    const actor = readOfflineActor();
+    if (!actor) return;
+    const endpoint = "/api/ubicaciones?active=true";
+    try {
+      const response = await fetch(endpoint, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { [TAB_FARM_HEADER]: actor.farmId, [TAB_USER_HEADER]: actor.id },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) return;
+      const locations = await response.json();
+      const current = readOfflineActor();
+      if (Array.isArray(locations) && current?.id === actor.id && current.farmId === actor.farmId &&
+          current.lifecycleEpoch === actor.lifecycleEpoch) {
+        await setCachedRecords(`api:${actor.farmId}:${endpoint}`, locations, actor.farmId);
+      }
+    } catch {
+      // La copia previa sigue disponible y el recibo ya fue confirmado.
+    }
+  }
+
   private async syncIndividually(
     mutations: OutboxMutation[]
   ): Promise<{ synced: number; failed: number }> {
@@ -479,6 +503,7 @@ class SyncManager {
                 // The server ACK remains valid even if local cleanup is unavailable.
               }
             }
+            if (isRecoveryPage()) await this.refreshRecoveryLocations();
             this.notifyOnboardingResult(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, mutation, {
               responseBody: resData,
               draftCleared,
