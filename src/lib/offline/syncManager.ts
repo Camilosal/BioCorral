@@ -1,3 +1,4 @@
+import { getRecoveryIdentity, isRecoveryPage, revokeRecovery, verifyRecoverySession } from "./recovery-scope";
 /**
  * Gestor de Sincronización Offline-First
  * Maneja eventos de conectividad, reintentos automáticos,
@@ -228,7 +229,7 @@ class SyncManager {
       this.notifyListeners();
       // Auto sincronizar cuando regresa la conexión
       void this.syncPending();
-      void flushAdoptionTelemetry();
+      if (!isRecoveryPage()) void flushAdoptionTelemetry();
     });
 
     window.addEventListener("offline", () => {
@@ -323,6 +324,15 @@ class SyncManager {
       const activeFarmId = readCachedActiveFarmMeta()?.id ?? null;
       const allPending = await getPendingMutations(activeFarmId);
       const pending = allPending.filter((m) => mutationMatchesFarm(m, activeFarmId));
+      if (isRecoveryPage()) {
+        const grant = getRecoveryIdentity();
+        const verification = grant ? await verifyRecoverySession(grant) : "unavailable";
+        if (verification === "denied" && getRecoveryIdentity() === grant) revokeRecovery();
+        if (verification !== "valid" || !readOfflineActor() || getRecoveryIdentity() !== grant) {
+          this.syncError = "Verifica la cuenta y la granja en línea antes de enviar los registros pendientes.";
+          return { success: false, synced: 0, failed: pending.length };
+        }
+      }
       if (pending.length === 0) return { success: true, synced: 0, failed: 0 };
       await this.notifyListeners();
       const { batchable, individual } = partitionPendingMutations(pending);
@@ -368,7 +378,7 @@ class SyncManager {
       this.isSyncing = false;
       await this.notifyListeners();
       // Vaciar también la telemetría de adopción capturada offline
-      void flushAdoptionTelemetry();
+      if (!isRecoveryPage() || syncedCount > 0) void flushAdoptionTelemetry();
     }
 
     return {
@@ -625,8 +635,8 @@ class SyncManager {
       id,
     };
 
-    // Si no hay red, guardar directo en outbox
-    if (!this.isOnline()) {
+    // El espacio de recuperación escribe primero en la cola local.
+    if (!this.isOnline() || isRecoveryPage()) {
       const stored = await addOutboxMutation({
         id,
         farmId: activeFarmId,
@@ -663,6 +673,7 @@ class SyncManager {
           "X-Client-Timestamp": clientTimestamp,
           [OFFLINE_ORIGIN_FARM_HEADER]: actor.farmId,
           [OFFLINE_ORIGIN_USER_HEADER]: actor.id,
+          "X-Farm-Lifecycle-Epoch": actor.lifecycleEpoch,
         },
         body: JSON.stringify(mutationPayload),
       });

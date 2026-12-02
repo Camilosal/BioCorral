@@ -1,3 +1,4 @@
+import { isRecoveryPage } from "./offline/recovery-scope";
 import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER, TAB_FARM_HEADER, TAB_USER_HEADER } from "@/lib/offline/origin";
 import { getCachedRecords, setCachedRecords } from "./offline/db";
 import { syncManager } from "./offline/syncManager";
@@ -117,6 +118,8 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
 
   const isBrowser = typeof window !== "undefined" && !cookies;
   const method = (options?.method || "GET").toUpperCase();
+  const recovery = isBrowser && isRecoveryPage();
+  const localOnly = isBrowser && (recovery || navigator.onLine === false);
   const parsedUrl = isBrowser ? new URL(url, window.location.origin) : null;
   const isSameOriginApi = Boolean(parsedUrl && parsedUrl.origin === window.location.origin);
   const endpoint = parsedUrl ? `${parsedUrl.pathname}${parsedUrl.search}` : url;
@@ -134,7 +137,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   if (scopedRequest && offlineActorChangedInTab()) {
     return buildJsonResponse({ error: "La sesión de esta pestaña cambió. Vuelve a abrirla para consultar datos." }, 409);
   }
-  if (scopedRequest && navigator.onLine !== false && !readOfflineActor()) {
+  if (scopedRequest && !localOnly && !readOfflineActor()) {
     await fetchActiveFarmMeta();
   }
 
@@ -153,7 +156,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   const cacheKey = getApiCacheKey(endpoint, cacheActor?.farmId ?? null);
 
   // En modo offline para GET: responder inmediatamente desde IndexedDB si existe copia local
-  if (cacheableGet && isBrowser && navigator.onLine === false) {
+  if (cacheableGet && localOnly) {
     const cached = await getCachedRecords(cacheKey).catch(() => null);
     if (cached !== null && isCurrentScope()) {
       return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
@@ -197,9 +200,13 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     );
   };
 
-  if (queueableMutation && isBrowser && navigator.onLine === false) {
+  if (queueableMutation && localOnly) {
     const queuedRes = await enqueueOfflineAndRespond();
     if (queuedRes) return queuedRes;
+  }
+
+  if (recovery) {
+    return buildJsonResponse({ error: "Este dato no está disponible en la copia sin conexión." }, 503);
   }
 
   try {

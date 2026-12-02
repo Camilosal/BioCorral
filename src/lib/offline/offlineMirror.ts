@@ -18,7 +18,7 @@ import { SYNC_COMPLETED_EVENT } from "./syncManager";
 
 export const OFFLINE_MIRROR_EVENT = "gallinero-offline-mirror";
 const MIRROR_META_KEY = "offline_mirror_v1";
-const SW_CACHE_VERSION = "v15";
+const SW_CACHE_VERSION = "v16";
 const DEFAULT_MIRROR_COOLDOWN_MS = 15 * 60 * 1000;
 const ASSET_REGEX = /\/_next\/static\/[^\s"'<>\\`)]+/g;
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getRecoveryIdentity, isRecoveryPage } from "./offline/recovery-scope";
 
 export const ACTIVE_FARM_META_STORAGE_KEY = "galli-active-farm-meta";
 export const LAST_FARM_CODE_STORAGE_KEY = "galli-last-farm-code";
@@ -31,7 +32,7 @@ function notifyFarmMetaChanged() {
   }
 }
 
-export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
+export function readCachedActiveFarmMeta(allowLockedRecovery = false): ActiveFarmMeta | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(ACTIVE_FARM_META_STORAGE_KEY);
@@ -49,7 +50,7 @@ export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
           ? parsed.farmId
           : null;
     if (!resolvedId) return null;
-    return {
+    const meta: ActiveFarmMeta = {
       id: resolvedId,
       userId: typeof parsed.userId === "string" ? parsed.userId : null,
       name:
@@ -74,6 +75,8 @@ export function readCachedActiveFarmMeta(): ActiveFarmMeta | null {
             ? parsed.farmCode
             : null,
     };
+    if (isRecoveryPage() && !allowLockedRecovery && !getRecoveryIdentity(meta)) return null;
+    return meta;
   } catch {
     return null;
   }

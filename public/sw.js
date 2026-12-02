@@ -1,4 +1,5 @@
-const CACHE_VERSION = 'v15';
+const CACHE_VERSION = 'v16';
+const RECOVERY_PATH = '/sin-conexion';
 const APP_CACHE = `gallinero-app-${CACHE_VERSION}`;
 const PRECACHE = [
   '/manifest.json',
@@ -9,19 +10,31 @@ const PRECACHE = [
   '/icon-512.png',
 ];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(APP_CACHE).then((cache) =>
-      Promise.allSettled(
-        PRECACHE.map((url) =>
-          fetch(url, { credentials: 'omit' }).then((res) => {
-            if (res.ok) return cache.put(url, res);
-          })
-        )
-      )
-    )
-  );
-  self.skipWaiting();
+async function prepareRecoveryScreen(cache) {
+  const response = await fetch(RECOVERY_PATH, { credentials: 'omit', cache: 'reload', redirect: 'error' });
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+    throw new Error('La pantalla sin conexión no está disponible.');
+  }
+  const markup = await response.clone().text();
+  const assets = [...new Set(Array.from(
+    markup.matchAll(/(?:src|href)="(\/_next\/static\/[^"<> ]+)"/g),
+    (match) => match[1].replaceAll('&amp;', '&'),
+  ))];
+  if (!assets.some((url) => url.includes('.js'))) throw new Error('Faltan recursos de la pantalla sin conexión.');
+  await cache.addAll(assets.map((url) => new Request(url, { credentials: 'omit', redirect: 'error' })));
+  await cache.put(RECOVERY_PATH, response);
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(APP_CACHE);
+    await prepareRecoveryScreen(cache);
+    await Promise.allSettled(PRECACHE.map(async (url) => {
+      const response = await fetch(url, { credentials: 'omit' });
+      if (response.ok) await cache.put(url, response);
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -31,7 +44,7 @@ self.addEventListener('activate', (e) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('gallinero-') && k !== APP_CACHE)
+            .filter((k) => k.startsWith('gallinero-app-') && k !== APP_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -56,10 +69,26 @@ self.addEventListener('fetch', (e) => {
   // Los documentos y payloads RSC pueden contener datos de la sesión.
   if (isRscRequest) return;
   if (isHtmlRequest) {
-    e.respondWith(fetch(request).catch(() => new Response(
-      'Sin conexión. Continúa en una pestaña de IwaGranja que ya esté abierta o vuelve a conectarte para abrir este módulo.',
-      { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }
-    )));
+    const canRecover = ['/', '/inicio', '/sanidad', '/inventarios', '/finanzas', '/produccion'].some(
+      (path) => url.pathname === path || (path !== '/' && url.pathname.startsWith(path + '/')),
+    );
+    e.respondWith((async () => {
+      if (url.pathname === RECOVERY_PATH || url.pathname === RECOVERY_PATH + '/') {
+        const cached = await (await caches.open(APP_CACHE)).match(RECOVERY_PATH);
+        if (cached) return cached;
+      }
+      try {
+        return await fetch(request);
+      } catch {
+        if (canRecover && await (await caches.open(APP_CACHE)).match(RECOVERY_PATH)) {
+          return Response.redirect(new URL(RECOVERY_PATH, self.location.origin), 302);
+        }
+        return new Response('Sin conexión. Vuelve a conectarte para abrir este módulo.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+    })());
     return;
   }
 

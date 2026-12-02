@@ -333,7 +333,10 @@ function distributeEggSizes(
   return out;
 }
 
-export default function QuickCaptureModal() {
+export default function QuickCaptureModal({ allowedModes, recoveryRole }: {
+  allowedModes?: readonly QuickCaptureMode[];
+  recoveryRole?: string;
+} = {}) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<QuickCaptureMode>("huevos");
   const [online, setOnline] = useState(true);
@@ -386,7 +389,7 @@ export default function QuickCaptureModal() {
   const [eggOverLimitMsg, setEggOverLimitMsg] = useState("");
 
   // Feed state
-  const role = useAppRole();
+  const role = useAppRole(recoveryRole);
   const canSeeFinancials = canPerformAction(role, "finance:read");
   const [feedDate, setFeedDate] = useState(todayIso);
   const [feedLocationId, setFeedLocationId] = useState("");
@@ -704,13 +707,13 @@ export default function QuickCaptureModal() {
 
   useEffect(() => {
     void Promise.resolve().then(() => {
-      if (typeof navigator !== "undefined") setOnline(navigator.onLine);
+      if (typeof navigator !== "undefined") setOnline(navigator.onLine && !recoveryRole);
     });
-    const onOnline = () => setOnline(true);
+    const onOnline = () => setOnline(!recoveryRole);
     const onOffline = () => setOnline(false);
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<QuickCaptureDetail>).detail;
-      if (detail?.mode) resetForDetail(detail);
+      if (detail?.mode && (!allowedModes || allowedModes.includes(detail.mode))) resetForDetail(detail);
     };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
@@ -720,7 +723,7 @@ export default function QuickCaptureModal() {
       window.removeEventListener("offline", onOffline);
       window.removeEventListener(OPEN_QUICK_CAPTURE_EVENT, onOpen);
     };
-  }, [resetForDetail]);
+  }, [allowedModes, recoveryRole, resetForDetail]);
 
   const effectiveDefaultLocation = useMemo(() => {
     return locations[0]?.id || "";
@@ -1611,7 +1614,7 @@ export default function QuickCaptureModal() {
 
         {/* Mode selector strip */}
         <div className="grid grid-cols-5 gap-1.5 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-1">
-          {MODE_TABS.map((tab) => {
+          {MODE_TABS.filter((tab) => !allowedModes || allowedModes.includes(tab.mode)).map((tab) => {
             const Icon = tab.icon;
             const active = mode === tab.mode;
             return (
@@ -1674,11 +1677,11 @@ export default function QuickCaptureModal() {
               setError("");
             }}
             onNextAction={(action) => {
-              if (action.mode) {
+              if (action.mode && (!allowedModes || allowedModes.includes(action.mode))) {
                 setMode(action.mode);
                 setSuccessInfo(null);
                 setError("");
-              } else if (action.href) {
+              } else if (action.href && !allowedModes) {
                 setSuccessInfo(null);
                 setError("");
                 setOpen(false);

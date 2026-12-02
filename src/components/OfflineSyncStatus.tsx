@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { getPendingVoiceNotesCount } from "@/lib/offline/db";
 import { VOICE_NOTES_CHANGED_EVENT } from "@/lib/offline/voiceNotes";
 import { useOfflineSync } from "@/lib/offline/useOfflineSync";
+import OfflineRecoverySetup from "./OfflineRecoverySetup";
 import { PortalDialog } from "@/components/ui";
 import { Cloud, CloudOff, Download, Mic, RefreshCw, AlertCircle, CheckCircle2, Smartphone, Trash2, X } from "lucide-react";
 
@@ -214,6 +215,8 @@ export default function OfflineSyncStatus() {
                   </span>
                 </div>
               )}
+
+              <OfflineRecoverySetup isOnline={isOnline} />
 
               {/* Estado de la cola */}
               <div>

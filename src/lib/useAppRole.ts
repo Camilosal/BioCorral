@@ -6,7 +6,7 @@ import { normalizeRole, type AppRole } from "@/lib/rbac";
 const ROLE_STORAGE_KEY = "galli-user-role";
 
 /** Keeps role-aware navigation usable offline using the last authenticated role. */
-export function useAppRole(): AppRole {
+export function useAppRole(recoveryRole?: string): AppRole {
   const [role, setRole] = useState<AppRole>(() => {
     if (typeof window === "undefined") return "operario";
     try {
@@ -17,6 +17,7 @@ export function useAppRole(): AppRole {
   });
 
   useEffect(() => {
+    if (recoveryRole) return;
     let active = true;
     fetch("/api/auth/me", { credentials: "same-origin" })
       .then((response) => (response.ok ? response.json() : null))
@@ -34,9 +35,9 @@ export function useAppRole(): AppRole {
     return () => {
       active = false;
     };
-  }, []);
+  }, [recoveryRole]);
 
-  return role;
+  return recoveryRole ? normalizeRole(recoveryRole) : role;
 }
 
 export function clearCachedAppRole(): void {
