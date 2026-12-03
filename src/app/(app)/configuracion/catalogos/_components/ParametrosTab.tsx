@@ -21,7 +21,9 @@ interface SettingItem {
   description: string;
   group: string;
   type: "number" | "integer" | "boolean" | "string";
-  default: string;
+  reference: string | null;
+  proposal: string | null;
+  status: "confirmed" | "review" | "missing";
   value: string;
   unit?: string;
   min?: number;
@@ -40,7 +42,7 @@ export default function ParametrosTab({
   group,
   excludeGroups = [],
   title = "Parámetros y datos de la granja",
-  description = "Completa primero los datos generales de la granja y el responsable. Luego podrás editar esta información y los parámetros de cálculo desde aquí.",
+  description = "Completa los campos por diligenciar y revisa las referencias precargadas antes de usarlas en los cálculos.",
 }: {
   group?: string;
   excludeGroups?: string[];
@@ -54,14 +56,21 @@ export default function ParametrosTab({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [parameterGroup, setParameterGroup] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "review" | "missing" | null>(null);
+  const [reviewed, setReviewed] = useState(false);
+  const [customCountry, setCustomCountry] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
     apiFetch("/api/configuracion/parametros")
-      .then((r) => r.json())
+      .then((response) => {
+        if (!response.ok) throw new Error("No se pudieron cargar los parámetros");
+        return response.json() as Promise<SettingItem[]>;
+      })
       .then((data: SettingItem[]) => {
         setItems(data);
-        setValues(Object.fromEntries(data.map((item) => [item.key, item.value])));
+        setValues(Object.fromEntries(data.map((item) => [item.key, item.value || item.proposal || ""])));
       })
       .catch(() => setError("No se pudieron cargar los parámetros"))
       .finally(() => setLoading(false));
@@ -69,63 +78,69 @@ export default function ParametrosTab({
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
-  const filteredItems = useMemo(
-    () =>
-      items.filter((item) => (!group || item.group === group) && !excludeGroups.includes(item.group)).filter((item) =>
-        matchesTextQuery(search, [
-          item.label,
-          item.description,
-          item.group,
-          item.key,
-          values[item.key] ?? item.value,
-          item.unit,
-        ]),
-      ),
-    [items, search, values, group, excludeGroups],
-  );
-
   const scopedItems = useMemo(
-    () => items.filter((item) => (!group || item.group === group) && !excludeGroups.includes(item.group)),
+    () => items.filter((item) => (group ? item.group === group : !item.group.startsWith("Nutrición · ")) && !excludeGroups.includes(item.group)),
     [items, group, excludeGroups],
   );
+  const missingCount = scopedItems.filter((item) => item.status === "missing").length;
+  const reviewCount = scopedItems.filter((item) => item.status === "review").length;
+  const activeFilter = statusFilter ?? (missingCount ? "missing" : reviewCount ? "review" : "all");
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, SettingItem[]>();
-    for (const item of filteredItems) {
-      const list = map.get(item.group) || [];
-      list.push(item);
-      map.set(item.group, list);
-    }
-    return Array.from(map.entries());
-  }, [filteredItems]);
+  const filteredItems = scopedItems.filter((item) =>
+    (!parameterGroup || parameterGroup === item.group) &&
+    (activeFilter === "all" || item.status === activeFilter) &&
+    matchesTextQuery(search, [item.label, item.description, item.group, item.key, values[item.key] ?? item.value, item.unit]),
+  );
+
+  const grouped = new Map<string, SettingItem[]>();
+  for (const item of filteredItems) {
+    const groupItems = grouped.get(item.group) ?? [];
+    groupItems.push(item);
+    grouped.set(item.group, groupItems);
+  }
+
+  const reviewedItems = filteredItems.filter((item) => item.status === "review");
+  const visibleReferences = new Set(reviewedItems.map((item) => item.key));
 
   const save = async () => {
+    const updates = scopedItems.flatMap((item) => {
+      const value = values[item.key] ?? item.value;
+      const include = item.status === "review" ? reviewed && visibleReferences.has(item.key) : value !== item.value;
+      return include && value.trim() ? [{ key: item.key, value }] : [];
+    });
+    if (updates.length === 0) {
+      setError("Completa un dato pendiente o marca la revisión de las referencias para guardarlas.");
+      return;
+    }
+
     setSaving(true);
-    setError("");
     setMessage("");
+    setError("");
     try {
-      const updates = scopedItems.map((item) => ({ key: item.key, value: values[item.key] ?? item.value }));
       const res = await apiFetch("/api/configuracion/parametros", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ updates }),
+        body: JSON.stringify({ updates, confirmReferences: reviewed }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Error al guardar los parámetros");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(data)) {
+        setError(data?.error || "No se pudieron guardar los parámetros. Intenta de nuevo.");
         return;
       }
       setItems(data);
-      setValues(Object.fromEntries((data as SettingItem[]).map((item) => [item.key, item.value])));
+      setValues(Object.fromEntries((data as SettingItem[]).map((item) => [item.key, item.value || item.proposal || ""])));
+      setReviewed(false);
       invalidateMasterSettingsCache();
-      setMessage(group ? `${group} guardados.` : "Cambios guardados.");
+      setMessage("Los valores guardados quedaron confirmados.");
+    } catch {
+      setError("No se pudieron guardar los parámetros. Revisa la conexión e intenta de nuevo.");
     } finally {
       setSaving(false);
     }
   };
 
-  const countryVal = (values["farm.country"] ?? "Colombia").trim();
-  const isColombia = countryVal === "" || countryVal.toLowerCase().includes("colombia");
+  const countryVal = (values["farm.country"] ?? "").trim();
+  const isColombia = countryVal.toLowerCase() === "colombia";
   const selectedDept = (values["farm.department"] ?? "").trim();
   const deptMunicipalities = useMemo(() => {
     const filtered = getMunicipalitiesByDepartment(selectedDept);
@@ -162,26 +177,60 @@ export default function ParametrosTab({
           </div>
           <Button onClick={save} disabled={saving}>{saving ? "Guardando..." : "Guardar cambios"}</Button>
         </div>
-        {error && <p className="mt-3 text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
+        {scopedItems.length > 0 && (
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <Select
+              label="Mostrar parámetros"
+              touchSize="field"
+              value={activeFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value as typeof statusFilter);
+                setReviewed(false);
+              }}
+            >
+              <option value="missing">Por diligenciar ({missingCount})</option>
+              <option value="review">Referencias por revisar ({reviewCount})</option>
+              <option value="all">Todos ({scopedItems.length})</option>
+            </Select>
+            {!group && (
+              <Select label="Tema" touchSize="field" value={parameterGroup} onChange={(event) => {
+                setParameterGroup(event.target.value);
+                setReviewed(false);
+              }}>
+                <option value="">Todos los temas</option>
+                {Array.from(new Set(scopedItems.map((item) => item.group))).sort().map((topic) => (
+                  <option key={topic} value={topic}>{topic}</option>
+                ))}
+              </Select>
+            )}
+          </div>
+        )}
+        {reviewedItems.length > 0 && (
+          <label className="mt-2 flex min-h-12 items-center gap-3 text-sm text-slate-700">
+            <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
+            Revisé las referencias que se muestran y confirmo sus valores.
+          </label>
+        )}
+        {error && <p role="alert" className="mt-3 text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
         {message && <p className="mt-3 text-sm text-green-700 bg-green-50 p-3 rounded-lg">{message}</p>}
       </Card>
 
-      {items.length > 0 && (
+      {scopedItems.length > 0 && (
         <TableSearch
           value={search}
-          onChange={setSearch}
+          onChange={(value) => { setSearch(value); setReviewed(false); }}
           placeholder="Buscar parámetro por nombre, grupo, clave o descripción..."
           resultCount={filteredItems.length}
-          totalCount={items.length}
+          totalCount={scopedItems.length}
         />
       )}
 
-      {grouped.length === 0 ? (
+      {grouped.size === 0 ? (
         <Card>
-          <EmptyState icon="clipboard" message="No hay parámetros que coincidan con la búsqueda" />
+          <EmptyState icon="clipboard" message={search ? "No hay parámetros que coincidan con la búsqueda" : activeFilter === "missing" ? "No hay parámetros por diligenciar en esta sección" : activeFilter === "review" ? "No hay referencias por revisar en esta sección" : "No hay parámetros disponibles en esta sección"} />
         </Card>
       ) : (
-        grouped.map(([group, groupItems]) => (
+        Array.from(grouped, ([group, groupItems]) => (
         <Card key={group}>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h4 className="font-semibold text-slate-700">{group}</h4>
@@ -205,22 +254,24 @@ export default function ParametrosTab({
                   <div className="space-y-2">
                     <Select
                       label={`${item.label}${item.setupRequired ? " · requerido para el inicio" : ""}`}
-                      value={isColombia ? "Colombia" : "__OTHER__"}
+                      value={isColombia ? "Colombia" : countryVal || customCountry ? "__OTHER__" : ""}
                       onChange={(e) => {
                         const chosen = e.target.value;
                         if (chosen === "Colombia") {
-                          const muni = resolveDivipolaMunicipality(values["farm.dane_municipality_code"] || values["farm.city"]);
-                          applyDivipolaSelection(muni);
+                          setCustomCountry(false);
+                          setValues((prev) => ({ ...prev, "farm.country": "Colombia" }));
                         } else {
-                          setValues((prev) => ({ ...prev, "farm.country": "Otro país" }));
+                          setValues((prev) => ({ ...prev, "farm.country": "" }));
+                          setCustomCountry(true);
                         }
                       }}
                       help={item.description}
                     >
+                      <option value="" disabled>Selecciona el país</option>
                       <option value="Colombia">Colombia (Catálogo oficial DIVIPOLA)</option>
                       <option value="__OTHER__">Otro país</option>
                     </Select>
-                    {!isColombia && (
+                    {!isColombia && (customCountry || countryVal) && (
                       <Input
                         label="Nombre del país"
                         value={currentValue}
@@ -235,15 +286,13 @@ export default function ParametrosTab({
                     value={currentValue}
                     onChange={(e) => {
                       const dept = e.target.value;
-                      const firstMuni = getMunicipalitiesByDepartment(dept)[0];
-                      if (firstMuni) {
-                        applyDivipolaSelection(firstMuni);
-                      } else {
-                        setValues((prev) => ({ ...prev, "farm.department": dept }));
-                      }
+                      setValues((prev) => ({
+                        ...prev, "farm.department": dept, "farm.city": "", "farm.dane_municipality_code": "",
+                      }));
                     }}
                     help={item.description}
                   >
+                    <option value="" disabled>Selecciona el departamento</option>
                     {!COLOMBIA_DEPARTMENTS.includes(currentValue) && currentValue && (
                       <option value={currentValue}>{currentValue}</option>
                     )}
@@ -263,6 +312,7 @@ export default function ParametrosTab({
                     }}
                     help="Seleccione el municipio oficial de Colombia; departamento, código DANE, coordenadas y altitud se completan automáticamente."
                   >
+                    <option value="" disabled>Selecciona el municipio</option>
                     {!deptMunicipalities.some((m) => m.municipality === currentValue) && currentValue && (
                       <option value={currentValue}>{currentValue} (valor previo)</option>
                     )}
@@ -282,6 +332,7 @@ export default function ParametrosTab({
                     }}
                     help="Al elegir el código DANE se actualizan municipio, departamento, coordenadas y altitud."
                   >
+                    <option value="" disabled>Selecciona el código DANE</option>
                     {!COLOMBIA_DIVIPOLA_CATALOG.some((m) => m.daneCode === currentValue) && currentValue && (
                       <option value={currentValue}>{currentValue}</option>
                     )}
@@ -305,6 +356,7 @@ export default function ParametrosTab({
                     onChange={(e) => setValues((prev) => ({ ...prev, [item.key]: e.target.value }))}
                     help={item.description}
                   >
+                    <option value="" disabled>Selecciona una opción</option>
                     <option value="true">Activado (Sí)</option>
                     <option value="false">Desactivado (No)</option>
                   </Select>
@@ -321,7 +373,8 @@ export default function ParametrosTab({
                   />
                 )}
                 <p className="text-[11px] text-slate-400 mt-2">
-                  Clave: <code>{item.key}</code> · Valor por defecto: <code>{item.default}</code>
+                  {item.status === "confirmed" ? "Confirmado" : item.status === "review" ? "Requiere confirmación" : "Pendiente de diligenciar"}
+                  {item.reference !== null && <> · Referencia: <code>{item.reference}</code></>}
                 </p>
                 {item.sourceUrl ? (
                   <p className="mt-2 text-[11px] text-slate-600">

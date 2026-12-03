@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BrandLogo } from "@/components/BrandLogo";
-import { APP_DEVELOPER } from "@/lib/branding";
+import { APP_BRAND, APP_DEVELOPER } from "@/lib/branding";
 import { LEGAL, LEGAL_LINKS } from "@/lib/legal";
 
 const FOOTER_GROUPS = [
@@ -8,8 +8,7 @@ const FOOTER_GROUPS = [
     title: "La app",
     links: [
       { href: "/#como-funciona", label: "Cómo funciona" },
-      { href: "/#modulos", label: "Módulos y normas" },
-      { href: "/funcionalidades", label: "Todas las funcionalidades" },
+      { href: "/funcionalidades", label: "Funcionalidades" },
       { href: "/guia", label: "Guía de uso" },
       { href: "/realidad-campo", label: "Realidad del campo" },
     ],
@@ -21,11 +20,10 @@ const FOOTER_GROUPS = [
       { href: "/recursos", label: "Centro de recursos" },
       { href: "/bitacora", label: "Artículos y bitácoras" },
       { href: "/recursos/herramientas", label: "Herramientas y calculadoras" },
-      { href: "/recursos/novedades", label: "Noticias y novedades" },
     ],
   },
   {
-    title: "Más · información, ayuda y legal",
+    title: "Ayuda e información legal",
     links: [
       { href: "/nosotros", label: "Quiénes somos" },
       { href: "/open-source", label: "Código abierto" },
@@ -40,7 +38,7 @@ const FOOTER_LINK_CLASS =
   "inline-block py-0.5 text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-action-primary-hover)] underline underline-offset-4 decoration-[var(--iw-semantic-border-default)] hover:decoration-current transition-colors";
 
 /**
- * Pie público canónico de IwaGranja: marca y crédito, navegación de 3 grupos y documentos legales.
+ * Pie público canónico de BioCorral: marca y crédito, navegación de 3 grupos y documentos legales.
  * Usado en la landing (`/`) y como base compartida por `LegalFooter` en las páginas auxiliares.
  */
 export function LandingFooter({
@@ -59,7 +57,7 @@ export function LandingFooter({
           <div>
             <Link
               href={brandHref}
-              aria-label="IwaGranja — Inicio"
+              aria-label="BioCorral — Inicio"
               className="inline-flex items-center gap-3 font-display text-lg font-bold tracking-tight text-[var(--iw-semantic-text-primary)]"
             >
               <BrandLogo
@@ -69,10 +67,10 @@ export function LandingFooter({
               />
             </Link>
             <p className="mt-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--iw-semantic-action-primary)]">
-              IwaGranja · por Iwagé
+              BioCorral · por Iwagé
             </p>
             <p className="mt-1.5 text-sm text-[var(--iw-semantic-text-secondary)]">
-              Tu granja, todo bajo control · Gestión para granjas mixtas en Colombia.
+              {APP_BRAND.slogan} · Gestión para granjas mixtas en Colombia.
             </p>
             <p className="mt-3 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
               Operado por {LEGAL.razonSocial}

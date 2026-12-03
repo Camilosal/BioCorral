@@ -14,6 +14,7 @@ import { useOnboardingState } from "@/lib/useOnboardingState";
 import { clearCachedAppRole, useAppRole } from "@/lib/useAppRole";
 import { canAccessAppRoute } from "@/lib/rbac";
 import { BrandLogo } from "@/components/BrandLogo";
+import { APP_BRAND } from "@/lib/branding";
 import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { clearOfflineCryptoKey } from "@/lib/offline/crypto";
 import {
@@ -22,6 +23,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  GraduationCap,
   LogOut,
   Menu,
   QrCode,
@@ -269,7 +271,7 @@ export default function Sidebar() {
               <Link
                 href="/inicio"
                 className="flex h-9 w-9 items-center justify-center rounded-[var(--iw-radius-control)] bg-white/95 p-1 border border-white/25 shadow-sm"
-                title={farmMeta?.farmName ? `IwaGranja · ${farmMeta.farmName}` : "IwaGranja — Tu granja, todo bajo control."}
+                title={farmMeta?.farmName ? `${APP_BRAND.name} · ${farmMeta.farmName}` : `${APP_BRAND.name} — ${APP_BRAND.slogan}`}
               >
                 <BrandLogo variant="mark" size={28} decorative />
               </Link>
@@ -277,7 +279,7 @@ export default function Sidebar() {
           ) : (
             <Link
               href="/inicio"
-              aria-label="IwaGranja — Inicio del panel"
+              aria-label="BioCorral — Inicio del panel"
               className="block rounded-[var(--iw-radius-control)] bg-white/95 px-2.5 py-2 shadow-sm border border-white/25 hover:bg-white transition-colors"
             >
               <BrandLogo variant="horizontal" height={42} priority className="mx-auto max-w-full" />
@@ -351,8 +353,22 @@ export default function Sidebar() {
           )}
         </nav>
 
-        {/* Footer: guide, logout and developer credit */}
+        {/* Footer: school, guide, logout and developer credit */}
         <div className={`border-t border-[var(--iw-color-forest)] space-y-2 ${collapsed ? "p-2" : "p-3.5"}`}>
+          <Link
+            href="/escuela"
+            onClick={() => setMobileOpen(false)}
+            className={`min-h-[36px] py-1.5 rounded-[var(--iw-radius-control)] text-xs font-medium transition-colors flex items-center justify-center gap-1.5 ${collapsed ? "w-full px-1" : "w-full px-2.5"
+              } ${pathname === "/escuela" || pathname.startsWith("/escuela/")
+                ? "bg-[var(--iw-color-ochre)] text-[var(--iw-color-ink-strong)] font-semibold"
+                : "bg-[var(--iw-color-forest)] hover:bg-[var(--iw-color-forest)]/80 text-[var(--iw-color-paper)]"
+              }`}
+            title="Escuela BioCorral (formación aplicada de campo)"
+            aria-label="Escuela BioCorral"
+          >
+            <GraduationCap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            {!collapsed && <span className="truncate text-[11px]">Escuela BioCorral</span>}
+          </Link>
           <div className={collapsed ? "flex flex-col gap-1.5" : "grid grid-cols-2 gap-1.5"}>
             <a
               href="/guia"

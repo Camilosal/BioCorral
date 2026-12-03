@@ -69,7 +69,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
     prefixes: ["/nosotros", "/open-source", "/contacto", "/ayuda", "/terminos", "/privacidad", "/retracto"],
     columns: [
       {
-        title: "Sobre IwaGranja",
+        title: "Sobre BioCorral",
         links: [
           { href: "/nosotros", label: "Quiénes somos" },
           { href: "/open-source", label: "Código abierto y participación" },

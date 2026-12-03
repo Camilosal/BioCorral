@@ -152,7 +152,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
           depreciationBasis: "meses",
         },
       ],
-      { fromDate: "2026-06-01", toDate: "2026-06-30" },
+      { operationalSettings: { "kpi.monthly_projection_days": 30.4375 }, fromDate: "2026-06-01", toDate: "2026-06-30" },
     );
 
     expect(summary.totalAcquisitionCostCop).toBe(62_000_000);

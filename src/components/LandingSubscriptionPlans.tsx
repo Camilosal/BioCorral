@@ -99,7 +99,7 @@ export function LandingSubscriptionPlans({ offer }: { offer: PublicPricingOffer 
             plan="free"
             eyebrow="Para empezar"
             title="Gratis"
-            description="Organiza tus primeros registros y descubre IwaGranja."
+            description="Organiza tus primeros registros y descubre BioCorral."
             price="$0"
             unit="para siempre"
             href="/registro"

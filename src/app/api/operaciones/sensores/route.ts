@@ -1,3 +1,4 @@
+import { getConfiguredNumbers } from "@/lib/settings";
 import crypto from "node:crypto";
 import { db } from "@/db";
 import { farms, sensorReadings, farmLocations } from "@/db/schema";
@@ -9,7 +10,7 @@ import { getSessionUser } from "@/lib/auth";
 import { describeFarmCodeError, isValidFarmCode, normalizeFarmCode } from "@/lib/farm-code";
 import { verifySensorIngestToken } from "@/lib/farm-code.server";
 import { requirePermission } from "@/lib/rbac-server";
-import { computeIth, evaluateSensorAlert } from "@/lib/sensor-metrics";
+import { computeIth, evaluateSensorAlert, SENSOR_ALERT_SETTING_KEYS } from "@/lib/sensor-metrics";
 
 function matchesGlobalWebhookToken(provided: string | undefined, expected: string | undefined): boolean {
   if (!provided || !expected) return false;
@@ -194,9 +195,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     otro: "ud",
   };
   const unit = typeof body.unit === "string" && body.unit.trim() ? body.unit.trim().slice(0, 20) : unitMap[metricType];
-  const alertEval = evaluateSensorAlert(metricType, rawValue, ithIndex);
-
-  const created = await runWithFarmContext(resolvedFarmId, async () => {
+  const { created, alertEval } = await runWithFarmContext(resolvedFarmId, async () => {
+    const thresholds = await getConfiguredNumbers([...SENSOR_ALERT_SETTING_KEYS]);
+    const alertEval = evaluateSensorAlert(metricType, rawValue, ithIndex, thresholds);
     const [row] = await db.insert(sensorReadings).values({
       farmId: resolvedFarmId,
       locationId: typeof body.locationId === "string" && body.locationId ? body.locationId : null,
@@ -209,7 +210,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       alertTriggered: alertEval.triggered,
       rawPayload: body as Record<string, unknown>,
     }).returning();
-    return row;
+    return { created: row, alertEval };
   });
 
   return NextResponse.json(

@@ -1,5 +1,7 @@
 "use client";
 
+import { INCUBATION_HATCH_TARGET_KEY, INCUBATION_SETTING_KEYS, INCUBATION_TURN_STOP_KEY, type IncubationSpecies } from "@/lib/configuration/production-settings";
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Bird, Calendar, CheckCircle2, ClipboardList, Egg, Eye, Flame } from "lucide-react";
@@ -44,15 +46,10 @@ interface Incubation {
   notes: string | null;
 }
 
-const SPECIES_INC_META: Record<string, { label: string; days: number; turnStopDay: number; tempC: string; humidityPct: string }> = {
-  gallina: { label: "Gallina (21 días)", days: 21, turnStopDay: 18, tempC: "37.8", humidityPct: "55.0" },
-  codorniz: { label: "Codorniz (17 días)", days: 17, turnStopDay: 14, tempC: "37.7", humidityPct: "60.0" },
-  pato: { label: "Pato (28 días)", days: 28, turnStopDay: 25, tempC: "37.5", humidityPct: "65.0" },
-};
-
 export default function IncubacionPage() {
   const searchParams = useSearchParams();
   const { locations } = useFarmLocations();
+  const { values: masterSettings, loading: loadingMasters } = useMasterSettings();
   const [incubations, setIncubations] = useState<Incubation[]>([]);
   const [hens, setHens] = useState<Hen[]>([]);
   const [roosters, setRoosters] = useState<Rooster[]>([]);
@@ -179,7 +176,10 @@ export default function IncubacionPage() {
         startDate: completeModal.startDate,
         eggsSet: completeModal.eggsSet,
         eggsHatched: hatchForm.eggsHatched,
-        fertileEggs: completeModal.fertileEggs ?? completeModal.eggsSet,
+        fertileEggs: completeModal.fertileEggs,
+        expectedHatchDate: completeModal.expectedHatchDate,
+        hatchTargetPct: masterSettings[INCUBATION_HATCH_TARGET_KEY] == null
+          ? null : Number(masterSettings[INCUBATION_HATCH_TARGET_KEY]),
         batchCode: a?.batchCode,
         isCompletion: true,
       }),
@@ -208,7 +208,12 @@ export default function IncubacionPage() {
   }, [completedInc, search]);
 
   const getDaysRemaining = (expected: string) => Math.ceil((new Date(expected + "T12:00:00").getTime() - today) / 86400000);
-  const selectedSpec = SPECIES_INC_META[form.species] || SPECIES_INC_META.gallina;
+  const incubationKeys = INCUBATION_SETTING_KEYS[form.species as IncubationSpecies];
+  const cycleDays = Number(masterSettings[incubationKeys.days]);
+  const turnStopBefore = Number(masterSettings[INCUBATION_TURN_STOP_KEY]);
+  const daysConfigured = cycleDays > 0 && Number.isFinite(turnStopBefore);
+  const temperature = masterSettings[incubationKeys.temp];
+  const humidity = masterSettings[incubationKeys.humidity];
 
   return (
     <div>
@@ -339,9 +344,9 @@ export default function IncubacionPage() {
           {saveError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{saveError}</p>}
           <div className="grid grid-cols-2 gap-3">
             <Select label="Especie *" value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value, henId: "" })}>
-              <option value="gallina">Gallina (21 días · detener volteo día 18)</option>
-              <option value="codorniz">Codorniz (17 días · detener volteo día 14)</option>
-              <option value="pato">Pato (28 días · detener volteo día 25)</option>
+              <option value="gallina">gallina</option>
+              <option value="codorniz">codorniz</option>
+              <option value="pato">pato</option>
             </Select>
             <Select label="Lugar destino crías" value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value })}>
               <option value="">Opcional…</option>
@@ -371,9 +376,15 @@ export default function IncubacionPage() {
           <div className="p-3 bg-purple-50 rounded-lg text-sm text-purple-800 space-y-1">
             <p className="flex items-center gap-1.5">
               <Calendar className="w-4 h-4 text-purple-600 shrink-0" />
-              <span>Ciclo: <strong>{selectedSpec.days} días</strong> · Detener volteo día {selectedSpec.turnStopDay} · Eclosión estimada: <strong>{new Date(new Date(form.startDate).getTime() + selectedSpec.days * 86400000).toLocaleDateString("es")}</strong></span>
+              {daysConfigured ? (
+                <span>Ciclo de <strong>{cycleDays} días</strong> · Detener volteo el día {cycleDays - turnStopBefore}</span>
+              ) : (
+                <span>{loadingMasters ? "Consultando datos maestros…" : "Confirma la duración y el volteo en Datos Maestros."}</span>
+              )}
             </p>
-            <p className="text-xs text-purple-700">Parámetros meta: {selectedSpec.tempC}°C · {selectedSpec.humidityPct}% HR</p>
+            <p className="text-xs text-purple-700">
+              Temperatura {temperature ? `${temperature} °C` : "pendiente"} · Humedad {humidity ? `${humidity} % HR` : "pendiente"}
+            </p>
           </div>
           <Textarea label="Notas" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           <div className="flex gap-3">

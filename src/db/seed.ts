@@ -517,7 +517,7 @@ async function main() {
 
   // ——— Mantenimiento ———
   await db.insert(maintenance).values([
-    { title: "Limpieza y desinfección del gallinero", description: "Limpieza semanal de nidales y piso", scheduledDate: daysAgo(-3), status: "pendiente", cost: "0" },
+    { title: "Limpieza y desinfección dBioCorral", description: "Limpieza semanal de nidales y piso", scheduledDate: daysAgo(-3), status: "pendiente", cost: "0" },
     { title: "Cambio de cama / viruta", scheduledDate: daysAgo(2), status: "pendiente", cost: "0" },
     { title: "Revisión del sistema de agua", scheduledDate: daysAgo(10), status: "en_progreso", cost: "15000" },
     { title: "Reparación de cercas y malla", scheduledDate: daysAgo(20), status: "completado", completedDate: daysAgo(18), cost: "120000" },

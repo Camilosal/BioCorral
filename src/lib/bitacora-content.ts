@@ -82,7 +82,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     summary:
       "La mayoría de los productores pequeños conoce el precio al que vende la cubeta, pero no sabe cuánto le cuesta producir cada huevo porque mezcla el concentrado de postura con el de engorde o los gastos domésticos de la finca.",
     realFarmData: {
-      label: "Dato real del gallinero piloto en Ambalá (Ibagué)",
+      label: "Dato real dBioCorral piloto en Ambalá (Ibagué)",
       kind: "observacion_piloto",
       fact: "Con bultos de concentrado de postura de 40 kg alrededor de $118.000 COP ($2.950/kg), cada gallina consume en promedio entre 115 y 120 gramos diarios ($340 a $354 COP solo en alimento). Cuando la postura cae por debajo del 72 %, el costo alimenticio supera los $475 COP por huevo antes de sumar empaque, vacunas y reemplazo.",
       observationPeriod: "Ciclo piloto 2026 (Ambalá, Ibagué)",
@@ -98,7 +98,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/finanzas-balance.webp",
-      alt: "Panel de balance, utilidad y costo unitario por huevo en IwaGranja",
+      alt: "Panel de balance, utilidad y costo unitario por huevo en BioCorral",
     },
     sections: [
       {
@@ -119,7 +119,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         heading: "3. Cómo leer tu punto de equilibrio sin fórmulas enredadas",
         paragraphs: [
           "El punto de equilibrio unitario responde una sola pregunta antes de aceptar un pedido en la tienda del pueblo o con un distribuidor: ¿por debajo de qué precio por huevo empiezo a perder dinero? Si tu costo total de los últimos treinta días dividido por los huevos aptos para venta da $440 COP, vender la cubeta de 30 unidades a $12.600 COP ($420 cada huevo) significa entregar $20 pesos de pérdida por cada postura.",
-          "Cuando además clasificas la producción por tamaños (AA, A, B) y separas lo que consume la familia en la casa como autoconsumo valorizado, evitas el error de creer que el gallinero dio pérdida simplemente porque diez huevos diarios se quedaron en la cocina.",
+          "Cuando además clasificas la producción por tamaños (AA, A, B) y separas lo que consume la familia en la casa como autoconsumo valorizado, evitas el error de creer que BioCorral dio pérdida simplemente porque diez huevos diarios se quedaron en la cocina.",
         ],
       },
       {
@@ -150,7 +150,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     summary:
       "Aplicar un antibiótico, antiparasitario o coccidiostato sin registrar el día exacto de finalización del tiempo de retiro expone a los compradores a residuos químicos y puede frenar cualquier comercialización formal ante el ICA o el INVIMA.",
     realFarmData: {
-      label: "Dato real del gallinero piloto en Ambalá (Ibagué)",
+      label: "Dato real dBioCorral piloto en Ambalá (Ibagué)",
       kind: "observacion_piloto",
       fact: "Durante un tratamiento antiparasitario oral aplicado en corral de levante con etiqueta comercial de 7 días de carencia, separar el grupo afectado dejó visibles 148 huevos que habrían entrado por error al inventario vendible si no existiera un bloqueo sanitario por fecha.",
       observationPeriod: "Ciclo piloto 2026 (Ambalá, Ibagué)",
@@ -166,7 +166,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/sanidad-control.webp",
-      alt: "Control sanitario con cálculo automático de fecha de retiro en IwaGranja",
+      alt: "Control sanitario con cálculo automático de fecha de retiro en BioCorral",
     },
     sections: [
       {
@@ -187,7 +187,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         heading: "3. Cómo llevar el control sin depender de la memoria",
         paragraphs: [
           "Escribir con marcador en la pared del galpón funciona el primer día, pero se borra o se olvida cuando hay rotación entre operarios o cuando el propietario viaja al pueblo. Cada evento sanitario registrado debe quedar amarrado a cuatro datos concretos: producto comercial aplicado, lote afectado o galpón específico, días de retiro de la etiqueta y fecha calculada de liberación.",
-          "En IwaGranja, cuando anotas un tratamiento con tiempo de retiro mayor a cero, el sistema calcula automáticamente la fecha límite (`retiro hasta`) y levanta un bloqueo preventivo al intentar vender huevo o carne de ese lote mientras el reloj siga corriendo. Si una ponedora debe tratarse de urgencia, el operario ve el aviso claro en pantalla antes de empacar la cubeta.",
+          "En BioCorral, cuando anotas un tratamiento con tiempo de retiro mayor a cero, el sistema calcula automáticamente la fecha límite (`retiro hasta`) y levanta un bloqueo preventivo al intentar vender huevo o carne de ese lote mientras el reloj siga corriendo. Si una ponedora debe tratarse de urgencia, el operario ve el aviso claro en pantalla antes de empacar la cubeta.",
           "También conviene dejar un registro separado del destino real de los huevos producidos durante esos días de carencia: nunca deben mezclarse con la producción comercial ni usarse para consumo humano familiar si la ficha técnica del fármaco lo prohíbe expresamente. Descartarlos hacia la pila de compostaje térmico o seguir las instrucciones del médico veterinario mantiene limpia la trazabilidad de punta a punta.",
         ],
       },
@@ -220,7 +220,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     summary:
       "Vender huevos sin pesar ni separar calibres hace que el comprador pague todo al precio del huevo pequeño mientras se lleva piezas AA y AAA gratis. Ordenar la recolección con la norma NTC 1240 mejora el margen desde la primera semana.",
     realFarmData: {
-      label: "Dato real del gallinero piloto en Ambalá (Ibagué)",
+      label: "Dato real dBioCorral piloto en Ambalá (Ibagué)",
       kind: "observacion_piloto",
       fact: "Al separar por calibre con gramera digital las recolecciones de gallinas Hy-Line e ISA Brown entre la semana 28 y la 42, el 64 % clasificó en AA y AAA, lo que permitió cobrar diferencia comercial por cubeta y bajar el huevo quebrado en bodega a menos del 1,8 %.",
       observationPeriod: "Semanas de postura 28 a 42 · Ciclo piloto 2026",
@@ -289,7 +289,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     summary:
       "La mayoría de los programas agrícolas fracasan en el campo por una razón simple: exigen señal estable justo dentro del galpón, donde el celular apenas muestra una raya de datos o solo funciona en la casa principal.",
     realFarmData: {
-      label: "Dato real del gallinero piloto en Ambalá (Ibagué)",
+      label: "Dato real dBioCorral piloto en Ambalá (Ibagué)",
       kind: "observacion_piloto",
       fact: "En recorridos de la tarde con tres corrales activos y señal intermitente, capturar recolección de huevos, alimento entregado y cierre diario desde el celular tomó en promedio 1 minuto 45 segundos en modo offline, sincronizando 14 eventos pendientes al regresar al Wi-Fi de la casa sin duplicar registros.",
       observationPeriod: "Pruebas operativas de campo 2026 (Ambalá, Ibagué)",
@@ -305,7 +305,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/captura-rapida-modal.webp",
-      alt: "Modal de captura rápida offline-first de IwaGranja para usar sin señal",
+      alt: "Modal de captura rápida offline-first de BioCorral para usar sin señal",
     },
     sections: [
       {
@@ -318,7 +318,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       {
         heading: "2. Qué significa realmente offline-first y por qué importa",
         paragraphs: [
-          "Una herramienta offline-first está pensada desde cero para trabajar sin conexión en el teléfono y sincronizar en segundo plano cuando aparece una red estable. En IwaGranja, basta con abrir la aplicación una vez con internet para que las pantallas principales y catálogos queden guardados localmente.",
+          "Una herramienta offline-first está pensada desde cero para trabajar sin conexión en el teléfono y sincronizar en segundo plano cuando aparece una red estable. En BioCorral, basta con abrir la aplicación una vez con internet para que las pantallas principales y catálogos queden guardados localmente.",
           "Cuando entras al galpón sin señal y registras huevos, un consumo de bulto, una baja por mortalidad o un gasto menor, cada registro se guarda cifrado en el almacenamiento del navegador del celular y recibe un identificador único irrepetible de mutación.",
           "Esta arquitectura evita pantallas congeladas o formularios perdidos mientras caminas entre jaulas o corrales alejados de la antena, dando al operario la tranquilidad de que su trabajo quedó guardado al instante.",
         ],
@@ -359,7 +359,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     summary:
       "Sacar la gallinaza cruda o botar mortalidades sin compostar atrae moscas, genera quejas con vecinos, infringe normas sanitarias y además desperdicia un ingreso extra muy valorado en huertas, pastos y cultivos de café o plátano.",
     realFarmData: {
-      label: "Dato real del gallinero piloto en Ambalá (Ibagué)",
+      label: "Dato real dBioCorral piloto en Ambalá (Ibagué)",
       kind: "observacion_piloto",
       fact: "En pilas operadas con mezcla base 3:1:1 de gallinaza, fuente de carbono seca y mortalidad con volteo programado, alcanzar temperaturas estables entre 55 °C y 62 °C durante las primeras semanas permitió cosechar abono estabilizado libre de olores fétidos y comercializar excedentes por kilogramo.",
       observationPeriod: "Pilas piloto 2026 (Ambalá, Ibagué)",
@@ -375,7 +375,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/produccion-gallinaza.webp",
-      alt: "Gestión de pilas de compostaje de gallinaza y registros térmicos en IwaGranja",
+      alt: "Gestión de pilas de compostaje de gallinaza y registros térmicos en BioCorral",
     },
     sections: [
       {
@@ -436,7 +436,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       contextAndSample: "Referencias colombianas sobre producción animal, registro de predios, bienestar, residuos, movilización, calidad de huevo y finanzas del sector.",
       unitAndMethod: "Lectura de páginas y documentos oficiales enlazados en esta guía; se separan por autoridad, especie y alcance declarado.",
       sourceRef: "ICA · MinAgricultura · INVIMA · AGROSAVIA · ICONTEC · FINAGRO · DIAN",
-      reviewedBy: "Edición IwaGranja",
+      reviewedBy: "Edición BioCorral",
       reviewedAt: "2026-11-20",
       limitations: "La aplicabilidad depende de la especie, actividad, escala, territorio y versión vigente. Confirma cada requisito con la autoridad competente y un profesional cuando corresponda.",
     },
@@ -512,14 +512,14 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         paragraphs: [
           "El ICA recomienda usar medicamentos veterinarios registrados, seguir el rotulado aprobado y conservar el registro del tratamiento, incluido el tiempo de retiro cuando aparezca en la etiqueta. La fecha depende del producto y su uso: no la reemplaces con una cifra genérica ni la calcules solo con la duración del tratamiento.",
           "El ICA y el INVIMA realizan vigilancia de residuos y contaminantes en alimentos de origen animal. PRAMSAC es un programa nacional de vigilancia de resistencia a los antimicrobianos en la cadena agroalimentaria; no es una tabla general de tiempos de retiro ni una certificación de la granja.",
-          "IwaGranja puede ayudarte a registrar fechas y mostrar una alerta de retiro; esa alerta no es un análisis de laboratorio ni garantiza que un alimento esté libre de residuos. Confirma la etiqueta y consulta a un profesional veterinario ante dudas.",
+          "BioCorral puede ayudarte a registrar fechas y mostrar una alerta de retiro; esa alerta no es un análisis de laboratorio ni garantiza que un alimento esté libre de residuos. Confirma la etiqueta y consulta a un profesional veterinario ante dudas.",
         ],
       },
       {
         heading: "8. Movilización de animales y GSMI",
         paragraphs: [
           "La GSMI es un documento oficial expedido por el ICA o por quien este autorice. La Resolución 8940 de 2024 unifica requisitos para su expedición; su aplicación depende de la especie y el tipo de movilización. Consulta la regla vigente del ICA antes de trasladar animales y no supongas que todas las especies de una granja mixta siguen el mismo requisito.",
-          "IwaGranja ayuda a documentar adquisiciones, movimientos y soportes que ingreses; el registro interno no emite ni reemplaza una GSMI. Conserva el documento oficial cuando aplique y relaciona origen, destino, fecha y cantidad movilizada.",
+          "BioCorral ayuda a documentar adquisiciones, movimientos y soportes que ingreses; el registro interno no emite ni reemplaza una GSMI. Conserva el documento oficial cuando aplique y relaciona origen, destino, fecha y cantidad movilizada.",
         ],
       },
       {
@@ -532,7 +532,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       {
         heading: "10. Indicadores financieros, DIAN y crédito agropecuario",
         paragraphs: [
-          "Los costos por especie, márgenes y reportes de IwaGranja son herramientas internas de gestión. No son certificaciones contables o tributarias de la DIAN, ni confirman que una operación cumpla todas las obligaciones fiscales; revisa tus responsabilidades con la DIAN o con un contador según tu caso.",
+          "Los costos por especie, márgenes y reportes de BioCorral son herramientas internas de gestión. No son certificaciones contables o tributarias de la DIAN, ni confirman que una operación cumpla todas las obligaciones fiscales; revisa tus responsabilidades con la DIAN o con un contador según tu caso.",
           "FINAGRO informa que el crédito agropecuario se solicita mediante intermediarios financieros, que estudian y deciden cada solicitud. Los indicadores de la app pueden ayudarte a organizar cifras, pero no son una aprobación de crédito ni reemplazan los documentos que solicite la entidad financiera.",
         ],
       },

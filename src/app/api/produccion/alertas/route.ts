@@ -4,8 +4,8 @@ import { eq, sql, and, lt, gte, desc, inArray, gt } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ageInWeeks } from "@/lib/lifecycle";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
-import { evaluateHarvestWindowWarning } from "@/lib/micro-insights";
-import { getAlertThresholds } from "@/lib/settings";
+import { evaluateHarvestWindowWarning, HARVEST_WINDOW_KEYS } from "@/lib/micro-insights";
+import { getConfiguredNumbers } from "@/lib/settings";
 import { syncWeatherSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
 import { syncIcaVademecumAndAlertsSnapshot } from "@/lib/external-sources/wave2-standards-sanitary-ica";
 
@@ -109,15 +109,24 @@ export const GET = withApiHandler(async () => {
     .from(eggProduction)
     .where(and(gte(eggProduction.date, fourteenStr), lt(eggProduction.date, sevenStr)));
 
-  const { productionDropPct, weightDeviationPct } = await getAlertThresholds();
+  const settings = await getConfiguredNumbers([
+    "alerts.production_drop_pct", "alerts.production_drop_critical_pct",
+    "alerts.weight_deviation_pct", "alerts.weight_deviation_critical_pct",
+    "sensors.ith_warning", "sensors.ith_critical", "sensors.ith_forecast_warning", "sensors.temperature_min_c",
+    ...Object.values(HARVEST_WINDOW_KEYS).flat(),
+  ]);
+  const productionDropPct = settings["alerts.production_drop_pct"];
+  const productionDropCriticalPct = settings["alerts.production_drop_critical_pct"];
+  const weightDeviationPct = settings["alerts.weight_deviation_pct"];
+  const weightDeviationCriticalPct = settings["alerts.weight_deviation_critical_pct"];
   const recentTotal = recentRow?.total || 0;
   const prevTotal = prevRow?.total || 0;
   if (prevTotal > 0) {
     const dropPercent = ((prevTotal - recentTotal) / prevTotal) * 100;
-    if (dropPercent > productionDropPct) {
+    if (productionDropPct !== null && dropPercent > productionDropPct) {
       alerts.push({
         type: "production_drop",
-        severity: dropPercent > Math.max(40, productionDropPct * 2) ? "critical" : "warning",
+        severity: productionDropCriticalPct !== null && dropPercent > productionDropCriticalPct ? "critical" : "warning",
         title: `Caída de producción: ${dropPercent.toFixed(0)}%`,
         message: `${prevTotal} → ${recentTotal} huevos (últimos 7 días vs anteriores)`,
         date: todayStr,
@@ -132,7 +141,6 @@ export const GET = withApiHandler(async () => {
     .orderBy(desc(weightLogs.date))
     .limit(10);
 
-  const weightDevThreshold = weightDeviationPct / 100;
   for (const w of latestWeights) {
     if (!w.breed || w.weekNumber == null) continue;
     const standards = await db
@@ -153,10 +161,10 @@ export const GET = withApiHandler(async () => {
     const actualG = parseFloat(w.avgWeightKg) * 1000;
     const deviation = Math.abs(actualG - targetG) / targetG;
 
-    if (deviation > weightDevThreshold) {
+    if (weightDeviationPct !== null && deviation * 100 > weightDeviationPct) {
       alerts.push({
         type: "weight_deviation",
-        severity: deviation > Math.max(0.25, weightDevThreshold + 0.1) ? "critical" : "warning",
+        severity: weightDeviationCriticalPct !== null && deviation * 100 > weightDeviationCriticalPct ? "critical" : "warning",
         title: `Desviación de peso: ${(deviation * 100).toFixed(0)}%`,
         message: `${w.breed} semana ${w.weekNumber}: ${actualG.toFixed(0)}g vs objetivo ${targetG.toFixed(0)}g`,
         date: w.date,
@@ -179,7 +187,13 @@ export const GET = withApiHandler(async () => {
   for (const b of activeBatches) {
     const startMs = new Date(`${b.startDate}T00:00:00Z`).getTime();
     const ageDays = Number.isFinite(startMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86400000)) : 0;
-    const hw = evaluateHarvestWindowWarning({ species: b.species, ageDays, code: b.code });
+    const keys = HARVEST_WINDOW_KEYS[b.species as keyof typeof HARVEST_WINDOW_KEYS];
+    if (!keys) continue;
+    const hw = evaluateHarvestWindowWarning({
+      species: b.species, ageDays, code: b.code,
+      ageWarningDays: settings[keys[0]],
+      ageCriticalDays: settings[keys[1]],
+    });
     if (hw) {
       alerts.push({
         type: "harvest_window",
@@ -195,26 +209,33 @@ export const GET = withApiHandler(async () => {
   // 7. Clima externo / ITH y bodega NTC 1240 (Open-Meteo + caché offline-first)
   const weatherSnap = await syncWeatherSnapshot().catch(() => null);
   const wPayload = weatherSnap?.payload;
-  if (wPayload) {
-    if (wPayload.currentIth >= 72 || wPayload.thermalStressLevel === "estres_severo" || wPayload.thermalStressLevel === "riesgo_frio") {
+  if (weatherSnap?.status === "ok" && wPayload && wPayload.currentIth !== null && wPayload.currentTempC !== null) {
+    const warningIth = settings["sensors.ith_warning"];
+    const criticalIth = settings["sensors.ith_critical"];
+    const forecastIth = settings["sensors.ith_forecast_warning"];
+    const minTemp = settings["sensors.temperature_min_c"];
+    const critical = criticalIth !== null && wPayload.currentIth >= criticalIth;
+    const cold = minTemp !== null && wPayload.currentTempC < minTemp;
+    if (critical || cold || (warningIth !== null && wPayload.currentIth >= warningIth)) {
       alerts.push({
         type: "weather_ith",
-        severity: wPayload.currentIth >= 78 || wPayload.thermalStressLevel === "estres_severo" ? "critical" : "warning",
-        title:
-          wPayload.thermalStressLevel === "riesgo_frio"
-            ? `Alerta climática: baja temperatura (${wPayload.currentTempC}°C)`
-            : `Alerta estrés térmico en ${wPayload.locationLabel} (ITH ${wPayload.currentIth})`,
-        message: `${wPayload.recommendation} ${wPayload.feedIntakeNote}.`,
+        severity: critical ? "critical" : "warning",
+        title: cold
+          ? `Alerta climática: baja temperatura (${wPayload.currentTempC} °C)`
+          : `Alerta de estrés térmico en ${wPayload.locationLabel}`,
+        message: `Temperatura ${wPayload.currentTempC} °C · ITH ${wPayload.currentIth}`,
         date: todayStr,
       });
     }
-    const maxForecast = wPayload.forecast?.find((d) => d.maxIth >= 75 || d.minTempC < 10);
+    const maxForecast = wPayload.forecast?.find((day) =>
+      (forecastIth !== null && day.maxIth >= forecastIth) || (minTemp !== null && day.minTempC < minTemp),
+    );
     if (maxForecast) {
       alerts.push({
         type: "weather_ith",
-        severity: maxForecast.maxIth >= 78 ? "critical" : "warning",
-        title: `Pronóstico climático crítico (${maxForecast.date})`,
-        message: `Se proyecta mín ${maxForecast.minTempC}°C / máx ${maxForecast.maxTempC}°C (ITH máx ${maxForecast.maxIth}). Anticipar ventilación o cortinas.`,
+        severity: criticalIth !== null && maxForecast.maxIth >= criticalIth ? "critical" : "warning",
+        title: `Pronóstico climático (${maxForecast.date})`,
+        message: `Mínima ${maxForecast.minTempC} °C · máxima ${maxForecast.maxTempC} °C · ITH máximo ${maxForecast.maxIth}`,
         date: maxForecast.date,
       });
     }

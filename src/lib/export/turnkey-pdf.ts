@@ -68,7 +68,7 @@ export interface CompostingPoePdfData {
   generatedAt: string;
   piles: CompostingPileSummary[];
   recentBiosecurityCount30d: number;
-  sanitaryEmptyDaysRequired: number;
+  sanitaryEmptyDaysRequired: number | null;
 }
 
 export interface WeekStatusItem {
@@ -827,12 +827,14 @@ export function buildCompostingPoePdf(data: CompostingPoePdfData): Buffer {
 
   doc.drawSectionTitle("3. POE Vacío Sanitario y Protocolo de Desinfección");
   doc.drawAlertBox(
-    `Regla Obligatoria: Vacío Sanitario Mínimo de ${data.sanitaryEmptyDaysRequired} Días por Galpón`,
+    data.sanitaryEmptyDaysRequired === null ? "Vacío sanitario pendiente de configurar" :
+      `Vacío sanitario mínimo de ${data.sanitaryEmptyDaysRequired} días por galpón`,
     [
       "1. Retirar aves/mamíferos y gallinaza/cama hacia zona de compostaje (Zona Sucia).",
       "2. Limpieza en seco total -> lavado a presión con detergente agrícola -> enjuague y secado.",
       "3. Desinfección alternada (amonio cuaternario / glutaraldehído / cal en pisos y paredes).",
-      `4. Respetar descanso sanitario completo de ${data.sanitaryEmptyDaysRequired} días antes de alojar nuevo lote.`,
+      data.sanitaryEmptyDaysRequired === null ? "4. Confirma la duración en Catálogos antes de alojar un nuevo lote." :
+        `4. Respetar descanso sanitario completo de ${data.sanitaryEmptyDaysRequired} días antes de alojar nuevo lote.`,
       `5. Ingreso de visitantes/vehículos solo por pediluvio y rodaluvio en Zona Limpia. Registros bioseguridad últimos 30 días: ${data.recentBiosecurityCount30d}.`,
     ],
     "ok",

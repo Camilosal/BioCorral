@@ -196,7 +196,7 @@ export default function ReproduccionTab() {
         title="Reproducción de Conejos F1 y Cuyes"
         description={
           advancedGenetics
-            ? "Control anti-consanguinidad, agenda de palpación/nidal, partos por paridad, ganancia diaria (>32 g/día madres élite) y lotes destetados sexados."
+            ? "Control anti-consanguinidad, agenda de palpación/nidal, partos por paridad, ganancia diaria y detección de madres élite y lotes destetados sexados."
             : "Registro básico de empadres, partos y destetes de conejos y cuyes."
         }
         actions={(
@@ -228,8 +228,8 @@ export default function ReproduccionTab() {
         <StatCard icon="paw-print" label="Camadas por destetar" value={birthEvents.length} color="purple" />
         {advancedGenetics && (
           <>
-            <StatCard icon="sparkles" label="Madres élite (>=32 g/d)" value={eliteDams.length} color="green" />
-            <StatCard icon="warning" label="Alertas de descarte (>=4-5 partos)" value={cullAlerts.length} color={cullAlerts.length ? "yellow" : "green"} />
+            <StatCard icon="sparkles" label="Madres élite" value={eliteDams.length} color="green" />
+            <StatCard icon="warning" label="Alertas de revisión por partos" value={cullAlerts.length} color={cullAlerts.length ? "yellow" : "green"} />
           </>
         )}
       </div>
@@ -240,7 +240,7 @@ export default function ReproduccionTab() {
             <Card className="border-emerald-200 bg-emerald-50 text-sm text-emerald-900">
               <p className="font-semibold flex items-center gap-1.5 mb-1">
                 <Award className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                <span>Madres Élites Detectadas (&gt;= 32 g/día en lactancia/destete)</span>
+                <span>Madres élite detectadas por ganancia en lactancia y destete</span>
               </p>
               <p className="text-xs">
                 {eliteDams.slice(0, 5).map((d) => `${d.damCode} (${d.litterDailyGainG} g/d)`).join(" · ")} — recomendadas para selección de reemplazo.

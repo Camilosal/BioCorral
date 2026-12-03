@@ -1,6 +1,6 @@
-import { getSpeciesParams } from "@/lib/species-params";
+import { LAYING_AGE_KEYS, VALUATION_CYCLE_KEYS, VALUATION_SETTINGS } from "@/lib/configuration/valuation-settings";
 import { getStandardCurve, interpolateStandard } from "@/lib/standard-curves";
-import { calibrateTargetForEnvironment } from "@/lib/zootechnics";
+import { calibrateTargetForEnvironment, ENVIRONMENT_CURVE_SETTING_KEYS } from "@/lib/zootechnics";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   resolveCapexClassification,
@@ -70,6 +70,7 @@ export interface CapexGroupSummaryRow {
 }
 
 export interface AssetsDepreciationSummary {
+  pendingAssetIds: string[];
   totalAcquisitionCostCop: number;
   totalDepreciableCop: number;
   periodDepreciationCop: number;
@@ -109,6 +110,7 @@ export interface BiologicalUnitValuation {
   ageDays: number;
   ageWeeks: number;
   valuationStage:
+    | "pendiente_configuracion"
     | "crecimiento_inicial"
     | "desarrollo_comercial"
     | "levante_prepostura"
@@ -269,29 +271,6 @@ export interface FlockLike {
   observedFcr?: number | null;
 }
 
-const MEAT_CYCLE_DAYS: Record<string, number> = {
-  pollo: 42,
-  pato: 49,
-  codorniz: 35,
-  conejo: 75,
-  cuy: 82,
-  gallina: 126,
-};
-
-const POINT_OF_LAY_WEEKS: Record<string, number> = {
-  gallina: 18,
-  codorniz: 6,
-  pato: 22,
-};
-
-const CULL_WEEKS: Record<string, number> = {
-  gallina: 100,
-  codorniz: 55,
-  pato: 78,
-  conejo: 130,
-  cuy: 110,
-};
-
 function round2(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 }
@@ -353,11 +332,12 @@ export function isNonOperatingCatalogueExpense(tx: TransactionLike): boolean {
  */
 export function computeAssetsDepreciationSummary(
   assets: AssetLike[],
-  options: { fromDate: string; toDate: string; avgCycleDays?: number },
+  options: { fromDate: string; toDate: string; operationalSettings?: BiologicalOperationSettings },
 ): AssetsDepreciationSummary {
-  const { fromDate, toDate, avgCycleDays = 42 } = options;
+  const { fromDate, toDate, operationalSettings = {} } = options;
   const windowDays = Math.max(1, diffDaysInclusive(fromDate, toDate));
   const breakdown: AssetDepreciationRow[] = [];
+  const pendingAssetIds: string[] = [];
 
   let totalAcquisitionCostCop = 0;
   let totalDepreciableCop = 0;
@@ -443,28 +423,25 @@ export function computeAssetsDepreciationSummary(
     if (!isZeroDepr) {
       residual = Math.min(cost, Math.max(0, Number(asset.residualValue || 0)));
       depreciable = Math.max(0, cost - residual);
-      usefulLifeCount =
-        basis === "ciclos"
-          ? Math.max(1, Number(asset.usefulLifeCycles || 18))
-          : Math.max(1, Number(asset.usefulLifeMonths || 36));
-      const totalLifeDays =
-        basis === "ciclos"
-          ? usefulLifeCount * Math.max(1, avgCycleDays)
-          : usefulLifeCount * 30.4375;
-
-      const dailyDepr = depreciable / totalLifeDays;
-      const effectivePeriodStart =
-        asset.acquisitionDate && asset.acquisitionDate > fromDate ? asset.acquisitionDate : fromDate;
-      const periodDays = Math.min(windowDays, diffDaysInclusive(effectivePeriodStart, toDate));
-      const totalElapsedDays = asset.acquisitionDate
-        ? Math.max(periodDays, diffDaysInclusive(asset.acquisitionDate, toDate))
-        : periodDays;
-
-      accruedAccum = Math.min(depreciable, dailyDepr * totalElapsedDays);
-      const remainingBeforePeriod = Math.max(0, depreciable - Math.max(0, accruedAccum - dailyDepr * periodDays));
-      periodDepr = Math.min(remainingBeforePeriod, dailyDepr * periodDays);
-      bookValue = Math.max(residual, cost - accruedAccum);
-      recoveryPct = cost > 0 ? clamp((accruedAccum / cost) * 100, 0, 100) : 0;
+      const recordedLife = basis === "ciclos" ? asset.usefulLifeCycles : asset.usefulLifeMonths;
+      const referenceLife = basis === "ciclos" ? operationalSettings["valuation.asset_default_life_cycles"]
+        : operationalSettings["valuation.asset_default_life_months"];
+      const daysPerUnit = basis === "ciclos" ? operationalSettings["valuation.asset_cycle_days"]
+        : operationalSettings["kpi.monthly_projection_days"];
+      usefulLifeCount = positiveNumber(recordedLife) ?? referenceLife ?? 0;
+      if (daysPerUnit && usefulLifeCount > 0 && asset.acquisitionDate) {
+        const dailyDepr = depreciable / (usefulLifeCount * daysPerUnit);
+        const effectivePeriodStart = asset.acquisitionDate > fromDate ? asset.acquisitionDate : fromDate;
+        const periodDays = Math.min(windowDays, diffDaysInclusive(effectivePeriodStart, toDate));
+        const totalElapsedDays = diffDaysInclusive(asset.acquisitionDate, toDate);
+        accruedAccum = Math.min(depreciable, dailyDepr * totalElapsedDays);
+        const beforePeriod = Math.min(depreciable, dailyDepr * Math.max(0, totalElapsedDays - periodDays));
+        periodDepr = Math.max(0, accruedAccum - beforePeriod);
+        bookValue = Math.max(residual, cost - accruedAccum);
+        recoveryPct = clamp((accruedAccum / cost) * 100, 0, 100);
+      } else {
+        pendingAssetIds.push(asset.id);
+      }
     }
 
     totalAcquisitionCostCop += cost;
@@ -513,6 +490,7 @@ export function computeAssetsDepreciationSummary(
     Array.from(m.values()).sort((a, b) => b.acquisitionCostCop - a.acquisitionCostCop);
 
   return {
+    pendingAssetIds,
     totalAcquisitionCostCop: round2(totalAcquisitionCostCop),
     totalDepreciableCop: round2(totalDepreciableCop),
     periodDepreciationCop: round2(periodDepreciationCop),
@@ -566,30 +544,49 @@ export function computeFeedWarehouseValuation(rows: FeedInventoryLike[]): FeedWa
   };
 }
 
+function positiveNumber(value: unknown): number | null {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
 function estimateCalibratedWeightKg(
   species: SpeciesCode,
   breed: string | null | undefined,
-  weeksAlive: number,
-  cycleWeeks: number,
+  weeksAlive: number | null,
+  cycleWeeks: number | null,
+  targetWeightKg: number | null,
   calFactor: number,
-): number {
+  settings: BiologicalOperationSettings,
+): number | null {
+  if (weeksAlive === null) return null;
   const curve = getStandardCurve(species, breed);
-  if (curve && curve.metric === "peso" && curve.points.length > 0) {
-    const firstW = curve.points[0].week;
-    const lastW = curve.points[curve.points.length - 1].week;
-    const clampedW = clamp(weeksAlive, firstW, lastW);
-    const point = interpolateStandard(curve, clampedW);
-    const baseG = point?.target ?? curve.points[curve.points.length - 1].target;
-    const scaledG =
-      weeksAlive < firstW && firstW > 0
-        ? Math.max(40, baseG * Math.max(0.15, weeksAlive / firstW))
-        : baseG;
-    return (scaledG * calFactor) / 1000;
+  if (curve?.metric === "peso" && curve.points.length > 0) {
+    const first = curve.points[0];
+    const last = curve.points[curve.points.length - 1];
+    if (weeksAlive < first.week) {
+      const minimumG = settings["valuation.early_curve_min_weight_g"];
+      const minimumPct = settings["valuation.early_curve_min_pct"];
+      if (minimumG == null || minimumPct == null) return null;
+      return Math.max(minimumG, first.target * Math.max(minimumPct / 100, weeksAlive / first.week)) * calFactor / 1000;
+    }
+    const point = interpolateStandard(curve, Math.min(weeksAlive, last.week));
+    return (point?.target ?? last.target) * calFactor / 1000;
   }
-  const sp = getSpeciesParams(species, breed ?? undefined);
-  const endKg = sp && sp.targetWeightKg > 0 ? sp.targetWeightKg : 2.2;
-  const ratio = clamp(weeksAlive / Math.max(1, cycleWeeks), 0.05, 1);
-  return endKg * ratio * calFactor;
+  if (targetWeightKg === null || cycleWeeks === null) return null;
+  const minimumPct = settings["valuation.linear_growth_min_pct"];
+  if (minimumPct == null) return null;
+  return targetWeightKg * clamp(weeksAlive / cycleWeeks, minimumPct / 100, 1) * calFactor;
+}
+
+function meatStage(progress: number | null, settings: BiologicalOperationSettings) {
+  const harvest = settings["valuation.harvest_stage_pct"];
+  const commercial = settings["valuation.commercial_stage_pct"];
+  if (progress === null || harvest == null || commercial == null) {
+    return { stage: "pendiente_configuracion", label: "Etapa de valoración pendiente de datos maestros" } as const;
+  }
+  if (progress * 100 >= harvest) return { stage: "listo_beneficio", label: "Listo para beneficio" } as const;
+  if (progress * 100 >= commercial) return { stage: "desarrollo_comercial", label: "Engorde comercial en pie" } as const;
+  return { stage: "crecimiento_inicial", label: "Crecimiento inicial" } as const;
 }
 
 function normalizeSpeciesKey(raw?: string | null): SpeciesCode {
@@ -608,6 +605,18 @@ function normalizePurpose(raw?: string | null, species?: SpeciesCode): Biologica
   return species === "pollo" ? "engorde_carne" : "postura_huevo";
 }
 
+export const BIOLOGICAL_OPERATION_SETTINGS = [
+  ...VALUATION_SETTINGS,
+  "kpi.monthly_projection_days",
+  ...ENVIRONMENT_CURVE_SETTING_KEYS,
+  "harvest.days_pato", "harvest.days_cuy", "harvest.days_conejo",
+  "alerts.duck_fcr_warning", "alerts.duck_fcr_critical", "alerts.duck_overdue_days",
+  "alerts.cuy_overdue_days", "alerts.cuy_window_weight_kg", "alerts.rabbit_overdue_days",
+  "alerts.biological_weight_warning_pct", "alerts.weight_deviation_pct", "alerts.biological_cv_warning_pct",
+] as const;
+
+export type BiologicalOperationSettings = Partial<Record<typeof BIOLOGICAL_OPERATION_SETTINGS[number], number | null>>;
+
 function evaluateMeatAlerts(params: {
   id: string;
   species: SpeciesCode;
@@ -618,65 +627,71 @@ function evaluateMeatAlerts(params: {
   cvPct: number | null;
   observedFcr: number | null;
   envNotes: string[];
+  settings: BiologicalOperationSettings;
 }): BiologicalAlert[] {
   const alerts: BiologicalAlert[] = [];
-  const { id, species, name, daysAlive, actualWeightKg, weightDeviationPct, cvPct, observedFcr, envNotes } = params;
+  const { id, species, name, daysAlive, actualWeightKg, weightDeviationPct, cvPct, observedFcr, envNotes, settings } = params;
 
-  if (species === "pato" && (daysAlive >= 49 || (observedFcr !== null && observedFcr > 3.35))) {
+  const atLeast = (value: number | null, threshold: number | null | undefined) =>
+    value !== null && threshold != null && value >= threshold;
+
+  if (species === "pato" && (atLeast(daysAlive, settings["harvest.days_pato"]) ||
+      atLeast(observedFcr, settings["alerts.duck_fcr_warning"]))) {
     alerts.push({
       id: `${id}-pato-inflection`,
       species,
       entityName: name,
-      severity: daysAlive > 56 || (observedFcr !== null && observedFcr > 3.6) ? "critical" : "warning",
-      title: "Cambio de eficiencia en Patos (Día 49 — ya comen mucho por kilo ganado)",
-      detail: `El lote "${name}" alcanzó ${daysAlive} días${observedFcr ? ` con ${observedFcr.toFixed(2)} kg de alimento por kg ganado` : ""}. Después del día 49 gastan mucha comida por poco aumento de peso.`,
+      severity: atLeast(daysAlive, settings["alerts.duck_overdue_days"]) || atLeast(observedFcr, settings["alerts.duck_fcr_critical"]) ? "critical" : "warning",
+      title: "Revisa la eficiencia alimenticia del lote de patos",
+      detail: `El lote "${name}" alcanzó ${daysAlive} días${observedFcr ? ` con ${observedFcr.toFixed(2)} kg de alimento por kg ganado` : ""}..`,
       recommendedAction: "Programar sacrificio o venta esta semana para cuidar tu ganancia.",
     });
   }
 
-  if (species === "cuy" && (daysAlive >= 75 || (actualWeightKg !== null && actualWeightKg >= 1.0))) {
+  if (species === "cuy" && (atLeast(daysAlive, settings["harvest.days_cuy"]) ||
+      atLeast(actualWeightKg, settings["alerts.cuy_window_weight_kg"]))) {
     alerts.push({
       id: `${id}-cuy-window`,
       species,
       entityName: name,
-      severity: daysAlive > 90 ? "critical" : "info",
-      title: "Cuyes en ventana óptima de saca (75–90 días)",
-      detail: `El lote "${name}" registra ${daysAlive} días${actualWeightKg ? ` (${actualWeightKg.toFixed(2)} kg promedio)` : ""}. Más allá de 90 días el FCR salta hacia 6.13.`,
-      recommendedAction: "Liquidar animales terminados (1.00–1.36 kg) y conservar solo reemplazos selectos.",
+      severity: atLeast(daysAlive, settings["alerts.cuy_overdue_days"]) ? "critical" : "info",
+      title: "Cuyes en ventana de salida",
+      detail: `El lote "${name}" registra ${daysAlive} días${actualWeightKg ? ` (${actualWeightKg.toFixed(2)} kg promedio)` : ""}.`,
+      recommendedAction: "Verifica el peso de los animales y programa la salida de los que alcanzaron la meta.",
     });
   }
 
-  if (species === "conejo" && daysAlive >= 70) {
+  if (species === "conejo" && atLeast(daysAlive, settings["harvest.days_conejo"])) {
     alerts.push({
       id: `${id}-conejo-window`,
       species,
       entityName: name,
-      severity: daysAlive > 84 ? "warning" : "info",
-      title: "Conejos en ventana de beneficio (70–75 días)",
+      severity: atLeast(daysAlive, settings["alerts.rabbit_overdue_days"]) ? "warning" : "info",
+      title: "Conejos en ventana de beneficio",
       detail: `El lote "${name}" lleva ${daysAlive} días. Mantener engorde extra reduce la rentabilidad por consumo de forraje/concentrado.`,
       recommendedAction: "Evaluar peso de canal y programar despacho comercial.",
     });
   }
 
-  if (weightDeviationPct !== null && weightDeviationPct < -7) {
+  if (weightDeviationPct !== null && atLeast(-weightDeviationPct, settings["alerts.biological_weight_warning_pct"])) {
     alerts.push({
       id: `${id}-weight-dev`,
       species,
       entityName: name,
-      severity: weightDeviationPct < -15 ? "critical" : "warning",
+      severity: atLeast(-weightDeviationPct, settings["alerts.weight_deviation_pct"]) ? "critical" : "warning",
       title: `Desviación de peso (${weightDeviationPct.toFixed(1)}% vs curva calibrada)`,
       detail: `El lote "${name}" pesa ${Math.abs(weightDeviationPct).toFixed(1)}% menos de lo esperado para su edad y altura.${envNotes.length > 0 ? ` (${envNotes[0]})` : ""}`,
       recommendedAction: "Revisar densidad, calidad de agua, temperatura de cama y gramaje diario de alimento.",
     });
   }
 
-  if (cvPct !== null && cvPct > 10) {
+  if (cvPct !== null && atLeast(cvPct, settings["alerts.biological_cv_warning_pct"])) {
     alerts.push({
       id: `${id}-cv`,
       species,
       entityName: name,
       severity: "warning",
-      title: `Uniformidad heterogénea (CV ${cvPct.toFixed(1)}% > 10%)`,
+      title: `Uniformidad heterogénea (CV ${cvPct.toFixed(1)}%)`,
       detail: `Alta dispersión de pesos en "${name}". Indica competencia por comederos o subdosificación térmica.`,
       recommendedAction: "Separar por tamaños y verificar espacio lineal de comedero/bebedero.",
     });
@@ -706,7 +721,10 @@ export function evaluateBiologicalPortfolio(input: {
   locations?: LocationLike[];
   marketPrices?: BiologicalMarketPrices;
   referenceDate?: string;
+  operationalSettings?: BiologicalOperationSettings;
+  targetWeightKgBySpecies?: Partial<Record<string, number>>;
 }): BiologicalPortfolioSummary {
+  const operationalSettings = input.operationalSettings ?? {};
   const referenceDate = input.referenceDate || new Date().toISOString().slice(0, 10);
   const locationMap = new Map((input.locations || []).map((l) => [l.id, l]));
 
@@ -729,31 +747,23 @@ export function evaluateBiologicalPortfolio(input: {
     if (batch.status !== "activo" || Number(batch.currentCount || 0) <= 0) continue;
     const species = normalizeSpeciesKey(batch.species || "pollo");
     const loc = batch.locationId ? locationMap.get(batch.locationId) : undefined;
-    const cal = calibrateTargetForEnvironment(species, loc?.altitudeMeters ?? null, loc?.floorType ?? null);
-    const daysAlive = batch.startDate ? Math.max(1, diffDaysElapsed(batch.startDate, referenceDate)) : 7;
-    const weeksAlive = Math.max(0.14, daysAlive / 7);
-    const cycleDays = Math.max(21, Number(batch.targetAgeDays || MEAT_CYCLE_DAYS[species] || 42));
-    const cycleWeeks = cycleDays / 7;
-    const calibratedTargetWeightKg = estimateCalibratedWeightKg(
-      species,
-      batch.breed,
-      weeksAlive,
-      cycleWeeks,
-      cal.factor,
-    );
-    const avgWeightKg = Number(batch.avgWeightG || 0) > 0
-      ? Number(batch.avgWeightG) / 1000
-      : calibratedTargetWeightKg;
-    const weightDeviationPct =
-      calibratedTargetWeightKg > 0 && Number(batch.avgWeightG || 0) > 0
-        ? round2(((avgWeightKg - calibratedTargetWeightKg) / calibratedTargetWeightKg) * 100)
-        : null;
+    const cal = calibrateTargetForEnvironment(species, loc?.altitudeMeters ?? null, loc?.floorType ?? null, operationalSettings);
+    const knownAge = batch.startDate ? diffDaysElapsed(batch.startDate, referenceDate) : null;
+    const daysAlive = knownAge ?? 0;
+    const weeksAlive = knownAge === null ? null : knownAge / 7;
+    const cycleDays = positiveNumber(batch.targetAgeDays) ?? operationalSettings[VALUATION_CYCLE_KEYS[species]] ?? null;
+    const cycleWeeks = cycleDays === null ? null : cycleDays / 7;
+    const recordedTargetKg = positiveNumber(batch.targetWeightG);
+    const targetKg = recordedTargetKg === null ? positiveNumber(input.targetWeightKgBySpecies?.[species]) : recordedTargetKg / 1000;
+    const calibratedTargetWeightKg = estimateCalibratedWeightKg(species, batch.breed, weeksAlive, cycleWeeks, targetKg, cal.factor, operationalSettings);
+    const observedWeightG = positiveNumber(batch.avgWeightG);
+    const avgWeightKg = observedWeightG === null ? calibratedTargetWeightKg : observedWeightG / 1000;
+    const weightDeviationPct = calibratedTargetWeightKg && observedWeightG !== null
+      ? round2(((observedWeightG / 1000 - calibratedTargetWeightKg) / calibratedTargetWeightKg) * 100)
+      : null;
 
-    const cycleProgress = clamp(daysAlive / cycleDays, 0, 1);
-    const targetHarvestWeightKg =
-      Number(batch.targetWeightG || 0) > 0
-        ? Number(batch.targetWeightG) / 1000
-        : estimateCalibratedWeightKg(species, batch.breed, cycleWeeks, cycleWeeks, cal.factor);
+    const cycleProgress = cycleDays && knownAge !== null ? clamp(knownAge / cycleDays, 0, 1) : null;
+    const targetHarvestWeightKg = targetKg ?? estimateCalibratedWeightKg(species, batch.breed, cycleWeeks, cycleWeeks, null, cal.factor, operationalSettings);
 
     const pricePerKgLive =
       input.marketPrices?.meatKgCopBySpecies?.[species] ?? 0;
@@ -769,22 +779,11 @@ export function evaluateBiologicalPortfolio(input: {
         : batch.initialCount * defaultChickUnit;
     const chickUnit = batch.initialCount > 0 ? investedBaseCop / batch.initialCount : defaultChickUnit;
 
-    const biologicalUnitCop = chickUnit * (1 - cycleProgress) + avgWeightKg * pricePerKgLive;
+    const biologicalUnitCop = cycleProgress === null || avgWeightKg === null || pricePerKgLive <= 0
+      ? chickUnit : chickUnit * (1 - cycleProgress) + avgWeightKg * pricePerKgLive;
     const biologicalValueCop = round2(batch.currentCount * biologicalUnitCop);
-    const projectedHarvestValueCop = round2(batch.currentCount * targetHarvestWeightKg * pricePerKgLive);
-
-    const valuationStage: BiologicalUnitValuation["valuationStage"] =
-      cycleProgress >= 0.92
-        ? "listo_beneficio"
-        : cycleProgress >= 0.5
-          ? "desarrollo_comercial"
-          : "crecimiento_inicial";
-    const valuationStageLabel =
-      valuationStage === "listo_beneficio"
-        ? "Listo para beneficio (valor comercial)"
-        : valuationStage === "desarrollo_comercial"
-          ? "Engorde comercial en pie (no realizado)"
-          : "Crecimiento inicial (<50% ciclo · en formación)";
+    const projectedHarvestValueCop = round2(batch.currentCount * (targetHarvestWeightKg ?? 0) * pricePerKgLive);
+    const { stage: valuationStage, label: valuationStageLabel } = meatStage(cycleProgress, operationalSettings);
 
     units.push({
       id: batch.id,
@@ -794,7 +793,7 @@ export function evaluateBiologicalPortfolio(input: {
       purpose: "engorde_carne",
       animalCount: batch.currentCount,
       ageDays: daysAlive,
-      ageWeeks: round2(weeksAlive),
+      ageWeeks: round2(weeksAlive ?? 0),
       valuationStage,
       valuationStageLabel,
       investedBaseCop: round2(investedBaseCop),
@@ -803,8 +802,8 @@ export function evaluateBiologicalPortfolio(input: {
       projectedHarvestValueCop,
       environmentFactor: cal.factor,
       environmentNotes: cal.notes,
-      avgWeightKg: round2(avgWeightKg),
-      targetWeightKg: round2(calibratedTargetWeightKg),
+      avgWeightKg: avgWeightKg === null ? null : round2(avgWeightKg),
+      targetWeightKg: calibratedTargetWeightKg === null ? null : round2(calibratedTargetWeightKg),
       weightDeviationPct,
     });
 
@@ -814,11 +813,12 @@ export function evaluateBiologicalPortfolio(input: {
         species,
         name: batch.batchCode,
         daysAlive,
-        actualWeightKg: Number(batch.avgWeightG || 0) > 0 ? avgWeightKg : null,
+        actualWeightKg: observedWeightG === null ? null : observedWeightG / 1000,
         weightDeviationPct,
         cvPct: batch.uniformityCvPct ?? null,
         observedFcr: batch.observedFcr ?? null,
         envNotes: cal.notes,
+        settings: operationalSettings,
       }),
     );
   }
@@ -828,11 +828,12 @@ export function evaluateBiologicalPortfolio(input: {
     const species = normalizeSpeciesKey(flock.species || "gallina");
     const purpose = normalizePurpose(flock.purpose, species);
     const loc = flock.locationId ? locationMap.get(flock.locationId) : undefined;
-    const cal = calibrateTargetForEnvironment(species, loc?.altitudeMeters ?? null, loc?.floorType ?? null);
+    const cal = calibrateTargetForEnvironment(species, loc?.altitudeMeters ?? null, loc?.floorType ?? null, operationalSettings);
     const defaultChickUnit = input.marketPrices?.initialUnitCostCopBySpecies?.[species] ?? 0;
 
     const daysSinceEntry = flock.entryDate ? diffDaysElapsed(flock.entryDate, referenceDate) : 0;
-    const ageWeeks = round2((Number(flock.ageWeeks || 0) || 0) + daysSinceEntry / 7);
+    const ageKnown = flock.ageWeeks != null || flock.entryDate != null;
+    const ageWeeks = round2((flock.ageWeeks ?? 0) + daysSinceEntry / 7);
     const ageDays = Math.round(ageWeeks * 7);
     const investedBaseCop =
       Number(flock.acquisitionCost || 0) > 0
@@ -840,8 +841,9 @@ export function evaluateBiologicalPortfolio(input: {
         : flock.initialCount * defaultChickUnit;
 
     if (purpose === "postura_huevo") {
-      const pointOfLayW = POINT_OF_LAY_WEEKS[species] ?? 18;
-      const cullW = CULL_WEEKS[species] ?? 100;
+      const ageKeys = LAYING_AGE_KEYS[species as keyof typeof LAYING_AGE_KEYS];
+      const pointOfLayW = ageKeys ? operationalSettings[ageKeys[0]] : null;
+      const cullW = ageKeys ? operationalSettings[ageKeys[1]] : null;
       const pointOfLayUnitVal = input.marketPrices?.pointOfLayValueCopBySpecies?.[species] ?? 0;
       const startUnitCost = flock.initialCount > 0 ? investedBaseCop / flock.initialCount : defaultChickUnit;
       addMissingMasterPriceAlert(flock.id, species, flock.name, [
@@ -853,36 +855,48 @@ export function evaluateBiologicalPortfolio(input: {
       let valuationStageLabel: string;
       let biologicalValueCop: number;
       let projectedHarvestValueCop: number;
+      const prelayNotice = operationalSettings["valuation.prelay_notice_weeks"];
+      const salvagePct = operationalSettings["valuation.lay_salvage_pct"];
+      const minimumRemaining = operationalSettings["valuation.lay_min_remaining_pct"];
+      const minimumHorizon = operationalSettings["valuation.lay_min_horizon_weeks"];
 
-      if (ageWeeks < pointOfLayW) {
-        const progressToLay = clamp(ageWeeks / Math.max(1, pointOfLayW), 0, 1);
+      if (!ageKnown || !pointOfLayW || (ageWeeks >= pointOfLayW &&
+        (!cullW || cullW <= pointOfLayW || salvagePct == null || minimumRemaining == null || !minimumHorizon))) {
+        valuationStage = "pendiente_configuracion";
+        valuationStageLabel = "Valoración de postura pendiente de edad o datos maestros";
+        biologicalValueCop = round2(flock.currentCount * startUnitCost);
+        projectedHarvestValueCop = 0;
+      } else if (ageWeeks < pointOfLayW) {
+        const progressToLay = clamp(ageWeeks / pointOfLayW, 0, 1);
         const unitVal = startUnitCost + (Math.max(startUnitCost, pointOfLayUnitVal) - startUnitCost) * progressToLay;
         valuationStage = "levante_prepostura";
         valuationStageLabel = `Capital en levante (${Math.round(ageWeeks)}/${pointOfLayW} sem · pre-postura)`;
         biologicalValueCop = round2(flock.currentCount * unitVal);
         projectedHarvestValueCop = round2(flock.currentCount * pointOfLayUnitVal);
 
-        if (pointOfLayW - ageWeeks <= 2.5) {
+        if (prelayNotice != null && pointOfLayW - ageWeeks <= prelayNotice) {
           alerts.push({
             id: `${flock.id}-prelay`,
             species,
             entityName: flock.name,
             severity: "info",
             title: `Lote "${flock.name}" próximo a romper postura`,
-            detail: `Con ${Math.round(ageWeeks)} semanas está a menos de 3 semanas de iniciar ciclo productivo (${pointOfLayW} sem).`,
-            recommendedAction: "Cambiar alimento a fase pre-postura, ajustar fotoestímulo a 14–16 h y habilitar nidales.",
+            detail: `Con ${Math.round(ageWeeks)} semanas se acerca al inicio del ciclo productivo (${pointOfLayW} sem).`,
+            recommendedAction: "Cambiar alimento a fase pre-postura, revisar el programa de iluminación y habilitar nidales.",
           });
         }
       } else {
-        const remainingRatio = clamp(1 - (ageWeeks - pointOfLayW) / Math.max(20, cullW - pointOfLayW), 0.25, 1);
-        const salvageFloor = pointOfLayUnitVal * 0.35;
+        const remainingRatio = clamp(
+          1 - (ageWeeks - pointOfLayW) / Math.max(minimumHorizon!, cullW! - pointOfLayW), minimumRemaining! / 100, 1,
+        );
+        const salvageFloor = pointOfLayUnitVal * salvagePct! / 100;
         const unitVal = salvageFloor + (pointOfLayUnitVal - salvageFloor) * remainingRatio;
         valuationStage = "postura_activa";
         valuationStageLabel = `Activo productor de huevo (${Math.round(ageWeeks)} sem)`;
         biologicalValueCop = round2(flock.currentCount * unitVal);
         projectedHarvestValueCop = round2(biologicalValueCop);
 
-        if (ageWeeks >= cullW) {
+        if (cullW != null && ageWeeks >= cullW) {
           alerts.push({
             id: `${flock.id}-cull`,
             species,
@@ -946,43 +960,32 @@ export function evaluateBiologicalPortfolio(input: {
       });
     } else {
       // engorde_carne or doble_proposito in flocks
-      const effectiveWeeks = Math.max(0.5, ageWeeks);
-      const cycleDays = MEAT_CYCLE_DAYS[species] ?? 49;
-      const cycleWeeks = cycleDays / 7;
+      const cycleDays = operationalSettings[VALUATION_CYCLE_KEYS[species]] ?? null;
+      const cycleWeeks = cycleDays === null ? null : cycleDays / 7;
+      const configuredWeight = positiveNumber(input.targetWeightKgBySpecies?.[species]);
       const targetWeightKg = estimateCalibratedWeightKg(
-        species,
-        flock.breed,
-        effectiveWeeks,
-        cycleWeeks,
-        cal.factor,
+        species, flock.breed, ageKnown ? ageWeeks : null, cycleWeeks, configuredWeight, cal.factor, operationalSettings,
       );
-      const avgWeightKg = flock.latestAvgWeightG && flock.latestAvgWeightG > 0
-        ? flock.latestAvgWeightG / 1000
-        : targetWeightKg;
-      const weightDeviationPct =
-        flock.latestAvgWeightG && flock.latestAvgWeightG > 0 && targetWeightKg > 0
-          ? round2(((avgWeightKg - targetWeightKg) / targetWeightKg) * 100)
-          : null;
-      const cycleProgress = clamp(ageDays / cycleDays, 0, 1);
+      const observedWeightG = positiveNumber(flock.latestAvgWeightG);
+      const avgWeightKg = observedWeightG === null ? targetWeightKg : observedWeightG / 1000;
+      const weightDeviationPct = observedWeightG !== null && targetWeightKg
+        ? round2(((observedWeightG / 1000 - targetWeightKg) / targetWeightKg) * 100)
+        : null;
+      const cycleProgress = cycleDays && ageKnown ? clamp(ageDays / cycleDays, 0, 1) : null;
       const pricePerKgLive = input.marketPrices?.meatKgCopBySpecies?.[species] ?? 0;
       addMissingMasterPriceAlert(flock.id, species, flock.name, [
         ...(pricePerKgLive > 0 ? [] : ["precio maestro por kg en canal"]),
         ...(Number(flock.acquisitionCost || 0) > 0 || defaultChickUnit > 0 ? [] : ["costo inicial por animal"]),
       ]);
       const chickUnit = flock.initialCount > 0 ? investedBaseCop / flock.initialCount : (input.marketPrices?.initialUnitCostCopBySpecies?.[species] ?? 0);
-      const bioUnit = chickUnit * (1 - cycleProgress) + avgWeightKg * pricePerKgLive;
+      const bioUnit = cycleProgress === null || avgWeightKg === null || pricePerKgLive <= 0
+        ? chickUnit : chickUnit * (1 - cycleProgress) + avgWeightKg * pricePerKgLive;
       const biologicalValueCop = round2(flock.currentCount * bioUnit);
-      const projectedHarvestValueCop = round2(
-        flock.currentCount *
-          estimateCalibratedWeightKg(species, flock.breed, cycleWeeks, cycleWeeks, cal.factor) *
-          pricePerKgLive,
+      const targetHarvestKg = configuredWeight ?? estimateCalibratedWeightKg(
+        species, flock.breed, cycleWeeks, cycleWeeks, null, cal.factor, operationalSettings,
       );
-      const valuationStage: BiologicalUnitValuation["valuationStage"] =
-        cycleProgress >= 0.92
-          ? "listo_beneficio"
-          : cycleProgress >= 0.5
-            ? "desarrollo_comercial"
-            : "crecimiento_inicial";
+      const projectedHarvestValueCop = round2(flock.currentCount * (targetHarvestKg ?? 0) * pricePerKgLive);
+      const { stage: valuationStage, label: valuationStageLabel } = meatStage(cycleProgress, operationalSettings);
 
       units.push({
         id: flock.id,
@@ -994,20 +997,15 @@ export function evaluateBiologicalPortfolio(input: {
         ageDays,
         ageWeeks,
         valuationStage,
-        valuationStageLabel:
-          valuationStage === "listo_beneficio"
-            ? "Listo para beneficio"
-            : valuationStage === "desarrollo_comercial"
-              ? "Engorde comercial en pie"
-              : "Crecimiento inicial (<50% ciclo)",
+        valuationStageLabel,
         investedBaseCop: round2(investedBaseCop),
         biologicalValueCop,
         unrealizedBiologicalGainCop: round2(biologicalValueCop - investedBaseCop),
         projectedHarvestValueCop,
         environmentFactor: cal.factor,
         environmentNotes: cal.notes,
-        avgWeightKg: round2(avgWeightKg),
-        targetWeightKg: round2(targetWeightKg),
+        avgWeightKg: avgWeightKg === null ? null : round2(avgWeightKg),
+        targetWeightKg: targetWeightKg === null ? null : round2(targetWeightKg),
         weightDeviationPct,
       });
 
@@ -1017,11 +1015,12 @@ export function evaluateBiologicalPortfolio(input: {
           species,
           name: flock.name,
           daysAlive: ageDays,
-          actualWeightKg: flock.latestAvgWeightG ? avgWeightKg : null,
+          actualWeightKg: observedWeightG === null ? null : observedWeightG / 1000,
           weightDeviationPct,
           cvPct: flock.latestCvPct ?? null,
           observedFcr: flock.observedFcr ?? null,
           envNotes: cal.notes,
+          settings: operationalSettings,
         }),
       );
     }
@@ -1072,7 +1071,10 @@ export function evaluateBiologicalPortfolio(input: {
       units.some((u) => u.valuationStage === "levante_prepostura" || u.valuationStage === "crecimiento_inicial") &&
       units.some((u) => u.valuationStage === "postura_activa" || u.valuationStage === "desarrollo_comercial" || u.valuationStage === "listo_beneficio");
 
-    if (allPreProduction) {
+    if (units.some((unit) => unit.valuationStage === "pendiente_configuracion")) {
+      lifecycleLabel = "Valoración biológica pendiente";
+      lifecycleDescription = "Hay unidades con supuestos o datos de edad pendientes. Se conserva el costo comprobado de esas unidades.";
+    } else if (allPreProduction) {
       lifecycleMode = "cria_levante";
       lifecycleLabel = "Fase de Cría / Levante";
       lifecycleDescription =
@@ -1228,23 +1230,4 @@ export function computeThreeLayerFinancials(input: {
     usedFeedConsumptionBasis,
     usedSupplyConsumptionBasis,
   };
-}
-
-export function buildMarketPriceOverridesFromSipsa(sipsa?: {
-  meat?: { polloCanalKgCop?: number | null };
-  eggs?: { aaUnitCop?: number | null };
-}): {
-  meatKgCopBySpecies?: Partial<Record<string, number>>;
-  eggUnitCopBySpecies?: Partial<Record<string, number>>;
-} {
-  const meatKgCopBySpecies: Partial<Record<string, number>> = {};
-  const eggUnitCopBySpecies: Partial<Record<string, number>> = {};
-  if (sipsa?.meat?.polloCanalKgCop && sipsa.meat.polloCanalKgCop > 0) {
-    // Convert carcass benchmark conservatively (~72% dressing yield -> live kg price)
-    meatKgCopBySpecies.pollo = Math.round(sipsa.meat.polloCanalKgCop * 0.72);
-  }
-  if (sipsa?.eggs?.aaUnitCop && sipsa.eggs.aaUnitCop > 0) {
-    eggUnitCopBySpecies.gallina = sipsa.eggs.aaUnitCop;
-  }
-  return { meatKgCopBySpecies, eggUnitCopBySpecies };
 }

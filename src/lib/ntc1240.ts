@@ -1,3 +1,5 @@
+import eggCalibers from "@/lib/configuration/egg-calibers.json";
+
 // Clasificación oficial de huevo comercial en Colombia (NTC 1240),
 // generación de código de lote PEPS y control de almacenamiento.
 
@@ -10,25 +12,16 @@ export interface Ntc1240CaliberSpec {
   legacyAliases: string[];
 }
 
-export const NTC1240_GRADES: Ntc1240CaliberSpec[] = [
-  { code: "Jumbo", label: "Jumbo (>78 g)", rangeHint: ">78 g", minWeightG: 78.1, maxWeightG: null, legacyAliases: ["jumbo"] },
-  { code: "AAA", label: "AAA (67 – 77.9 g)", rangeHint: "67–77.9 g", minWeightG: 67, maxWeightG: 77.9, legacyAliases: ["aaa", "extra"] },
-  { code: "AA", label: "AA (60 – 66.9 g)", rangeHint: "60–66.9 g", minWeightG: 60, maxWeightG: 66.9, legacyAliases: ["aa", "grande"] },
-  { code: "A", label: "A (53 – 59.9 g)", rangeHint: "53–59.9 g", minWeightG: 53, maxWeightG: 59.9, legacyAliases: ["a", "mediano", "mediana"] },
-  { code: "B", label: "B (46 – 52.9 g)", rangeHint: "46–52.9 g", minWeightG: 46, maxWeightG: 52.9, legacyAliases: ["b", "pequeño", "pequeno", "pequeña", "pequena"] },
-  { code: "C", label: "C (<46 g)", rangeHint: "<46 g", minWeightG: null, maxWeightG: 45.9, legacyAliases: ["c"] },
-];
+export const NTC1240_GRADES = eggCalibers as Array<Ntc1240CaliberSpec & { exclusiveMinimumG?: number }>;
 
 export function classifyWeightNtc1240(weightGrams: number): Ntc1240CaliberSpec {
   if (!Number.isFinite(weightGrams) || weightGrams <= 0) {
-    return NTC1240_GRADES[2]; // AA por defecto ante entrada inválida
+    return NTC1240_GRADES.find((grade) => grade.code === "AA")!;
   }
-  if (weightGrams > 78) return NTC1240_GRADES[0];
-  if (weightGrams >= 67) return NTC1240_GRADES[1];
-  if (weightGrams >= 60) return NTC1240_GRADES[2];
-  if (weightGrams >= 53) return NTC1240_GRADES[3];
-  if (weightGrams >= 46) return NTC1240_GRADES[4];
-  return NTC1240_GRADES[5];
+  return NTC1240_GRADES.find((grade) =>
+    grade.exclusiveMinimumG !== undefined ? weightGrams > grade.exclusiveMinimumG
+      : grade.minWeightG === null || weightGrams >= grade.minWeightG,
+  )!;
 }
 
 export function getNtc1240Hint(sizeName: string | null | undefined): string | null {
@@ -50,10 +43,10 @@ export function generateEggLotCode(dateIso: string, species: string, uniqueHint?
 }
 
 export interface EggStorageThresholds {
-  minTempC?: number;
-  maxTempC?: number;
-  minHumidityPct?: number;
-  maxHumidityPct?: number;
+  minTempC?: number | null;
+  maxTempC?: number | null;
+  minHumidityPct?: number | null;
+  maxHumidityPct?: number | null;
 }
 
 export function checkEggStorageTelemetry(
@@ -61,23 +54,23 @@ export function checkEggStorageTelemetry(
   humidityPct: number | string | null | undefined,
   thresholds: EggStorageThresholds = {},
 ): string[] {
-  const minTemp = thresholds.minTempC ?? 10;
-  const maxTemp = thresholds.maxTempC ?? 15;
-  const minHum = thresholds.minHumidityPct ?? 75;
-  const maxHum = thresholds.maxHumidityPct ?? 85;
+  const minTemp = thresholds.minTempC;
+  const maxTemp = thresholds.maxTempC;
+  const minHum = thresholds.minHumidityPct;
+  const maxHum = thresholds.maxHumidityPct;
   const warnings: string[] = [];
   if (tempC !== null && tempC !== undefined && tempC !== "") {
     const t = Number(tempC);
     if (Number.isFinite(t)) {
-      if (t < minTemp) warnings.push(`Temperatura bodega (${t}°C) por debajo del rango ideal (${minTemp}–${maxTemp}°C)`);
-      else if (t > maxTemp) warnings.push(`Temperatura bodega (${t}°C) sobre el máximo recomendado (${minTemp}–${maxTemp}°C)`);
+      if (minTemp != null && t < minTemp) warnings.push(`Temperatura bodega (${t}°C) por debajo del mínimo (${minTemp} °C)`);
+      else if (maxTemp != null && t > maxTemp) warnings.push(`Temperatura bodega (${t}°C) sobre el máximo (${maxTemp} °C)`);
     }
   }
   if (humidityPct !== null && humidityPct !== undefined && humidityPct !== "") {
     const h = Number(humidityPct);
     if (Number.isFinite(h)) {
-      if (h < minHum) warnings.push(`Humedad relativa (${h}%) baja respecto al rango ideal (${minHum}–${maxHum}%)`);
-      else if (h > maxHum) warnings.push(`Humedad relativa (${h}%) alta respecto al rango ideal (${minHum}–${maxHum}%)`);
+      if (minHum != null && h < minHum) warnings.push(`Humedad relativa (${h}%) por debajo del mínimo (${minHum} %)`);
+      else if (maxHum != null && h > maxHum) warnings.push(`Humedad relativa (${h}%) sobre el máximo (${maxHum} %)`);
     }
   }
   return warnings;

@@ -1,3 +1,5 @@
+import { updateSettings } from "@/lib/settings";
+import { appSettings } from "@/db/schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSessionUser } from "@/lib/auth";
 import crypto from "node:crypto";
@@ -30,6 +32,16 @@ function createMemoryStorage(): Pick<Storage, "getItem" | "setItem"> {
   };
 }
 
+const calibrationSettings = {
+  "curve.empirical_prior_strength": 4,
+  "curve.empirical_min_factor": 0.82,
+  "curve.empirical_max_factor": 1.18,
+  "curve.empirical_min_ratio": 0.45,
+  "curve.empirical_max_ratio": 1.65,
+  "curve.empirical_recency_decay": 0.015,
+  "curve.empirical_stable_count": 4,
+};
+
 describe("Capacidad 1 · Autocalibración empírica de curvas biológicas", () => {
   const tempUserId = crypto.randomUUID();
 
@@ -56,6 +68,7 @@ describe("Capacidad 1 · Autocalibración empírica de curvas biológicas", () =
     expect(curve).toBeDefined();
 
     const emptyCal = computeEmpiricalCurveCalibration({
+      settings: calibrationSettings,
       points: curve.points,
       observations: [],
       environmentFactor: 0.97,
@@ -70,6 +83,7 @@ describe("Capacidad 1 · Autocalibración empírica de curvas biológicas", () =
       return { week: w, actualValue: pt.target * 1.1, sampleSize: 20, ageDaysFromNow: 2 };
     });
     const learningCal = computeEmpiricalCurveCalibration({
+      settings: calibrationSettings,
       points: curve.points,
       observations: twoObs,
     });
@@ -90,6 +104,7 @@ describe("Capacidad 1 · Autocalibración empírica de curvas biológicas", () =
     });
 
     const fullCal = computeEmpiricalCurveCalibration({
+      settings: calibrationSettings,
       points: curve.points,
       observations: richObs,
     });
@@ -203,6 +218,7 @@ describe("Cierre punta a punta · calibratedComparison, memoria compartida por f
     await runWithFarmContext(testFarmId, async () => {
       await db.delete(agentMemories);
       await db.delete(weightLogs);
+      await db.delete(appSettings).where(eq(appSettings.farmId, testFarmId));
     });
     await db.delete(users).where(eq(users.farmId, testFarmId));
     await db.delete(farms).where(eq(farms.id, testFarmId));
@@ -215,6 +231,7 @@ describe("Cierre punta a punta · calibratedComparison, memoria compartida por f
     const obsWeightKg = Number(((week4.target * 1.12) / 1000).toFixed(3));
 
     await runWithFarmContext(testFarmId, async () => {
+      await updateSettings(Object.entries(calibrationSettings).map(([key, value]) => ({ key, value })), ownerId);
       await db.insert(weightLogs).values([
         { date: "2026-11-10", species: "pollo", breed: "Cobb 500", weekNumber: 4, avgWeightKg: String(obsWeightKg), sampleSize: 25 },
         { date: "2026-11-12", species: "pollo", breed: "Cobb 500", weekNumber: 4, avgWeightKg: String(obsWeightKg), sampleSize: 25 },

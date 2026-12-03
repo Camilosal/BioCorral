@@ -70,7 +70,7 @@ const destinationLabels: Record<string, string> = {
 
 export default function CarneTab() {
   const searchParams = useSearchParams();
-  const { getParams, priceKg } = useSpeciesCatalog();
+  const { priceKg } = useSpeciesCatalog();
   const role = useAppRole();
   const canSetReferencePrice = canPerformAction(role, "sales:write");
   const [records, setRecords] = useState<SlaughterRecord[]>([]);
@@ -90,14 +90,14 @@ export default function CarneTab() {
     birdType: "pollo",
     quantity: "1",
     liveWeightKg: "",
-    carcassYieldPercent: "72",
+    carcassYieldPercent: "",
     weightKg: "",
-    destination: "mixto",
+    destination: "",
     headsAutoconsumo: "1",
     weightKgAutoconsumo: "",
     headsExcedente: "0",
     weightKgExcedente: "",
-    marketReferencePricePerKg: "14000",
+    marketReferencePricePerKg: "",
     henId: "",
     roosterId: "",
     batchId: "",
@@ -135,15 +135,15 @@ export default function CarneTab() {
       species: "pollo",
       birdType: "pollo",
       quantity: "1",
-      liveWeightKg: "2.5",
-      carcassYieldPercent: "72",
-      weightKg: "1.8",
-      destination: "mixto",
+      liveWeightKg: "",
+      carcassYieldPercent: "",
+      weightKg: "",
+      destination: "",
       headsAutoconsumo: "1",
-      weightKgAutoconsumo: "1.8",
+      weightKgAutoconsumo: "",
       headsExcedente: "0",
       weightKgExcedente: "0",
-      marketReferencePricePerKg: String(defaultPrice),
+      marketReferencePricePerKg: defaultPrice > 0 ? String(defaultPrice) : "",
       henId: "",
       roosterId: "",
       batchId: "",
@@ -164,7 +164,7 @@ export default function CarneTab() {
       birdType: r.birdType,
       quantity: String(r.quantity),
       liveWeightKg: r.liveWeightKg || "",
-      carcassYieldPercent: r.carcassYieldPercent || "70",
+      carcassYieldPercent: r.carcassYieldPercent || "",
       weightKg: r.weightKg,
       destination: r.destination,
       headsAutoconsumo: String(r.headsAutoconsumo ?? (r.destination === "consumo_propio" ? r.quantity : 0)),
@@ -182,13 +182,7 @@ export default function CarneTab() {
   };
 
   const handleSpeciesChange = (species: string) => {
-    const p = getParams(species);
     const refPrice = priceKg(species);
-    const yieldPct = p?.carcassYieldPercent || 70;
-    const qty = Number(form.quantity) || 1;
-    const liveWeight = (p?.targetWeightKg || 2.0) * qty;
-    const canalWeight = Number((liveWeight * (yieldPct / 100)).toFixed(2));
-
     const birdType = species === "gallina" ? "gallina_descarte"
       : species === "pollo" ? "pollo"
         : species;
@@ -197,11 +191,12 @@ export default function CarneTab() {
       ...prev,
       species,
       birdType,
-      carcassYieldPercent: String(yieldPct),
-      liveWeightKg: String(liveWeight),
-      weightKg: String(canalWeight),
-      weightKgAutoconsumo: String(canalWeight),
-      marketReferencePricePerKg: String(refPrice),
+      carcassYieldPercent: "",
+      liveWeightKg: "",
+      weightKg: "",
+      weightKgAutoconsumo: "",
+      weightKgExcedente: "",
+      marketReferencePricePerKg: refPrice > 0 ? String(refPrice) : "",
       henId: "",
       roosterId: "",
       batchId: "",
@@ -212,8 +207,7 @@ export default function CarneTab() {
   const handleHenSelect = (henId: string) => {
     if (henId) {
       const hen = hens.find((h) => h.id === henId);
-      const weight = hen ? Number(hen.weight || "1.8") : 1.8;
-      const canalWeight = (weight * 0.65).toFixed(2);
+      const weight = hen?.weight || "";
       setForm((prev) => ({
         ...prev,
         species: "gallina",
@@ -223,11 +217,11 @@ export default function CarneTab() {
         batchId: "",
         locationId: hen?.locationId || "",
         quantity: "1",
-        liveWeightKg: String(weight),
-        carcassYieldPercent: "65",
-        weightKg: canalWeight,
+        liveWeightKg: weight,
+        carcassYieldPercent: "",
+        weightKg: "",
         headsAutoconsumo: "1",
-        weightKgAutoconsumo: canalWeight,
+        weightKgAutoconsumo: "",
         headsExcedente: "0",
         weightKgExcedente: "0",
         marketReferencePricePerKg: String(priceKg("gallina")),
@@ -240,8 +234,7 @@ export default function CarneTab() {
   const handleRoosterSelect = (roosterId: string) => {
     if (roosterId) {
       const rooster = roosters.find((r) => r.id === roosterId);
-      const weight = rooster?.weight ? Number(rooster.weight) : 2.5;
-      const canalWeight = (weight * 0.70).toFixed(2);
+      const weight = rooster?.weight || "";
       setForm((prev) => ({
         ...prev,
         species: "pollo",
@@ -251,11 +244,11 @@ export default function CarneTab() {
         batchId: "",
         locationId: rooster?.locationId || "",
         quantity: "1",
-        liveWeightKg: String(weight),
-        carcassYieldPercent: "70",
-        weightKg: canalWeight,
+        liveWeightKg: weight,
+        carcassYieldPercent: "",
+        weightKg: "",
         headsAutoconsumo: "1",
-        weightKgAutoconsumo: canalWeight,
+        weightKgAutoconsumo: "",
         headsExcedente: "0",
         weightKgExcedente: "0",
         marketReferencePricePerKg: String(priceKg("pollo")),
@@ -269,17 +262,9 @@ export default function CarneTab() {
     if (batchId) {
       const batch = batches.find((b) => b.id === batchId);
       const sp = batch?.species || "pollo";
-      const p = getParams(sp);
-      const qty = batch?.currentQuantity || 1;
-      const unitWeight = batch?.avgWeightKg ? Number(batch.avgWeightKg) : (p?.targetWeightKg || 2.2);
-      const liveWeight = (unitWeight * qty).toFixed(1);
-      const yieldPct = p?.carcassYieldPercent || 70;
-      const canalWeight = (Number(liveWeight) * (yieldPct / 100)).toFixed(2);
-      const autoHeads = Math.max(1, Math.round(qty * 0.25));
-      const excHeads = Math.max(0, qty - autoHeads);
-      const autoKg = ((Number(canalWeight) / qty) * autoHeads).toFixed(2);
-      const excKg = (Number(canalWeight) - Number(autoKg)).toFixed(2);
-
+      const qty = batch?.currentQuantity ?? 1;
+      const averageWeight = Number(batch?.avgWeightKg);
+      const liveWeight = averageWeight > 0 ? (averageWeight * qty).toFixed(2) : "";
       setForm((prev) => ({
         ...prev,
         species: sp,
@@ -290,12 +275,12 @@ export default function CarneTab() {
         locationId: batch?.locationId || "",
         quantity: String(qty),
         liveWeightKg: liveWeight,
-        carcassYieldPercent: String(yieldPct),
-        weightKg: canalWeight,
-        headsAutoconsumo: String(autoHeads),
-        weightKgAutoconsumo: autoKg,
-        headsExcedente: String(excHeads),
-        weightKgExcedente: excKg,
+        carcassYieldPercent: "",
+        weightKg: "",
+        headsAutoconsumo: prev.destination === "consumo_propio" ? String(qty) : "",
+        weightKgAutoconsumo: "",
+        headsExcedente: prev.destination === "venta" ? String(qty) : "",
+        weightKgExcedente: "",
         marketReferencePricePerKg: String(priceKg(sp)),
       }));
     } else {
@@ -333,10 +318,18 @@ export default function CarneTab() {
     if (!qty || qty < 1) { setError("Cantidad inválida"); return; }
     if (!weightKg || weightKg <= 0) { setError("Peso requerido"); return; }
 
-    const headsAuto = Number(form.headsAutoconsumo) || 0;
-    const headsExc = Number(form.headsExcedente) || 0;
-    const weightAuto = Number(form.weightKgAutoconsumo) || 0;
-    const weightExc = Number(form.weightKgExcedente) || 0;
+    if (!form.destination) { setError("Selecciona el destino de la faena"); return; }
+    const mixed = form.destination === "mixto";
+    const home = form.destination === "consumo_propio";
+    const sale = form.destination === "venta";
+    const headsAuto = mixed ? Number(form.headsAutoconsumo) || 0 : home ? qty : 0;
+    const headsExc = mixed ? Number(form.headsExcedente) || 0 : sale ? qty : 0;
+    const weightAuto = mixed ? Number(form.weightKgAutoconsumo) || 0 : home ? weightKg : 0;
+    const weightExc = mixed ? Number(form.weightKgExcedente) || 0 : sale ? weightKg : 0;
+    if (mixed && (headsAuto + headsExc !== qty || Math.round((weightAuto + weightExc) * 100) !== Math.round(weightKg * 100))) {
+      setError("La distribución debe coincidir con las cabezas y el peso total en canal");
+      return;
+    }
     const refPrice = Number(form.marketReferencePricePerKg) || 0;
     const savingsAmount = (weightAuto * refPrice).toFixed(2);
 
@@ -703,11 +696,11 @@ export default function CarneTab() {
           <div className="grid grid-cols-2 gap-3">
             <Input
               label="Peso canal total (kg) *"
-              help="Carne limpia obtenida tras la faena."
+              help="Ingresa el peso en canal medido tras la faena."
               type="number"
               step="0.01"
               value={form.weightKg}
-              onChange={(e) => setForm({ ...form, weightKg: e.target.value, weightKgAutoconsumo: e.target.value, weightKgExcedente: "0" })}
+              onChange={(e) => setForm({ ...form, weightKg: e.target.value })}
             />
             <Input
               label="Precio ref. mercado ($/kg COP)"
@@ -731,6 +724,7 @@ export default function CarneTab() {
                 onChange={(e) => setForm({ ...form, destination: e.target.value })}
                 className="text-xs py-1"
               >
+                <option value="">Seleccionar destino</option>
                 <option value="mixto">Dual (Hogar + Venta)</option>
                 <option value="consumo_propio">100% Consumo Hogar</option>
                 <option value="venta">100% Venta Comercial</option>

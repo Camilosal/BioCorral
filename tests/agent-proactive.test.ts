@@ -13,7 +13,9 @@ import {
   mortalityRecords,
   sanitaryCalendar,
   transactions,
+  users,
 } from "@/db/schema";
+import { updateSettings } from "@/lib/settings";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { addDaysIso, todayColombiaIso } from "@/lib/date-validation";
 import { PROGRESSIVE_CONFIG_SETTING_KEY, createDefaultProgressiveConfig } from "@/lib/onboarding";
@@ -29,6 +31,7 @@ import {
 import { POST as cronPOST } from "@/app/api/cron/agente-proactivo/route";
 
 const farmId = crypto.randomUUID();
+const adminId = crypto.randomUUID();
 const todayIso = todayColombiaIso();
 const feedName = `Concentrado C1 ${farmId.slice(0, 6)}`;
 const vaccineName = `Vacuna Newcastle C1 ${farmId.slice(0, 6)}`;
@@ -67,6 +70,12 @@ describe("C1 · agente proactivo: briefings deterministas", () => {
     await db.insert(farms).values({ id: farmId, slug: `finca-c1-${farmId.slice(0, 8)}`, name: "Finca Prueba C1" });
 
     await runWithFarmContext(farmId, async () => {
+      await db.insert(users).values({ id: adminId, username: `admin_${adminId.slice(0, 8)}`, passwordHash: "test", name: "Admin C1", role: "admin", farmId });
+      await updateSettings([
+        { key: "assistant.mortality_anomaly_factor", value: 2 },
+        { key: "assistant.mortality_baseline_days", value: 7 },
+        { key: "assistant.mortality_min_daily_count", value: 3 },
+      ], adminId);
       // Alimento para 2 días: stock 20 kg con consumo de 10 kg/día en los últimos 7 días.
       const [feed] = await db
         .insert(feedInventory)
@@ -106,7 +115,8 @@ describe("C1 · agente proactivo: briefings deterministas", () => {
       await db.delete(budgetItems);
       await db.delete(budgets);
       await db.delete(agentBriefings);
-      await db.delete(appSettings).where(eq(appSettings.key, PROGRESSIVE_CONFIG_SETTING_KEY));
+      await db.delete(appSettings).where(eq(appSettings.farmId, farmId));
+      await db.delete(users).where(eq(users.id, adminId));
     });
     await db.delete(farms).where(eq(farms.id, farmId));
     for (const [key, value] of Object.entries(envBackup)) {

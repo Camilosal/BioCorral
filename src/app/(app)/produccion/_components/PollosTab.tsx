@@ -41,10 +41,13 @@ interface Batch {
   startDate: string;
   initialQuantity: number;
   currentQuantity: number;
-  targetWeeks: number;
+  targetWeeks: number | null;
   targetDays?: number | null;
-  targetWeightKg: string;
+  targetWeightKg: string | null;
+  masterTargetDays?: number | null;
+  masterTargetWeightKg?: string | null;
   avgWeightKg: string | null;
+  initialLiveWeightKg?: string | null;
   feedConversionTarget?: string | null;
   status: string;
   notes: string | null;
@@ -94,7 +97,7 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<Tab>(initialTab || (searchParams.get("subtab") === "lotes" ? "lotes" : "gallos"));
   const [qrBatch, setQrBatch] = useState<Batch | null>(null);
-  const { getParams } = useSpeciesCatalog();
+  const { masterParams, getParams } = useSpeciesCatalog();
   const { items: breedCatalog } = useCatalog("raza", []);
 
   // ─── Gallos state ───
@@ -126,17 +129,18 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
     systemType: "piso",
     breed: "Cobb 500 / Ross 308",
     startDate: new Date().toISOString().split("T")[0],
-    initialQuantity: "20",
+    initialQuantity: "",
     currentQuantity: "",
-    targetWeeks: "7",
-    targetDays: "49",
-    targetWeightKg: "2.5",
+    targetWeeks: "",
+    targetDays: "",
+    targetWeightKg: "",
     avgWeightKg: "",
-    feedConversionTarget: "1.9",
+    initialLiveWeightKg: "",
+    feedConversionTarget: "",
     status: "activo",
     notes: "",
     acquisitionCostEst: "0",
-    headsAutoconsumoEst: "4",
+    headsAutoconsumoEst: "",
   });
 
   const [loading, setLoading] = useState(true);
@@ -161,26 +165,22 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
 
   // Al cambiar de especie en el formulario de lote, auto-rellenar valores de referencia
   const handleSpeciesChange = (species: string) => {
-    const p = getParams(species);
+    const p = masterParams.find((row) => row.species === species);
     const associatedSpecies = normalizeManagedSpecies(species) || "pollo";
     const firstBreed = getBreedsForSpecies(breedCatalog, associatedSpecies)[0] || p?.breed || "";
     if (!p) {
-      setBatchForm((prev) => ({ ...prev, species, breed: firstBreed }));
+      setBatchForm((prev) => ({ ...prev, species, breed: firstBreed, targetWeeks: "", targetDays: "", targetWeightKg: "", feedConversionTarget: "" }));
       return;
     }
-    const qty = Number(batchForm.initialQuantity) || 20;
-    const autoConsumoSugg = Math.max(1, Math.round(qty * 0.25));
-
     setBatchForm((prev) => ({
       ...prev,
       species,
       breed: firstBreed,
-      targetWeeks: String(p.cycleWeeks),
-      targetDays: String(p.cycleDays),
-      targetWeightKg: String(p.targetWeightKg),
+      targetWeeks: p.cycleWeeks > 0 ? String(p.cycleWeeks) : "",
+      targetDays: p.cycleDays > 0 ? String(p.cycleDays) : "",
+      targetWeightKg: p.targetWeightKg > 0 ? String(p.targetWeightKg) : "",
       systemType: p.systemType,
-      feedConversionTarget: String(p.feedConversionRatio),
-      headsAutoconsumoEst: String(autoConsumoSugg),
+      feedConversionTarget: p.feedConversionRatio > 0 ? String(p.feedConversionRatio) : "",
     }));
   };
 
@@ -240,11 +240,12 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
       startDate: b.startDate,
       initialQuantity: String(b.initialQuantity),
       currentQuantity: String(b.currentQuantity),
-      targetWeeks: String(b.targetWeeks),
-      targetDays: String(b.targetDays || b.targetWeeks * 7),
-      targetWeightKg: b.targetWeightKg,
+      targetWeeks: b.targetWeeks == null ? "" : String(b.targetWeeks),
+      targetDays: b.targetDays == null ? "" : String(b.targetDays),
+      targetWeightKg: b.targetWeightKg ?? "",
       avgWeightKg: b.avgWeightKg || "",
-      feedConversionTarget: b.feedConversionTarget || (p ? String(p.feedConversionRatio) : ""),
+      initialLiveWeightKg: b.initialLiveWeightKg || "",
+      feedConversionTarget: b.feedConversionTarget || "",
       status: b.status,
       notes: b.notes || "",
       acquisitionCostEst: "0",
@@ -262,8 +263,8 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
     const currentQty = batchForm.currentQuantity ? Number(batchForm.currentQuantity) : initialQty;
     if (currentQty < 0 || currentQty > initialQty) { setBatchError("La cantidad actual debe estar entre 0 y la cantidad inicial"); return; }
 
-    const targetWeeks = Number(batchForm.targetWeeks) || 7;
-    const targetDays = batchForm.targetDays ? Number(batchForm.targetDays) : targetWeeks * 7;
+    const targetWeeks = Number(batchForm.targetWeeks) || null;
+    const targetDays = Number(batchForm.targetDays) || null;
 
     const payload: Record<string, unknown> = {
       code: batchForm.code || undefined,
@@ -276,8 +277,9 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
       currentQuantity: currentQty,
       targetWeeks,
       targetDays,
-      targetWeightKg: batchForm.targetWeightKg || "2.5",
+      targetWeightKg: batchForm.targetWeightKg || null,
       avgWeightKg: batchForm.avgWeightKg || null,
+      initialLiveWeightKg: batchForm.initialLiveWeightKg || null,
       feedConversionTarget: batchForm.feedConversionTarget || null,
       status: batchForm.status,
       notes: batchForm.notes || null,
@@ -356,15 +358,18 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
   // Cálculo en tiempo real de rentabilidad para el modal de lote
   const liveCalculation = useMemo(() => {
     const sp = batchForm.species || "pollo";
-    const p = getParams(sp, batchForm.breed) || getParams(sp);
-    if (!p) return null;
+    const breed = batchForm.breed.trim().toLowerCase();
+    const p = masterParams.find((entry) => entry.species === sp && entry.breed.trim().toLowerCase() === breed)
+      ?? masterParams.find((entry) => entry.species === sp);
+    if (!p || [p.cycleDays, p.dailyFeedGPerHead, p.feedCostPerKgCOP, p.targetWeightKg, p.carcassYieldPercent, p.marketPriceKgCanalCOP]
+      .some((value) => value <= 0)) return null;
     const qty = Number(batchForm.initialQuantity) || 0;
     const acqCost = Number(batchForm.acquisitionCostEst) || 0;
     const autoCons = Math.min(qty, Number(batchForm.headsAutoconsumoEst) || 0);
 
     if (qty <= 0) return null;
     return calcularRentabilidadLote(p, qty, acqCost, autoCons);
-  }, [batchForm.species, batchForm.breed, batchForm.initialQuantity, batchForm.acquisitionCostEst, batchForm.headsAutoconsumoEst, getParams]);
+  }, [batchForm.species, batchForm.breed, batchForm.initialQuantity, batchForm.acquisitionCostEst, batchForm.headsAutoconsumoEst, masterParams]);
 
   return (
     <div>
@@ -372,7 +377,7 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
         theme="aves"
         title="Lotes Multiespecie y Gallos"
         description="Gestión integral de lotes de engorde o cría (pollos, codornices, patos, conejos y cuyes) y gallos reproductores"
-        help="Aquí gestionas los lotes de crianza y engorde de todas las especies de la granja:\n\n• Pollos de engorde (ciclo ~7 sem, ~2.5 kg)\n• Codornices (ciclo ~6 sem, postura o carne)\n• Patos Pekín y Criollos (ciclo 8-12 sem, carne tierna)\n• Conejos de engorde (ciclo ~11 sem / 77 días, carne magra)\n• Cuyes / Curíes (ciclo ~13 sem / 90 días, dieta forraje + Vitamina C)\n\nEl sistema evalúa automáticamente si el lote cumplió la edad o peso objetivo para faena."
+        help="El sistema evalúa la edad y el peso objetivo registrados en el lote o confirmados en Catálogos."
         actions={
           <div className="flex flex-wrap gap-2">
             {tab === "gallos" && <HeroActionLink href="/produccion/adquisiciones?nuevo=gallo" tone="solid">Registrar ingreso de gallos</HeroActionLink>}
@@ -579,7 +584,10 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
                     <td className="px-4 py-3 text-sm">{b.avgWeightKg ? `${b.avgWeightKg} kg` : "—"}</td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       <div>
-                        {b.targetDays ? `${b.targetDays} días` : `${b.targetWeeks} sem`} o {Number(b.targetWeightKg)} kg
+                        {[
+                          b.targetDays ? `${b.targetDays} días` : b.targetWeeks ? `${b.targetWeeks} sem` : b.masterTargetDays ? `${b.masterTargetDays} días` : null,
+                          (b.targetWeightKg ?? b.masterTargetWeightKg) ? `${Number(b.targetWeightKg ?? b.masterTargetWeightKg)} kg` : null,
+                        ].filter(Boolean).join(" o ") || "Metas pendientes"}
                       </div>
                       {b.feedConversionTarget && (
                         <div className="text-slate-400">FCR: {b.feedConversionTarget}</div>
@@ -753,7 +761,7 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
               type="number"
               min="1"
               value={batchForm.targetWeeks}
-              onChange={(e) => setBatchForm({ ...batchForm, targetWeeks: e.target.value, targetDays: String(Number(e.target.value) * 7) })}
+              onChange={(e) => setBatchForm({ ...batchForm, targetWeeks: e.target.value, targetDays: e.target.value ? String(Number(e.target.value) * 7) : "" })}
             />
             <Input
               label="Días objetivo"
@@ -783,6 +791,9 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
               value={batchForm.avgWeightKg}
               onChange={(e) => setBatchForm({ ...batchForm, avgWeightKg: e.target.value })}
             />
+            <Input label="Biomasa inicial total (kg)" type="number" min="0.001" step="0.001"
+              value={batchForm.initialLiveWeightKg} onChange={(event) => setBatchForm({ ...batchForm, initialLiveWeightKg: event.target.value })}
+              help="Peso medido de todos los animales al ingresar al lote." />
             <Input
               label="FCR objetivo (Conversión alimenticia)"
               help="kg de alimento por cada kg de ganancia de peso (ej: 1.9, 2.7)."
@@ -808,7 +819,7 @@ export default function PollosPage({ embedded = false, initialTab, initialSpecie
                 <div className="bg-white p-2 rounded border border-emerald-100">
                   <span className="text-slate-500 block">Alimento estimado</span>
                   <strong className="text-slate-800">
-                    {(liveCalculation.costoAlimentoTotal / 2800).toFixed(1)} kg
+                    {liveCalculation.kgAlimentoTotal.toFixed(1)} kg
                   </strong>
                   <span className="text-[10px] text-slate-400 block">${liveCalculation.costoAlimentoTotal.toLocaleString("es-CO")}</span>
                 </div>

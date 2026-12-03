@@ -5,9 +5,9 @@ import { buildPageMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-const TITLE = "Términos y condiciones de uso · IwaGranja";
+const TITLE = "Términos y condiciones de uso · BioCorral";
 const DESCRIPTION =
-  "Condiciones del servicio de IwaGranja en Colombia: planes en COP, IVA no cobrado, sin cobros automáticos y propiedad de datos.";
+  "Condiciones del servicio de BioCorral en Colombia: planes en COP, IVA no cobrado, sin cobros automáticos y propiedad de datos.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,

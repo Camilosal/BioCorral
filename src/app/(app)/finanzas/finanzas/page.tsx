@@ -334,15 +334,15 @@ export default function FinanzasPage() {
   const expensePie =
     data?.byFamily && data.byFamily.length > 0
       ? data.byFamily.map((f, i) => ({
-          name: f.family,
-          value: Number(f.total),
-          color: COLORS[i % COLORS.length],
-        }))
+        name: f.family,
+        value: Number(f.total),
+        color: COLORS[i % COLORS.length],
+      }))
       : data?.byCategory.filter((c) => c.type === "egreso").map((c, i) => ({
-          name: c.category,
-          value: Number(c.total),
-          color: COLORS[i % COLORS.length],
-        })) || [];
+        name: c.category,
+        value: Number(c.total),
+        color: COLORS[i % COLORS.length],
+      })) || [];
 
   const incomePie = data?.byCategory.filter((c) => c.type === "ingreso").map((c, i) => ({
     name: c.category,
@@ -385,7 +385,7 @@ export default function FinanzasPage() {
       <PageHeader
         title="Panel Financiero"
         description="Comportamiento de ingresos y egresos a través del tiempo y KPIs del negocio"
-        help="Vista completa de las finanzas del gallinero.\n\n• KPIs: ingresos, egresos, ganancia, margen de rentabilidad.\n• Gráficos: evolución de ingresos vs egresos, distribución por categoría.\n• Puedes filtrar por período (7, 14, 30, 60, 90 días).\n• Los datos se generan automáticamente desde las ventas y egresos registrados.\n• Incluye proyección mensual basada en el rendimiento actual."
+        help="Vista completa de las finanzas dBioCorral.\n\n• KPIs: ingresos, egresos, ganancia, margen de rentabilidad.\n• Gráficos: evolución de ingresos vs egresos, distribución por categoría.\n• Puedes filtrar por período (7, 14, 30, 60, 90 días).\n• Los datos se generan automáticamente desde las ventas y egresos registrados.\n• Incluye proyección mensual basada en el rendimiento actual."
         actions={
           <div className="flex flex-wrap items-end gap-2">
             <Select value={period} onChange={(e) => setPeriod(e.target.value)}>
@@ -592,22 +592,22 @@ export default function FinanzasPage() {
                 <div className="space-y-2">
                   {(data.byFamily && data.byFamily.length > 0
                     ? data.byFamily.map((f, i) => (
-                        <div key={i} className="flex justify-between items-center p-2 bg-[var(--iw-semantic-bg-subtle)] rounded border border-[var(--iw-semantic-border-default)]">
-                          <span className="text-sm text-[var(--iw-semantic-text-primary)]">
-                            {f.family}{" "}
-                            <span className="text-xs text-[var(--iw-semantic-text-secondary)]">
-                              ({TREATMENT_LABELS[f.treatment as ExpenseTreatmentType] || f.treatment})
-                            </span>
+                      <div key={i} className="flex justify-between items-center p-2 bg-[var(--iw-semantic-bg-subtle)] rounded border border-[var(--iw-semantic-border-default)]">
+                        <span className="text-sm text-[var(--iw-semantic-text-primary)]">
+                          {f.family}{" "}
+                          <span className="text-xs text-[var(--iw-semantic-text-secondary)]">
+                            ({TREATMENT_LABELS[f.treatment as ExpenseTreatmentType] || f.treatment})
                           </span>
-                          <span className="font-semibold text-[var(--iw-semantic-status-danger)]">${Number(f.total).toLocaleString()}</span>
-                        </div>
-                      ))
+                        </span>
+                        <span className="font-semibold text-[var(--iw-semantic-status-danger)]">${Number(f.total).toLocaleString()}</span>
+                      </div>
+                    ))
                     : data.byCategory.filter((c) => c.type === "egreso").map((c, i) => (
-                        <div key={i} className="flex justify-between items-center p-2 bg-[var(--iw-semantic-bg-subtle)] rounded">
-                          <span className="text-sm">{c.category}</span>
-                          <span className="font-semibold text-[var(--iw-semantic-status-danger)]">${Number(c.total).toLocaleString()}</span>
-                        </div>
-                      )))}
+                      <div key={i} className="flex justify-between items-center p-2 bg-[var(--iw-semantic-bg-subtle)] rounded">
+                        <span className="text-sm">{c.category}</span>
+                        <span className="font-semibold text-[var(--iw-semantic-status-danger)]">${Number(c.total).toLocaleString()}</span>
+                      </div>
+                    )))}
                 </div>
               )}
             </Card>

@@ -572,12 +572,12 @@ export default function SuperAdminGranjasPage() {
   const copyWelcomeMessage = async () => {
     if (!createdCredentials) return;
     const origin =
-      typeof window !== "undefined" ? window.location.origin : "https://app.iwage.co";
+      typeof window !== "undefined" ? window.location.origin : "https://biocorral.iwage.co";
     const loginLink = createdCredentials.farmCode
       ? `${origin}/login?granja=${encodeURIComponent(createdCredentials.farmCode)}`
       : `${origin}/login`;
     const text = [
-      `Hola ${createdCredentials.ownerName}, tu finca *${createdCredentials.farmName}* ya está activa en *IwaGranja* (${createdCredentials.planName}).`,
+      `Hola ${createdCredentials.ownerName}, tu finca *${createdCredentials.farmName}* ya está activa en *BioCorral* (${createdCredentials.planName}).`,
       ``,
       `Ingresa desde tu celular o computador en: ${loginLink}`,
       createdCredentials.farmCode

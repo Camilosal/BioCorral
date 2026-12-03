@@ -1,3 +1,4 @@
+import { getSettings } from "@/lib/settings";
 import { createHash } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import {
@@ -499,11 +500,14 @@ async function syncOneDaneIndex(type: "ipc" | "ipp", forceRefresh: boolean): Pro
   const scope = type;
   const existing = await getExternalSnapshot<DaneIndexSnapshotPayload>("dane_price_indices", scope);
   if (!forceRefresh && existing && !isSnapshotExpired(existing)) return existing;
+  const enabled = (await getSettings())["external.sync_enabled"] === "true";
+  if (!enabled && existing) return existing;
   const pageUrl = type === "ipc" ? IPC_PAGE : IPP_PAGE;
   const pattern = type === "ipc"
     ? /\/files\/operaciones\/IPC\/(?:[a-z]{3}\d{4}\/)?anex-IPC-(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)20\d{2}\.xlsx$/i
     : /\/files\/operaciones\/IPP\/anex-IPP-(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)20\d{2}\.xlsx$/i;
   try {
+    if (!enabled) throw new Error("Sincronización externa desactivada");
     const publication = await latestOfficialFile(pageUrl, pattern);
     const parsed = type === "ipc"
       ? parseIpcWorkbook(publication.bytes, publication.url)

@@ -196,7 +196,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Cache-Control": "no-store",
-          "Content-Disposition": `attachment; filename="iwagranja-respaldo-${dateStamp}.json"`,
+          "Content-Disposition": `attachment; filename="biocorral-respaldo-${dateStamp}.json"`,
           "X-Export-Dataset": EXPORT_BACKUP_ID,
           "X-Export-Auth": actor.via,
         },

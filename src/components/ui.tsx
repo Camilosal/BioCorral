@@ -99,9 +99,8 @@ export function Tooltip({ text, children }: { text: string; children?: ReactNode
       )}
       <span
         role="tooltip"
-        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-[60] transition-opacity duration-150 ${
-          open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-        }`}
+        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-[60] transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+          }`}
       >
         <span className="block w-56 max-w-[min(15rem,calc(100vw-2rem))] px-3 py-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-ink-strong)] text-[var(--iw-semantic-text-inverse)] text-xs font-normal leading-relaxed shadow-[var(--iw-shadow-popover)] text-left whitespace-pre-line">
           {text}
@@ -168,9 +167,8 @@ export function StatCard({
   return (
     <div className="bg-[var(--iw-semantic-bg-surface)] rounded-2xl shadow-[var(--iw-shadow-card)] border border-[var(--iw-semantic-border-default)] p-3 sm:p-5 flex items-center gap-2.5 sm:gap-4 min-w-0">
       <div
-        className={`w-10 h-10 sm:w-12 sm:h-12 rounded-[var(--iw-radius-control)] border flex items-center justify-center shrink-0 ${
-          iconBoxMap[color] || iconBoxMap.green
-        }`}
+        className={`w-10 h-10 sm:w-12 sm:h-12 rounded-[var(--iw-radius-control)] border flex items-center justify-center shrink-0 ${iconBoxMap[color] || iconBoxMap.green
+          }`}
       >
         {typeof icon === "string" ? (
           <AppIcon icon={icon} className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -402,9 +400,8 @@ export function Badge({ children, color = "green" }: { children: ReactNode; colo
   };
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-        colorMap[color] || colorMap.green
-      }`}
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${colorMap[color] || colorMap.green
+        }`}
     >
       {children}
     </span>
@@ -434,7 +431,7 @@ function isPointerOutsideElement(
   );
 }
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => { };
 
 /** Devuelve `true` solo tras hidratar en el cliente, evitando desajustes SSR en portales. */
 export function useIsClient(): boolean {

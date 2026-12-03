@@ -80,7 +80,7 @@ function extractMetricSnapshot(
   data: KpiDashboardData,
   pref: KpiWidgetUserPref
 ): MetricSnapshot {
-  const catalog = KPI_WIDGET_CATALOG[id];
+  const catalog = data.widgetTargets?.[id] ?? KPI_WIDGET_CATALOG[id];
   const { laying, mortality, costPerUnit, zootechnical, capexRoi, finance, feedAutonomy, benchmarks, previousPeriod, flock } =
     data;
 
@@ -89,51 +89,47 @@ function extractMetricSnapshot(
 
   switch (id) {
     case "laying_rate": {
-      const val = laying.eligibleAnimals > 0 ? laying.rate : null;
+      const val = laying.rate;
       const target = targetOrDefault(benchmarks.layingTargetPct);
       const pct = val !== null && target && target > 0 ? Math.min(100, Math.round((val / target) * 100)) : null;
       return {
         rawValue: val,
-        formattedValue: val !== null ? `${val.toFixed(1)}%` : "Sin postura",
+        formattedValue: val !== null ? `${val.toFixed(1)}%` : "Falta conteo de postura",
         deltaPct: previousPeriod.deltas.laying_rate,
         benchmarkTarget: benchmarks.layingTargetPct,
         warningThreshold: catalog.warningThreshold,
         criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Meta ${benchmarks.breedLabel}: ${target ?? 82}%`,
-        secondaryLine: `${laying.totalEggs.toLocaleString("es-CO")} huevos · ${laying.eligibleAnimals} aves elegibles`,
+        contextLine: `Meta ${benchmarks.breedLabel}: ${target === null ? "pendiente" : `${target}%`}`,
+        secondaryLine: `${laying.totalEggs.toLocaleString("es-CO")} huevos · conteo por día registrado`,
         progressPct: pct,
       };
     }
     case "laying_haa": {
-      const val = laying.eligibleAnimals > 0 ? laying.haaRate : null;
-      const target = targetOrDefault(catalog.defaultTarget);
-      const pct = val !== null && target && target > 0 ? Math.min(100, Math.round((val / target) * 100)) : null;
+      const val = laying.haaRate;
       return {
         rawValue: val,
-        formattedValue: val !== null ? `${val.toFixed(1)}%` : "Sin postura",
-        deltaPct: previousPeriod.deltas.laying_haa,
-        benchmarkTarget: catalog.defaultTarget,
-        warningThreshold: catalog.warningThreshold,
-        criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Meta Ave Alojada: ${target ?? 78}%`,
-        secondaryLine: `Promedio ${laying.avgDaily.toFixed(1)} huevos/día`,
-        progressPct: pct,
+        formattedValue: val !== null ? `${val.toFixed(2)} huevos/ave` : "Selecciona un lote de postura",
+        deltaPct: null,
+        benchmarkTarget: null,
+        warningThreshold: null,
+        criticalThreshold: null,
+        contextLine: "Acumulado desde el alojamiento",
+        secondaryLine: "",
+        progressPct: null,
       };
     }
     case "cost_per_egg": {
       const val = laying.totalEggs > 0 && costPerUnit.perEgg > 0 ? costPerUnit.perEgg : null;
-      const target = targetOrDefault(
-        benchmarks.referenceEggPrice ? Math.round(benchmarks.referenceEggPrice * 0.72) : catalog.defaultTarget
-      );
+      const target = targetOrDefault(catalog.defaultTarget);
       return {
         rawValue: val,
         formattedValue: val !== null ? formatCop(val) : "Sin costos/huevos",
         deltaPct: previousPeriod.deltas.cost_per_egg,
         benchmarkTarget: target,
-        warningThreshold: target ? Math.round(target * 1.18) : catalog.warningThreshold,
-        criticalThreshold: target ? Math.round(target * 1.35) : catalog.criticalThreshold,
+        warningThreshold: catalog.warningThreshold,
+        criticalThreshold: catalog.criticalThreshold,
         contextLine: `Cubeta x30: ${val !== null ? formatCop(costPerUnit.perTray30) : "—"} · Meta ≤ ${target ? formatCop(target) : "—"}`,
-        secondaryLine: `Pool postura: ${formatCop(costPerUnit.eggFeedCost)}`,
+        secondaryLine: `Costos registrados de postura: ${formatCop(costPerUnit.eggFeedCost)}`,
         progressPct: val !== null && target && target > 0 ? Math.min(100, Math.round((target / val) * 100)) : null,
       };
     }
@@ -176,7 +172,7 @@ function extractMetricSnapshot(
       const pct = val !== null && target && target > 0 ? Math.min(100, Math.round((val / target) * 100)) : null;
       const sourceText =
         feedAutonomy.source === "movements"
-          ? "Basado en consumo real"
+          ? "Basado en consumos registrados"
           : feedAutonomy.source === "estimated"
             ? "Estimado según población"
             : "Sin consumo ni ración";
@@ -187,8 +183,8 @@ function extractMetricSnapshot(
         benchmarkTarget: benchmarks.feedAutonomyMinDays,
         warningThreshold: catalog.warningThreshold,
         criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Meta reserva ≥ ${target ?? 10} días · ${sourceText}`,
-        secondaryLine: `${feedAutonomy.currentStockKg} kg en bodega · ${feedAutonomy.dailyConsumptionKg} kg/día`,
+        contextLine: `Meta de reserva ${target === null ? "pendiente" : `≥ ${target} días`} · ${sourceText}`,
+        secondaryLine: `${feedAutonomy.currentStockKg} kg en bodega de la granja · ${feedAutonomy.dailyConsumptionKg} kg/día`,
         progressPct: pct,
       };
     }
@@ -217,16 +213,14 @@ function extractMetricSnapshot(
     }
     case "cost_per_kg_meat": {
       const val = costPerUnit.saleableMeatKg > 0 && costPerUnit.perKgMeat > 0 ? costPerUnit.perKgMeat : null;
-      const refTarget = targetOrDefault(
-        benchmarks.referenceMeatPriceKg ? Math.round(benchmarks.referenceMeatPriceKg * 0.65) : catalog.defaultTarget
-      );
+      const refTarget = targetOrDefault(catalog.defaultTarget);
       return {
         rawValue: val,
         formattedValue: val !== null ? `${formatCop(val)}/kg` : "Sin faena/carne",
         deltaPct: previousPeriod.deltas.cost_per_kg_meat,
         benchmarkTarget: refTarget,
-        warningThreshold: refTarget ? Math.round(refTarget * 1.2) : catalog.warningThreshold,
-        criticalThreshold: refTarget ? Math.round(refTarget * 1.4) : catalog.criticalThreshold,
+        warningThreshold: catalog.warningThreshold,
+        criticalThreshold: catalog.criticalThreshold,
         contextLine: `Meta ≤ ${refTarget ? formatCop(refTarget) : "—"}/kg · Ref. canal ${benchmarks.referenceMeatPriceKg ? formatCop(benchmarks.referenceMeatPriceKg) : "—"}`,
         secondaryLine: `${costPerUnit.saleableMeatKg.toFixed(1)} kg vendibles · Vivo ${formatCop(costPerUnit.perLiveKgMeat)}/kg`,
         progressPct: null,
@@ -238,12 +232,12 @@ function extractMetricSnapshot(
       const pct = val !== null && target && target > 0 ? Math.min(100, Math.round((val / target) * 100)) : null;
       return {
         rawValue: val,
-        formattedValue: val !== null ? `${val.toFixed(0)} pts` : "Sin pesajes",
+        formattedValue: val !== null ? `${val.toFixed(0)} pts estimados` : "Falta peso o referencia de conversión",
         deltaPct: previousPeriod.deltas.epef,
         benchmarkTarget: benchmarks.epefTarget,
         warningThreshold: catalog.warningThreshold,
         criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Meta comercial ≥ ${target ?? 300} pts · Alimento/kg ideal ${benchmarks.fcrTarget}`,
+        contextLine: `Meta comercial ≥ ${target === null ? "pendiente" : `${target} pts`} · Alimento/kg ideal ${benchmarks.fcrTarget ?? "—"}`,
         secondaryLine:
           zootechnical.dailyGainG !== null
             ? `Ganancia diaria: ${zootechnical.dailyGainG} g/día`
@@ -384,7 +378,7 @@ export function KpiWidgetCard({
   const catalog = KPI_WIDGET_CATALOG[pref.id];
   const colSpanClass = pref.size === "wide" ? "md:col-span-2" : "col-span-1";
   const [layingChartMode, setLayingChartMode] = useState<"rate" | "eggs">(
-    data.laying.eligibleAnimals > 0 ? "rate" : "eggs"
+    data.laying.series.some((day) => day.rate !== null) ? "rate" : "eggs"
   );
 
   if (catalog.kind === "metric") {
@@ -399,6 +393,7 @@ export function KpiWidgetCard({
       benchmarkTarget: snap.benchmarkTarget,
       warningThreshold: snap.warningThreshold,
       criticalThreshold: snap.criticalThreshold,
+      customTargetBands: data.customTargetBands,
     });
     const evaluation =
       suppressFalseEarlyRed && rawEvaluation.status === "critical"
@@ -527,17 +522,13 @@ export function KpiWidgetCard({
   // ─── Chart Widgets ───
   if (pref.id === "chart_laying_curve") {
     const series = data.laying.series.map((s) => {
-      const ratePct =
-        data.laying.eligibleAnimals > 0
-          ? Number(((s.total / data.laying.eligibleAnimals) * 100).toFixed(1))
-          : 0;
       return {
         dateLabel: new Date(`${s.date}T12:00:00`).toLocaleDateString("es-CO", {
           day: "2-digit",
           month: "short",
         }),
         huevos: s.total,
-        tasaPct: ratePct,
+        tasaPct: s.rate,
       };
     });
 
@@ -547,8 +538,8 @@ export function KpiWidgetCard({
           <div>
             <h3 className="text-base font-semibold text-slate-800">{catalog.title}</h3>
             <p className="text-xs text-slate-500">
-              Meta referencia ({data.benchmarks.breedLabel}): {data.benchmarks.layingTargetPct}% · Pico:{" "}
-              {data.peakProduction.peakRate}%
+              Meta referencia ({data.benchmarks.breedLabel}): {data.benchmarks.layingTargetPct === null ? "pendiente" : `${data.benchmarks.layingTargetPct}%`} · Pico:{" "}
+              {data.peakProduction.peakRate === null ? "pendiente" : `${data.peakProduction.peakRate}%`}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -556,6 +547,7 @@ export function KpiWidgetCard({
               <button
                 type="button"
                 onClick={() => setLayingChartMode("rate")}
+                disabled={!data.laying.series.some((day) => day.rate !== null)}
                 className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                   layingChartMode === "rate" ? "bg-white text-green-700 shadow-xs" : "text-slate-600"
                 }`}
@@ -597,7 +589,7 @@ export function KpiWidgetCard({
                       : [`${value} huevos`, "Recolección"]
                   }
                 />
-                {layingChartMode === "rate" && (
+                {layingChartMode === "rate" && data.benchmarks.layingTargetPct !== null && (
                   <ReferenceLine
                     y={data.benchmarks.layingTargetPct}
                     stroke="var(--iw-color-ochre)"

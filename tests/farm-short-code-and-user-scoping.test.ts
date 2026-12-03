@@ -380,7 +380,7 @@ describe("Código Corto Alfanumérico de Granja (Mod-31), Usuarios Multi-Finca e
 
   it("redirecciona cámara nativa en /escanear?f=...&qr=... preservando código y destino en /login", async () => {
     const res = await proxy(
-      new NextRequest("https://app.iwage.co/escanear?f=7K4M2X&qr=ACT%3Aactivo-1", {
+      new NextRequest("https://biocorral.iwage.co/escanear?f=7K4M2X&qr=ACT%3Aactivo-1", {
         headers: { accept: "text/html" },
       }),
     );

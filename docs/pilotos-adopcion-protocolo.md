@@ -1,5 +1,7 @@
 # Protocolo de Pilotos Reales de Adopción — Rutas 1 y 2
 
+> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
+
 > Task A3 del [plan de cierre de Rutas 1–2](superpowers/plans/2026-11-17-cierre-rutas-1-2-armonizacion-agente-navegacion.md).
 > Tarea **operativa**, no de código: define cómo se reclutan, instalan, acompañan y evalúan los pilotos que llenan de datos reales el tablero [/analisis/adopcion](../src/app/(app)/analisis/adopcion/page.tsx).
 > Estado: vigente desde nov-17-2026. La Ruta 3 institucional está congelada y no participa en estos pilotos.

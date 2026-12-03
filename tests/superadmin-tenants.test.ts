@@ -1,3 +1,4 @@
+import { MASTER_REFERENCES } from "@/lib/settings";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
@@ -107,7 +108,7 @@ describe("Super-Admin Panel de Granjas (Tenants) API", () => {
     expect(res.status).toBe(403);
   });
 
-  it("permite al Super-Admin crear una nueva granja Llave en Mano, actualizar su plan/vencimiento y cambiar de contexto", async () => {
+  it("permite al Super-Admin crear una granja Gratis, exigir checkout para Productor y cambiar de contexto", async () => {
     mockedSessionUser.current = {
       id: "00000000-0000-0000-0000-000000000099",
       username: "admin",
@@ -132,16 +133,12 @@ describe("Super-Admin Panel de Granjas (Tenants) API", () => {
           farmName: `Hacienda Avícola El Sol ${uniqueSuffix}`,
           municipality: "Fómeque, Cundinamarca",
           scale: "MEDIANO",
-          planCode: "MEDIANO_MENSUAL",
-          status: "active",
-          durationDays: 30,
-          maxUsers: 15,
+          planCode: "FREEMIUM_SEMILLA",
           allyCode: "AGRO-FOMEQUE",
           qrSource: "KIT-CAMPO-2026",
           ownerName: "Don Carlos Restrepo",
           ownerUsername,
           ownerPassword: "PasswordSegura123!",
-          registerManualPayment: true,
         }),
       },
     );
@@ -154,11 +151,17 @@ describe("Super-Admin Panel de Granjas (Tenants) API", () => {
     expect(createdBody.farm.scale).toBe("MEDIANO");
     expect(createdBody.farm.municipality).toBe("Fómeque, Cundinamarca");
     expect(createdBody.owner.username).toBe(ownerUsername);
-    expect(createdBody.subscription.planCode).toBe("MEDIANO_MENSUAL");
-    expect(createdBody.subscription.maxUsers).toBe(15);
+    expect(createdBody.subscription.planCode).toBe("FREEMIUM_SEMILLA");
+    expect(createdBody.subscription.maxUsers).toBe(1);
 
     const newFarmId = createdBody.farm.id as string;
     createdFarmIds.push(newFarmId);
+
+    const masterRows = await runWithFarmContext(newFarmId, () =>
+      db.select().from(appSettings).where(eq(appSettings.farmId, newFarmId)));
+    const references = masterRows.filter((item) => Object.hasOwn(MASTER_REFERENCES, item.key));
+    expect(Object.fromEntries(references.map((row) => [row.key, row.value]))).toEqual(MASTER_REFERENCES);
+    expect(references.every((row) => row.confirmedAt === null)).toBe(true);
 
     // 2. Consultar inventario global (GET)
     const listReq = new NextRequest("http://localhost:3000/api/superadmin/granjas");
@@ -172,9 +175,9 @@ describe("Super-Admin Panel de Granjas (Tenants) API", () => {
     expect(foundFarm).toBeDefined();
     expect(foundFarm.municipality).toBe("Fómeque, Cundinamarca");
     expect(foundFarm.scale).toBe("MEDIANO");
-    expect(foundFarm.billing.approvedPaymentsCop).toBe(149000);
+    expect(foundFarm.billing.approvedPaymentsCop).toBe(0);
 
-    // 3. Actualizar plan a ANUAL_20, extender +60 días y ajustar maxUsers a 20 (PATCH)
+    // 3. El panel exige iniciar el plan de pago desde checkout.
     const patchReq = new NextRequest(
       "http://localhost:3000/api/superadmin/granjas",
       {
@@ -195,12 +198,8 @@ describe("Super-Admin Panel de Granjas (Tenants) API", () => {
     );
 
     const patchRes = await patchSuperAdminFarms(patchReq);
-    expect(patchRes.status).toBe(200);
-    const patchBody = await patchRes.json();
-    expect(patchBody.ok).toBe(true);
-    expect(patchBody.subscription.planCode).toBe("ANUAL_20");
-    expect(patchBody.subscription.maxUsers).toBe(20);
-    expect(patchBody.subscription.daysRemaining).toBeGreaterThanOrEqual(85);
+    expect(patchRes.status).toBe(409);
+    expect(await patchRes.json()).toMatchObject({ code: "SUBSCRIPTION_REQUIRES_CHECKOUT" });
 
     // 4. Cambiar de contexto activo a la nueva granja (Modo Soporte)
     const switchReq = new NextRequest(

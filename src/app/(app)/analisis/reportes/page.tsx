@@ -140,6 +140,7 @@ interface AnalyticalData {
   from: string;
   to: string;
   includeProrated: boolean;
+  pendingValuation?: { assetIds: string[]; sharedCostsUnassignedCop: number };
   totals: {
     directRevenue: number;
     directCost: number;
@@ -247,8 +248,8 @@ interface AnalyticalData {
   capexRoi: {
     totalAssetCapex: number;
     activeAssetsCount: number;
-    monthlyProjectedProfit: number;
-    annualizedProfit: number;
+    monthlyProjectedProfit: number | null;
+    annualizedProfit: number | null;
     roiPercent: number | null;
     paybackMonths: number | null;
   };
@@ -866,6 +867,19 @@ ${netText}`);
               <Plus className="w-4 h-4 mr-1 inline" /> Nuevo prorrateo de costo
             </Button>}
           </div>
+
+          {analitica.pendingValuation &&
+            (analitica.pendingValuation.assetIds.length > 0 || analitica.pendingValuation.sharedCostsUnassignedCop > 0) && (
+              <Card className="border-amber-200 bg-amber-50 text-sm text-amber-900">
+                <p className="font-semibold">Costos operativos pendientes de configurar</p>
+                {analitica.pendingValuation.assetIds.length > 0 && (
+                  <p>Confirma la vida útil y la base de depreciación de {analitica.pendingValuation.assetIds.length} activos.</p>
+                )}
+                {analitica.pendingValuation.sharedCostsUnassignedCop > 0 && (
+                  <p>Confirma la base de reparto para asignar {fmt(analitica.pendingValuation.sharedCostsUnassignedCop)} en costos compartidos.</p>
+                )}
+              </Card>
+            )}
 
           {analitica.biologicalPortfolio && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

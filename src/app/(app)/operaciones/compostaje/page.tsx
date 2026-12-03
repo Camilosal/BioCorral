@@ -8,6 +8,9 @@ import FarmLocationSelect from "@/components/FarmLocationSelect";
 import AttachmentPanel from "@/components/attachments/AttachmentPanel";
 import { apiFetch } from "@/lib/fetch";
 import { bindDraftAttachments, createDraftEntityId } from "@/lib/attachments-shared";
+import { suggestCarbonKg } from "@/lib/compost-formula";
+import { COMPOST_CUSTOM_CARBON_KEY } from "@/lib/configuration/production-settings";
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { useActionQuery } from "@/lib/useActionQuery";
 
 interface CompostPile {
@@ -35,12 +38,6 @@ interface CompostPile {
   alerts: string[];
 }
 
-function suggestCarbon(formula: string, manure: number, mortality: number): string {
-  if (formula === "3:1:1") return (manure > 0 ? manure / 3 : mortality).toFixed(1);
-  if (formula === "7:2:2") return (manure > 0 ? (manure * 2) / 7 : mortality).toFixed(1);
-  return ((manure + mortality) * 0.3).toFixed(1);
-}
-
 export default function CompostajePage() {
   return (
     <Suspense fallback={<div className="p-8 text-center text-slate-400">Cargando...</div>}>
@@ -51,6 +48,7 @@ export default function CompostajePage() {
 
 function CompostajePageInner() {
   const searchParams = useSearchParams();
+  const { values: settings } = useMasterSettings();
   const [piles, setPiles] = useState<CompostPile[]>([]);
   const [summary, setSummary] = useState<{ total: number; active: number; harvested: number; harvestedTotalKg: number; alertsCount: number } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,14 +63,14 @@ function CompostajePageInner() {
     name: "",
     startDate: new Date().toISOString().split("T")[0],
     locationId: "",
-    species: "pollo",
-    formulaRatio: "3:1:1",
-    manureKg: "300",
-    mortalityKg: "100",
-    carbonMaterialKg: "100",
-    carbonMaterialType: "Cascarilla de arroz / aserrín",
-    currentTempC: "45",
-    moisturePct: "55",
+    species: "",
+    formulaRatio: "",
+    manureKg: "",
+    mortalityKg: "",
+    carbonMaterialKg: "",
+    carbonMaterialType: "",
+    currentTempC: "",
+    moisturePct: "",
     notes: "",
   });
 
@@ -100,7 +98,10 @@ function CompostajePageInner() {
   useEffect(() => { load(); }, [load]);
 
   const recalc = (formula: string, manureStr: string, mortStr: string) => {
-    return suggestCarbon(formula, Number(manureStr) || 0, Number(mortStr) || 0);
+    if (!formula || (!manureStr && !mortStr)) return "";
+    const pct = settings[COMPOST_CUSTOM_CARBON_KEY];
+    const kg = suggestCarbonKg(formula, Number(manureStr) || 0, Number(mortStr) || 0, pct == null ? null : Number(pct));
+    return kg === null ? "" : String(kg);
   };
 
   const saveNew = async () => {
@@ -114,7 +115,7 @@ function CompostajePageInner() {
         species: form.species || null,
         manureKg: Number(form.manureKg) || 0,
         mortalityKg: Number(form.mortalityKg) || 0,
-        carbonMaterialKg: Number(form.carbonMaterialKg) || 0,
+        carbonMaterialKg: form.carbonMaterialKg === "" ? null : Number(form.carbonMaterialKg),
         currentTempC: form.currentTempC ? Number(form.currentTempC) : null,
         moisturePct: form.moisturePct ? Number(form.moisturePct) : null,
       }),
@@ -179,7 +180,7 @@ function CompostajePageInner() {
     <div>
       <PageHeader
         title="Compostaje de Mortalidad y Estiércol"
-        description="Formulación 3:1:1 y 7:2:2, ciclos de 8 semanas, control térmico ≤70 °C y humedad de cosecha ≤20 %"
+        description="Registra mezclas, volteos, temperatura, humedad y cosecha de cada pila."
         actions={
           <HeroActionButton tone="solid" onClick={openNew}>
             + Nueva Pila de Compostaje
@@ -293,6 +294,7 @@ function CompostajePageInner() {
                 }));
               }}
             >
+              <option value="">Seleccionar formulación</option>
               <option value="3:1:1">3:1:1 (Estiércol : Mortalidad : Carbono)</option>
               <option value="7:2:2">7:2:2 (Intensiva avícola ICA)</option>
               <option value="otra">Personalizada</option>
@@ -329,7 +331,7 @@ function CompostajePageInner() {
           <AttachmentPanel entityType="composting" entityId={draftId} defaultCategory="antes_despues" compact />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancelar</Button>
-            <Button onClick={saveNew}>Iniciar Compostaje (8 semanas)</Button>
+            <Button onClick={saveNew}>Iniciar compostaje</Button>
           </div>
         </div>
       </Modal>

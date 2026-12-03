@@ -181,7 +181,7 @@ export function buildPublicPricingCatalog(offer: PublicOfferData): PricingCatalo
       },
       exclusions: ["Los cupos aplican a consultas de Gina, no a los registros ordinarios de la granja."],
       addOns: ["No se ofrece recarga adicional."],
-      availability: availability("progressive", "Cupo mensual por persona", "La oferta define un cupo individual que se renueva cada mes. Al terminar el cupo de Gina, puedes seguir usando las demás funciones de IwaGranja.", ["/api/asistente/chat", "/api/asistente/transcribir", "/api/asistente/ocr", "/api/asistente/cuota"]),
+      availability: availability("progressive", "Cupo mensual por persona", "La oferta define un cupo individual que se renueva cada mes. Al terminar el cupo de Gina, puedes seguir usando las demás funciones de BioCorral.", ["/api/asistente/chat", "/api/asistente/transcribir", "/api/asistente/ocr", "/api/asistente/cuota"]),
     }),
     benefit({
       id: "qr-digital",
@@ -232,7 +232,7 @@ export function buildPublicPricingCatalog(offer: PublicOfferData): PricingCatalo
       id: "training-portal",
       category: "training",
       name: "Guías y formación autoguiada",
-      description: "Manuales y guías de uso públicos para aprender a operar IwaGranja.",
+      description: "Manuales y guías de uso públicos para aprender a operar BioCorral.",
       unit: "Por cuenta / portal de contenidos",
       coverage: {
         free: { summary: "Guías públicas disponibles", limits: ["Sin sesiones en vivo incluidas"], frequency: "Autoguiada" },
@@ -241,7 +241,7 @@ export function buildPublicPricingCatalog(offer: PublicOfferData): PricingCatalo
       },
       exclusions: ["La guía pública no equivale a una sesión de formación impartida."],
       addOns: [`Paquetes adicionales de ${offer.extraTraining.packageHours} horas: ${formatCop(offer.extraTraining.packagePriceCop)}.`],
-      availability: availability("operational", "Guías y manuales disponibles", "Consulta las guías y manuales de IwaGranja; las sesiones en vivo se coordinan con el equipo.", ["/guia", "/manual"]),
+      availability: availability("operational", "Guías y manuales disponibles", "Consulta las guías y manuales de BioCorral; las sesiones en vivo se coordinan con el equipo.", ["/guia", "/manual"]),
     }),
     benefit({
       id: "live-training",
@@ -322,7 +322,7 @@ export function buildPublicPricingCatalog(offer: PublicOfferData): PricingCatalo
     benefits,
     auditNotes: [
       reservationsCheckoutConfigured
-        ? "El checkout de Productor recalcula el total en IwaGranja, crea el intento en Reservas y espera la confirmación firmada antes de activar el plan."
+        ? "El checkout de Productor recalcula el total en BioCorral, crea el intento en Reservas y espera la confirmación firmada antes de activar el plan."
         : "El checkout de Productor requiere que el canal servidor a servidor con Reservas esté configurado antes de abrir pagos.",
       "Las nuevas altas Gratis usan un usuario y los límites de la política; las cuentas actuales no se migraron ni se modificaron. El registro nuevo aplica una plaza de usuario y la app limita ubicaciones activas y lotes por especie.",
       "Los cupos de Gina se controlan en chat, voz y adjuntos y su consumo se registra por persona y mes. Los registros ordinarios de la granja no se bloquean al agotarse un cupo.",

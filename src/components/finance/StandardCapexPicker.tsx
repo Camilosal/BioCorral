@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Search } from "lucide-react";
+import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
 import { Select } from "@/components/ui";
 import {
   CAPEX_CLASSIFICATION_LABELS,
@@ -12,7 +13,6 @@ import {
   STANDARD_CAPEX_CATALOG,
   STANDARD_CAPEX_FAMILIES,
   computeSuggestedResidualCop,
-  findStandardCapexById,
   findStandardCapexFamily,
   getCapexFrontierRedirect,
   resolveCapexClassification,
@@ -68,6 +68,7 @@ export default function StandardCapexPicker({
   includeFrontierFamilies = true,
   compact = false,
 }: StandardCapexPickerProps) {
+  const { items } = useCustomizedConcepts("capex", STANDARD_CAPEX_CATALOG);
   const [search, setSearch] = useState("");
 
   const familyList = includeFrontierFamilies
@@ -75,8 +76,8 @@ export default function StandardCapexPicker({
     : PRODUCTIVE_CAPEX_FAMILIES;
 
   const selectedItem = useMemo(
-    () => findStandardCapexById(capexCatalogId),
-    [capexCatalogId],
+    () => items.find((item) => item.id === capexCatalogId) ?? null,
+    [items, capexCatalogId],
   );
 
   const selectedFamilyMeta = useMemo(
@@ -94,8 +95,8 @@ export default function StandardCapexPicker({
       family: selectedFamilyMeta ? selectedFamilyMeta.name : "all",
       subfamily: capexSubfamily || "all",
       excludeFrontier: !includeFrontierFamilies,
-    });
-  }, [search, selectedFamilyMeta, capexSubfamily, includeFrontierFamilies]);
+    }, items);
+  }, [items, search, selectedFamilyMeta, capexSubfamily, includeFrontierFamilies]);
 
   const costNum = Number(acquisitionCost) || 0;
 
@@ -182,7 +183,7 @@ export default function StandardCapexPicker({
       handleSubfamilyChange(capexSubfamily);
       return;
     }
-    const item = findStandardCapexById(nextId);
+    const item = items.find((entry) => entry.id === nextId);
     if (item) emitFromItem(item);
   };
 

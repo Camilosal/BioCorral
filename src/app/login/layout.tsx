@@ -4,9 +4,9 @@ import { PublicNavigation } from "@/components/PublicNavigation";
 import { buildPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Iniciar sesión en tu granja · IwaGranja",
+  title: "Iniciar sesión en tu granja · BioCorral",
   description:
-    "Ingresa a tu cuenta de IwaGranja para gestionar lotes, postura NTC 1240, alimento, sanidad ICA y finanzas de tu granja mixta.",
+    "Ingresa a tu cuenta de BioCorral para gestionar lotes, postura NTC 1240, alimento, sanidad ICA y finanzas de tu granja mixta.",
   path: "/login",
   noindex: true,
 });

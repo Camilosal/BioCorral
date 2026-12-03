@@ -1,8 +1,10 @@
 # Política de Seguridad
 
+> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
+
 ## Versiones Soportadas
 
-Las siguientes ramas/versiones de **IwaGranja (Core Abierto)** reciben actualizaciones de seguridad:
+Las siguientes ramas/versiones de **BioCorral (Core Abierto)** reciben actualizaciones de seguridad:
 
 | Versión | Estado |
 | --- | --- |
@@ -15,8 +17,8 @@ La seguridad de los datos productivos, sanitarios y financieros de las granjas e
 
 ### Canales privados de reporte
 
-1. **GitHub Security Advisories (preferido):** reporta de forma privada en **[https://github.com/Camilosal/El-Gallinero/security/advisories/new](https://github.com/Camilosal/El-Gallinero/security/advisories/new)**.
-2. **Canal web del mantenedor:** si no puedes usar GitHub Advisories, contáctanos a través de **[https://camilosaldarriaga.com](https://camilosaldarriaga.com)** indicando en el asunto `[Seguridad · IwaGranja]`.
+1. **GitHub Security Advisories (preferido):** reporta de forma privada en **[https://github.com/Camilosal/BioCorral/security/advisories/new](https://github.com/Camilosal/BioCorral/security/advisories/new)**.
+2. **Canal web del mantenedor:** si no puedes usar GitHub Advisories, contáctanos a través de **[https://camilosaldarriaga.com](https://camilosaldarriaga.com)** indicando en el asunto `[Seguridad · BioCorral]`.
 
 Incluye en tu reporte:
 - Descripción técnica de la vulnerabilidad y componente/archivo afectado.

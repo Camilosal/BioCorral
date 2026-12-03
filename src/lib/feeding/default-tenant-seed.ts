@@ -14,21 +14,21 @@ export interface StarterFeedDef {
   name: string;
   category: "Concentrado" | "En Fresco" | "Preparados";
   feedType:
-    | "Concentrado Aves"
-    | "Concentrado Pollo Engorde"
-    | "Concentrado Codorniz"
-    | "Concentrado Patos"
-    | "Concentrado Conejos"
-    | "Concentrado Cuyes"
-    | "Concentrado Multiespecie"
-    | "Forraje Verde"
-    | "Pastos y gramíneas"
-    | "Bore o Raices"
-    | "Mosca Soldado"
-    | "Maíz Germinado"
-    | "Maiz en Grano"
-    | "Otro"
-    | "Purinas";
+  | "Concentrado Aves"
+  | "Concentrado Pollo Engorde"
+  | "Concentrado Codorniz"
+  | "Concentrado Patos"
+  | "Concentrado Conejos"
+  | "Concentrado Cuyes"
+  | "Concentrado Multiespecie"
+  | "Forraje Verde"
+  | "Pastos y gramíneas"
+  | "Bore o Raices"
+  | "Mosca Soldado"
+  | "Maíz Germinado"
+  | "Maiz en Grano"
+  | "Otro"
+  | "Purinas";
   unit: string;
   minStock: string;
   dryMatterPct: string;

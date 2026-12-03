@@ -1,4 +1,4 @@
-# Código de Conducta de El Gallinero
+# Código de Conducta de BioCorral
 
 ## Nuestro Compromiso
 

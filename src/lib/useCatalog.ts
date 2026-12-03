@@ -9,6 +9,7 @@ export interface CatalogItem {
   category: string;
   value: string;
   tipo: string | null;
+  customLabel?: string | null;
   price: string | null;
   units: number | null;
   sortOrder: number;

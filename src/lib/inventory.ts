@@ -1,3 +1,4 @@
+import { getConfiguredNumbers, getEggStorageThresholds } from "@/lib/settings";
 import { db } from "@/db";
 import { eggProduction, eggProductionDetails, eggSales, eggSalesItems, eggLosses, catalogos, slaughter, meatSales, meatLosses, manureProduction, manureSales, manureAdjustments } from "@/db/schema";
 import { asc, desc, eq } from "drizzle-orm";
@@ -36,6 +37,7 @@ export interface SizeSummary {
 }
 
 export interface AgingBucket {
+  severity?: "normal" | "warning" | "critical";
   label: string;
   count: number;
 }
@@ -77,13 +79,18 @@ export async function computeEggInventory(
   client: InventoryReader = db,
   options: { excludeSaleId?: string } = {},
 ): Promise<EggInventory> {
-  const [productions, details, allSales, allSaleItems, sizeCatalog, losses] = await Promise.all([
+  const [productions, details, allSales, allSaleItems, sizeCatalog, losses, storageThresholds, agingSettings] = await Promise.all([
     client.select().from(eggProduction).orderBy(asc(eggProduction.date)),
     client.select().from(eggProductionDetails),
     client.select().from(eggSales).orderBy(asc(eggSales.date)),
     client.select().from(eggSalesItems),
     client.select().from(catalogos).where(eq(catalogos.category, "tamano_huevo")),
     client.select().from(eggLosses),
+    getEggStorageThresholds(),
+    getConfiguredNumbers([
+      "eggs.aging_first_max_days", "eggs.aging_second_max_days",
+      "eggs.aging_warning_max_days", "eggs.aging_critical_max_days",
+    ]),
   ]);
 
   // Keep the sales/items paired when a sale is being edited so its own stock
@@ -219,7 +226,7 @@ export async function computeEggInventory(
 
       const tempC = p.storageTempC != null ? Number(p.storageTempC) : null;
       const humidityPct = p.storageHumidityPct != null ? Number(p.storageHumidityPct) : null;
-      const warnings = checkEggStorageTelemetry(tempC, humidityPct);
+      const warnings = checkEggStorageTelemetry(tempC, humidityPct, storageThresholds);
 
       lots.push({
         id: p.id,
@@ -297,17 +304,26 @@ export async function computeEggInventory(
     }
   }
 
-  const ranges: { label: string; min: number; max: number }[] = [
-    { label: "0-3 días", min: 0, max: 3 },
-    { label: "4-7 días", min: 4, max: 7 },
-    { label: "8-14 días", min: 8, max: 14 },
-    { label: "15-21 días", min: 15, max: 21 },
-    { label: ">21 días", min: 22, max: Infinity },
+  const maxDays = [
+    agingSettings["eggs.aging_first_max_days"], agingSettings["eggs.aging_second_max_days"],
+    agingSettings["eggs.aging_warning_max_days"], agingSettings["eggs.aging_critical_max_days"],
   ];
-  const aging: AgingBucket[] = ranges.map((r) => ({
-    label: r.label,
-    count: availableLots.filter((l) => l.ageDays >= r.min && l.ageDays <= r.max).reduce((s, l) => s + l.remaining, 0),
-  }));
+  const aging: AgingBucket[] = [];
+  if (maxDays.every((value): value is number => value !== null) &&
+      maxDays.every((value, index) => index === 0 || value > maxDays[index - 1])) {
+    const severity = ["normal", "normal", "normal", "warning", "critical"] as const;
+    [ ...maxDays, Infinity ].forEach((max, index) => {
+      const min = index === 0 ? 0 : maxDays[index - 1] + 1;
+      aging.push({
+        label: max === Infinity ? `Más de ${min - 1} días` : `${min}–${max} días`,
+        severity: severity[index],
+        count: availableLots.filter((lot) => lot.ageDays >= min && lot.ageDays <= max)
+          .reduce((sum, lot) => sum + lot.remaining, 0),
+      });
+    });
+  } else if (availableLots.length) {
+    aging.push({ label: "Tramos pendientes de configurar", count: totalAvailable });
+  }
 
   const oldestLot = availableLots.length > 0
     ? availableLots.reduce((a, b) => (b.ageDays > a.ageDays ? b : a))

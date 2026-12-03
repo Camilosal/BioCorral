@@ -1,5 +1,7 @@
 "use client";
 
+import { hasFixedCatalogCodes } from "@/lib/configuration/coded-lists";
+import { nutritionGroup, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { ArrowLeft } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
@@ -15,7 +17,7 @@ import ContactsDirectory from "@/components/contacts/ContactsDirectory";
 import VacunasTab from "./_components/VacunasTab";
 import PesosTab from "./_components/PesosTab";
 import GallinazaTab from "./_components/GallinazaTab";
-import AlimentacionTab from "./_components/AlimentacionTab";
+import AlimentacionTab from "@/app/(app)/produccion/_components/AlimentacionTab";
 import CapexCatalogTab from "./_components/CapexCatalogTab";
 import EgresosCatalogTab from "./_components/EgresosCatalogTab";
 import FuentesExternasTab from "./_components/FuentesExternasTab";
@@ -27,6 +29,7 @@ interface CatalogItem {
   category: string;
   value: string;
   description: string | null;
+  customLabel?: string | null;
   price: string | null;
   units: number | null;
   tipo: string | null;
@@ -83,7 +86,7 @@ const CATEGORIES: CatalogCategoryDef[] = [
   { key: "enfoque_transversal", label: "Enfoques transversales", icon: "users", group: "proyectos" },
   { key: "ruta_implementacion", label: "Rutas de implementación", icon: "arrow-right", group: "proyectos" },
   { key: "alcance_proyecto", label: "Alcances del proyecto", icon: "boxes", group: "proyectos" },
-  { key: "componente_gallinero", label: "Componentes de El Gallinero", icon: "folder", group: "proyectos" },
+  { key: "componente_gallinero", label: "Componentes de BioCorral", icon: "folder", group: "proyectos" },
   { key: "medicion_proyecto", label: "Medición del proyecto", icon: "chart", group: "proyectos" },
   { key: "continuidad_proyecto", label: "Continuidad y sostenibilidad", icon: "refresh", group: "proyectos" },
 ];
@@ -112,6 +115,7 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [value, setValue] = useState("");
+  const codedList = hasFixedCatalogCodes(activeCat);
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [units, setUnits] = useState("");
@@ -132,9 +136,13 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
   };
 
   const load = useCallback(() => {
-    apiFetch("/api/configuracion/catalogos")
-      .then((r) => r.json())
-      .then(setItems)
+    apiFetch("/api/configuracion/catalogos?manage=1")
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "No se pudo cargar la lista");
+        setItems(data);
+      })
+      .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
   }, []);
 
@@ -151,6 +159,7 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
     return filtered.filter((item) =>
       matchesTextQuery(search, [
         item.value,
+        item.customLabel,
         item.description,
         item.tipo,
         item.price,
@@ -175,11 +184,11 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
     setModalOpen(true);
   };
 
-  useActionQuery(isLegacyContactCat ? null : searchParams.get("nuevo"), { "1": openNew });
+  useActionQuery(isLegacyContactCat || codedList ? null : searchParams.get("nuevo"), { "1": openNew });
 
   const openEdit = (item: CatalogItem) => {
     setEditing(item);
-    setValue(item.value);
+    setValue(codedList ? item.customLabel || item.value.replaceAll("_", " ") : item.value);
     setDescription(item.description || "");
     setPrice(item.price || "");
     setUnits(item.units != null ? String(item.units) : "");
@@ -203,9 +212,10 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
       return;
     }
     const method = editing ? "PUT" : "POST";
-    const body = editing
-      ? { id: editing.id, value: v, description: description.trim() || null, price, units, tipo, minWeeks, maxWeeks, expectedEggsPerHen }
-      : { category: activeCat, value: v, description: description.trim() || null, price, units, tipo, minWeeks, maxWeeks, expectedEggsPerHen };
+    const body = editing && codedList
+      ? { id: editing.id, value: editing.value, customLabel: v }
+      : editing ? { id: editing.id, value: v, description: description.trim() || null, price, units, tipo, minWeeks, maxWeeks, expectedEggsPerHen }
+        : { category: activeCat, value: v, description: description.trim() || null, price, units, tipo, minWeeks, maxWeeks, expectedEggsPerHen };
 
     const res = await apiFetch("/api/configuracion/catalogos", {
       method,
@@ -222,17 +232,27 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
   };
 
   const toggle = async (item: CatalogItem) => {
-    await apiFetch("/api/configuracion/catalogos", {
+    const response = await apiFetch("/api/configuracion/catalogos", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: item.id, value: item.value, isActive: !item.isActive }),
     });
+    if (!response.ok) {
+      setError((await response.json().catch(() => null))?.error || "No se pudo cambiar el estado de la opción");
+      return;
+    }
+    setError("");
     load();
   };
 
   const remove = async (id: string) => {
     if (!confirm("¿Eliminar este valor?")) return;
-    await apiFetch(`/api/configuracion/catalogos?id=${id}`, { method: "DELETE" });
+    const response = await apiFetch(`/api/configuracion/catalogos?id=${id}`, { method: "DELETE" });
+    if (!response.ok) {
+      setError((await response.json().catch(() => null))?.error || "No se pudo eliminar la opción");
+      return;
+    }
+    setError("");
     load();
   };
 
@@ -255,10 +275,10 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
     activeDef?.group === "proyectos"
       ? ["Nombre", "Definición / uso en el proyecto", "Orden", "Estado", ""]
       : activeCat === "etapa_crecimiento"
-      ? ["Etapa", "Especie", "Sem. Mín", "Sem. Máx", "Huevos/día", "Estado", ""]
-      : showTipoCol
-        ? [activeCat === "raza" ? "Raza" : "Valor", activeCat === "raza" ? "Especie" : "Tipo", "Precio", "Unidades", "Orden", "Estado", ""]
-        : ["Valor", "Precio", "Unidades", "Orden", "Estado", ""];
+        ? ["Etapa", "Especie", "Sem. Mín", "Sem. Máx", "Huevos/día", "Estado", ""]
+        : showTipoCol
+          ? [activeCat === "raza" ? "Raza" : "Valor", activeCat === "raza" ? "Especie" : "Tipo", "Precio", "Unidades", "Orden", "Estado", ""]
+          : ["Valor", "Precio", "Unidades", "Orden", "Estado", ""];
   const visibleGroups = groupFilter
     ? CATEGORY_GROUPS.filter((group) => group.id === groupFilter)
     : CATEGORY_GROUPS;
@@ -274,40 +294,20 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
         </Card>
       )}
       <Card>
-        <div className="space-y-4">
-          {visibleGroups.map((group) => {
-            const groupCats = categoryDefs.filter((c) => c.group === group.id);
-            return (
-              <div key={group.id}>
-                <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  {group.title}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {groupCats.map((c) => (
-                    <button
-                      key={c.key}
-                      onClick={() => selectCategory(c.key)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors border ${
-                        activeCat === c.key
-                          ? "bg-green-700 text-white border-green-700"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      <AppIcon icon={c.icon} className="w-4 h-4" />
-                      <span>{c.label}</span>
-                      <span
-                        className={`ml-0.5 text-xs ${
-                          activeCat === c.key ? "text-green-200" : "text-slate-400"
-                        }`}
-                      >
-                        {items.filter((i) => i.category === c.key).length}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {!groupFilter && (
+            <Select label="Área de la lista" touchSize="field" value={activeDef?.group} onChange={(event) => {
+              const firstInGroup = categoryDefs.find((category) => category.group === event.target.value);
+              if (firstInGroup) selectCategory(firstInGroup.key);
+            }}>
+              {visibleGroups.map((area) => <option key={area.id} value={area.id}>{area.title}</option>)}
+            </Select>
+          )}
+          <Select label="Lista a editar" touchSize="field" value={activeCat} onChange={(event) => selectCategory(event.target.value)}>
+            {categoryDefs.filter((category) => category.group === activeDef?.group).map((category) => (
+              <option key={category.key} value={category.key}>{category.label}</option>
+            ))}
+          </Select>
         </div>
       </Card>
 
@@ -322,13 +322,14 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
               {activeCount} activos de {filtered.length}
             </p>
           </div>
-          <Button onClick={openNew}>+ Agregar</Button>
+          {!codedList && <Button onClick={openNew}>+ Agregar</Button>}
         </div>
 
+        {!modalOpen && error && <p role="alert" className="mb-3 text-sm text-[var(--iw-semantic-status-danger)]">{error}</p>}
         {loading ? (
           <p className="text-center py-8 text-slate-400">Cargando...</p>
         ) : filtered.length === 0 ? (
-          <EmptyState icon="folder" message="No hay valores en este catálogo todavía. Usa '+ Agregar' para crear el primero." />
+          <EmptyState icon="folder" message={codedList ? "No hay opciones disponibles en esta lista." : "No hay valores en esta lista. Agrega el primero."} />
         ) : (
           <>
             <TableSearch
@@ -345,7 +346,7 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
               <Table headers={tableHeaders}>
                 {searched.map((item) => (
                   <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-medium">{item.value}</td>
+                    <td className="px-4 py-3 font-medium">{item.customLabel || (codedList ? item.value.replaceAll("_", " ") : item.value)}</td>
                     {activeDef?.group === "proyectos" ? (
                       <>
                         <td className="px-4 py-3 text-sm text-slate-600 whitespace-pre-line max-w-2xl">
@@ -389,9 +390,9 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
                         <button onClick={() => openEdit(item)} className="text-blue-600 hover:underline text-xs">
                           Editar
                         </button>
-                        <button onClick={() => remove(item.id)} className="text-red-600 hover:underline text-xs">
+                        {!codedList && <button onClick={() => remove(item.id)} className="text-red-600 hover:underline text-xs">
                           Eliminar
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -410,7 +411,7 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
         <div className="space-y-4">
           {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
           <Input
-            label="Valor"
+            label={codedList ? "Nombre visible" : "Valor"}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="Nombre del valor"
@@ -429,108 +430,110 @@ function ListasTab({ groupFilter }: { groupFilter?: string }) {
               rows={6}
             />
           )}
-          <Input
-            label={
-              activeCat === "tamano_huevo"
-                ? "Precio ($) — se usará al vender"
-                : "Precio ($) — opcional"
-            }
-            type="number"
-            step="0.01"
-            min="0"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            placeholder="Ej: 600"
-            help="Precio unitario de referencia asociado a este elemento."
-          />
-          {(activeCat === "presentacion_venta" || activeCat === "presentacion_compra") && (
+          {!codedList && <>
             <Input
-              label="Unidades / peso por presentación"
+              label={
+                activeCat === "tamano_huevo"
+                  ? "Precio ($) — se usará al vender"
+                  : "Precio ($) — opcional"
+              }
               type="number"
-              min="1"
-              step="1"
-              value={units}
-              onChange={(e) => setUnits(e.target.value)}
-              placeholder={activeCat === "presentacion_compra" ? "Ej: bulto = 40 (kg)" : "Ej: cubeta = 30"}
-              help="Equivalencia numérica usada al convertir compras o ventas."
+              step="0.01"
+              min="0"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              placeholder="Ej: 600"
+              help="Precio unitario de referencia asociado a este elemento."
             />
-          )}
-          {activeCat === "raza" && (
-            <Select
-              label="Especie asociada"
-              value={tipo}
-              onChange={(e) => setTipo(e.target.value)}
-              help="Esta raza solo aparecerá al registrar o filtrar animales de la especie seleccionada."
-            >
-              {MANAGED_SPECIES.map((species) => (
-                <option key={species.value} value={species.value}>
-                  {species.label}
-                </option>
-              ))}
-            </Select>
-          )}
-          {activeCat === "etapa_crecimiento" && (
-            <>
+            {(activeCat === "presentacion_venta" || activeCat === "presentacion_compra") && (
+              <Input
+                label="Unidades / peso por presentación"
+                type="number"
+                min="1"
+                step="1"
+                value={units}
+                onChange={(e) => setUnits(e.target.value)}
+                placeholder={activeCat === "presentacion_compra" ? "Ej: bulto = 40 (kg)" : "Ej: cubeta = 30"}
+                help="Equivalencia numérica usada al convertir compras o ventas."
+              />
+            )}
+            {activeCat === "raza" && (
               <Select
-                label="Especie asociada (opcional)"
+                label="Especie asociada"
                 value={tipo}
                 onChange={(e) => setTipo(e.target.value)}
-                help="Si aplica a todas las aves o a una especie concreta."
+                help="Esta raza solo aparecerá al registrar o filtrar animales de la especie seleccionada."
               >
-                <option value="">General / Todas</option>
                 {MANAGED_SPECIES.map((species) => (
                   <option key={species.value} value={species.value}>
                     {species.label}
                   </option>
                 ))}
               </Select>
-              <div className="grid grid-cols-2 gap-3">
+            )}
+            {activeCat === "etapa_crecimiento" && (
+              <>
+                <Select
+                  label="Especie asociada (opcional)"
+                  value={tipo}
+                  onChange={(e) => setTipo(e.target.value)}
+                  help="Si aplica a todas las aves o a una especie concreta."
+                >
+                  <option value="">General / Todas</option>
+                  {MANAGED_SPECIES.map((species) => (
+                    <option key={species.value} value={species.value}>
+                      {species.label}
+                    </option>
+                  ))}
+                </Select>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    label="Semanas mínimas"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={minWeeks}
+                    onChange={(e) => setMinWeeks(e.target.value)}
+                    placeholder="Ej: 0"
+                  />
+                  <Input
+                    label="Semanas máximas"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={maxWeeks}
+                    onChange={(e) => setMaxWeeks(e.target.value)}
+                    placeholder="Vacío = abierto"
+                  />
+                </div>
                 <Input
-                  label="Semanas mínimas"
+                  label="Huevos/ave/día (esperados)"
                   type="number"
+                  step="0.01"
                   min="0"
-                  step="1"
-                  value={minWeeks}
-                  onChange={(e) => setMinWeeks(e.target.value)}
-                  placeholder="Ej: 0"
+                  max="1"
+                  value={expectedEggsPerHen}
+                  onChange={(e) => setExpectedEggsPerHen(e.target.value)}
+                  placeholder="Ej: 0.85"
+                  help="Solo para etapas de postura. 0 = no produce huevos."
                 />
-                <Input
-                  label="Semanas máximas"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={maxWeeks}
-                  onChange={(e) => setMaxWeeks(e.target.value)}
-                  placeholder="Vacío = abierto"
-                />
-              </div>
+              </>
+            )}
+            {CATEGORIES_WITH_TIPO_TEXT.has(activeCat) && (
               <Input
-                label="Huevos/ave/día (esperados)"
-                type="number"
-                step="0.01"
-                min="0"
-                max="1"
-                value={expectedEggsPerHen}
-                onChange={(e) => setExpectedEggsPerHen(e.target.value)}
-                placeholder="Ej: 0.85"
-                help="Solo para etapas de postura. 0 = no produce huevos."
+                label="Subtipo o línea (opcional)"
+                value={tipo}
+                onChange={(e) => setTipo(e.target.value)}
+                placeholder={
+                  activeCat === "presentacion_venta"
+                    ? "Ej: huevos_codorniz, carne_conejo, abono"
+                    : activeCat === "tipo_ave"
+                      ? "Ej: ave o mamifero"
+                      : "Ej: cunicultura, coturnicultura, forraje_fresco"
+                }
               />
-            </>
-          )}
-          {CATEGORIES_WITH_TIPO_TEXT.has(activeCat) && (
-            <Input
-              label="Subtipo o línea (opcional)"
-              value={tipo}
-              onChange={(e) => setTipo(e.target.value)}
-              placeholder={
-                activeCat === "presentacion_venta"
-                  ? "Ej: huevos_codorniz, carne_conejo, abono"
-                  : activeCat === "tipo_ave"
-                    ? "Ej: ave o mamifero"
-                    : "Ej: cunicultura, coturnicultura, forraje_fresco"
-              }
-            />
-          )}
+            )}
+          </>}
           <div className="flex gap-3">
             <Button onClick={save}>{editing ? "Actualizar" : "Agregar"}</Button>
             <Button variant="secondary" onClick={() => setModalOpen(false)}>
@@ -554,13 +557,38 @@ const TABS = [
   { key: "vacunas", label: "Vacunas", icon: "vaccine" },
   { key: "pesos", label: "Estándares de peso", icon: "scale" },
   { key: "gallinaza", label: "Factores de gallinaza", icon: "sprout" },
+  { key: "alimentos", label: "Fichas de alimentos", icon: "wheat" },
   { key: "alimentacion", label: "Programas de alimentación", icon: "wheat" },
+  { key: "nutricion", label: "Referencias nutricionales", icon: "wheat" },
   { key: "egresos", label: "Catálogo de egresos", icon: "outgoing" },
   { key: "capex", label: "Catálogo CapEx e inversiones", icon: "wrench" },
   { key: "contactos", label: "Clientes y Proveedores", icon: "handshake" },
   { key: "fuentes", label: "Tablas maestras externas", icon: "globe" },
   { key: "normas", label: "Normas, estándares y guías", icon: "book-open" },
 ];
+
+const CATALOG_SECTIONS = [
+  { key: "granja", label: "Granja y cálculo", tabs: ["parametros", "especies", "alimentacion", "alimentos", "nutricion", "pesos", "gallinaza"] },
+  { key: "listas", label: "Listas y contactos", tabs: ["listas", "proyectos", "contactos"] },
+  { key: "costos", label: "Costos y finanzas", tabs: ["precios", "impuestos", "personal", "egresos", "capex"] },
+  { key: "sanidad", label: "Sanidad y fuentes", tabs: ["vacunas", "fuentes", "normas"] },
+];
+
+function NutritionTab() {
+  const [stageKey, setStageKey] = useState(NUTRITION_STAGES[0].stageKey);
+  const stage = NUTRITION_STAGES.find((entry) => entry.stageKey === stageKey) ?? NUTRITION_STAGES[0];
+  return (
+    <div className="space-y-4">
+      <Card>
+        <Select label="Etapa de alimentación" touchSize="field" value={stageKey} onChange={(event) => setStageKey(event.target.value)}>
+          {NUTRITION_STAGES.map((entry) => <option key={entry.stageKey} value={entry.stageKey}>{entry.stageLabel}</option>)}
+        </Select>
+      </Card>
+      <ParametrosTab key={stageKey} group={nutritionGroup(stage)} title={stage.stageLabel}
+        description="Revisa y confirma los rangos que se usan para evaluar la ración de esta etapa." />
+    </div>
+  );
+}
 
 export default function CatalogosPage() {
   const searchParams = useSearchParams();
@@ -577,9 +605,16 @@ export default function CatalogosPage() {
           ? requestedTab!
           : "parametros";
 
+  const section = CATALOG_SECTIONS.find((entry) => entry.tabs.includes(effectiveTab)) ?? CATALOG_SECTIONS[0];
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const visibleTabs = TABS.filter((item) => catalogSearch.trim()
+    ? matchesTextQuery(catalogSearch, [item.label])
+    : section.tabs.includes(item.key));
+
   const selectTab = (key: string) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", key);
+    setCatalogSearch("");
     params.delete("nuevo");
     if (key === "proyectos") params.set("category", "proyecto_proposito");
     else params.delete("category");
@@ -591,8 +626,8 @@ export default function CatalogosPage() {
     <div className="space-y-6">
       <PageHeader
         title="Catálogos y Datos Maestros"
-        description="Gestione los datos maestros de la granja y organice variables para proyectos y alianzas que integren El Gallinero."
-        help="Cada tabla que configure aquí se aplica de inmediato en la operación: calcula cuánto concentrado repartir por galpón, bloquea ventas cuando hay retiro sanitario vigente, clasifica los huevos por calibre, compara sus márgenes frente al mercado regional y organiza turnos de trabajo en días festivos."
+        description="Completa los datos de tu granja y ajusta sus referencias de cálculo."
+        help="Usa el filtro Por diligenciar para encontrar campos sin valor. Confirma las referencias revisadas para que se apliquen a los cálculos."
         actions={
           <HeroActionLink href="/configuracion" tone="glass">
             <ArrowLeft className="w-4 h-4" />
@@ -601,22 +636,30 @@ export default function CatalogosPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
-        {TABS.map((item) => (
-          <button
-            key={item.key}
-            onClick={() => selectTab(item.key)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-colors border ${
-              effectiveTab === item.key
-                ? "bg-green-700 text-white border-green-700"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <AppIcon icon={item.icon} className="w-4 h-4" />
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <Card>
+        <nav aria-label="Áreas de Catálogos" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {CATALOG_SECTIONS.map((area) => (
+            <Button key={area.key} type="button" variant={area.key === section.key ? "primary" : "secondary"}
+              aria-pressed={area.key === section.key} onClick={() => selectTab(area.tabs[0])} className="min-h-12 justify-start">
+              {area.label}
+            </Button>
+          ))}
+        </nav>
+        <div className="mt-4">
+          <Input label="Buscar en Catálogos" type="search" value={catalogSearch}
+            onChange={(event) => setCatalogSearch(event.target.value)} placeholder="Ej. vacunas o alimentación" />
+        </div>
+        <nav aria-label="Pantallas de Catálogos" className="mt-4 flex flex-wrap gap-2">
+          {visibleTabs.map((item) => (
+            <Button key={item.key} type="button" variant={effectiveTab === item.key ? "primary" : "secondary"}
+              aria-current={effectiveTab === item.key ? "page" : undefined} onClick={() => selectTab(item.key)} className="min-h-12">
+              <AppIcon icon={item.icon} className="h-4 w-4" aria-hidden="true" />
+              {item.label}
+            </Button>
+          ))}
+          {visibleTabs.length === 0 && <p role="status" className="text-sm">No hay catálogos que coincidan.</p>}
+        </nav>
+      </Card>
 
       {effectiveTab === "parametros" && (
         <ParametrosTab
@@ -636,12 +679,14 @@ export default function CatalogosPage() {
         <ParametrosTab group="Costos laborales y nómina" title="Costos laborales y nómina" description="Revisa fuentes y valores para liquidaciones nuevas, y calibra los minutos de cuidado, limpieza, registro y tamaño de los grupos usados para estimar el trabajo propio. Esos tiempos son supuestos por granja, no estándares laborales. Las tarifas particulares se administran en Personal." />
       )}
       {effectiveTab === "especies" && <EspeciesTab />}
+      {effectiveTab === "nutricion" && <NutritionTab />}
       {effectiveTab === "listas" && <ListasTab />}
       {effectiveTab === "proyectos" && <ListasTab groupFilter="proyectos" />}
       {effectiveTab === "vacunas" && <VacunasTab />}
       {effectiveTab === "pesos" && <PesosTab />}
       {effectiveTab === "gallinaza" && <GallinazaTab />}
-      {effectiveTab === "alimentacion" && <AlimentacionTab />}
+      {effectiveTab === "alimentacion" && <AlimentacionTab key="programas" catalogView="programs" />}
+      {effectiveTab === "alimentos" && <AlimentacionTab key="alimentos" catalogView="feeds" />}
       {effectiveTab === "egresos" && <EgresosCatalogTab />}
       {effectiveTab === "capex" && <CapexCatalogTab />}
       {effectiveTab === "contactos" && (

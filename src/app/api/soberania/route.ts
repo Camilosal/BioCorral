@@ -4,7 +4,7 @@ import { eq, desc, sql, and, isNotNull, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { isDateOnly } from "@/lib/date-validation";
-import { loadSpeciesParams } from "@/lib/species-db";
+import { loadSpeciesMasterParams } from "@/lib/species-db";
 
 export const dynamic = "force-dynamic";
 
@@ -138,7 +138,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       priceSource = "usuario";
     }
   } else {
-    const params = await loadSpeciesParams(String(body.species));
+    const params = await loadSpeciesMasterParams(String(body.species));
     const speciesParam = params.find((p) => p.species === body.species);
     if (body.productType === "huevo" && speciesParam?.marketPriceEggUnitCOP && speciesParam.marketPriceEggUnitCOP > 0) {
       refPrice = speciesParam.marketPriceEggUnitCOP;

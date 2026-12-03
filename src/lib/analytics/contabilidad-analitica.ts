@@ -1,4 +1,7 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { marketableCollectedEggs } from "@/lib/analytics/marketable-eggs";
+import { NTC1240_GRADES } from "@/lib/ntc1240";
+import { getConfiguredNumbers } from "@/lib/settings";
+import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import {
   costAllocations,
@@ -6,7 +9,6 @@ import {
   eggSales,
   eggSalesItems,
   farmLocations,
-  feedInventory,
   feedMovements,
   meatSales,
   slaughter,
@@ -45,12 +47,18 @@ export function classifyNtc1240Caliber(rawSize: string | null | undefined): {
   maxWeightG: number | null;
 } {
   const s = String(rawSize || "").trim().toLowerCase();
-  if (s === "jumbo") return { code: "Jumbo", label: "Jumbo (>78 g)", minWeightG: 78.1, maxWeightG: null };
-  if (s === "aaa") return { code: "AAA", label: "AAA (67 – 77.9 g)", minWeightG: 67, maxWeightG: 77.9 };
-  if (s === "aa" || s === "grande") return { code: s === "aa" ? "AA" : "AA (Grande)", label: "AA (60 – 66.9 g)", minWeightG: 60, maxWeightG: 66.9 };
-  if (s === "a" || s === "mediano" || s === "mediana") return { code: s === "a" ? "A" : "A (Mediano)", label: "A (53 – 59.9 g)", minWeightG: 53, maxWeightG: 59.9 };
-  if (s === "b" || s === "pequeño" || s === "pequeno") return { code: s === "b" ? "B" : "B (Pequeño)", label: "B (46 – 52.9 g)", minWeightG: 46, maxWeightG: 52.9 };
-  if (s === "c") return { code: "C", label: "C (<46 g)", minWeightG: null, maxWeightG: 45.9 };
+  const standard = NTC1240_GRADES.find((grade) => grade.code.toLowerCase() === s);
+  if (standard) {
+    const { code, label, minWeightG, maxWeightG } = standard;
+    return { code, label, minWeightG, maxWeightG };
+  }
+  const bridge: Record<string, string> = { grande: "AA (Grande)", mediano: "A (Mediano)",
+    mediana: "A (Mediano)", pequeño: "B (Pequeño)", pequeno: "B (Pequeño)" };
+  const legacy = bridge[s] ? NTC1240_GRADES.find((grade) => bridge[s].startsWith(`${grade.code} `)) : undefined;
+  if (legacy) {
+    const { label, minWeightG, maxWeightG } = legacy;
+    return { code: bridge[s], label, minWeightG, maxWeightG };
+  }
   return { code: rawSize?.trim() || "Sin talla", label: rawSize?.trim() || "Sin talla", minWeightG: null, maxWeightG: null };
 }
 
@@ -109,15 +117,16 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     db.select({ id: farmLocations.id, name: farmLocations.name }).from(farmLocations),
     db
       .select({
+        batchId: feedMovements.batchId,
+        productionPurpose: feedMovements.productionPurpose,
         species: feedMovements.species,
         locationId: feedMovements.locationId,
         quantity: feedMovements.quantity,
         unitCost: feedMovements.unitCost,
-        fallbackCost: feedInventory.costPerUnit,
       })
       .from(feedMovements)
-      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
-      .where(and(eq(feedMovements.isEntry, false), gte(feedMovements.date, from), lte(feedMovements.date, to))),
+      .where(and(eq(feedMovements.isEntry, false), gte(feedMovements.date, from), lte(feedMovements.date, to),
+        inArray(feedMovements.movementType, ["consumo_manual", "consumo_programa"]))),
     db.select().from(eggProduction).where(and(gte(eggProduction.date, from), lte(eggProduction.date, to))),
     db
       .select({
@@ -137,10 +146,10 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     db.select().from(slaughter).where(and(gte(slaughter.date, from), lte(slaughter.date, to))),
     db.select().from(meatSales).where(and(gte(meatSales.date, from), lte(meatSales.date, to))),
     loadFarmBiologicalContext({ speciesFilter, locationIdFilter, batchIdFilter, referenceDate: to }),
-    loadPeriodPayrollAndSupplies({ from, to, speciesFilter, locationIdFilter }),
+    loadPeriodPayrollAndSupplies({ from, to, speciesFilter, locationIdFilter, batchIdFilter }),
   ]);
 
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { fromDate: from, toDate: to });
+  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to });
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -148,16 +157,19 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     broilerBatches: bioCtx.batches,
     locations: bioCtx.locations,
     marketPrices: bioCtx.marketOverrides,
+    operationalSettings: bioCtx.operationalSettings,
+    targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
     referenceDate: to,
   });
 
   const filteredFeedConsumptions = feedConsumptions.filter((fc) => {
+    if (batchIdFilter && fc.batchId !== batchIdFilter) return false;
     if (speciesFilter && fc.species !== speciesFilter) return false;
     if (locationIdFilter && fc.locationId !== locationIdFilter) return false;
     return true;
   });
   const totalAccruedFeedCost = filteredFeedConsumptions.reduce(
-    (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
+    (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? 0),
     0,
   );
   const hasFeedConsumptionBasis = filteredFeedConsumptions.length > 0 && totalAccruedFeedCost > 0;
@@ -323,7 +335,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
   }
 
   for (const fc of filteredFeedConsumptions) {
-    const cost = Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0);
+    const cost = Number(fc.quantity || 0) * Number(fc.unitCost ?? 0);
     if (cost <= 0) continue;
     const spKey = fc.species || UNASSIGNED;
     const locKey = fc.locationId || UNASSIGNED;
@@ -456,19 +468,11 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     return true;
   });
   const totalEggsCollected = filteredEggProd.reduce((s, e) => s + Number(e.totalCollected || 0), 0);
-  const netSaleableEggs = filteredEggProd.reduce(
-    (s, e) => s + Math.max(0, Number(e.totalCollected || 0) - Number(e.broken || 0) - Number(e.discarded || 0)),
-    0,
-  );
+  const netSaleableEggs = filteredEggProd.reduce((sum, record) => sum + marketableCollectedEggs(record), 0);
 
-  let layerAccruedFeedCost = 0;
-  for (const fc of feedConsumptions) {
-    if (speciesFilter && fc.species !== speciesFilter) continue;
-    if (locationIdFilter && fc.locationId !== locationIdFilter) continue;
-    if (!fc.species || ["gallina", "codorniz", "pato"].includes(fc.species)) {
-      layerAccruedFeedCost += Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0);
-    }
-  }
+  const layerAccruedFeedCost = filteredFeedConsumptions
+    .filter((row) => row.productionPurpose === "postura_huevo")
+    .reduce((sum, row) => sum + Number(row.quantity) * Number(row.unitCost ?? 0), 0);
   let layerAccruedSupplyCost = 0;
   for (const sc of payrollSuppliesCtx.supplyConsumptions) {
     if (!sc.species || ["gallina", "codorniz", "pato"].includes(sc.species)) {
@@ -496,6 +500,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
           s +
           (r.allocations || [])
             .filter((a) => !speciesFilter || a.species === speciesFilter)
+            .filter((a) => !locationIdFilter || a.locationId === locationIdFilter)
+            .filter((a) => !batchIdFilter || a.batchId === batchIdFilter)
             .filter((a) => !a.species || ["gallina", "codorniz", "pato"].includes(a.species))
             .reduce((acc, a) => acc + Number(a.amount || 0), 0),
         0,
@@ -509,22 +515,22 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     return true;
   });
   const totalCarcassKg = filteredSlaughter.reduce((s, r) => s + Number(r.weightKg || 0), 0);
-  const totalLiveKg = filteredSlaughter.reduce(
-    (s, r) => s + Number(r.liveWeightKg || Number(r.weightKg || 0) / 0.72),
-    0,
-  );
+  const totalLiveKg = filteredSlaughter.every((record) => Number(record.liveWeightKg) > 0)
+    ? filteredSlaughter.reduce((sum, record) => sum + Number(record.liveWeightKg), 0) : 0;
 
-  const layerShareOfAssets =
-    biologicalSummary.totalBiologicalValueCop > 0
-      ? biologicalSummary.layerCapitalValueCop / biologicalSummary.totalBiologicalValueCop
-      : totalCarcassKg === 0
-        ? 1
-        : 0.5;
+  const sharedLayerPct = (await getConfiguredNumbers(["finance.shared_layer_fallback_pct"]))["finance.shared_layer_fallback_pct"];
+  const totalBioValue = biologicalSummary.totalBiologicalValueCop;
+  const bothProductLines = totalCarcassKg > 0 && totalEggsCollected > 0;
+  const mixedLayerShare = bothProductLines && sharedLayerPct !== null ? sharedLayerPct / 100 : null;
+  const layerShareOfAssets = totalBioValue > 0 ? biologicalSummary.layerCapitalValueCop / totalBioValue
+    : bothProductLines ? mixedLayerShare ?? 0 : totalEggsCollected > 0 ? 1 : 0;
+  const meatShareOfAssets = totalBioValue > 0 ? biologicalSummary.meatBiologicalValueCop / totalBioValue
+    : bothProductLines ? mixedLayerShare === null ? 0 : 1 - mixedLayerShare : totalCarcassKg > 0 ? 1 : 0;
   const deprByDestination = new Map(
     (assetsSummary.byDestination ?? []).map((item) => [item.key, item.periodDepreciationCop]),
   );
-  const dedicatedEggCapexDepr = deprByDestination.get("Huevos") ?? 0;
-  const dedicatedMeatCapexDepr = deprByDestination.get("Aves/carne") ?? 0;
+  const dedicatedEggCapexDepr = batchIdFilter ? 0 : deprByDestination.get("Huevos") ?? 0;
+  const dedicatedMeatCapexDepr = batchIdFilter ? 0 : deprByDestination.get("Aves/carne") ?? 0;
   const dedicatedOtherCapexDepr =
     (deprByDestination.get("Reproducción") ?? 0) +
     (deprByDestination.get("Gallinaza/compost") ?? 0);
@@ -543,8 +549,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     layerImputedOwnerLabor +
     unassignedImputedOwnerLabor * layerShareOfAssets +
     dedicatedEggCapexDepr +
-    sharedCapexDepr * layerShareOfAssets;
-  const costDenominatorEggs = netSaleableEggs > 0 ? netSaleableEggs : totalEggsCollected;
+    (batchIdFilter ? 0 : sharedCapexDepr * layerShareOfAssets);
+  const costDenominatorEggs = netSaleableEggs;
   const realCostPerEgg = costDenominatorEggs > 0 ? round2(eggProductionPoolCost / costDenominatorEggs) : 0;
   const realCostPerTray30 = round2(realCostPerEgg * 30);
 
@@ -586,14 +592,9 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     })
     .sort((a, b) => b.revenue - a.revenue);
 
-  let meatAccruedFeedCost = 0;
-  for (const fc of feedConsumptions) {
-    if (speciesFilter && fc.species !== speciesFilter) continue;
-    if (locationIdFilter && fc.locationId !== locationIdFilter) continue;
-    if (fc.species && ["pollo", "conejo", "cuy", "pato"].includes(fc.species)) {
-      meatAccruedFeedCost += Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0);
-    }
-  }
+  const meatAccruedFeedCost = filteredFeedConsumptions
+    .filter((row) => row.productionPurpose === "engorde_carne")
+    .reduce((sum, row) => sum + Number(row.quantity) * Number(row.unitCost ?? 0), 0);
   let meatAccruedSupplyCost = 0;
   for (const sc of payrollSuppliesCtx.supplyConsumptions) {
     if (sc.species && ["pollo", "conejo", "cuy", "pato"].includes(sc.species)) {
@@ -621,17 +622,13 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
           s +
           (r.allocations || [])
             .filter((a) => !speciesFilter || a.species === speciesFilter)
+            .filter((a) => !locationIdFilter || a.locationId === locationIdFilter)
+            .filter((a) => !batchIdFilter || a.batchId === batchIdFilter)
             .filter((a) => a.species && ["pollo", "pato", "conejo", "cuy"].includes(a.species))
             .reduce((acc, a) => acc + Number(a.amount || 0), 0),
         0,
       )
     : 0;
-  const meatShareOfAssets =
-    biologicalSummary.totalBiologicalValueCop > 0
-      ? biologicalSummary.meatBiologicalValueCop / biologicalSummary.totalBiologicalValueCop
-      : totalEggsCollected === 0
-        ? 1
-        : 0.5;
   const meatPoolCost =
     meatDirectExpenses +
     meatAccruedFeedCost +
@@ -640,7 +637,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     meatImputedOwnerLabor +
     unassignedImputedOwnerLabor * meatShareOfAssets +
     dedicatedMeatCapexDepr +
-    sharedCapexDepr * meatShareOfAssets;
+    (batchIdFilter ? 0 : sharedCapexDepr * meatShareOfAssets);
   const realCostPerLiveKg = totalLiveKg > 0 ? round2(meatPoolCost / totalLiveKg) : 0;
   const realCostPerCarcassKg = totalCarcassKg > 0 ? round2(meatPoolCost / totalCarcassKg) : 0;
 
@@ -663,10 +660,13 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     1,
     Math.round((new Date(`${to}T12:00:00`).getTime() - new Date(`${from}T12:00:00`).getTime()) / 86400000) + 1,
   );
-  const monthlyProfit = (netOperatingProfit / days) * 30.4375;
-  const annualizedProfit = (netOperatingProfit / days) * 365;
-  const roiPercent = totalAssetCapex > 0 ? round2((annualizedProfit / totalAssetCapex) * 100) : null;
-  const paybackMonths = totalAssetCapex > 0 && monthlyProfit > 0 ? round2(totalAssetCapex / monthlyProfit) : null;
+  const projectionSettings = await getConfiguredNumbers(["kpi.monthly_projection_days", "kpi.annualization_days"]);
+  const monthDays = projectionSettings["kpi.monthly_projection_days"];
+  const yearDays = projectionSettings["kpi.annualization_days"];
+  const monthlyProfit = monthDays === null ? null : (netOperatingProfit / days) * monthDays;
+  const annualizedProfit = yearDays === null ? null : (netOperatingProfit / days) * yearDays;
+  const roiPercent = totalAssetCapex > 0 && annualizedProfit !== null ? round2((annualizedProfit / totalAssetCapex) * 100) : null;
+  const paybackMonths = totalAssetCapex > 0 && monthlyProfit !== null && monthlyProfit > 0 ? round2(totalAssetCapex / monthlyProfit) : null;
 
   const threeLayer = computeThreeLayerFinancials({
     transactions: filteredTxs.map((t) => ({
@@ -815,11 +815,16 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         breakevenAlert: meatBreakevenAlert,
       },
     },
+    pendingValuation: {
+      assetIds: assetsSummary.pendingAssetIds,
+      sharedCostsUnassignedCop: round2((sharedCapexDepr + unassignedImputedOwnerLabor) *
+        Math.max(0, 1 - layerShareOfAssets - meatShareOfAssets)),
+    },
     capexRoi: {
       totalAssetCapex: round2(totalAssetCapex),
       activeAssetsCount: bioCtx.assets.length,
-      monthlyProjectedProfit: round2(monthlyProfit),
-      annualizedProfit: round2(annualizedProfit),
+      monthlyProjectedProfit: monthlyProfit === null ? null : round2(monthlyProfit),
+      annualizedProfit: annualizedProfit === null ? null : round2(annualizedProfit),
       roiPercent,
       paybackMonths,
       capexRecoveryPct: assetsSummary.capexRecoveryPct,

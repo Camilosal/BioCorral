@@ -129,7 +129,8 @@ function SanidadPageInner() {
     notes: "",
   });
   const { locations } = useFarmLocations();
-  const { values: typeOptions } = useCatalog("tipo_sanidad", eventTypes.map((t) => t.value));
+  const { items: eventCatalog, values: typeOptions } = useCatalog("tipo_sanidad", eventTypes.map((t) => t.value));
+  const eventTypeName = (value: string) => eventCatalog.find((item) => item.value === value)?.customLabel || eventTypes.find((type) => type.value === value)?.label || value;
 
   const load = useCallback(() => {
     Promise.all([
@@ -322,7 +323,7 @@ function SanidadPageInner() {
       await bindDraftAttachments(draftEntityId, saved.id, "health_control");
     }
     const eventTypeLabel =
-      eventTypes.find((t) => t.value === form.type)?.label || form.type;
+      eventTypeName(form.type);
     const locName = locations.find((l) => l.id === form.locationId)?.name || null;
     setLastInsight(
       buildHealthMicroInsight({
@@ -356,7 +357,7 @@ function SanidadPageInner() {
     record.locationName,
         new Date(record.date + "T12:00:00").toLocaleDateString("es"),
         record.type,
-        eventTypes.find((type) => type.value === record.type)?.label,
+        eventTypeName(record.type),
         record.description,
         record.affectedHens,
         record.product,
@@ -404,7 +405,7 @@ function SanidadPageInner() {
             {upcoming.slice(0, 5).map((r) => (
               <div key={r.id} className="flex justify-between items-center p-2 bg-white rounded-lg">
                 <div className="flex items-center gap-2">
-                  <Badge color={typeColors[r.type] || "gray"}>{eventTypes.find((t) => t.value === r.type)?.label || r.type}</Badge>
+                  <Badge color={typeColors[r.type] || "gray"}>{eventTypeName(r.type)}</Badge>
                   <span className="text-sm">{r.description}</span>
                 </div>
                 <span className="text-sm font-medium text-yellow-700">{new Date(r.nextScheduled! + "T12:00:00").toLocaleDateString("es")}</span>
@@ -440,7 +441,7 @@ function SanidadPageInner() {
               <tr key={r.id} className="hover:bg-slate-50">
                 <td className="px-4 py-3">{new Date(r.date + "T12:00:00").toLocaleDateString("es")}</td>
                 <td className="px-4 py-3 text-sm">{r.locationName || "Sin lugar asignado"}</td>
-                <td className="px-4 py-3"><Badge color={typeColors[r.type] || "gray"}>{eventTypes.find((t) => t.value === r.type)?.label || r.type}</Badge></td>
+                <td className="px-4 py-3"><Badge color={typeColors[r.type] || "gray"}>{eventTypeName(r.type)}</Badge></td>
                 <td className="px-4 py-3 text-sm max-w-[200px]">{r.description}</td>
                 <td className="px-4 py-3 text-sm">{r.affectedHens || "—"}</td>
                 <td className="px-4 py-3 text-sm">
@@ -481,7 +482,7 @@ function SanidadPageInner() {
                 <span>Evento pendiente: &quot;{pendingEvent.name}&quot;</span>
               </p>
               <p className="text-xs text-slate-500 mb-2">
-                {eventTypes.find((t) => t.value === pendingEvent.type)?.label || pendingEvent.type}
+                {eventTypeName(pendingEvent.type)}
                 {" · "}
                 {pendingEvent.isOverdue
                   ? `Vencido hace ${Math.abs(pendingEvent.daysUntilDue)} días`
@@ -506,7 +507,7 @@ function SanidadPageInner() {
           <div className="grid grid-cols-2 gap-3">
             <Input label="Fecha" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             <Select label="Tipo de Evento" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-              {typeOptions.map((v) => <option key={v} value={v}>{eventTypes.find((t) => t.value === v)?.label || v}</option>)}
+              {typeOptions.map((v) => <option key={v} value={v}>{eventTypeName(v)}</option>)}
             </Select>
           </div>
           <Select label="Lugar de la revisión o tratamiento *" value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value })} help="El control queda asociado a este lugar para consultar su historial sanitario.">

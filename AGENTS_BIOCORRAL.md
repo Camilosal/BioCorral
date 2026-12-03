@@ -1,6 +1,6 @@
-# AGENTS_GALLINERO.md — IwaGranja
+# AGENTS_BIOCORRAL.md — BioCorral
 
-Guía técnica de referencia para colaboradores y agentes de código que trabajan en **este repositorio (`IwaGranja`)**: aplicación PWA *offline-first* para gestión integral multi-especie (gallinas ponedoras, pollos de engorde, gallos, codornices, patos, conejos y cuyes/curíes), inventarios PEPS, alimentación, sanidad, operaciones, finanzas, análisis y conectores ERP.
+Guía técnica de referencia para colaboradores y agentes de código que trabajan en **este repositorio (`BioCorral`)**: aplicación PWA *offline-first* para gestión integral multi-especie (gallinas ponedoras, pollos de engorde, gallos, codornices, patos, conejos y cuyes/curíes), inventarios PEPS, alimentación, sanidad, operaciones, finanzas, análisis y conectores ERP.
 
 ## 🏛️ Principios de Trabajo y Seguridad
 
@@ -114,7 +114,7 @@ DEMO_ADMIN_PASSWORD='elige-una-clave-segura-de-12-caracteres' npm run db:seed --
 
 ## Se aplica a
 
-Cualquier cambio de UI/UX, landing, componentes, CSS, navegación, onboarding, paneles, materiales visuales o documentación de producto. El Corral es la primera implementación del sistema Agroeditorial Ilustrado.
+Cualquier cambio de UI/UX, landing, componentes, CSS, navegación, onboarding, paneles, materiales visuales o documentación de producto. BioCorral es la primera implementación del sistema Agroeditorial Ilustrado.
 
 ## Pasos antes de editar
 

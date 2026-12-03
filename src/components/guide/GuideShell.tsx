@@ -195,13 +195,11 @@ export function GuideShell({ children, basePath, isStandalone }: GuideShellProps
 
   return (
     <>
-      {isStandalone && <PublicNavigation />}
+      {isStandalone && <PublicNavigation sticky={false} />}
       <div className="min-h-[100dvh] bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-primary)]">
       {/* Barra contextual del manual con contraste diferenciado del contenido */}
       <header
-        className={`sticky z-30 border-b border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)]/95 backdrop-blur-md shadow-xs ${
-          isStandalone ? "top-[60px] sm:top-[64px]" : "top-0"
-        }`}
+        className="sticky top-0 z-30 border-b border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)]/95 backdrop-blur-md shadow-xs"
       >
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -275,7 +273,7 @@ export function GuideShell({ children, basePath, isStandalone }: GuideShellProps
             )}
 
             <Link
-              href="/inicio"
+              href={isStandalone ? "/login" : "/inicio"}
               className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--iw-radius-control)] px-3 py-1.5 text-xs font-semibold transition-colors ${
                 isStandalone
                   ? "bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)] shadow-xs hover:bg-[var(--iw-semantic-action-primary-hover)]"
@@ -283,8 +281,14 @@ export function GuideShell({ children, basePath, isStandalone }: GuideShellProps
               }`}
             >
               <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Volver al sistema</span>
-              <span className="sm:hidden">Sistema</span>
+              {isStandalone ? (
+                <span>Entrar</span>
+              ) : (
+                <>
+                  <span className="hidden sm:inline">Volver al sistema</span>
+                  <span className="sm:hidden">Sistema</span>
+                </>
+              )}
             </Link>
           </div>
         </div>

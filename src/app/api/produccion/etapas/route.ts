@@ -1,3 +1,4 @@
+import { getSettings } from "@/lib/settings";
 import { db } from "@/db";
 import { catalogos, feedPrograms, feedInventory } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 /** Lista todas las etapas de crecimiento con conteo de animales por especie y etapa. */
 export const GET = withApiHandler(async () => {
+  const masterValues = await getSettings();
   const currentFarmId = getCurrentFarmId();
   const allStages = await db
     .select()
@@ -136,6 +138,7 @@ export const GET = withApiHandler(async () => {
             minWeeks: stage.minWeeks ?? 0,
             maxWeeks: stage.maxWeeks ?? null,
             lines: rationLines,
+            masterValues,
             availableFeeds,
           })
         : null;

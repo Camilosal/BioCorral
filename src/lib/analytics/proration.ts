@@ -1,3 +1,4 @@
+import { getConfiguredNumbers, MissingMasterSettingsError } from "@/lib/settings";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -102,12 +103,26 @@ export async function computeSuggestedProrationWeights(
   };
 
   if (basis === "biomass") {
-    add("gallina", henRows.reduce((s, h) => s + Math.max(0.5, Number(h.weight || 1.8)), 0));
-    add("gallo", roosterRows.reduce((s, r) => s + Math.max(0.5, Number(r.weight || 2.5)), 0));
-    for (const b of batchRows) {
-      const unitKg = Math.max(0.1, Number(b.avgWeightKg || b.targetWeightKg || 1));
-      add(b.species, b.qty * unitKg);
+    const weights = await getConfiguredNumbers([
+      "finance.biomass_hen_reference_kg", "finance.biomass_rooster_reference_kg", "finance.biomass_batch_reference_kg",
+    ]);
+    const missing = new Set<string>();
+    const weight = (value: unknown, key: keyof typeof weights) => {
+      const recorded = Number(value);
+      if (Number.isFinite(recorded) && recorded > 0) return recorded;
+      const reference = weights[key];
+      if (reference === null) missing.add(key);
+      return reference ?? 0;
+    };
+    add("gallina", henRows.reduce((sum, h) => sum + weight(h.weight, "finance.biomass_hen_reference_kg"), 0));
+    add("gallo", roosterRows.reduce((sum, r) => sum + weight(r.weight, "finance.biomass_rooster_reference_kg"), 0));
+    for (const batch of batchRows) {
+      const target = Number(batch.targetWeightKg);
+      const unitKg = Number(batch.avgWeightKg) > 0 ? Number(batch.avgWeightKg)
+        : weight(target, "finance.biomass_batch_reference_kg");
+      add(batch.species, batch.qty * unitKg);
     }
+    if (missing.size) throw new MissingMasterSettingsError([...missing]);
   } else {
     add("gallina", henRows.length);
     add("gallo", roosterRows.length);

@@ -4,11 +4,11 @@ import { eq, and, desc, gt, inArray, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { isDateOnly } from "@/lib/date-validation";
-import { computeDailyGainG, computeEmpiricalCurveCalibration, computeUniformityStats, parseIndividualWeightsInput } from "@/lib/zootechnics";
+import { computeDailyGainG, EMPIRICAL_CURVE_SETTING_KEYS, computeEmpiricalCurveCalibration, computeUniformityStats, parseIndividualWeightsInput } from "@/lib/zootechnics";
 import { getStandardCurve } from "@/lib/standard-curves";
 import { learnFromBiologicalCalibrationAction } from "@/lib/agent/ui-memory-bridge";
 import { aggregateStandardRowsByWeek, listAvailableWeightBreeds } from "@/lib/breed-standards-db";
-import { getAlertThresholds } from "@/lib/settings";
+import { getConfiguredNumbers } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -98,9 +98,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
   const { date, batchId, henGroup, breed, weekNumber, avgWeightKg, sampleSize, notes } = body;
 
-  const { uniformityTolerancePct } = await getAlertThresholds();
   const parsedWeightsG = parseIndividualWeightsInput(body.individualWeightsG);
-  const uniformity = parsedWeightsG.length > 0 ? computeUniformityStats(parsedWeightsG, uniformityTolerancePct) : null;
+  const uniformity = parsedWeightsG.length > 0
+    ? computeUniformityStats(parsedWeightsG, (await getConfiguredNumbers(["alerts.uniformity_tolerance_pct"]))["alerts.uniformity_tolerance_pct"])
+    : null;
   const resolvedWeightKg = avgWeightKg != null && avgWeightKg !== ""
     ? Number(avgWeightKg)
     : uniformity
@@ -174,7 +175,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       sampleSize: sample,
       individualWeightsG: parsedWeightsG.length > 0 ? parsedWeightsG : null,
       cvPercent: uniformity ? String(uniformity.cvPercent) : null,
-      uniformityPct: uniformity ? String(uniformity.uniformityPct) : null,
+      uniformityPct: uniformity?.uniformityPct != null ? String(uniformity.uniformityPct) : null,
       dailyGainG: computedDailyGainG != null ? String(computedDailyGainG) : null,
       notes: notes || null,
     })
@@ -203,6 +204,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         (!resolvedBreed || !r.breed || r.breed === resolvedBreed),
     );
     const cal = computeEmpiricalCurveCalibration({
+      settings: await getConfiguredNumbers(EMPIRICAL_CURVE_SETTING_KEYS),
       points: refCurve.points,
       observations: matching.map((r) => ({
         week: Number(r.weekNumber),

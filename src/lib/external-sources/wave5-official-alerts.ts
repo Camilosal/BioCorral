@@ -1,3 +1,4 @@
+import { getSettings } from "@/lib/settings";
 import { createHash } from "node:crypto";
 import {
   fetchTextWithTimeout,
@@ -263,7 +264,11 @@ export async function syncIdeamHydroAlertsSnapshot(
   const existing = await getExternalSnapshot<IdeamHydroSnapshotPayload>("ideam_hydro_alerts");
   if (!options?.forceRefresh && existing && !isSnapshotExpired(existing)) return existing;
 
-  const fileResult = await fetchTextWithTimeout(IDEAM_CSV_URL, 15000, 8_000_000);
+  const enabled = (await getSettings())["external.sync_enabled"] === "true";
+  if (!enabled && existing) return existing;
+  const fileResult = enabled
+    ? await fetchTextWithTimeout(IDEAM_CSV_URL, 15000, 8_000_000)
+    : { ok: false as const, error: "Sincronización externa desactivada" };
   const errors: string[] = fileResult.ok ? [] : ["CSV IDEAM: " + fileResult.error];
   let alerts: IdeamHydroAlert[] = [];
   let datasetName = "Alertas hidrológicas vigentes · IDEAM";

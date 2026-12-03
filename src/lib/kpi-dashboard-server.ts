@@ -1,3 +1,9 @@
+import { marketableCollectedEggs } from "@/lib/analytics/marketable-eggs";
+import { summarizeLayingObservations } from "@/lib/analytics/laying-observations";
+import { calculateEpef, loadMeasuredGrowth } from "@/lib/analytics/measured-feed-conversion";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/inventory";
+import { todayColombiaIso } from "@/lib/date-validation";
+import { getConfiguredNumbers } from "@/lib/settings";
 import { db } from "@/db";
 import {
   appSettings,
@@ -36,6 +42,9 @@ import {
   loadFarmBiologicalContext,
 } from "./analytics/biological-db";
 import {
+  KPI_WIDGET_IDS,
+  KPI_TARGET_FIELDS,
+  kpiTargetKey,
   buildPresetConfig,
   computeDeltaPct,
   normalizeKpiDashboardConfig,
@@ -44,9 +53,11 @@ import {
   type KpiDashboardData,
   type KpiFinanceSummary,
   type KpiResolvedPresetId,
+  type KpiWidgetId,
+  type KpiWidgetTargets,
 } from "./kpi-dashboard";
 export type { KpiFinanceSummary } from "./kpi-dashboard";
-import { loadSpeciesParams, speciesLabel, type SpeciesKey } from "./species-db";
+import { loadSpeciesMasterParams, speciesLabel, type SpeciesKey } from "./species-db";
 
 export const KPI_CONFIG_KEY_PREFIX = "kpi.dashboard.layout.";
 export const KPI_DEFAULT_CONFIG_KEY = "kpi.dashboard.layout.default";
@@ -58,8 +69,8 @@ export interface PreviousPeriodComparison {
   startDate: string;
   endDate: string;
   mortalityRate: number;
-  layingRate: number;
-  layingHaaRate: number;
+  layingRate: number | null;
+  layingHaaRate: number | null;
   costPerEgg: number;
   eggMargin: number;
   avgSalePricePerEgg: number;
@@ -90,12 +101,12 @@ export interface KpiFeedAutonomy {
 }
 
 export interface KpiBenchmarks {
-  layingTargetPct: number;
-  mortalityMaxPct: number;
-  fcrTarget: number;
-  epefTarget: number;
-  uniformityTargetPct: number;
-  feedAutonomyMinDays: number;
+  layingTargetPct: number | null;
+  mortalityMaxPct: number | null;
+  fcrTarget: number | null;
+  epefTarget: number | null;
+  uniformityTargetPct: number | null;
+  feedAutonomyMinDays: number | null;
   referenceEggPrice: number | null;
   referenceMeatPriceKg: number | null;
   breedLabel: string;
@@ -128,13 +139,13 @@ export interface BatchScopedKpiOverride {
     byCause: Array<{ cause: string; total: number }>;
   };
   laying: {
-    rate: number;
-    haaRate: number;
+    rate: number | null;
+    haaRate: number | null;
     totalEggs: number;
     eligibleEggs: number;
     eligibleAnimals: number;
     avgDaily: number;
-    series: Array<{ date: string; total: number }>;
+    series: Array<{ date: string; total: number; rate: number | null }>;
   };
   costPerUnit: {
     perEgg: number;
@@ -156,7 +167,7 @@ export interface BatchScopedKpiOverride {
     uniformityPct: number | null;
     dailyGainG: number | null;
     epef: number | null;
-    feedKgConsumed: number;
+    feedKgConsumed: number | null;
     slaughterWindowAlerts: Array<{
       id: string;
       code: string;
@@ -177,9 +188,9 @@ export interface BatchScopedKpiOverride {
   peakProduction: {
     peakWeek: string | null;
     peakDate: string | null;
-    peakRate: number;
-    currentRate: number;
-    declinePercent: number;
+    peakRate: number | null;
+    currentRate: number | null;
+    declinePercent: number | null;
     avgDaily: number;
     totalEggs: number;
   };
@@ -196,13 +207,7 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
   return base.toISOString().split("T")[0];
 }
 
-function unitToKg(quantity: number, unit: string | null | undefined): number {
-  const norm = (unit || "kg").trim().toLowerCase();
-  if (norm === "lb" || norm === "lbs") return quantity * 0.453592;
-  if (norm === "g" || norm === "gr") return quantity / 1000;
-  if (norm === "kg" || norm === "kilogramo" || norm === "kilogramos") return quantity;
-  return 0;
-}
+
 
 export async function detectRecommendedPresetForFarm(farmId: string): Promise<{
   recommendedPreset: KpiResolvedPresetId;
@@ -486,6 +491,7 @@ export async function computeFinanceSummary(params: {
     0,
   );
   const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+    operationalSettings: bioCtx.operationalSettings,
     fromDate: params.startDate,
     toDate: params.endDate,
   });
@@ -496,6 +502,8 @@ export async function computeFinanceSummary(params: {
     broilerBatches: bioCtx.batches,
     locations: bioCtx.locations,
     marketPrices: bioCtx.marketOverrides,
+    operationalSettings: bioCtx.operationalSettings,
+    targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
     referenceDate: params.endDate,
   });
 
@@ -568,7 +576,8 @@ export async function computeBatchScopedOverride(params: {
 
   const [
     deathRows,
-    eggRows,
+    eggRecords,
+    cohortEggRows,
     eggSalesRows,
     weightRows,
     slaughterRows,
@@ -582,15 +591,12 @@ export async function computeBatchScopedOverride(params: {
       .from(mortalityRecords)
       .where(periodCond(mortalityRecords))
       .groupBy(mortalityRecords.cause),
-    db
-      .select({
-        date: eggProduction.date,
-        total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int`,
-      })
-      .from(eggProduction)
-      .where(periodCond(eggProduction))
-      .groupBy(eggProduction.date)
-      .orderBy(eggProduction.date),
+    db.select().from(eggProduction).where(periodCond(eggProduction)),
+    db.select({ total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int`, records: sql<number>`count(*)::int` })
+      .from(eggProduction).where(and(
+        eq(eggProduction.farmId, params.farmId), eq(eggProduction.batchId, params.batchId),
+        gte(eggProduction.date, batch.startDate), lte(eggProduction.date, params.endDate),
+      )),
     db
       .select({
         qty: sql<number>`coalesce(sum(${eggSales.quantity}), 0)::int`,
@@ -643,16 +649,13 @@ export async function computeBatchScopedOverride(params: {
   const mortalityDenominator = Math.max(currentQty + totalDeaths, initialQty, 1);
   const mortalityRate = (totalDeaths / mortalityDenominator) * 100;
 
-  const totalEggs = eggRows.reduce((s, r) => s + Number(r.total || 0), 0);
-  const eligibleAnimals = batch.purpose === "postura_huevo" || batchSpecies === "codorniz" || batchSpecies === "gallina"
-    ? currentQty
-    : 0;
-  const layingRate =
-    eligibleAnimals > 0 ? (totalEggs / (eligibleAnimals * params.days)) * 100 : 0;
-  const haaRate =
-    initialQty > 0 && eligibleAnimals > 0
-      ? (totalEggs / (initialQty * params.days)) * 100
-      : layingRate;
+  const { series: eggRows, rate: layingRate } = summarizeLayingObservations(eggRecords);
+  const totalEggs = eggRows.reduce((sum, row) => sum + row.total, 0);
+  const eligibleAnimals = batch.purpose === "postura_huevo" ? currentQty : 0;
+  const cohort = cohortEggRows[0];
+  const haaRate = batch.purpose === "postura_huevo" && batch.initialQuantity > 0 && cohort?.records > 0
+    ? Number((cohort.total / batch.initialQuantity).toFixed(2))
+    : null;
 
   const soldEggQty = Number(eggSalesRows[0]?.qty || 0);
   const soldEggRev = Number(eggSalesRows[0]?.amount || 0);
@@ -664,7 +667,8 @@ export async function computeBatchScopedOverride(params: {
   }));
   const totalExpenses = expenseByCategory.reduce((s, r) => s + r.total, 0);
 
-  const perEgg = totalEggs > 0 ? totalExpenses / totalEggs : 0;
+  const saleableEggs = eggRecords.reduce((sum, record) => sum + marketableCollectedEggs(record), 0);
+  const perEgg = saleableEggs > 0 ? totalExpenses / saleableEggs : 0;
   const perTray30 = perEgg * 30;
   const breakevenAlertEggs =
     perEgg > 0 && avgSalePricePerEgg > 0 && avgSalePricePerEgg < perEgg;
@@ -698,17 +702,25 @@ export async function computeBatchScopedOverride(params: {
     : batch.avgWeightKg
       ? Number(batch.avgWeightKg)
       : null;
-  const fcrTarget = batch.feedConversionTarget ? Number(batch.feedConversionTarget) : 1.9;
-  const viabilityPct = Math.max(0, 100 - mortalityRate);
-  const epef =
-    latestWeightKg && latestWeightKg > 0 && ageDays > 0 && fcrTarget > 0
-      ? (viabilityPct * latestWeightKg * 100) / (ageDays * fcrTarget)
-      : null;
+  const [batchMaster, harvestSettings] = await Promise.all([
+    loadSpeciesMasterParams(batchSpecies).then((items) => items.find((item) => item.breed === batch.breed) ?? items[0]),
+    getConfiguredNumbers(["kpi.harvest_warning_days", "kpi.harvest_weight_pct"]),
+  ]);
+  const batchForGrowth = { ...batch, avgWeightKg: latestWeightKg === null ? null : String(latestWeightKg) };
+  const measured = batchSpecies === "pollo" && params.endDate >= todayColombiaIso()
+    ? (await loadMeasuredGrowth([batchForGrowth], params.endDate)).get(batch.id)
+    : undefined;
+  const epef = measured ? calculateEpef(batchForGrowth, measured.fcr, ageDays) : null;
 
-  const targetDays = batch.targetDays ?? (batch.targetWeeks || 7) * 7;
-  const targetWeightKg = Number(batch.targetWeightKg || 2.5);
+  const targetDays = batch.targetDays ?? (batch.targetWeeks == null ? batchMaster?.cycleDays ?? 0 : batch.targetWeeks * 7);
+  const targetWeightKg = batch.targetWeightKg == null ? batchMaster?.targetWeightKg ?? 0 : Number(batch.targetWeightKg);
+  const warningDays = harvestSettings["kpi.harvest_warning_days"];
+  const warningWeightPct = harvestSettings["kpi.harvest_weight_pct"];
+  const reachedAge = targetDays > 0 && warningDays !== null && ageDays >= targetDays - warningDays;
+  const reachedWeight = latestWeightKg !== null && targetWeightKg > 0 && warningWeightPct !== null &&
+    latestWeightKg >= targetWeightKg * warningWeightPct / 100;
   const slaughterWindowAlerts =
-    isBatchPresent(batch.status, currentQty) && ageDays >= targetDays - 7
+    isBatchPresent(batch.status, currentQty) && (reachedAge || reachedWeight)
       ? [
         {
           id: batch.id,
@@ -723,16 +735,15 @@ export async function computeBatchScopedOverride(params: {
       ]
       : [];
 
-  let peakDay: { date: string; total: number } | null = null;
+  let peakDay: (typeof eggRows)[number] | null = null;
   for (const row of eggRows) {
     if (!peakDay || row.total > peakDay.total) {
-      peakDay = { date: row.date, total: row.total };
+      peakDay = row;
     }
   }
-  const peakRate =
-    peakDay && eligibleAnimals > 0 ? (peakDay.total / eligibleAnimals) * 100 : 0;
-  const declinePercent =
-    peakRate > 0 ? Math.max(0, ((peakRate - layingRate) / peakRate) * 100) : 0;
+  const peakRate = peakDay?.rate ?? null;
+  const declinePercent = peakRate !== null && peakRate > 0 && layingRate !== null
+    ? Number(Math.max(0, (peakRate - layingRate) / peakRate * 100).toFixed(2)) : null;
 
   return {
     notFound: false,
@@ -747,8 +758,8 @@ export async function computeBatchScopedOverride(params: {
         byCause: deathRows.map((r) => ({ cause: r.cause, total: Number(r.total || 0) })),
       },
       laying: {
-        rate: Number(layingRate.toFixed(2)),
-        haaRate: Number(haaRate.toFixed(2)),
+        rate: layingRate,
+        haaRate,
         totalEggs,
         eligibleEggs: totalEggs,
         eligibleAnimals,
@@ -787,9 +798,9 @@ export async function computeBatchScopedOverride(params: {
       peakProduction: {
         peakWeek: peakDay?.date || null,
         peakDate: peakDay?.date || null,
-        peakRate: Number(peakRate.toFixed(2)),
-        currentRate: Number(layingRate.toFixed(2)),
-        declinePercent: Number(declinePercent.toFixed(2)),
+        peakRate,
+        currentRate: layingRate,
+        declinePercent,
         avgDaily: peakDay ? Number(peakDay.total.toFixed(1)) : 0,
         totalEggs: peakDay?.total || 0,
       },
@@ -804,6 +815,7 @@ export async function computeFeedAutonomy(params: {
   endDate: string;
   speciesFilter: SpeciesKey | null;
   locationIdFilter: string | null;
+  batchIdFilter: string | null;
   activeSpeciesCounts: Map<string, number>;
 }): Promise<KpiFeedAutonomy> {
   const movConds: SQL[] = [
@@ -813,36 +825,36 @@ export async function computeFeedAutonomy(params: {
     lte(feedMovements.date, params.endDate),
   ];
   if (params.speciesFilter) movConds.push(eq(feedMovements.species, params.speciesFilter));
+  if (params.batchIdFilter) movConds.push(eq(feedMovements.batchId, params.batchIdFilter));
   if (params.locationIdFilter) movConds.push(eq(feedMovements.locationId, params.locationIdFilter));
 
   const [invRows, movRows, speciesParams] = await Promise.all([
-    db
-      .select({
-        unit: feedInventory.unit,
-        currentStock: feedInventory.currentStock,
-      })
-      .from(feedInventory)
-      .where(eq(feedInventory.farmId, params.farmId)),
-    db
-      .select({
-        totalKg: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)::text`,
-      })
-      .from(feedMovements)
-      .where(and(...movConds)),
-    loadSpeciesParams(),
+    db.select({ unit: feedInventory.unit, currentStock: feedInventory.currentStock })
+      .from(feedInventory).where(eq(feedInventory.farmId, params.farmId)),
+    db.select({
+      total: sql<string>`coalesce(sum(${feedMovements.quantity}), 0)::text`,
+      unit: feedInventory.unit,
+    }).from(feedMovements)
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
+      .where(and(...movConds, inArray(feedMovements.movementType, ["consumo_manual", "consumo_programa"])))
+      .groupBy(feedInventory.unit),
+    loadSpeciesMasterParams(),
   ]);
 
-  const currentStockKg = invRows.reduce(
-    (sum, r) => sum + unitToKg(Number(r.currentStock || 0), r.unit),
-    0
-  );
-  const consumedPeriodKg = Number(movRows[0]?.totalKg || 0);
+  const stocks = invRows.filter((row) => Number(row.currentStock) > 0).map((row) => normalizeFeedQuantityToKg(row.currentStock, row.unit).quantityKg);
+  const consumption = movRows.map((row) => normalizeFeedQuantityToKg(row.total, row.unit).quantityKg);
+  const currentStockKg = stocks.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const scopedStockUnavailable = Boolean(params.batchIdFilter || params.speciesFilter || params.locationIdFilter || stocks.some((value) => value === null));
+  const consumedPeriodKg = consumption.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  if (consumption.some((value) => value === null)) {
+    return { daysRemaining: null, currentStockKg, dailyConsumptionKg: 0, source: "no_data" };
+  }
 
   if (consumedPeriodKg > 0 && params.days > 0) {
     const dailyConsumptionKg = consumedPeriodKg / params.days;
     return {
       daysRemaining:
-        dailyConsumptionKg > 0 ? Number((currentStockKg / dailyConsumptionKg).toFixed(1)) : null,
+        !scopedStockUnavailable && dailyConsumptionKg > 0 ? Number((currentStockKg / dailyConsumptionKg).toFixed(1)) : null,
       currentStockKg: Number(currentStockKg.toFixed(1)),
       dailyConsumptionKg: Number(dailyConsumptionKg.toFixed(2)),
       source: "movements",
@@ -860,13 +872,16 @@ export async function computeFeedAutonomy(params: {
   let estDailyKg = 0;
   for (const [sp, count] of params.activeSpeciesCounts.entries()) {
     if (params.speciesFilter && sp !== params.speciesFilter) continue;
-    const gPerHead = dailyGramsBySpecies.get(sp) ?? 110;
+    const gPerHead = dailyGramsBySpecies.get(sp);
+    if (!gPerHead) {
+      return { daysRemaining: null, currentStockKg, dailyConsumptionKg: 0, source: "no_data" };
+    }
     estDailyKg += (count * gPerHead) / 1000;
   }
 
   if (estDailyKg > 0) {
     return {
-      daysRemaining: Number((currentStockKg / estDailyKg).toFixed(1)),
+      daysRemaining: scopedStockUnavailable ? null : Number((currentStockKg / estDailyKg).toFixed(1)),
       currentStockKg: Number(currentStockKg.toFixed(1)),
       dailyConsumptionKg: Number(estDailyKg.toFixed(2)),
       source: "estimated",
@@ -890,8 +905,8 @@ export async function computePreviousPeriodComparison(params: {
   batchIdFilter: string | null;
   currentValues: {
     mortalityRate: number;
-    layingRate: number;
-    layingHaaRate: number;
+    layingRate: number | null;
+    layingHaaRate: number | null;
     costPerEgg: number;
     eggMargin: number;
     costPerKgMeat: number;
@@ -953,11 +968,8 @@ export async function computePreviousPeriodComparison(params: {
     weightConds.push(eq(weightLogs.batchId, params.batchIdFilter));
   }
 
-  const [eggRow, deathRow, eggSalesRow, slaughterRow, weightRows, finance] = await Promise.all([
-    db
-      .select({ total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int` })
-      .from(eggProduction)
-      .where(and(...eggProdConds)),
+  const [eggRecords, deathRow, eggSalesRow, slaughterRow, weightRows, finance] = await Promise.all([
+    db.select().from(eggProduction).where(and(...eggProdConds)),
     db
       .select({ total: sql<number>`coalesce(sum(${mortalityRecords.quantity}), 0)::int` })
       .from(mortalityRecords)
@@ -989,7 +1001,7 @@ export async function computePreviousPeriodComparison(params: {
     }),
   ]);
 
-  const totalEggs = Number(eggRow[0]?.total || 0);
+  const totalEggs = eggRecords.reduce((sum, row) => sum + row.totalCollected, 0);
   const totalDeaths = Number(deathRow[0]?.total || 0);
   const denomFlock = Math.max(params.currentValues.totalFlock + totalDeaths, 1);
   const mortalityRate =
@@ -997,20 +1009,17 @@ export async function computePreviousPeriodComparison(params: {
       ? Number(((totalDeaths / denomFlock) * 100).toFixed(2))
       : 0;
 
-  const eligibleAnimals = params.currentValues.eligibleAnimals;
-  const layingRate =
-    eligibleAnimals > 0 && params.days > 0
-      ? Number(((totalEggs / (eligibleAnimals * params.days)) * 100).toFixed(2))
-      : 0;
-  const layingHaaRate = layingRate;
+  const { rate: layingRate } = summarizeLayingObservations(eggRecords);
+  const layingHaaRate = null;
 
   const soldEggQty = Number(eggSalesRow[0]?.qty || 0);
   const soldEggAmount = Number(eggSalesRow[0]?.amount || 0);
   const avgSalePricePerEgg =
     soldEggQty > 0 ? Number((soldEggAmount / soldEggQty).toFixed(2)) : 0;
 
+  const saleableEggs = eggRecords.reduce((sum, record) => sum + marketableCollectedEggs(record), 0);
   const costPerEgg =
-    totalEggs > 0 ? Number((finance.totalExpenses / totalEggs).toFixed(2)) : 0;
+    saleableEggs > 0 && params.batchIdFilter ? Number((finance.totalExpenses / saleableEggs).toFixed(2)) : 0;
   const eggMargin =
     avgSalePricePerEgg > 0 && costPerEgg > 0
       ? Number((avgSalePricePerEgg - costPerEgg).toFixed(2))
@@ -1045,14 +1054,8 @@ export async function computePreviousPeriodComparison(params: {
     totalEggs,
     totalDeaths,
     deltas: {
-      laying_rate:
-        totalEggs > 0 || layingRate > 0
-          ? computeDeltaPct(params.currentValues.layingRate, layingRate)
-          : null,
-      laying_haa:
-        totalEggs > 0 || layingHaaRate > 0
-          ? computeDeltaPct(params.currentValues.layingHaaRate, layingHaaRate)
-          : null,
+      laying_rate: computeDeltaPct(params.currentValues.layingRate, layingRate),
+      laying_haa: null,
       cost_per_egg:
         costPerEgg > 0 ? computeDeltaPct(params.currentValues.costPerEgg, costPerEgg) : null,
       egg_margin:
@@ -1089,8 +1092,8 @@ export async function buildKpiEnrichment(params: {
   batchIdFilter: string | null;
   currentSnapshot: {
     mortalityRate: number;
-    layingRate: number;
-    layingHaaRate: number;
+    layingRate: number | null;
+    layingHaaRate: number | null;
     costPerEgg: number;
     avgSalePricePerEgg: number;
     costPerKgMeat: number;
@@ -1109,6 +1112,8 @@ export async function buildKpiEnrichment(params: {
   finance: KpiFinanceSummary;
   feedAutonomy: KpiFeedAutonomy;
   benchmarks: KpiBenchmarks;
+  widgetTargets: Record<KpiWidgetId, KpiWidgetTargets>;
+  customTargetBands: { lower: number | null; upper: number | null };
   farmContext: KpiFarmContext;
   customConfig: {
     config: KpiDashboardConfig;
@@ -1227,7 +1232,7 @@ export async function buildKpiEnrichment(params: {
       })
       .from(broilerBatches)
       .where(eq(broilerBatches.farmId, params.farmId)),
-    loadSpeciesParams(effectiveSpecies || undefined),
+    loadSpeciesMasterParams(effectiveSpecies || undefined),
   ]);
 
   const locCounts = new Map<string, number>();
@@ -1322,6 +1327,7 @@ export async function buildKpiEnrichment(params: {
       endDate: params.endDate,
       speciesFilter: effectiveSpecies,
       locationIdFilter: effectiveLocationId,
+      batchIdFilter: params.batchIdFilter,
       activeSpeciesCounts,
     }),
     readUserKpiDashboardConfig({
@@ -1339,6 +1345,7 @@ export async function buildKpiEnrichment(params: {
   ]);
 
   const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+    operationalSettings: bioCtx.operationalSettings,
     fromDate: params.startDate,
     toDate: params.endDate,
   });
@@ -1348,6 +1355,8 @@ export async function buildKpiEnrichment(params: {
     broilerBatches: bioCtx.batches,
     locations: bioCtx.locations,
     marketPrices: bioCtx.marketOverrides,
+    operationalSettings: bioCtx.operationalSettings,
+    targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
     referenceDate: params.endDate,
   });
 
@@ -1372,17 +1381,23 @@ export async function buildKpiEnrichment(params: {
     alerts: biologicalPortfolio.alerts,
   };
 
+  const targetKeys = KPI_WIDGET_IDS.flatMap((id) => KPI_TARGET_FIELDS.map((field) => kpiTargetKey(id, field)));
+  const configured = await getConfiguredNumbers([
+    ...targetKeys, "kpi.custom_target_lower_multiplier", "kpi.custom_target_upper_multiplier",
+  ]);
+  const widgetTargets = Object.fromEntries(KPI_WIDGET_IDS.map((id) => [id, {
+    defaultTarget: configured[kpiTargetKey(id, "defaultTarget")],
+    warningThreshold: configured[kpiTargetKey(id, "warningThreshold")],
+    criticalThreshold: configured[kpiTargetKey(id, "criticalThreshold")],
+  }])) as Record<KpiWidgetId, KpiWidgetTargets>;
   const primaryParam = speciesParamsList[0];
   const benchmarks: KpiBenchmarks = {
-    layingTargetPct:
-      primaryParam?.eggsPerDayPerFemale && primaryParam.eggsPerDayPerFemale > 0
-        ? Number((primaryParam.eggsPerDayPerFemale * 100).toFixed(1))
-        : 82,
-    mortalityMaxPct: 1.5,
-    fcrTarget: primaryParam?.feedConversionRatio ?? 1.9,
-    epefTarget: 300,
-    uniformityTargetPct: 80,
-    feedAutonomyMinDays: 10,
+    layingTargetPct: widgetTargets.laying_rate.defaultTarget,
+    mortalityMaxPct: widgetTargets.mortality_rate.defaultTarget,
+    fcrTarget: primaryParam?.feedConversionRatio ?? null,
+    epefTarget: widgetTargets.epef.defaultTarget,
+    uniformityTargetPct: widgetTargets.uniformity.defaultTarget,
+    feedAutonomyMinDays: widgetTargets.feed_autonomy.defaultTarget,
     referenceEggPrice: primaryParam?.marketPriceEggUnitCOP ?? null,
     referenceMeatPriceKg: primaryParam?.marketPriceKgCanalCOP ?? null,
     breedLabel:
@@ -1410,6 +1425,11 @@ export async function buildKpiEnrichment(params: {
     finance,
     feedAutonomy,
     benchmarks,
+    widgetTargets,
+    customTargetBands: {
+      lower: configured["kpi.custom_target_lower_multiplier"],
+      upper: configured["kpi.custom_target_upper_multiplier"],
+    },
     farmContext,
     customConfig,
     biologicalContext,

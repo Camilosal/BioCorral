@@ -28,7 +28,7 @@ export const HERO_THEMES: Record<HeroThemeKey, HeroThemeConfig> = {
   inicio: {
     key: "inicio",
     eyebrow: "Operación diaria · La Granja",
-    alt: "Ilustración botánica de amanecer en el gallinero entre árboles de bosque húmedo",
+    alt: "Ilustración botánica de amanecer en BioCorral entre árboles de bosque húmedo",
     src1xWebp: "/images/heroes/inicio-1x.webp",
     src2xWebp: "/images/heroes/inicio-2x.webp",
     fallbackJpg: "/images/heroes/inicio-1x.jpg",
@@ -145,7 +145,7 @@ export const HERO_THEMES: Record<HeroThemeKey, HeroThemeConfig> = {
   guia: {
     key: "guia",
     eyebrow: "Conocimiento · Manual y catálogos",
-    alt: "Ilustración botánica del gallinero campesino y sus aves criollas",
+    alt: "Ilustración botánica dBioCorral campesino y sus aves criollas",
     src1xWebp: "/images/heroes/guia-1x.webp",
     src2xWebp: "/images/heroes/guia-2x.webp",
     fallbackJpg: "/images/heroes/guia-1x.jpg",

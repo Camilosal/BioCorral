@@ -1,3 +1,4 @@
+import { __setSettingsCacheForTests } from "@/lib/settings";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
@@ -36,9 +37,11 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
 
   beforeAll(async () => {
     await runPendingMigrations(pool);
+    __setSettingsCacheForTests({});
   });
 
   afterAll(async () => {
+    __setSettingsCacheForTests(null);
     if (createdBudgetIds.length > 0) {
       await db.delete(budgetItems).where(inArray(budgetItems.budgetId, createdBudgetIds));
       await db.delete(budgets).where(inArray(budgets.id, createdBudgetIds));
@@ -117,7 +120,7 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
       ],
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,
-      assetsSummary: { totalAcquisitionCostCop: 0, totalDepreciableCop: 0, periodDepreciationCop: 0, accumulatedDepreciationCop: 0, netBookValueCop: 0, capexRecoveryPct: 0, activeAssetCount: 0, breakdown: [] },
+      assetsSummary: { totalAcquisitionCostCop: 0, totalDepreciableCop: 0, periodDepreciationCop: 0, accumulatedDepreciationCop: 0, netBookValueCop: 0, capexRecoveryPct: 0, activeAssetCount: 0, breakdown: [], pendingAssetIds: [] },
       warehouseSummary: { totalValueCop: 0, totalKg: 0, bultos40Kg: 0, lowStockCount: 0, items: [] },
       biologicalSummary: { totalAliveAnimals: 0, totalBiologicalValueCop: 0, totalInvestedBaseCop: 0, unrealizedBiologicalGainCop: 0, projectedHarvestValueCop: 0, meatBiologicalValueCop: 0, layerCapitalValueCop: 0, breederCapitalValueCop: 0, lifecycleMode: "sin_poblacion", lifecycleLabel: "Sin", lifecycleDescription: "", activeSanitaryPauseLocations: [], units: [], alerts: [], bySpecies: {} },
     });

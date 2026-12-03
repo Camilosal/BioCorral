@@ -1,3 +1,5 @@
+import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
+import { getBatchProductionTargets, loadSpeciesMasterParams } from "@/lib/species-db";
 import { db } from "@/db";
 import {
   birdAcquisitions, hens, roosters, broilerBatches, transactions,
@@ -175,6 +177,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   }
   const today = birthDate || new Date().toISOString().split("T")[0];
 
+  const speciesMasters = isBatchCreation ? await loadSpeciesMasterParams(species) : [];
   const result = await db.transaction(async (tx) => {
     if (isBatchCreation) {
       const quota = await assertCanCreateActiveBatch(species, undefined, tx);
@@ -289,27 +292,18 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     } else {
       await tx.execute(sql`LOCK TABLE ${broilerBatches} IN EXCLUSIVE MODE`);
       const code = await nextBatchCodeInTx(tx, species);
-      const targetWeeks = species === "codorniz" ? 5
-        : species === "pato" ? 9
-        : species === "conejo" ? 11
-        : species === "cuy" ? 13
-        : 7;
-      const targetWeightKg = species === "codorniz" ? "0.15"
-        : species === "pato" ? "3.2"
-        : species === "conejo" ? "2.4"
-        : species === "cuy" ? "1.10"
-        : "2.5";
+      const batchBreed = breed || speciesLabel(species);
+      const targets = getBatchProductionTargets(speciesMasters, species, batchBreed);
       const [batch] = await tx.insert(broilerBatches).values({
         code,
         species: species as any,
         purpose: purpose as any,
-        breed: breed || speciesLabel(species),
+        breed: batchBreed,
         startDate: today,
         initialQuantity: quantityNumber,
+        initialLiveWeightKg: parseOptionalMeasuredWeight(body.initialLiveWeightKg, "La biomasa de ingreso"),
         currentQuantity: quantityNumber,
-        targetWeeks,
-        targetDays: targetWeeks * 7,
-        targetWeightKg,
+        ...targets,
         acquisitionId: acquisition.id,
         locationId: destination.id,
         notes: notes || `Lote ingresado por ${acquisitionType}`,

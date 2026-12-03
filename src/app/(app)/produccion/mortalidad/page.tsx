@@ -29,6 +29,7 @@ type MortalityRecord = {
   birdType: string;
   species?: string | null;
   quantity: number;
+  totalWeightKg?: string | null;
   cause: string;
   henId: string | null;
   roosterId: string | null;
@@ -84,7 +85,7 @@ const REASON_COLORS = [
   "var(--iw-color-muted)",
 ];
 
-const emptyForm = { date: new Date().toISOString().split("T")[0], birdType: "gallina", cause: "enfermedad", henId: "", roosterId: "", batchId: "", locationId: "", quantity: "1", description: "" };
+const emptyForm = { date: new Date().toISOString().split("T")[0], birdType: "gallina", cause: "enfermedad", henId: "", roosterId: "", batchId: "", locationId: "", quantity: "1", totalWeightKg: "", description: "" };
 const emptyLoss = { date: new Date().toISOString().split("T")[0], quantity: "1", size: "", reason: "roto", notes: "" };
 
 export default function MortalidadPage() {
@@ -109,7 +110,8 @@ export default function MortalidadPage() {
   const [mortalitySearch, setMortalitySearch] = useState("");
   const [lossSearch, setLossSearch] = useState("");
   const { locations } = useFarmLocations();
-  const { values: causeCatalogValues } = useCatalog("causa_mortalidad", Object.keys(CAUSE_LABELS));
+  const { items: causeItems, values: causeCatalogValues } = useCatalog("causa_mortalidad", Object.keys(CAUSE_LABELS));
+  const causeName = useCallback((key: string) => causeItems.find((item) => item.value === key)?.customLabel || CAUSE_LABELS[key] || key, [causeItems]);
   const causeOptions = causeCatalogValues.length > 0 ? causeCatalogValues : Object.keys(CAUSE_LABELS);
 
   const load = useCallback(async () => {
@@ -174,7 +176,7 @@ export default function MortalidadPage() {
     if (!form.locationId) return setError("Seleccione el lugar donde ocurrió la mortalidad");
     if (form.birdType === "gallina") payload.henId = form.henId || undefined;
     if (form.birdType === "gallo") payload.roosterId = form.roosterId || undefined;
-    if (BATCH_TYPES.includes(form.birdType)) { payload.batchId = form.batchId || undefined; payload.quantity = form.quantity; }
+    if (BATCH_TYPES.includes(form.birdType)) { payload.batchId = form.batchId || undefined; payload.quantity = form.quantity; payload.totalWeightKg = form.totalWeightKg || null; }
     if (form.birdType === "gallina" && !form.henId) return setError("Seleccione una gallina");
     if (form.birdType === "gallo" && !form.roosterId) return setError("Seleccione un gallo");
     if (BATCH_TYPES.includes(form.birdType) && !form.batchId) return setError("Seleccione un lote");
@@ -193,7 +195,7 @@ export default function MortalidadPage() {
     const qtyNum = Number(payload.quantity || 1);
     const locName = locations.find((l) => l.id === payload.locationId)?.name || null;
     const birdTypeLabel = BIRD_LABELS[payload.birdType] || payload.birdType;
-    const causeLabel = CAUSE_LABELS[payload.cause] || payload.cause;
+    const causeLabel = causeName(payload.cause);
     const speciesVal =
       payload.birdType === "gallina" || payload.birdType === "gallo"
         ? "gallina"
@@ -316,6 +318,7 @@ export default function MortalidadPage() {
       batchId: r.batchId || "",
       locationId: r.locationId || "",
       quantity: String(r.quantity || 1),
+      totalWeightKg: r.totalWeightKg || "",
     });
     setError("");
     setModalOpen(true);
@@ -327,7 +330,7 @@ export default function MortalidadPage() {
     load();
   };
 
-  const pieData = stats.byCause.map((b) => ({ name: CAUSE_LABELS[b.cause] || b.cause, value: b.total }));
+  const pieData = stats.byCause.map((b) => ({ name: causeName(b.cause), value: b.total }));
   const lossPieData = lossStats.byReason.map((r) => ({ name: r.reason, value: r.total }));
 
   const filteredRecords = useMemo(() => {
@@ -340,12 +343,12 @@ export default function MortalidadPage() {
         record.roosterCode,
         record.batchCode,
         record.locationName,
-        CAUSE_LABELS[record.cause] || record.cause,
+        causeName(record.cause),
         record.description,
         record.quantity,
       ]),
     );
-  }, [records, mortalitySearch]);
+  }, [records, mortalitySearch, causeName]);
 
   const filteredLosses = useMemo(() => {
     if (!lossSearch.trim()) return losses;
@@ -438,7 +441,7 @@ export default function MortalidadPage() {
                 <td className="px-4 py-3 text-sm">{BIRD_LABELS[r.birdType] || r.birdType}</td>
                 <td className="px-4 py-3 text-sm">{r.henCode || r.roosterCode || r.batchCode || "—"}</td>
                 <td className="px-4 py-3 text-sm">{r.locationName || "Sin lugar asignado"}</td>
-                <td className="px-4 py-3"><Badge color="red">{CAUSE_LABELS[r.cause] || r.cause}</Badge></td>
+                <td className="px-4 py-3"><Badge color="red">{causeName(r.cause)}</Badge></td>
                 <td className="px-4 py-3 text-sm text-slate-500">{r.description || "—"}</td>
                 <td className="px-4 py-3">
                   {r.healthControlId ? (
@@ -486,7 +489,7 @@ export default function MortalidadPage() {
         <div className="space-y-4">
           {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
           <Input label="Fecha" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} help="Fecha en que se encontró o ocurrió la muerte" />
-          <Select label="Tipo de animal" value={form.birdType} onChange={(e) => setForm({ ...form, birdType: e.target.value, henId: "", roosterId: "", batchId: "", locationId: "", quantity: "1" })} help="Selecciona la especie o lote afectado">
+          <Select label="Tipo de animal" value={form.birdType} onChange={(e) => setForm({ ...form, birdType: e.target.value, henId: "", roosterId: "", batchId: "", locationId: "", quantity: "1", totalWeightKg: "" })} help="Selecciona la especie o lote afectado">
             <option value="gallina">Gallina</option>
             <option value="gallo">Gallo</option>
             <option value="lote_pollos">Lote de pollos</option>
@@ -515,6 +518,9 @@ export default function MortalidadPage() {
                 {batches.filter((b) => b.species === BATCH_SPECIES_BY_TYPE[form.birdType]).map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}
               </Select>
               <Input label="Cantidad" type="number" min="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} help="Cuántos animales del lote fallecieron" />
+              <Input label="Peso total de las bajas (kg)" type="number" min="0.001" step="0.001"
+                value={form.totalWeightKg} onChange={(event) => setForm({ ...form, totalWeightKg: event.target.value })}
+                help="Peso medido de todos los animales de este registro." />
             </>
           )}
 
@@ -525,7 +531,7 @@ export default function MortalidadPage() {
           {locations.length === 0 && <p className="text-sm text-amber-700"><Link className="font-semibold underline" href="/ubicaciones">Crea primero un lugar de manejo</Link>.</p>}
 
           <Select label="Causa" value={form.cause} onChange={(e) => setForm({ ...form, cause: e.target.value })} help="Causa principal de la muerte (enfermedad, accidente, depredador, etc.)">
-            {causeOptions.map((k) => <option key={k} value={k}>{CAUSE_LABELS[k] || k}</option>)}
+            {causeOptions.map((k) => <option key={k} value={k}>{causeName(k)}</option>)}
           </Select>
           <div>
             <span className="mb-1.5 block text-xs font-semibold text-slate-700">

@@ -176,12 +176,19 @@ export async function syncBanrepMacroSnapshot(
   const existing = await getExternalSnapshot<BanrepMacroSnapshotPayload>("banrep_sdmx");
   if (!options?.forceRefresh && existing && !isSnapshotExpired(existing)) return existing;
 
-  const settings = options?.selectedFlowIds ? null : await getSettings();
+  const settings = await getSettings();
+  const enabled = settings["external.sync_enabled"] === "true";
+  if (!enabled && existing && !options?.selectedFlowIds) return existing;
   const flowIds = parseBanrepFlowSelection(
-    options?.selectedFlowIds ?? settings?.["external.banrep_series_json"],
+    options?.selectedFlowIds ?? settings["external.banrep_series_json"],
   );
   const selectedSeries = BANREP_SERIES.filter((series) => flowIds.includes(series.flowId));
-  const fetched = await Promise.allSettled(selectedSeries.map((series) => fetchBanrepSeries(series.flowId)));
+  const fetched = enabled && (options?.selectedFlowIds || settings["external.banrep_series_json"])
+    ? await Promise.allSettled(selectedSeries.map((series) => fetchBanrepSeries(series.flowId)))
+    : selectedSeries.map(() => ({
+      status: "rejected" as const,
+      reason: new Error("Sincronización o selección de series pendiente de configuración"),
+    }));
   const previousByFlow = new Map((existing?.payload.series || []).map((series) => [series.flowId, series]));
   const errors: string[] = [];
   const seriesResults: BanrepSeriesSnapshot[] = [];

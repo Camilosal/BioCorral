@@ -1,3 +1,4 @@
+import { updateSettings } from "@/lib/settings";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { runWithFarmContext } from "@/db/tenant-context";
@@ -34,6 +35,10 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
         name: "Productor B3",
         role: "propietario",
       });
+      await updateSettings([
+        { key: "harvest.days_pollo", value: 42 },
+        { key: "alerts.chicken_overdue_days", value: 49 },
+      ], userId);
     });
 
     vi.mocked(authMod.getSessionUser).mockResolvedValue({
@@ -80,13 +85,13 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
   });
 
   it("evaluateHarvestWindowWarning dispara alertas en ventanas óptimas multi-especie", () => {
-    expect(evaluateHarvestWindowWarning({ species: "pollo", ageDays: 42, code: "L-1" })?.severity).toBe("warning");
-    expect(evaluateHarvestWindowWarning({ species: "pollo", ageDays: 49, code: "L-1" })?.severity).toBe("critical");
-    expect(evaluateHarvestWindowWarning({ species: "codorniz", ageDays: 42, code: "L-COD" })?.severity).toBe("warning");
-    expect(evaluateHarvestWindowWarning({ species: "conejo", ageDays: 75, code: "L-CON" })?.severity).toBe("warning");
-    expect(evaluateHarvestWindowWarning({ species: "cuy", ageDays: 75, code: "L-CUY" })?.severity).toBe("warning");
-    expect(evaluateHarvestWindowWarning({ species: "pato", ageDays: 56, code: "L-PAT" })?.severity).toBe("critical");
-    expect(evaluateHarvestWindowWarning({ species: "pollo", ageDays: 20, code: "L-YOUNG" })).toBeNull();
+    expect(evaluateHarvestWindowWarning({ species: "pollo", ageDays: 42, code: "L-1", ageWarningDays: 42, ageCriticalDays: 49 })?.severity).toBe("warning");
+    expect(evaluateHarvestWindowWarning({ species: "pollo", ageDays: 49, code: "L-1", ageWarningDays: 42, ageCriticalDays: 49 })?.severity).toBe("critical");
+    expect(evaluateHarvestWindowWarning({ species: "codorniz", ageDays: 42, code: "L-COD", ageWarningDays: 42, ageCriticalDays: 52 })?.severity).toBe("warning");
+    expect(evaluateHarvestWindowWarning({ species: "conejo", ageDays: 75, code: "L-CON", ageWarningDays: 75, ageCriticalDays: 84 })?.severity).toBe("warning");
+    expect(evaluateHarvestWindowWarning({ species: "cuy", ageDays: 75, code: "L-CUY", ageWarningDays: 75, ageCriticalDays: 90 })?.severity).toBe("warning");
+    expect(evaluateHarvestWindowWarning({ species: "pato", ageDays: 56, code: "L-PAT", ageWarningDays: 49, ageCriticalDays: 56 })?.severity).toBe("critical");
+    expect(evaluateHarvestWindowWarning({ species: "pollo", ageDays: 20, code: "L-YOUNG", ageWarningDays: 42, ageCriticalDays: 49 })).toBeNull();
   });
 
   it("GET /api/produccion/alertas emite alerta type 'harvest_window' para lotes en edad de cosecha", async () => {
@@ -144,7 +149,7 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
           administrador: "Productor B3",
           escala: "PEQUENO",
           especies: ["gallina"],
-          fechaInicioOperacion: "2026-11-13",
+          fechaInicioOperacion: todayColombiaIso(),
           unidades: [
             {
               nombreInstalacion: "Galpón Pon 1",
@@ -162,13 +167,13 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
         },
       }),
     );
-    expect([200, 201]).toContain(onbRes.status);
+    expect([200, 201], await onbRes.clone().text()).toContain(onbRes.status);
 
     // Registrar transacción analítica para activar centro de costos
     await runWithFarmContext(farmId, async () => {
       await db.insert(transactions).values({
         farmId,
-        date: "2026-11-13",
+        date: todayColombiaIso(),
         type: "egreso",
         category: "Compra de insumos",
         description: "Bulto concentrado B3",

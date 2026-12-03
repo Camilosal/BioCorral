@@ -1,5 +1,6 @@
+import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { db } from "@/db";
 import { appSettings, farmSubscriptions, farms, users } from "@/db/schema";
@@ -180,15 +181,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       },
     ];
 
-    for (const entry of initialSettings) {
-      await tx
-        .insert(appSettings)
-        .values(entry)
-        .onConflictDoUpdate({
-          target: [appSettings.farmId, appSettings.key],
-          set: { value: entry.value, updatedAt: new Date() },
-        });
-    }
+    await tx.execute(sql`select set_config('app.current_farm_id', ${farm.id}, true)`);
+    await tx.insert(appSettings).values(initialSettings);
+    await seedTenantMasterCatalog(farm.id, tx);
 
     return { farm, owner };
   });

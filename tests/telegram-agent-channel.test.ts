@@ -450,7 +450,7 @@ describe("C3 · Telegram como canal bidireccional del agente", () => {
   });
 
   it("nota de voz con STT mockeado llega al agente; sin STT responde mensaje claro", async () => {
-    const result = await msg(chatA, "", { voice: { file_id: "voice-123", mime_type: "audio/ogg" } });
+    const result = await msg(chatA, "", { voice: { file_id: "voice-123", duration: 5, mime_type: "audio/ogg" } });
     expect(result.action).toBe("voz");
     expect(hoisted.botCalls.some((c) => c.method === "getFile")).toBe(true);
     const llmCalls = vi.mocked(callLlm).mock.calls;
@@ -461,10 +461,10 @@ describe("C3 · Telegram como canal bidireccional del agente", () => {
     delete process.env.ASSISTANT_STT_API_KEY;
     hoisted.botCalls.length = 0;
     vi.mocked(callLlm).mockClear();
-    const noStt = await msg(chatA, "", { voice: { file_id: "voice-456" } });
+    const noStt = await msg(chatA, "", { voice: { file_id: "voice-456", duration: 5 } });
     expect(noStt.action).toBe("voz");
     expect(callLlm).not.toHaveBeenCalled();
-    expect(lastSendMessage()?.body.text).toContain("transcripción automática no está configurada");
+    expect(lastSendMessage()?.body.text).toContain("no pude transcribirla ahora");
     process.env.ASSISTANT_STT_API_KEY = "stt-key-prueba";
   });
 

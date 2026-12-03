@@ -80,6 +80,7 @@ const PURPOSE_LABELS: Record<string, string> = {
 const emptyForm = {
   date: new Date().toISOString().split("T")[0],
   acquisitionType: "compra",
+  initialLiveWeightKg: "",
   birdType: "gallina",
   purpose: "engorde_carne",
   quantity: "1",
@@ -341,6 +342,7 @@ function AdquisicionesInner() {
                         ...emptyForm,
                         date: a.date,
                         acquisitionType: a.acquisitionType,
+                        initialLiveWeightKg: "",
                         birdType: a.birdType,
                         purpose: a.purpose || "engorde_carne",
                         quantity: String(a.quantity),
@@ -440,6 +442,11 @@ function AdquisicionesInner() {
             </Select>
           </div>
 
+          {!editingId && !["gallina", "gallo"].includes(form.birdType) && (
+            <Input label="Biomasa de ingreso (kg)" type="number" min="0.001" step="0.001"
+              value={form.initialLiveWeightKg} onChange={(event) => setForm({ ...form, initialLiveWeightKg: event.target.value })}
+              help="Peso total medido del lote al ingreso, si está disponible." />
+          )}
           {!["donacion", "cria_propia"].includes(form.acquisitionType) && (
             <div className="grid grid-cols-2 gap-4">
               <Input label="Costo unitario" type="number" min="0" value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} help="Precio pagado por cada ave" />

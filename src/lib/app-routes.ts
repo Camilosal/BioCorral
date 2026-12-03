@@ -10,6 +10,7 @@ export const APP_ROUTE_PREFIXES = [
   "/configuracion",
   "/contactos",
   "/escanear",
+  "/escuela",
   "/exportar",
   "/finanzas",
   "/manual",

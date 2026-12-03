@@ -8,7 +8,7 @@ import { buildPageMetadata, ENTITY_IDS } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-const TITLE = "Contacto, soporte e implementación · IwaGranja";
+const TITLE = "Contacto, soporte e implementación · BioCorral";
 const DESCRIPTION =
   "Escríbenos para soporte técnico, implementación Llave en Mano o consultas de datos personales y retracto. Respondemos en 1 día hábil.";
 
@@ -17,7 +17,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/contacto",
   ogImage: "/images/guia/asistente-ia.webp",
-  ogImageAlt: "Canales de contacto y soporte técnico de IwaGranja",
+  ogImageAlt: "Canales de contacto y soporte técnico de BioCorral",
 });
 
 type ContactSearchParams = Record<string, string | string[] | undefined>;
@@ -72,7 +72,7 @@ export default async function ContactoPage({
 
   const contactPointNode = {
     "@type": "ContactPoint",
-    "@id": "https://app.iwage.co/contacto#contactpoint",
+    "@id": "https://biocorral.iwage.co/contacto#contactpoint",
     contactType: "customer support",
     email: email || "gallinero@iwage.co",
     telephone: phone,
@@ -84,7 +84,7 @@ export default async function ContactoPage({
   return (
     <PublicPageShell
       title="Contacto"
-      intro={`Escríbenos por soporte, para implementar IwaGranja en tu finca o por temas de datos personales. Respondemos en ${RESPONSE_TIME}.`}
+      intro={`Escríbenos para recibir soporte, implementar BioCorral en tu finca u organización, o consultar sobre el manejo de datos. Respondemos en ${RESPONSE_TIME}.`}
       path="/contacto"
       description={DESCRIPTION}
       pageType="ContactPage"

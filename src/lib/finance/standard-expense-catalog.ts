@@ -24,6 +24,7 @@ export type ExpenseAccountingNature =
 export type ExpenseTaxProfileHint = "agro" | "purchases" | "services" | "general" | "none";
 
 export interface StandardExpenseItem extends RawStandardExpenseEntry {
+  localNote?: string;
   isOpex: boolean;
   isSharedProrationCandidate: boolean;
   isFeedModuleConcept: boolean;
@@ -271,12 +272,13 @@ export function searchStandardExpenseCatalog(
     opexOnly?: boolean;
     excludeFood?: boolean;
   },
+  items = STANDARD_EXPENSE_CATALOG,
 ): StandardExpenseItem[] {
   const q = normalizeText(query);
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const familyFilter = filters?.family && filters.family !== "all" ? normalizeText(filters.family) : "";
 
-  return STANDARD_EXPENSE_CATALOG.filter((item) => {
+  return items.filter((item) => {
     if (filters?.excludeFood && item.isFeedModuleConcept) return false;
     if (filters?.opexOnly && !item.isOpex) return false;
     if (familyFilter && normalizeText(item.family) !== familyFilter && normalizeText(item.familyCode) !== familyFilter && normalizeText(item.familyLabel) !== familyFilter) {

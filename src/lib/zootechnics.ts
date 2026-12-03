@@ -5,9 +5,8 @@ export interface UniformityStats {
   meanG: number;
   stdDevG: number;
   cvPercent: number;
-  uniformityPct: number;
-  withinBandCount: number;
-  cvStatus: "excelente" | "aceptable" | "desuniforme";
+  uniformityPct: number | null;
+  withinBandCount: number | null;
 }
 
 export function parseIndividualWeightsInput(raw: unknown): number[] {
@@ -23,7 +22,7 @@ export function parseIndividualWeightsInput(raw: unknown): number[] {
   return [];
 }
 
-export function computeUniformityStats(weightsG: number[], tolerancePct = 10): UniformityStats | null {
+export function computeUniformityStats(weightsG: number[], tolerancePct: number | null = null): UniformityStats | null {
   const valid = weightsG.filter((w) => Number.isFinite(w) && w > 0);
   if (valid.length === 0) return null;
   const n = valid.length;
@@ -31,19 +30,17 @@ export function computeUniformityStats(weightsG: number[], tolerancePct = 10): U
   const variance = n > 1 ? valid.reduce((s, w) => s + (w - meanG) ** 2, 0) / (n - 1) : 0;
   const stdDevG = Math.sqrt(variance);
   const cvPercent = meanG > 0 ? (stdDevG / meanG) * 100 : 0;
-  const bandMin = meanG * (1 - tolerancePct / 100);
-  const bandMax = meanG * (1 + tolerancePct / 100);
-  const withinBandCount = valid.filter((w) => w >= bandMin && w <= bandMax).length;
-  const uniformityPct = (withinBandCount / n) * 100;
-  const cvStatus = cvPercent <= 8 ? "excelente" : cvPercent <= 12 ? "aceptable" : "desuniforme";
+  const withinBandCount = tolerancePct === null ? null : valid.filter(
+    (weight) => Math.abs(weight - meanG) <= meanG * tolerancePct / 100,
+  ).length;
+  const uniformityPct = withinBandCount === null ? null : (withinBandCount / n) * 100;
   return {
     sampleCount: n,
     meanG: Number(meanG.toFixed(1)),
     stdDevG: Number(stdDevG.toFixed(1)),
     cvPercent: Number(cvPercent.toFixed(2)),
-    uniformityPct: Number(uniformityPct.toFixed(2)),
+    uniformityPct: uniformityPct === null ? null : Number(uniformityPct.toFixed(2)),
     withinBandCount,
-    cvStatus,
   };
 }
 
@@ -67,34 +64,39 @@ export interface EnvironmentCalibration {
   notes: string[];
 }
 
+export const ENVIRONMENT_CURVE_SETTING_KEYS = [
+  "curve.high_altitude_m", "curve.medium_altitude_m",
+  "curve.high_altitude_factor", "curve.medium_altitude_factor",
+  "curve.pasture_factor", "curve.confined_factor",
+] as const;
+
 export function calibrateTargetForEnvironment(
   species: string,
-  altitudeMeters?: number | null,
-  floorType?: string | null,
+  altitudeMeters: number | null,
+  floorType: string | null,
+  settings: Partial<Record<typeof ENVIRONMENT_CURVE_SETTING_KEYS[number], number | null>>,
 ): EnvironmentCalibration {
-  let factor = 1.0;
+  let factor = 1;
   const notes: string[] = [];
   const alt = altitudeMeters != null && Number.isFinite(altitudeMeters) ? altitudeMeters : null;
   const floor = floorType ? floorType.toLowerCase().trim() : null;
 
-  if (alt != null) {
-    if (["pollo", "pato"].includes(species) && alt >= 2200) {
-      factor *= 0.94;
-      notes.push(`Altitud ${alt} msnm: -6% en peso objetivo por menor presión de O₂ y control de ascitis`);
-    } else if (["pollo", "pato"].includes(species) && alt >= 1600) {
-      factor *= 0.97;
-      notes.push(`Altitud ${alt} msnm: -3% ajuste metabólico moderado`);
-    } else if (species === "cuy" && alt >= 1800 && alt <= 3400) {
-      notes.push(`Altitud ${alt} msnm óptima para cuy andino`);
+  if (alt !== null && ["pollo", "pato"].includes(species)) {
+    const high = settings["curve.high_altitude_m"];
+    const medium = settings["curve.medium_altitude_m"];
+    const adjustment = high != null && alt >= high ? settings["curve.high_altitude_factor"]
+      : medium != null && alt >= medium ? settings["curve.medium_altitude_factor"] : null;
+    if (adjustment != null) {
+      factor *= adjustment;
+      notes.push(`Altitud ${alt} msnm · factor de peso ${adjustment}`);
     }
   }
 
-  if (floor === "pastoreo") {
-    factor *= 0.95;
-    notes.push("Sistema pastoreo: -5% por mayor gasto energético de locomoción");
-  } else if (floor === "jaula" || floor === "baterias" || floor === "pozas") {
-    factor *= 1.02;
-    notes.push(`Alojamiento en ${floor}: +2% eficiencia energética por menor desplazamiento`);
+  const housingFactor = floor === "pastoreo" ? settings["curve.pasture_factor"]
+    : floor && ["jaula", "baterias", "pozas"].includes(floor) ? settings["curve.confined_factor"] : null;
+  if (housingFactor != null) {
+    factor *= housingFactor;
+    notes.push(`Alojamiento ${floor} · factor de peso ${housingFactor}`);
   }
 
   return {
@@ -104,7 +106,6 @@ export function calibrateTargetForEnvironment(
     notes,
   };
 }
-
 
 export interface CurveCalibrationObservation {
   week: number;
@@ -143,6 +144,16 @@ function interpolateCurvePoints(points: StandardCurvePoint[], week: number): Sta
   };
 }
 
+export const EMPIRICAL_CURVE_SETTING_KEYS = [
+  "curve.empirical_prior_strength",
+  "curve.empirical_min_factor",
+  "curve.empirical_max_factor",
+  "curve.empirical_min_ratio",
+  "curve.empirical_max_ratio",
+  "curve.empirical_recency_decay",
+  "curve.empirical_stable_count",
+] as const;
+
 /**
  * Autocalibración empírica por finca (Capacidad 1) usando encogimiento Bayesiano:
  * combina mediciones reales válidas de la finca ponderadas por tamaño de muestra y recencia
@@ -152,17 +163,36 @@ export function computeEmpiricalCurveCalibration(params: {
   points: StandardCurvePoint[];
   observations: CurveCalibrationObservation[];
   environmentFactor?: number;
-  priorStrength?: number;
-  minFactor?: number;
-  maxFactor?: number;
+  settings?: Partial<Record<typeof EMPIRICAL_CURVE_SETTING_KEYS[number], number | null>>;
 }): EmpiricalCurveCalibration {
   const environmentFactor =
     params.environmentFactor != null && Number.isFinite(params.environmentFactor) && params.environmentFactor > 0
       ? Number(params.environmentFactor.toFixed(4))
       : 1;
-  const priorStrength = Math.max(1, params.priorStrength ?? 4);
-  const minFactor = params.minFactor ?? 0.82;
-  const maxFactor = params.maxFactor ?? 1.18;
+  const policy = params.settings ?? {};
+  const priorStrength = policy["curve.empirical_prior_strength"];
+  const minFactor = policy["curve.empirical_min_factor"];
+  const maxFactor = policy["curve.empirical_max_factor"];
+  const minRatio = policy["curve.empirical_min_ratio"];
+  const maxRatio = policy["curve.empirical_max_ratio"];
+  const decay = policy["curve.empirical_recency_decay"];
+  const stableCount = policy["curve.empirical_stable_count"];
+  const uncalibrated = (explanation: string): EmpiricalCurveCalibration => ({
+    empiricalFactor: 1,
+    environmentFactor,
+    combinedFactor: environmentFactor,
+    observationCount: 0,
+    confidencePct: 0,
+    meanObservedRatio: null,
+    status: "sin_historial",
+    calibratedPoints: params.points.map((point) => ({ ...point })),
+    explanation,
+  });
+
+  if (priorStrength == null || minFactor == null || maxFactor == null || minRatio == null ||
+      maxRatio == null || decay == null || stableCount == null) {
+    return uncalibrated("Confirma los parámetros de calibración en Catálogos para usar las mediciones de la granja.");
+  }
 
   let weightedRatioSum = 0;
   let weightSum = 0;
@@ -176,12 +206,11 @@ export function computeEmpiricalCurveCalibration(params: {
     if (!expected || expected.target <= 0) continue;
 
     const ratio = obs.actualValue / expected.target;
-    // Descartar errores evidentes de digitación fuera de [0.45, 1.65]
-    if (ratio < 0.45 || ratio > 1.65) continue;
+    if (ratio < minRatio || ratio > maxRatio) continue;
 
     const sampleN = Math.max(1, Number(obs.sampleSize ?? 1));
     const ageDays = Math.max(0, Number(obs.ageDaysFromNow ?? 0));
-    const weight = Math.log1p(sampleN) * Math.exp(-0.015 * ageDays);
+    const weight = Math.log1p(sampleN) * Math.exp(-decay * ageDays);
 
     weightedRatioSum += ratio * weight;
     weightSum += weight;
@@ -189,17 +218,7 @@ export function computeEmpiricalCurveCalibration(params: {
   }
 
   if (validCount === 0 || weightSum <= 0) {
-    return {
-      empiricalFactor: 1,
-      environmentFactor,
-      combinedFactor: environmentFactor,
-      observationCount: 0,
-      confidencePct: 0,
-      meanObservedRatio: null,
-      status: "sin_historial",
-      calibratedPoints: params.points.map((pt) => ({ ...pt })),
-      explanation: "Sin suficientes mediciones históricas válidas; se conserva la referencia estándar.",
-    };
+    return uncalibrated("Sin suficientes mediciones históricas válidas; se conserva la referencia estándar.");
   }
 
   const meanObservedRatio = weightedRatioSum / weightSum;
@@ -209,7 +228,7 @@ export function computeEmpiricalCurveCalibration(params: {
   const combinedFactor = Number((environmentFactor * empiricalFactor).toFixed(4));
   const confidencePct = Math.round(shrinkageWeight * 100);
   const status: EmpiricalCurveCalibration["status"] =
-    validCount >= 4 ? "calibrada" : "en_aprendizaje";
+    validCount >= stableCount ? "calibrada" : "en_aprendizaje";
 
   const calibratedPoints = params.points.map((pt) => ({
     week: pt.week,
@@ -223,7 +242,7 @@ export function computeEmpiricalCurveCalibration(params: {
   const explanation =
     status === "calibrada"
       ? `Curva autocalibrada con ${validCount} mediciones reales (${sign}, confianza ${confidencePct}%).`
-      : `En aprendizaje con ${validCount} mediciones reales (${sign} parcial, confianza ${confidencePct}%; alcanza 4+ muestras para calibración estable).`;
+      : `En aprendizaje con ${validCount} mediciones reales (${sign} parcial, confianza ${confidencePct}%; alcanza ${stableCount}+ muestras para calibración estable).`;
 
   return {
     empiricalFactor,

@@ -190,7 +190,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
     0,
   );
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { fromDate: dateStr, toDate: todayStr });
+  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: dateStr, toDate: todayStr });
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -198,6 +198,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     broilerBatches: bioCtx.batches,
     locations: bioCtx.locations,
     marketPrices: bioCtx.marketOverrides,
+    operationalSettings: bioCtx.operationalSettings,
+    targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
     referenceDate: todayStr,
   });
   const operatingContext = {

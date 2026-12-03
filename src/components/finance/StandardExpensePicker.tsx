@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
 import { useMemo, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, Info, Search, X } from "lucide-react";
 import { Input, Select } from "@/components/ui";
@@ -58,6 +59,8 @@ export default function StandardExpensePicker({
 }: StandardExpensePickerProps) {
   const [searchQuery, setSearchQuery] = useState("");
 
+  const { items } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG);
+
   const resolvedCurrent = useMemo(
     () =>
       resolveExpenseClassification({
@@ -73,8 +76,8 @@ export default function StandardExpensePicker({
   );
 
   const selectedStandardItem = useMemo(
-    () => findStandardExpenseById(value.expenseCatalogId) || resolvedCurrent.standardItem,
-    [value.expenseCatalogId, resolvedCurrent.standardItem],
+    () => items.find((item) => item.id === value.expenseCatalogId) ?? resolvedCurrent.standardItem,
+    [items, value.expenseCatalogId, resolvedCurrent.standardItem],
   );
 
   const activeFamilyName = useMemo(() => {
@@ -96,15 +99,15 @@ export default function StandardExpensePicker({
 
   const familyConcepts = useMemo(() => {
     if (!activeFamilyMeta) return [];
-    return STANDARD_EXPENSE_CATALOG.filter((item) => item.family === activeFamilyMeta.name);
-  }, [activeFamilyMeta]);
+    return items.filter((item) => item.family === activeFamilyMeta.name);
+  }, [items, activeFamilyMeta]);
 
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return [];
     return searchStandardExpenseCatalog(searchQuery, {
       excludeFood: !includeFeedCategory,
-    }).slice(0, compact ? 6 : 10);
-  }, [searchQuery, includeFeedCategory, compact]);
+    }, items).slice(0, compact ? 6 : 10);
+  }, [items, searchQuery, includeFeedCategory, compact]);
 
   const opexFamilies = useMemo(
     () => STANDARD_EXPENSE_FAMILIES.filter((f) => f.isOpex),
@@ -226,7 +229,7 @@ export default function StandardExpensePicker({
       );
       return;
     }
-    const item = findStandardExpenseById(catalogId);
+    const item = items.find((entry) => entry.id === catalogId);
     if (!item) return;
     emitSelection(
       {

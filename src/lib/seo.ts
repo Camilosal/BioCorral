@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { APP_DEVELOPER } from "@/lib/branding";
 import { LEGAL } from "@/lib/legal";
 
-export const SITE_URL = "https://app.iwage.co";
-export const SITE_NAME = "IwaGranja";
+export const SITE_URL = "https://biocorral.iwage.co";
+export const SITE_NAME = "BioCorral";
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/images/guia/inicio-dashboard.webp`;
 
 /** Rutas públicas estáticas del sitio comercial con su fecha real de última actualización (sitemap). */
@@ -40,9 +40,9 @@ export const OG_IMAGE_DIMENSIONS: Record<string, { width: number; height: number
   "/hero-illustration.png": { width: 1024, height: 768 },
   "/hero-illustration.webp": { width: 1024, height: 768 },
   "/modules-diagram.png": { width: 1024, height: 1024 },
-  "/logo-iwagranja-horizontal.webp": { width: 680, height: 201 },
-  "/logo-iwagranja.webp": { width: 512, height: 512 },
-  "/logo-iwagranja-mark.webp": { width: 256, height: 256 },
+  "/logo-biocorral-horizontal.webp": { width: 1057, height: 368 },
+  "/logo-biocorral.webp": { width: 310, height: 310 },
+  "/logo-biocorral-mark.webp": { width: 512, height: 512 },
   "/icon-192.png": { width: 192, height: 192 },
   "/icon-512.png": { width: 512, height: 512 },
 };
@@ -93,7 +93,7 @@ export function toAbsoluteUrl(pathOrUrl?: string): string {
   return `${SITE_URL}${normalized}`;
 }
 
-export function fitSeoTitle(rawTitle: string, suffix = " · IwaGranja", maxLen = 62): string {
+export function fitSeoTitle(rawTitle: string, suffix = " · BioCorral", maxLen = 62): string {
   const clean = rawTitle.trim().replace(/\s+/g, " ");
   if (clean.length + suffix.length <= maxLen) {
     return `${clean}${suffix}`;
@@ -239,7 +239,7 @@ export function buildBaseEntities(): Record<string, unknown>[] {
       url: "https://iwage.co/",
       logo: `${SITE_URL}/icon-512.png`,
       description:
-        "Ecosistema Iwagé en Ibagué, Tolima: Iwagé Granja, meliponicultura, café, tierras y software agropecuario abierto.",
+        "Ecosistema Iwagé en Ibagué, Tolima: BioCorral, meliponicultura, café, tierras y software agropecuario abierto.",
       founder: { "@id": ENTITY_IDS.person },
       address: {
         "@type": "PostalAddress",
@@ -266,7 +266,7 @@ export function buildBaseEntities(): Record<string, unknown>[] {
         "https://iwage.co/granja",
         "https://camilosaldarriaga.com",
         "https://espaciosplus.com",
-        "https://github.com/Camilosal/El-Gallinero",
+        "https://github.com/Camilosal/BioCorral",
       ],
     },
     {
@@ -284,7 +284,7 @@ export function buildSoftwareNode(): Record<string, unknown> {
   return {
     "@type": "SoftwareApplication",
     "@id": ENTITY_IDS.software,
-    name: "IwaGranja",
+    name: "BioCorral",
     description:
       "Gestión de granjas multiespecie: identificación animal, trazabilidad financiera, sanidad, inventarios y modo sin conexión. En producción en Ibagué, Colombia.",
     applicationCategory: "BusinessApplication",
@@ -292,9 +292,9 @@ export function buildSoftwareNode(): Record<string, unknown> {
     operatingSystem: "Web, PWA",
     inLanguage: "es-CO",
     url: SITE_URL,
-    image: `${SITE_URL}/logo-iwagranja.webp`,
-    codeRepository: "https://github.com/Camilosal/El-Gallinero",
-    license: "https://github.com/Camilosal/El-Gallinero/blob/main/LICENSE",
+    image: `${SITE_URL}/logo-biocorral.webp`,
+    codeRepository: "https://github.com/Camilosal/BioCorral",
+    license: "https://github.com/Camilosal/BioCorral/blob/main/LICENSE",
     programmingLanguage: ["TypeScript"],
     offers: {
       "@type": "Offer",

@@ -4,8 +4,8 @@ import { eq, and, sql, gte } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { runFeedProgramCatchup, countAnimalsByStageForDate } from "@/lib/feeding/runProgram";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
-import { getExternalSyncConfig, getFeedingHorizonDays } from "@/lib/settings";
-import { syncWeatherSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
+import { getConfiguredNumbers, getExternalSyncConfig, getFeedingHorizonDays } from "@/lib/settings";
+import { classifyThermalStress, syncWeatherSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ function addDays(dateStrValue: string, days: number): string {
  * POST actualiza automáticamente el stock mínimo de los alimentos con consumo previsto.
  */
 async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
-  const parsedDays = Number.isFinite(horizonDays) ? Math.trunc(horizonDays) : 14;
+  const parsedDays = Math.trunc(horizonDays);
   const safeHorizon = Math.min(Math.max(parsedDays, 1), 365);
 
   const today = new Date();
@@ -47,16 +47,18 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   await runFeedProgramCatchup();
 
   // 1. Consumo esperado por alimento (kg/día) según la especie y etapa del programa
-  const [animalCounts, syncCfg, weatherSnap] = await Promise.all([
+  const [animalCounts, syncCfg, weatherSnap, thresholds] = await Promise.all([
     countAnimalsByStageForDate(today),
     getExternalSyncConfig(),
     syncWeatherSnapshot().catch(() => null),
+    getConfiguredNumbers(["feeding.stock_critical_days"]),
   ]);
 
-  const weatherFactor =
-    syncCfg.autoAdjustFeedByWeather && weatherSnap?.payload?.feedIntakeFactor
-      ? Number(weatherSnap.payload.feedIntakeFactor) || 1
-      : 1;
+  const temp = weatherSnap?.payload.currentTempC;
+  const ith = weatherSnap?.payload.currentIth;
+  const stress = weatherSnap?.status === "ok" && temp != null && ith != null
+    ? await classifyThermalStress(temp, ith) : null;
+  const weatherFactor = syncCfg.autoAdjustFeedByWeather && stress ? stress.feedIntakeFactor : 1;
 
   const programs = await db
     .select({
@@ -144,6 +146,7 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
   }
 
   // 3. Construir proyección diaria y métricas por alimento
+  const criticalDays = thresholds["feeding.stock_critical_days"];
   const REORDER_DAYS = safeHorizon;
   const SUGGESTED_COVERAGE_DAYS = safeHorizon;
 
@@ -181,7 +184,7 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
       alertLevel = "agotado";
     } else if (daysRemaining === null) {
       alertLevel = daily <= 0 ? "sin_programa" : "ok";
-    } else if (daysRemaining <= 3) {
+    } else if (criticalDays !== null && daysRemaining <= criticalDays) {
       alertLevel = "critico";
     } else if (daysRemaining <= REORDER_DAYS) {
       alertLevel = "bajo";
@@ -256,26 +259,30 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
           locationLabel: weatherSnap.payload.locationLabel,
           currentTempC: weatherSnap.payload.currentTempC,
           currentIth: weatherSnap.payload.currentIth,
-          thermalStressLevel: weatherSnap.payload.thermalStressLevel,
+          thermalStressLevel: stress?.level ?? "pendiente",
           feedIntakeFactor: weatherFactor,
           autoAdjusted: syncCfg.autoAdjustFeedByWeather && weatherFactor !== 1,
-          summary: weatherSnap.payload.feedIntakeNote,
+          summary: stress?.feedIntakeNote ?? "Se conserva la ración base hasta recibir datos de clima.",
         }
       : null,
   };
 }
 
+async function resolveHorizon(value: unknown): Promise<number | null> {
+  if (value == null) return getFeedingHorizonDays();
+  const days = Number(value);
+  return Number.isSafeInteger(days) && days >= 1 && days <= 365 ? days : null;
+}
+
 export const GET = withApiHandler(async (req: NextRequest) => {
-  const { searchParams } = new URL(req.url);
-  const defaultDays = await getFeedingHorizonDays();
-  const rawDays = searchParams.get("days");
-  const requestedDays = rawDays ? Number.parseInt(rawDays, 10) : defaultDays;
-  return NextResponse.json(await buildPrediction(Number.isFinite(requestedDays) ? requestedDays : defaultDays, false));
+  const days = await resolveHorizon(new URL(req.url).searchParams.get("days"));
+  if (days === null) return NextResponse.json({ error: "Horizonte de alimento inválido." }, { status: 400 });
+  return NextResponse.json(await buildPrediction(days, false));
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
-  const defaultDays = await getFeedingHorizonDays();
-  const requestedDays = Number(body.days ?? defaultDays);
-  return NextResponse.json(await buildPrediction(Number.isFinite(requestedDays) ? requestedDays : defaultDays, true));
+  const days = await resolveHorizon(body.days);
+  if (days === null) return NextResponse.json({ error: "Horizonte de alimento inválido." }, { status: 400 });
+  return NextResponse.json(await buildPrediction(days, true));
 });

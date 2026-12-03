@@ -27,7 +27,7 @@ import {
   weightLogs,
 } from "@/db/schema";
 import { withApiHandler } from "@/lib/api-handler";
-import { getHarvestDaysBySpecies } from "@/lib/settings";
+import { getConfiguredNumbers, getHarvestDaysBySpecies } from "@/lib/settings";
 import { getColombianHolidaysInRange } from "@/lib/external-sources/wave3-tax-holidays-iot";
 import {
   DEFAULT_ROUTINE_TASKS,
@@ -804,7 +804,8 @@ export const GET = withApiHandler(async () => {
     });
   }
 
-  // 8. Composting Piles (Res. ICA 30292/2017): Weekly Turn & 8-Week Harvest
+  const compostMaxTemp = compostRows.length
+    ? (await getConfiguredNumbers(["compost.max_temp_c"]))["compost.max_temp_c"] : null;
   for (const pile of compostRows) {
     if (
       pile.nextTurnDueDate &&
@@ -815,7 +816,9 @@ export const GET = withApiHandler(async () => {
         id: `compost-turn:${pile.id}`,
         date: pile.nextTurnDueDate,
         title: `Volteo y control térmico: Pila ${pile.code}`,
-        subtitle: `${pile.name} · Verificar T° < 70 °C y aireación (Res. ICA 30292)`,
+        subtitle: compostMaxTemp === null
+          ? `${pile.name} · Registrar temperatura y verificar aireación`
+          : `${pile.name} · Verificar temperatura (límite ${compostMaxTemp} °C) y aireación`,
         module: "compostaje",
         status:
           pile.nextTurnDueDate < today

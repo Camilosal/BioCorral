@@ -1,6 +1,7 @@
 import { getCachedRecords, setCachedRecords } from "./offline/db";
 import { syncManager } from "./offline/syncManager";
 import { readCachedActiveFarmMeta } from "./active-farm-client";
+import { getPaymentReturnLoginUrl } from "./billing-return";
 
 const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/register", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/"];
 const NON_QUEUEABLE_MUTATION_PREFIXES = [
@@ -146,7 +147,8 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
 
     if (res.status === 401) {
       if (typeof window !== "undefined") {
-        window.location.assign(new URL("/login", window.location.origin).toString());
+        const loginUrl = getPaymentReturnLoginUrl(new URL(window.location.href)) ?? new URL("/login", window.location.origin);
+        window.location.assign(loginUrl.toString());
       }
       throw new SessionExpiredError();
     }

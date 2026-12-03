@@ -1,6 +1,8 @@
-# Guía de Desarrollo de IwaGranja
+# Guía de Desarrollo de BioCorral
 
-Este documento proporciona instrucciones detalladas para configurar el entorno de desarrollo, ejecutar pruebas, y contribuir efectivamente al proyecto IwaGranja.
+> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
+
+Este documento proporciona instrucciones detalladas para configurar el entorno de desarrollo, ejecutar pruebas, y contribuir efectivamente al proyecto BioCorral.
 
 ## Prerrequisitos
 
@@ -16,8 +18,8 @@ Antes de comenzar, asegúrate de tener instalado:
 ### 1. Clonar el Repositorio
 
 ```bash
-git clone https://github.com/Camilosal/El-Gallinero.git
-cd El-Gallinero
+git clone https://github.com/Camilosal/BioCorral.git
+cd BioCorral
 ```
 
 ### 2. Instalar Dependencias

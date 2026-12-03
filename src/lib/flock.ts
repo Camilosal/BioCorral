@@ -1,20 +1,10 @@
 // ─── Reglas de parvada: gallos reproductores y lotes de engorde ───
-// Regla de negocio: mínimo 1 gallo por cada 10 gallinas del gallinero.
 // Los machos sobrantes se destinan a lotes de pollo de sacrificio.
-
-export const FLOCK_RULES = {
-  /** Gallinas por gallo reproductor requerido */
-  hensPerRooster: 10,
-  /** Edad objetivo (semanas) por defecto para lotes de engorde */
-  defaultTargetWeeks: 7,
-  /** Peso objetivo (kg) por defecto para lotes de engorde */
-  defaultTargetWeightKg: 2.5,
-};
 
 /** Gallos requeridos para un número de gallinas activas */
 export function requiredRoosters(
   activeHenCount: number,
-  hensPerRooster: number = FLOCK_RULES.hensPerRooster,
+  hensPerRooster: number,
 ): number {
   return Math.ceil(activeHenCount / Math.max(1, hensPerRooster));
 }
@@ -30,9 +20,9 @@ export function assignMales(males: number, activeRoosters: number, required: num
 
 export interface BatchLike {
   startDate: string;
-  targetWeeks: number;
+  targetWeeks: number | null;
   targetDays?: number | null;
-  targetWeightKg: string | number;
+  targetWeightKg: string | number | null;
   avgWeightKg: string | number | null;
 }
 
@@ -57,8 +47,8 @@ export function batchReadiness(batch: BatchLike, today: Date = new Date()): Batc
   const reasons: string[] = [];
 
   // Criterio por días (conejos y cuyes principalmente)
-  const effectiveTargetDays = batch.targetDays ?? batch.targetWeeks * 7;
-  if (ageDays >= effectiveTargetDays) {
+  const effectiveTargetDays = batch.targetDays ?? (batch.targetWeeks === null ? null : batch.targetWeeks * 7);
+  if (effectiveTargetDays !== null && effectiveTargetDays > 0 && ageDays >= effectiveTargetDays) {
     if (batch.targetDays) {
       reasons.push(`Edad objetivo alcanzada (${batch.targetDays} días)`);
     } else {
@@ -68,18 +58,18 @@ export function batchReadiness(batch: BatchLike, today: Date = new Date()): Batc
 
   const weight = batch.avgWeightKg != null ? Number(batch.avgWeightKg) : null;
   const target = Number(batch.targetWeightKg);
-  if (weight != null && weight >= target) {
+  if (weight != null && target > 0 && weight >= target) {
     reasons.push(`Peso objetivo alcanzado (≥ ${target} kg)`);
   }
 
   return { ready: reasons.length > 0, ageWeeks, ageDays, reasons };
 }
 
-/** Balance de gallos vs gallinas del gallinero */
+/** Balance de gallos vs gallinas dBioCorral */
 export function flockBalance(
   activeHenCount: number,
   activeRoosterCount: number,
-  hensPerRooster: number = FLOCK_RULES.hensPerRooster,
+  hensPerRooster: number,
 ) {
   const required = requiredRoosters(activeHenCount, hensPerRooster);
   return {

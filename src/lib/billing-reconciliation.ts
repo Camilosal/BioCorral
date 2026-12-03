@@ -108,7 +108,7 @@ function eventFinding(
 }
 
 /**
- * Compares IwaGranja's local Wompi payment records with its append-only
+ * Compares BioCorral's local Wompi payment records with its append-only
  * subscription events. It deliberately does not claim to reconcile Reservas
  * or Wompi; that requires a read-only source endpoint and credentials there.
  */

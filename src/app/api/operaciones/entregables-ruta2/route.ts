@@ -19,7 +19,7 @@ import {
 } from "@/db/schema";
 import { withApiHandler } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";
-import { getSanitaryEmptyDays } from "@/lib/settings";
+import { getConfiguredNumbers } from "@/lib/settings";
 import {
   canPerformAction,
   forbiddenResponse,
@@ -262,7 +262,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     })),
   };
 
-  const sanitaryEmptyDaysRequired = await getSanitaryEmptyDays();
+  const sanitaryEmptyDaysRequired = (await getConfiguredNumbers(["sanitary.empty_days"]))["sanitary.empty_days"];
   const compostingPoeData: CompostingPoePdfData = {
     farmName,
     municipality,

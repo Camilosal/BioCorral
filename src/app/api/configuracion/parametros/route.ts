@@ -33,9 +33,17 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Envíe al menos un parámetro" }, { status: 400 });
   }
 
+  const currentItems = new Map((await getSettingsForApi()).map((item) => [item.key, item]));
+  if (body.confirmReferences !== true && updates.some((update: { key?: string }) =>
+    update?.key && currentItems.get(update.key)?.status === "review",
+  )) {
+    return NextResponse.json({ error: "Confirma la revisión de las referencias antes de guardarlas." }, { status: 400 });
+  }
+
   try {
     const user = await getSessionUser();
-    const userId = user?.id ?? null;
+    if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+    const userId = user.id;
     await updateSettings(updates, userId);
 
     const updatedKeys = new Set(
@@ -53,8 +61,8 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
 
     if (locationTouched) {
       const current = await getSettings();
-      const country = (current["farm.country"] || "Colombia").trim();
-      const isColombia = country === "" || country.toLowerCase().includes("colombia");
+      const country = (current["farm.country"] || "").trim();
+      const isColombia = country.toLowerCase() === "colombia";
 
       if (isColombia) {
         const zone = resolveZoneWithFallback({
@@ -101,6 +109,8 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
         ) {
           await updateSettings([{ key: "farm.dane_municipality_code", value: "" }], userId);
         }
+      } else if (country && current["farm.dane_municipality_code"]) {
+        await updateSettings([{ key: "farm.dane_municipality_code", value: "" }], userId);
       }
 
       if (current["external.sync_enabled"] === "true") {

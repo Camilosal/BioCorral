@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { HeroActionButton, PageHeader, Select } from "@/components/ui";
 import TableSearch from "@/components/TableSearch";
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { matchesTextQuery } from "@/lib/text";
 import {
   KPI_PRESETS,
@@ -53,7 +54,10 @@ function writeLocalCachedConfig(config: KpiDashboardConfig) {
 }
 
 export default function KpisPage() {
-  const [period, setPeriod] = useState("30");
+  const [period, setPeriod] = useState("");
+  const { values: settings, loading: loadingSettings } = useMasterSettings();
+  const configuredPeriod = settings["kpi.default_period_days"] ?? "";
+  const effectivePeriod = period || configuredPeriod;
   const [species, setSpecies] = useState("");
   const [locationId, setLocationId] = useState("");
   const [batchId, setBatchId] = useState("");
@@ -72,9 +76,14 @@ export default function KpisPage() {
     data?.customConfig?.recommendedPreset || data?.farmContext?.recommendedPreset || "gerencial";
 
   const loadKpis = useCallback(async () => {
+    if (loadingSettings) return;
+    if (!effectivePeriod) {
+      setLoading(false);
+      return;
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams({ period });
+      const qs = new URLSearchParams({ period: effectivePeriod });
       if (species) qs.set("species", species);
       if (locationId) qs.set("locationId", locationId);
       if (batchId) qs.set("batchId", batchId);
@@ -106,7 +115,7 @@ export default function KpisPage() {
     } finally {
       setLoading(false);
     }
-  }, [period, species, locationId, batchId]);
+  }, [effectivePeriod, loadingSettings, species, locationId, batchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadKpis);
@@ -233,11 +242,21 @@ export default function KpisPage() {
       {/* Farm-Connected Filter Strip + Preset Switcher */}
       <section className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          {((!loadingSettings && !effectivePeriod) || !!data?.missingSettings?.length) && (
+            <p className="text-sm text-slate-700 md:col-span-full">
+              Algunos indicadores requieren parámetros confirmados.{" "}
+              <Link className="underline" href="/configuracion/catalogos?tab=parametros">Revisar parámetros</Link>
+            </p>
+          )}
           <Select
             label="Período"
-            value={period}
+            value={effectivePeriod}
             onChange={(e) => setPeriod(e.target.value)}
           >
+            <option value="" disabled>Selecciona el período</option>
+            {configuredPeriod && !["7", "15", "30", "60", "90", "180", "365"].includes(configuredPeriod) && (
+              <option value={configuredPeriod}>Últimos {configuredPeriod} días</option>
+            )}
             <option value="7">Últimos 7 días</option>
             <option value="15">Últimos 15 días</option>
             <option value="30">Últimos 30 días</option>
@@ -443,7 +462,8 @@ export default function KpisPage() {
             </div>
           )}
 
-          {data.peakProduction.declinePercent > 10 && (
+          {data.peakProduction.warningDeclinePct != null && data.peakProduction.declinePercent !== null &&
+            data.peakProduction.declinePercent > data.peakProduction.warningDeclinePct && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">
               <div className="flex items-center gap-2">
                 <TrendingDown className="w-4 h-4 text-amber-600 shrink-0" />

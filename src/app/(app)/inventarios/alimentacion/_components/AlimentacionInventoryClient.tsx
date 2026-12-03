@@ -162,11 +162,10 @@ export function AlimentacionInventoryClient({
         <button
           type="button"
           onClick={() => setSpeciesFilter("all")}
-          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-            speciesFilter === "all"
-              ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-              : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-          }`}
+          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${speciesFilter === "all"
+            ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
+            : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+            }`}
         >
           Todos los animales
         </button>
@@ -175,11 +174,10 @@ export function AlimentacionInventoryClient({
             key={sp.value}
             type="button"
             onClick={() => setSpeciesFilter(sp.value)}
-            className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-              speciesFilter === sp.value
-                ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-                : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-            }`}
+            className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${speciesFilter === sp.value
+              ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
+              : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+              }`}
           >
             <AppIcon icon={SPECIES_ICON_MAP[sp.value]} className="h-3.5 w-3.5" />
             <span>{sp.shortLabel}</span>

@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 
-const productionHosts = new Set(["iwage.co", "reservas.iwage.co", "app.iwage.co", "gallinero.iwage.co"]);
+const productionHosts = new Set(["iwage.co", "reservas.iwage.co", "biocorral.iwage.co", "gallinero.iwage.co"]);
 
 function outsideProductionOrigin(name) {
   const value = process.env[name];
@@ -21,9 +21,9 @@ function outsideProductionOrigin(name) {
 
 const reservasOrigin = outsideProductionOrigin("APP_URL");
 const iwagranjaOrigin = outsideProductionOrigin("IWAGRANJA_RETURN_ORIGINS");
-if (reservasOrigin === iwagranjaOrigin) throw new Error("Reservas e IwaGranja requieren orígenes distintos en Sandbox");
+if (reservasOrigin === iwagranjaOrigin) throw new Error("Reservas y BioCorral requieren orígenes distintos en Sandbox");
 if (process.env.IWAGRANJA_PAYMENT_RESULT_URL !== `${iwagranjaOrigin}/api/billing/reservas`) {
-  throw new Error("El receptor de resultados debe pertenecer a IwaGranja de pruebas");
+  throw new Error("El receptor de resultados debe pertenecer a BioCorral de pruebas");
 }
 
 for (const [name, prefix] of [

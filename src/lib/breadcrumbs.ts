@@ -1,5 +1,6 @@
 import { navigationGroups } from "./navigation";
 import { getGuide, guideModules } from "./guide-data";
+import { getSchoolMicroLessonById, getSchoolRouteById } from "./school-curriculum";
 
 export interface BreadcrumbItem {
   label: string;
@@ -39,6 +40,10 @@ const PATH_OVERRIDES: Record<string, BreadcrumbItem[]> = {
   "/escanear": [
     { label: "Inicio", href: "/inicio" },
     { label: "Escanear QR" },
+  ],
+  "/escuela": [
+    { label: "Inicio", href: "/inicio" },
+    { label: "Escuela BioCorral" },
   ],
   "/exportar": [
     { label: "Inicio", href: "/inicio" },
@@ -178,6 +183,24 @@ export function resolveDashboardBreadcrumb(
 
   if (cleanPath === "/inicio") {
     return PATH_OVERRIDES["/inicio"];
+  }
+
+  // Escuela BioCorral: Inicio / Escuela BioCorral / Ruta / Microlección
+  if (cleanPath.startsWith("/escuela/")) {
+    const [, , routeId = "", lessonId = ""] = cleanPath.split("/");
+    const route = routeId ? getSchoolRouteById(routeId) : undefined;
+    const lesson = lessonId ? getSchoolMicroLessonById(lessonId) : undefined;
+    const items: BreadcrumbItem[] = [
+      { label: "Inicio", href: "/inicio" },
+      { label: "Escuela BioCorral", href: "/escuela" },
+    ];
+    if (route) {
+      items.push(lesson ? { label: route.title, href: "/escuela" } : { label: route.title });
+    }
+    if (lesson) {
+      items.push({ label: lesson.title });
+    }
+    return items;
   }
 
   // Guías individuales: Inicio / Guía de Usuario / Módulo / Guía

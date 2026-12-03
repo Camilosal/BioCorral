@@ -3,8 +3,8 @@ import { APP_BRAND } from "@/lib/branding";
 
 interface BrandLogoProps {
   /**
-   * - `horizontal`: versión ancha con nombre + eslogan ("IwaGranja · Tu granja, todo bajo control.") para cabeceras web y app.
-   * - `square`: versión cuadrada sin eslogan ("IwaGranja") para tarjetas, acceso, pies de página y demás vistas.
+   * - `horizontal`: versión ancha con nombre + eslogan ("BioCorral · El control inteligente de tus especies menores") para cabeceras web y app.
+   * - `square`: emblema cuadrado sin texto ("BioCorral") para tarjetas, acceso, pies de página y demás vistas.
    * - `mark`: emblema compacto sin texto (sol, cerca y brote) para íconos reducidos o sidebar colapsado.
    */
   variant?: "horizontal" | "square" | "mark" | "full";
@@ -30,8 +30,8 @@ export function BrandLogo({
         src={APP_BRAND.horizontalLogoSrc}
         alt={decorative ? "" : `${APP_BRAND.name} — ${APP_BRAND.slogan}`}
         aria-hidden={decorative ? true : undefined}
-        width={680}
-        height={201}
+        width={1057}
+        height={368}
         priority={priority}
         unoptimized
         style={{ height: targetHeight, width: "auto" }}

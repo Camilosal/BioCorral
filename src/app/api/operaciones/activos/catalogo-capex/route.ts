@@ -1,3 +1,5 @@
+import { loadConceptCustomizations } from "@/lib/finance/concept-customizations-db";
+import { applyConceptCustomizations } from "@/lib/finance/concept-customizations";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
 import {
@@ -5,6 +7,7 @@ import {
   PRODUCTIVE_CAPEX_FAMILIES,
   STANDARD_CAPEX_FAMILIES,
   STANDARD_CAPEX_SUBFAMILIES,
+  STANDARD_CAPEX_CATALOG,
   searchStandardCapexCatalog,
 } from "@/lib/finance/standard-capex-catalog";
 
@@ -25,6 +28,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const priority = searchParams.get("priority") || "all";
   const excludeFrontier = searchParams.get("excludeFrontier") === "true";
 
+  const catalog = applyConceptCustomizations(STANDARD_CAPEX_CATALOG, await loadConceptCustomizations("capex"));
   const items = searchStandardCapexCatalog(q, {
     family,
     subfamily,
@@ -32,7 +36,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     destination,
     priority,
     excludeFrontier,
-  });
+  }, catalog);
 
   return NextResponse.json({
     total: items.length,

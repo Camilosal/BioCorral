@@ -1,3 +1,4 @@
+import { getConfiguredNumbers, requireConfiguredNumbers } from "@/lib/settings";
 import { db } from "@/db";
 import { compostingPiles, farmLocations } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
@@ -6,7 +7,8 @@ import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { addDaysIso, isDateOnly, todayColombiaIso } from "@/lib/date-validation";
 import { requirePermission } from "@/lib/rbac-server";
 import { assertDateNotClosed } from "@/lib/sanitary-locks";
-import { suggestCarbonKg } from "@/lib/manure-operations";
+import { suggestCarbonKg } from "@/lib/compost-formula";
+import { COMPOST_CUSTOM_CARBON_KEY } from "@/lib/configuration/production-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -16,39 +18,40 @@ function evaluatePileAlerts(pile: {
   status: string;
   nextTurnDueDate: string | null;
   expectedHarvestDate: string | null;
-}, today: string): string[] {
+}, today: string, maxTemp: number | null, maxMoisture: number | null): string[] {
   const alerts: string[] = [];
   const temp = pile.currentTempC != null ? Number(pile.currentTempC) : null;
   const moist = pile.moisturePct != null ? Number(pile.moisturePct) : null;
 
-  if (temp != null && temp > 70) {
-    alerts.push(`Sobrecalentamiento (${temp}°C > 70°C): realizar volteo urgente para oxigenar`);
+  if (temp != null && maxTemp !== null && temp > maxTemp) {
+    alerts.push(`Sobrecalentamiento (${temp}°C > ${maxTemp}°C): realizar volteo urgente para oxigenar`);
   }
-  if (moist != null && pile.status === "cosechada" && moist > 20) {
-    alerts.push(`Humedad de cosecha (${moist}% > 20%): secar antes de embolsar o aplicar`);
+  if (moist != null && pile.status === "cosechada" && maxMoisture !== null && moist > maxMoisture) {
+    alerts.push(`Humedad de cosecha (${moist}% > ${maxMoisture}%): secar antes de embolsar o aplicar`);
   }
-  if (moist != null && pile.status === "madurando" && moist > 20) {
-    alerts.push(`Humedad actual ${moist}%: esperar estabilización ≤20% para cosecha final`);
+  if (moist != null && pile.status === "madurando" && maxMoisture !== null && moist > maxMoisture) {
+    alerts.push(`Humedad actual ${moist}%: esperar estabilización ≤${maxMoisture}% para cosecha final`);
   }
   if (pile.status !== "cosechada" && pile.nextTurnDueDate && pile.nextTurnDueDate <= today) {
     alerts.push(`Volteo programado pendiente (desde ${pile.nextTurnDueDate})`);
   }
   if (pile.status !== "cosechada" && pile.expectedHarvestDate && pile.expectedHarvestDate <= today) {
-    alerts.push(`Cumplió 8 semanas (${pile.expectedHarvestDate}): lista para validar humedad y cosechar`);
+    alerts.push(`Llegó a la fecha prevista de cosecha (${pile.expectedHarvestDate}): lista para validar humedad y cosechar`);
   }
   return alerts;
 }
 
 export const GET = withApiHandler(async () => {
   const today = todayColombiaIso();
-  const [piles, locations] = await Promise.all([
+  const [piles, locations, thresholds] = await Promise.all([
     db.select().from(compostingPiles).orderBy(desc(compostingPiles.startDate), desc(compostingPiles.createdAt)),
     db.select().from(farmLocations),
+    getConfiguredNumbers(["compost.max_temp_c", "compost.max_mature_moisture_pct"]),
   ]);
   const locMap = new Map(locations.map((l) => [l.id, l.name]));
 
   const rows = piles.map((p) => {
-    const alerts = evaluatePileAlerts(p, today);
+    const alerts = evaluatePileAlerts(p, today, thresholds["compost.max_temp_c"], thresholds["compost.max_mature_moisture_pct"]);
     return {
       ...p,
       locationName: p.locationId ? locMap.get(p.locationId) || null : null,
@@ -84,18 +87,26 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Nombre de pila requerido" }, { status: 400 });
   }
 
-  const formulaRatio = ["3:1:1", "7:2:2", "otra"].includes(String(body.formulaRatio || "3:1:1"))
-    ? String(body.formulaRatio || "3:1:1")
-    : "3:1:1";
+  const formulaRatio = String(body.formulaRatio || "");
+  if (!["3:1:1", "7:2:2", "otra"].includes(formulaRatio)) {
+    return NextResponse.json({ error: "Selecciona una formulación de compostaje" }, { status: 400 });
+  }
   const manureKg = Math.max(0, Number(body.manureKg ?? 0));
   const mortalityKg = Math.max(0, Number(body.mortalityKg ?? 0));
   if (!Number.isFinite(manureKg) || !Number.isFinite(mortalityKg) || manureKg + mortalityKg <= 0) {
     return NextResponse.json({ error: "Ingresa al menos gallinaza o mortalidad > 0 kg" }, { status: 400 });
   }
 
-  const carbonMaterialKg = body.carbonMaterialKg !== undefined && body.carbonMaterialKg !== null && body.carbonMaterialKg !== ""
-    ? Math.max(0, Number(body.carbonMaterialKg))
-    : suggestCarbonKg(formulaRatio, manureKg, mortalityKg);
+  const hasCarbonWeight = body.carbonMaterialKg != null && body.carbonMaterialKg !== "";
+  const customCarbonPct = formulaRatio === "otra" && !hasCarbonWeight
+    ? (await requireConfiguredNumbers([COMPOST_CUSTOM_CARBON_KEY]))[COMPOST_CUSTOM_CARBON_KEY]
+    : null;
+  const carbonMaterialKg = hasCarbonWeight
+    ? Number(body.carbonMaterialKg)
+    : suggestCarbonKg(formulaRatio, manureKg, mortalityKg, customCarbonPct);
+  if (carbonMaterialKg === null || !Number.isFinite(carbonMaterialKg) || carbonMaterialKg < 0) {
+    return NextResponse.json({ error: "Ingresa un peso válido de material carbonoso" }, { status: 400 });
+  }
 
   const currentTempC = body.currentTempC !== undefined && body.currentTempC !== null && body.currentTempC !== ""
     ? Number(body.currentTempC)
@@ -104,14 +115,15 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     ? Number(body.moisturePct)
     : null;
 
+  const settings = await requireConfiguredNumbers(["compost.turn_interval_days", "compost.harvest_days", "compost.max_temp_c"]);
   const startDate = String(body.startDate);
-  const nextTurnDueDate = addDaysIso(startDate, 7);
-  const expectedHarvestDate = addDaysIso(startDate, 56); // 8 semanas
+  const nextTurnDueDate = addDaysIso(startDate, settings["compost.turn_interval_days"]);
+  const expectedHarvestDate = addDaysIso(startDate, settings["compost.harvest_days"]);
   const code = typeof body.code === "string" && body.code.trim()
     ? body.code.trim().slice(0, 50)
     : `COMP-${startDate.replace(/-/g, "")}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 
-  const status = currentTempC != null && currentTempC > 70 ? "alerta" : "activa";
+  const status = currentTempC != null && currentTempC > settings["compost.max_temp_c"] ? "alerta" : "activa";
 
   const created = await db.transaction(async (tx) => {
     await assertDateNotClosed(tx, { date: startDate });
@@ -125,7 +137,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       manureKg: manureKg.toFixed(2),
       mortalityKg: mortalityKg.toFixed(2),
       carbonMaterialKg: carbonMaterialKg.toFixed(2),
-      carbonMaterialType: typeof body.carbonMaterialType === "string" && body.carbonMaterialType.trim() ? body.carbonMaterialType.trim() : "Cascarilla / aserrín",
+      carbonMaterialType: typeof body.carbonMaterialType === "string" && body.carbonMaterialType.trim() ? body.carbonMaterialType.trim() : null,
       currentTempC: currentTempC != null && Number.isFinite(currentTempC) ? currentTempC.toFixed(1) : null,
       moisturePct: moisturePct != null && Number.isFinite(moisturePct) ? moisturePct.toFixed(1) : null,
       turnCount: 0,
@@ -148,6 +160,9 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   if (!body?.id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
 
   const today = todayColombiaIso();
+  const settings = await requireConfiguredNumbers([
+    "compost.turn_interval_days", "compost.turns_to_mature", "compost.max_temp_c", "compost.max_mature_moisture_pct",
+  ]);
   const updated = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(compostingPiles).where(eq(compostingPiles.id, body.id)).limit(1);
     if (!existing) throw new Error("No encontrado");
@@ -172,8 +187,8 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     if (action === "turn") {
       turnCount += 1;
       lastTurnDate = actionDate;
-      nextTurnDueDate = addDaysIso(actionDate, 7);
-      if (turnCount >= 4 && status === "activa") status = "madurando";
+      nextTurnDueDate = addDaysIso(actionDate, settings["compost.turn_interval_days"]);
+      if (turnCount >= settings["compost.turns_to_mature"] && status === "activa") status = "madurando";
     } else if (action === "harvest") {
       const hKg = Number(body.harvestedKg ?? 0);
       if (!Number.isFinite(hKg) || hKg <= 0) {
@@ -184,10 +199,10 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       nextTurnDueDate = null;
     }
 
-    if (nextTemp != null && nextTemp > 70 && status !== "cosechada") {
+    if (nextTemp != null && nextTemp > settings["compost.max_temp_c"] && status !== "cosechada") {
       status = "alerta";
-    } else if (status === "alerta" && (nextTemp == null || nextTemp <= 70)) {
-      status = turnCount >= 4 ? "madurando" : "activa";
+    } else if (status === "alerta" && (nextTemp == null || nextTemp <= settings["compost.max_temp_c"])) {
+      status = turnCount >= settings["compost.turns_to_mature"] ? "madurando" : "activa";
     }
 
     const [row] = await tx.update(compostingPiles).set({
@@ -208,7 +223,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
 
   return NextResponse.json({
     ...updated,
-    alerts: evaluatePileAlerts(updated, today),
+    alerts: evaluatePileAlerts(updated, today, settings["compost.max_temp_c"], settings["compost.max_mature_moisture_pct"]),
   });
 });
 

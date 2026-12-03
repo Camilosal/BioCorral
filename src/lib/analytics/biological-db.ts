@@ -1,3 +1,4 @@
+import { getConfiguredNumbers } from "@/lib/settings";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -11,7 +12,6 @@ import {
   weightLogs,
 } from "@/db/schema";
 import {
-  buildMarketPriceOverridesFromSipsa,
   evaluateBiologicalPortfolio,
   computeAssetsDepreciationSummary,
   computeFeedWarehouseValuation,
@@ -23,9 +23,10 @@ import {
   type BiologicalMarketPrices,
 } from "@/lib/analytics/biological-valuation";
 import type { SupplyWarehouseLike } from "@/lib/analytics/payroll-tax-supplies";
-import { syncMarketPricesSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
 import { computeUniformityStats } from "@/lib/zootechnics";
-import { loadSpeciesValuationPriceMaps } from "@/lib/species-db";
+import { loadSpeciesMasterParams, loadSpeciesValuationPriceMaps } from "@/lib/species-db";
+
+import { BIOLOGICAL_OPERATION_SETTINGS, type BiologicalOperationSettings } from "./biological-valuation";
 
 export interface LoadedFarmBiologicalContext {
   locations: LocationLike[];
@@ -35,6 +36,8 @@ export interface LoadedFarmBiologicalContext {
   batches: BroilerBatchLike[];
   flocks: FlockLike[];
   marketOverrides: BiologicalMarketPrices;
+  operationalSettings: BiologicalOperationSettings;
+  targetWeightKgBySpecies: Partial<Record<string, number>>;
 }
 
 /**
@@ -57,7 +60,7 @@ export async function loadFarmBiologicalContext(options?: {
   } = options || {};
   const today = referenceDate || new Date().toISOString().slice(0, 10);
 
-  const [locRows, assetRows, feedInvRows, supplyInvRows, batchRows, henRows, roosterRows, recentWeights, marketSnap, masterPrices] =
+  const [locRows, assetRows, feedInvRows, supplyInvRows, batchRows, henRows, roosterRows, recentWeights, masterPrices, masters, operationalSettings] =
     await Promise.all([
       db
         .select({
@@ -113,7 +116,7 @@ export async function loadFarmBiologicalContext(options?: {
         .where(farmId ? eq(weightLogs.farmId, farmId) : undefined)
         .orderBy(desc(weightLogs.date))
         .limit(80),
-      syncMarketPricesSnapshot().catch(() => null),
+
       loadSpeciesValuationPriceMaps().catch(() => ({
         meatKgCopBySpecies: {},
         eggUnitCopBySpecies: {},
@@ -121,6 +124,8 @@ export async function loadFarmBiologicalContext(options?: {
         pointOfLayValueCopBySpecies: {},
         breederUnitValueCopBySpecies: {},
       })),
+      loadSpeciesMasterParams(),
+      getConfiguredNumbers(BIOLOGICAL_OPERATION_SETTINGS),
     ]);
 
   const latestWeightByBatch = new Map<string, { weightG: number; cvPct: number | null }>();
@@ -160,7 +165,7 @@ export async function loadFarmBiologicalContext(options?: {
       capexDriver: a.capexDriver ?? null,
       acquisitionDate: a.acquisitionDate ?? null,
       acquisitionCost: a.acquisitionCost,
-      usefulLifeMonths: a.usefulLifeMonths === 0 ? 0 : (a.usefulLifeMonths ?? 36),
+      usefulLifeMonths: a.usefulLifeMonths ?? null,
       usefulLifeCycles: a.usefulLifeCycles ?? null,
       residualValue: a.residualValue ?? "0",
       depreciationBasis: a.depreciationBasis ?? "meses",
@@ -238,26 +243,29 @@ export async function loadFarmBiologicalContext(options?: {
   }
 
   // Group individual active hens/roosters when no batch filter is active
+  const averageAgeWeeks = (animals: Array<{ birthDate: string | null }>) => {
+    const reference = Date.parse(`${today}T00:00:00Z`);
+    const ages = animals.map(({ birthDate }) => birthDate
+      ? (reference - Date.parse(`${birthDate}T00:00:00Z`)) / (86400000 * 7)
+      : NaN);
+    return ages.length && ages.every((age) => Number.isFinite(age) && age >= 0)
+      ? ages.reduce((a, b) => a + b, 0) / ages.length
+      : null;
+  };
   if (!batchIdFilter) {
     const activeHens = henRows.filter((h) => !locationIdFilter || h.locationId === locationIdFilter);
     if (activeHens.length > 0 && (!speciesFilter || speciesFilter === "gallina")) {
       const totalAcq = activeHens.reduce((s, h) => s + Number(h.acquisitionCost || 0), 0);
-      const ages = activeHens.map((h) => {
-        if (!h.birthDate) return 24;
-        const ms = new Date(`${today}T00:00:00Z`).getTime() - new Date(`${h.birthDate}T00:00:00Z`).getTime();
-        return Math.max(1, ms / (86400000 * 7));
-      });
-      const avgAgeWeeks = ages.reduce((a, b) => a + b, 0) / ages.length;
       flocks.push({
         id: "individual-hens-flock",
         name: `Ponedoras individuales (${activeHens.length})`,
         species: "gallina",
-        breed: activeHens[0]?.breed || "Isa Brown",
+        breed: activeHens[0]?.breed ?? null,
         purpose: "postura_huevo",
         initialCount: activeHens.length,
         currentCount: activeHens.length,
         acquisitionCost: totalAcq > 0 ? totalAcq : null,
-        ageWeeks: avgAgeWeeks,
+        ageWeeks: averageAgeWeeks(activeHens),
         entryDate: null,
         status: "activo",
         locationId: activeHens.find((h) => h.locationId)?.locationId ?? null,
@@ -271,12 +279,12 @@ export async function loadFarmBiologicalContext(options?: {
         id: "individual-roosters-flock",
         name: `Reproductores (${activeRoosters.length})`,
         species: "gallina",
-        breed: activeRoosters[0]?.breed || "Criollo",
+        breed: activeRoosters[0]?.breed ?? null,
         purpose: "pie_cria",
         initialCount: activeRoosters.length,
         currentCount: activeRoosters.length,
         acquisitionCost: totalAcq > 0 ? totalAcq : null,
-        ageWeeks: 28,
+        ageWeeks: averageAgeWeeks(activeRoosters),
         entryDate: null,
         status: "activo",
         locationId: activeRoosters.find((r) => r.locationId)?.locationId ?? null,
@@ -284,23 +292,20 @@ export async function loadFarmBiologicalContext(options?: {
     }
   }
 
+  const targetWeightKgBySpecies: LoadedFarmBiologicalContext["targetWeightKgBySpecies"] = {};
+  for (const master of masters) {
+    if (master.targetWeightKg > 0) targetWeightKgBySpecies[master.species] ??= master.targetWeightKg;
+  }
   return {
+    operationalSettings,
+    targetWeightKgBySpecies,
     locations,
     assets,
     feedRows,
     supplyRows,
     batches,
     flocks,
-    marketOverrides: (() => {
-      const sipsa = buildMarketPriceOverridesFromSipsa(marketSnap?.payload);
-      return {
-        meatKgCopBySpecies: { ...sipsa.meatKgCopBySpecies, ...masterPrices.meatKgCopBySpecies },
-        eggUnitCopBySpecies: { ...sipsa.eggUnitCopBySpecies, ...masterPrices.eggUnitCopBySpecies },
-        initialUnitCostCopBySpecies: masterPrices.initialUnitCostCopBySpecies,
-        pointOfLayValueCopBySpecies: masterPrices.pointOfLayValueCopBySpecies,
-        breederUnitValueCopBySpecies: masterPrices.breederUnitValueCopBySpecies,
-      };
-    })(),
+    marketOverrides: masterPrices,
   };
 }
 

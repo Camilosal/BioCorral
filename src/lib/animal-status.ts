@@ -1,7 +1,7 @@
 /**
  * Definiciones compartidas de estados de animales.
  *
- * Esta es la fuente única para decidir qué animal sigue en el gallinero.
+ * Esta es la fuente única para decidir qué animal sigue en BioCorral.
  * La regla central es:
  *
  * - "Presente" (o "activo" en la UI) = no vendido, no faenado, no muerto.
@@ -23,7 +23,7 @@ export const ROOSTER_TERMINAL_STATUSES: string[] = ["vendido", "faena", "muerto"
 /** Lotes que ya salieron del sistema. */
 export const BATCH_TERMINAL_STATUSES: string[] = ["vendido", "faena"];
 
-/** Estados de gallina que siguen en el gallinero. */
+/** Estados de gallina que siguen en BioCorral. */
 export const HEN_PRESENT_STATUSES: string[] = [
   "activa",
   "empollando",
@@ -32,10 +32,10 @@ export const HEN_PRESENT_STATUSES: string[] = [
   "recomendada_sacrificio",
 ];
 
-/** Estados de gallo que siguen en el gallinero. */
+/** Estados de gallo que siguen en BioCorral. */
 export const ROOSTER_PRESENT_STATUSES: string[] = ["activo", "enfermo"];
 
-/** Estados de lote que siguen en el gallinero. */
+/** Estados de lote que siguen en BioCorral. */
 export const BATCH_PRESENT_STATUSES: string[] = ["activo", "listo_sacrificio"];
 
 /** Gallinas que pueden destinarse a venta o sacrificio. */
@@ -52,17 +52,17 @@ const HEN_TERMINAL = new Set(HEN_TERMINAL_STATUSES);
 const ROOSTER_TERMINAL = new Set(ROOSTER_TERMINAL_STATUSES);
 const BATCH_TERMINAL = new Set(BATCH_TERMINAL_STATUSES);
 
-/** ¿La gallina sigue en el gallinero? */
+/** ¿La gallina sigue en BioCorral? */
 export function isHenPresent(status: string): boolean {
   return !HEN_TERMINAL.has(status);
 }
 
-/** ¿El gallo sigue en el gallinero? */
+/** ¿El gallo sigue en BioCorral? */
 export function isRoosterPresent(status: string): boolean {
   return !ROOSTER_TERMINAL.has(status);
 }
 
-/** ¿El lote sigue en el gallinero y tiene animales? */
+/** ¿El lote sigue en BioCorral y tiene animales? */
 export function isBatchPresent(status: string, currentQuantity = 1): boolean {
   return !BATCH_TERMINAL.has(status) && Number(currentQuantity) > 0;
 }
@@ -85,7 +85,7 @@ export interface StatusCount {
 export interface HenStatusSummary {
   /** Gallinas registradas en total (incluye vendidas, faenadas y muertas). */
   registered: number;
-  /** Gallinas que siguen en el gallinero. */
+  /** Gallinas que siguen en BioCorral. */
   present: number;
   /** Alias de present, para compatibilidad con la UI. */
   active: number;

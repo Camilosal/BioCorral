@@ -1033,11 +1033,11 @@ describe("Hen Lifecycle (Estados automáticos)", () => {
 // ═══════════════════════════════════════════════════════════════
 describe("Flock Rules (Regla de parvada)", () => {
   it("requiredRoosters calcula 1 gallo por cada 10 gallinas", () => {
-    expect(requiredRoosters(0)).toBe(0);
-    expect(requiredRoosters(1)).toBe(1);
-    expect(requiredRoosters(10)).toBe(1);
-    expect(requiredRoosters(30)).toBe(3);
-    expect(requiredRoosters(31)).toBe(4);
+    expect(requiredRoosters(0, 10)).toBe(0);
+    expect(requiredRoosters(1, 10)).toBe(1);
+    expect(requiredRoosters(10, 10)).toBe(1);
+    expect(requiredRoosters(30, 10)).toBe(3);
+    expect(requiredRoosters(31, 10)).toBe(4);
   });
 
   it("assignMales cubre el déficit de gallos y destina el resto a sacrificio", () => {
@@ -1070,9 +1070,9 @@ describe("Flock Rules (Regla de parvada)", () => {
   });
 
   it("flockBalance calcula déficit y superávit", () => {
-    expect(flockBalance(30, 2)).toEqual({ required: 3, active: 2, deficit: 1, surplus: 0 });
-    expect(flockBalance(30, 5)).toEqual({ required: 3, active: 5, deficit: 0, surplus: 2 });
-    expect(flockBalance(0, 0)).toEqual({ required: 0, active: 0, deficit: 0, surplus: 0 });
+    expect(flockBalance(30, 2, 10)).toEqual({ required: 3, active: 2, deficit: 1, surplus: 0 });
+    expect(flockBalance(30, 5, 10)).toEqual({ required: 3, active: 5, deficit: 0, surplus: 2 });
+    expect(flockBalance(0, 0, 10)).toEqual({ required: 0, active: 0, deficit: 0, surplus: 0 });
   });
 });
 
@@ -1112,7 +1112,7 @@ describe("Incubación (asignación automática de machos)", () => {
         .from(roosters).where(eq(roosters.status, "activo"));
       const henRows = await db.select({ status: hens.status }).from(hens);
       const activeHens = henRows.filter((h) => isAvailableForExit(h.status)).length;
-      const bal = flockBalance(activeHens, roosterCount?.count || 0);
+      const bal = flockBalance(activeHens, roosterCount?.count || 0, 10);
       return { balBefore: bal, expected: assignMales(4, bal.active, bal.required) };
     });
 
@@ -1312,6 +1312,8 @@ describe("MANURE FLOW: Gallinaza", () => {
   });
 
   it("Factor de producción editable cambia la estimación", async () => {
+    cleanupData = createCleanup();
+    await createTestLayingHen();
     const data = await parseJson(await callGET(gallinazaGET));
     const group = data.estimation.groups.find((g: { factorId: string | null; count: number }) => g.factorId && g.count > 0);
     expect(group).toBeDefined();

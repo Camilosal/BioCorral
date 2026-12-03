@@ -9,42 +9,39 @@ export function computeIth(tempC: number, humidityPct: number): number {
   return Number(ith.toFixed(2));
 }
 
+export const SENSOR_ALERT_SETTING_KEYS = [
+  "sensors.ith_warning", "sensors.ith_critical", "sensors.ammonia_critical_ppm",
+  "sensors.temperature_min_c", "sensors.temperature_max_c",
+  "sensors.humidity_min_pct", "sensors.humidity_max_pct",
+] as const;
+
 export function evaluateSensorAlert(
   metricType: string,
   value: number,
   ithIndex: number | null,
+  thresholds: Record<typeof SENSOR_ALERT_SETTING_KEYS[number], number | null>,
 ): SensorAlertEvaluation {
-  if (ithIndex != null && ithIndex >= 72) {
-    return {
-      triggered: true,
-      reason: ithIndex >= 78
-        ? `Estrés calórico severo (ITH ${ithIndex} ≥ 78)`
-        : `Alerta estrés calórico moderado (ITH ${ithIndex} ≥ 72)`,
-    };
+  const ith = ithIndex ?? (metricType === "ith" ? value : null);
+  const ithWarning = thresholds["sensors.ith_warning"];
+  const ithCritical = thresholds["sensors.ith_critical"];
+  if (ith !== null && ithCritical !== null && ith >= ithCritical) {
+    return { triggered: true, reason: `Estrés calórico severo (ITH ${ith} ≥ ${ithCritical})` };
   }
-  if (metricType === "amoniaco_ppm" && value >= 20) {
-    return {
-      triggered: true,
-      reason: `Nivel crítico de amoníaco NH3 (${value} ppm ≥ 20 ppm): reforzar ventilación`,
-    };
+  if (ith !== null && ithWarning !== null && ith >= ithWarning) {
+    return { triggered: true, reason: `Alerta estrés calórico moderado (ITH ${ith} ≥ ${ithWarning})` };
   }
-  if (metricType === "temperatura" && (value > 32 || value < 10)) {
-    return {
-      triggered: true,
-      reason: `Temperatura fuera de rango confortable (${value} °C)`,
-    };
+  const ammonia = thresholds["sensors.ammonia_critical_ppm"];
+  if (metricType === "amoniaco_ppm" && ammonia !== null && value >= ammonia) {
+    return { triggered: true, reason: `Nivel crítico de amoníaco (${value} ppm ≥ ${ammonia} ppm)` };
   }
-  if (metricType === "humedad" && (value > 85 || value < 40)) {
-    return {
-      triggered: true,
-      reason: `Humedad relativa fuera de rango (${value} %)`,
-    };
-  }
-  if (metricType === "ith" && value >= 72) {
-    return {
-      triggered: true,
-      reason: `Estrés calórico detectado (ITH ${value} ≥ 72)`,
-    };
+  if (metricType === "temperatura" || metricType === "humedad") {
+    const unit = metricType === "temperatura" ? "°C" : "%";
+    const [min, max] = metricType === "temperatura"
+      ? [thresholds["sensors.temperature_min_c"], thresholds["sensors.temperature_max_c"]]
+      : [thresholds["sensors.humidity_min_pct"], thresholds["sensors.humidity_max_pct"]];
+    if ((min !== null && value < min) || (max !== null && value > max)) {
+      return { triggered: true, reason: `Lectura de ${metricType} fuera de rango (${value} ${unit})` };
+    }
   }
   return { triggered: false, reason: null };
 }

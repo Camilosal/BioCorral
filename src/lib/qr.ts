@@ -154,7 +154,7 @@ export function parseQrTarget(rawData: string): ParsedQrTarget | null {
     return id ? { type: "gallina", id, raw: data } : null;
   }
 
-  // Handle native-camera URLs like https://app.iwage.co/escanear?f=7K4M2P&qr=ACT%3A<id>
+  // Handle native-camera URLs like https://biocorral.iwage.co/escanear?f=7K4M2P&qr=ACT%3A<id>
   // or legacy /lote/<uuid>, /ubicaciones/<id>, /produccion/gallinas/<id>
   if (/^https?:\/\//i.test(data) || data.startsWith("/")) {
     try {

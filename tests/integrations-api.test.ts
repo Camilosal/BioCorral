@@ -1,3 +1,4 @@
+import { checkExternalRateLimit, EXTERNAL_RATE_LIMIT_PER_MINUTE } from "@/lib/agent/external-api";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -708,9 +709,10 @@ describe("Bloque D1: API v1 de herramientas del agente con scopes de escritura",
         replacePrevious: false,
       }),
     );
-    for (let i = 0; i < 60; i += 1) {
-      const res = await agentToolPost(toolRequest("consultar_resumen_granja", issued.token), toolParams("consultar_resumen_granja"));
-      expect(res.status).toBe(200);
+    const accepted = await agentToolPost(toolRequest("consultar_resumen_granja", issued.token), toolParams("consultar_resumen_granja"));
+    expect(accepted.status).toBe(200);
+    for (let i = 1; i < EXTERNAL_RATE_LIMIT_PER_MINUTE; i += 1) {
+      expect(checkExternalRateLimit(issued.id)).toBe(true);
     }
     const exceeded = await agentToolPost(toolRequest("consultar_resumen_granja", issued.token), toolParams("consultar_resumen_granja"));
     expect(exceeded.status).toBe(429);

@@ -1,5 +1,8 @@
+import { checkEggStorageTelemetry } from "@/lib/ntc1240";
 import {
   getEggStorageThresholds,
+  getConfiguredNumbers,
+  MissingMasterSettingsError,
   getExternalSyncConfig,
   getSettings,
   updateSettings,
@@ -51,7 +54,7 @@ export interface WeatherForecastDay {
   minTempC: number;
   humidityPct: number;
   maxIth: number;
-  precipitationMm: number;
+  precipitationMm: number | null;
 }
 
 export interface WeatherSnapshotPayload extends Record<string, unknown> {
@@ -63,13 +66,13 @@ export interface WeatherSnapshotPayload extends Record<string, unknown> {
   coverageLabel: string;
   periodLabel: string;
   configuredFarmZone: FarmZoneSnapshotRef;
-  currentTempC: number;
-  currentHumidityPct: number;
-  apparentTempC: number;
-  windSpeedKmh: number;
-  precipitationMm: number;
-  currentIth: number;
-  thermalStressLevel: "confort" | "alerta_moderada" | "estres_severo" | "riesgo_frio";
+  currentTempC: number | null;
+  currentHumidityPct: number | null;
+  apparentTempC: number | null;
+  windSpeedKmh: number | null;
+  precipitationMm: number | null;
+  currentIth: number | null;
+  thermalStressLevel: "confort" | "alerta_moderada" | "estres_severo" | "riesgo_frio" | "pendiente";
   feedIntakeFactor: number;
   feedIntakeNote: string;
   ntc1240StorageRisk: {
@@ -190,41 +193,40 @@ export function computeIthIndex(tempC: number, humidityPct: number): number {
   return Number(ith.toFixed(2));
 }
 
-function classifyThermalStress(tempC: number, ith: number): {
+export async function classifyThermalStress(tempC: number, ith: number): Promise<{
   level: WeatherSnapshotPayload["thermalStressLevel"];
   feedIntakeFactor: number;
   feedIntakeNote: string;
   recommendation: string;
-} {
-  if (ith >= 78 || tempC >= 31) {
-    return {
-      level: "estres_severo",
-      feedIntakeFactor: 0.9,
-      feedIntakeNote: "Reducción estimada -10% de consumo voluntario por estrés calórico severo",
-      recommendation: "Activar ventilación cruzada, refrescar agua de bebida (< 20 °C), evitar manejo en horas pico y reforzar electrolitos/vitamina C.",
-    };
+}> {
+  const settings = await getConfiguredNumbers([
+    "sensors.ith_critical", "sensors.ith_warning",
+    "feeding.heat_severe_temp_c", "feeding.heat_warning_temp_c", "feeding.cold_warning_temp_c",
+    "feeding.heat_severe_intake_pct", "feeding.heat_warning_intake_pct", "feeding.cold_intake_pct",
+  ]);
+  const atLeast = (value: number, threshold: number | null) => threshold !== null && value >= threshold;
+  const notify = (level: WeatherSnapshotPayload["thermalStressLevel"], intakePct: number | null, recommendation: string) => ({
+    level,
+    feedIntakeFactor: intakePct === null ? 1 : intakePct / 100,
+    feedIntakeNote: intakePct === null ? "Ajuste de ración pendiente de confirmar." : `Ración estimada al ${intakePct}% del consumo base.`,
+    recommendation,
+  });
+  if (atLeast(ith, settings["sensors.ith_critical"]) || atLeast(tempC, settings["feeding.heat_severe_temp_c"])) {
+    return notify("estres_severo", settings["feeding.heat_severe_intake_pct"], "Revisa ventilación y disponibilidad de agua.");
   }
-  if (ith >= 72 || tempC >= 27.5) {
-    return {
-      level: "alerta_moderada",
-      feedIntakeFactor: 0.95,
-      feedIntakeNote: "Ajuste -5% en consumo diario por incremento de temperatura e ITH",
-      recommendation: "Monitorear jadeo en galpón, incrementar recambio de agua y revisar densidad en aves/conejos.",
-    };
+  if (atLeast(ith, settings["sensors.ith_warning"]) || atLeast(tempC, settings["feeding.heat_warning_temp_c"])) {
+    return notify("alerta_moderada", settings["feeding.heat_warning_intake_pct"], "Monitorea jadeo y revisa la temperatura del alojamiento.");
   }
-  if (tempC < 12) {
-    return {
-      level: "riesgo_frio",
-      feedIntakeFactor: 1.07,
-      feedIntakeNote: "Incremento +7% en consumo calórico por baja temperatura ambiental",
-      recommendation: "Cerrar cortinas nocturnas en cría y cuyes, revisar criadoras/calefacción y proteger pollitos < 3 semanas.",
-    };
+  const cold = settings["feeding.cold_warning_temp_c"];
+  if (cold !== null && tempC < cold) {
+    return notify("riesgo_frio", settings["feeding.cold_intake_pct"], "Revisa la protección contra frío y corrientes de aire.");
   }
   return {
-    level: "confort",
-    feedIntakeFactor: 1.0,
-    feedIntakeNote: "Zona térmica confortable (sin penalización sobre el consumo base)",
-    recommendation: "Condiciones ambientales estables para postura, engorde y almacenamiento.",
+    level: Object.values(settings).some((value) => value === null) ? "pendiente" : "confort",
+    feedIntakeFactor: 1,
+    feedIntakeNote: Object.values(settings).some((value) => value === null)
+      ? "Se conserva la ración base mientras se confirman los parámetros de clima." : "Se conserva la ración base.",
+    recommendation: "Revisa las condiciones de alojamiento según las mediciones locales.",
   };
 }
 
@@ -337,11 +339,15 @@ export async function syncDivipolaSnapshot(
           !options?.forceRefresh &&
           existing &&
           !isSnapshotExpired(existing) &&
+          (existing.status === "ok" || existing.payload.currentTempC === null) &&
           isSameFarmZone(existing.payload.configuredFarmZone, configuredFarmZone)
         ) {
           return existing;
         }
 
+        if (syncConfig.weatherTtlHours === null) {
+          throw new MissingMasterSettingsError(["external.weather_ttl_hours"]);
+        }
         const zone = resolveZoneWithFallback(configuredFarmZone);
         const fallbackMuni = zone.municipality;
         const latNum = Number(settings["farm.latitude"]);
@@ -398,63 +404,36 @@ export async function syncDivipolaSnapshot(
           }
         }
 
-        const estimatedBaseTemp = Number(Math.max(10, Math.min(31.5, 29.2 - 0.0058 * altitudeMeters)).toFixed(1));
-        const currentTempC = meteo?.current?.temperature_2m ?? estimatedBaseTemp;
-        const currentHumidityPct = meteo?.current?.relative_humidity_2m ?? 74;
-        const apparentTempC = meteo?.current?.apparent_temperature ?? currentTempC;
-        const windSpeedKmh = meteo?.current?.wind_speed_10m ?? 7.5;
-        const precipitationMm = meteo?.current?.precipitation ?? 0;
-        const currentIth = computeIthIndex(currentTempC, currentHumidityPct);
+        const currentTempC = meteo?.current?.temperature_2m ?? null;
+        const currentHumidityPct = meteo?.current?.relative_humidity_2m ?? null;
+        const apparentTempC = meteo?.current?.apparent_temperature ?? null;
+        const windSpeedKmh = meteo?.current?.wind_speed_10m ?? null;
+        const precipitationMm = meteo?.current?.precipitation ?? null;
+        const currentIth = currentTempC !== null && currentHumidityPct !== null
+          ? computeIthIndex(currentTempC, currentHumidityPct) : null;
+        const stress = currentTempC !== null && currentIth !== null
+          ? await classifyThermalStress(currentTempC, currentIth)
+          : {
+            level: "pendiente" as const, feedIntakeFactor: 1,
+            feedIntakeNote: "Se conserva la ración base hasta recibir datos de clima.",
+            recommendation: "Lectura de clima pendiente.",
+          };
+        const daily = meteo?.daily;
+        const forecast: WeatherForecastDay[] = (daily?.time ?? []).flatMap((date, index) => {
+          const maxTempC = daily?.temperature_2m_max?.[index];
+          const minTempC = daily?.temperature_2m_min?.[index];
+          const humidityPct = daily?.relative_humidity_2m_mean?.[index];
+          if (maxTempC == null || minTempC == null || humidityPct == null) return [];
+          return [{
+            date, maxTempC, minTempC, humidityPct,
+            maxIth: computeIthIndex(maxTempC, humidityPct),
+            precipitationMm: daily?.precipitation_sum?.[index] ?? null,
+          }];
+        });
 
-        const stress = classifyThermalStress(currentTempC, currentIth);
-
-        const forecast: WeatherForecastDay[] = [];
-        if (meteo?.daily?.time && Array.isArray(meteo.daily.time)) {
-          for (let i = 0; i < meteo.daily.time.length; i++) {
-            const maxT = Number(meteo.daily.temperature_2m_max?.[i] ?? currentTempC + 3);
-            const minT = Number(meteo.daily.temperature_2m_min?.[i] ?? Math.max(6, currentTempC - 6));
-            const hum = Number(meteo.daily.relative_humidity_2m_mean?.[i] ?? currentHumidityPct);
-            const rain = Number(meteo.daily.precipitation_sum?.[i] ?? 0);
-            forecast.push({
-              date: meteo.daily.time[i],
-              maxTempC: Number(maxT.toFixed(1)),
-              minTempC: Number(minT.toFixed(1)),
-              humidityPct: Math.round(hum),
-              maxIth: computeIthIndex(maxT, hum),
-              precipitationMm: Number(rain.toFixed(1)),
-            });
-          }
-        } else {
-          const today = new Date();
-          for (let i = 0; i < 7; i++) {
-            const dt = new Date(today.getTime() + i * 86400000);
-            const maxT = Number((estimatedBaseTemp + 3.5).toFixed(1));
-            const minT = Number(Math.max(5, estimatedBaseTemp - 5.5).toFixed(1));
-            forecast.push({
-              date: dt.toISOString().slice(0, 10),
-              maxTempC: maxT,
-              minTempC: minT,
-              humidityPct: currentHumidityPct,
-              maxIth: computeIthIndex(maxT, currentHumidityPct),
-              precipitationMm: 0,
-            });
-          }
-        }
-
-        const outOfRange =
-          currentTempC > storageThresholds.maxTempC ||
-          currentTempC < storageThresholds.minTempC ||
-          currentHumidityPct > storageThresholds.maxHumidityPct ||
-          currentHumidityPct < storageThresholds.minHumidityPct;
-        const ntcReasons: string[] = [];
-        if (currentTempC > storageThresholds.maxTempC) {
-          ntcReasons.push(`Temp. exterior ${currentTempC}°C supera límite bodega (${storageThresholds.maxTempC}°C)`);
-        } else if (currentTempC < storageThresholds.minTempC) {
-          ntcReasons.push(`Temp. exterior ${currentTempC}°C bajo mínimo bodega (${storageThresholds.minTempC}°C)`);
-        }
-        if (currentHumidityPct > storageThresholds.maxHumidityPct) {
-          ntcReasons.push(`Humedad ${currentHumidityPct}% supera máximo (${storageThresholds.maxHumidityPct}%)`);
-        }
+        const ntcReasons = currentTempC !== null && currentHumidityPct !== null
+          ? checkEggStorageTelemetry(currentTempC, currentHumidityPct, storageThresholds) : [];
+        const outOfRange = ntcReasons.length > 0;
 
         const payload: WeatherSnapshotPayload = {
           latitude,
@@ -486,10 +465,11 @@ export async function syncDivipolaSnapshot(
           sourceKey: "open_meteo",
           wave: 1,
           status,
-          providerName: status === "ok" ? "Open-Meteo Forecast API" : "Open-Meteo (Estimación altitudinal zonal)",
+          providerName: status === "ok" ? "Open-Meteo Forecast API" : "Open-Meteo (sin lectura disponible)",
           sourceUrl: "https://api.open-meteo.com/v1/forecast",
           payload,
-          summary: `${zone.coverageLabel}: ${currentTempC}°C · HR ${currentHumidityPct}% · ITH ${currentIth} (${stress.level})`,
+          summary: currentTempC === null ? `${zone.coverageLabel} · Clima pendiente`
+            : `${zone.coverageLabel}: ${currentTempC}°C · HR ${currentHumidityPct ?? "—"}% · ITH ${currentIth ?? "—"} (${stress.level})`,
           ttlHours: syncConfig.weatherTtlHours,
           lastError,
         });
@@ -512,6 +492,9 @@ export async function syncDivipolaSnapshot(
             isSameFarmZone(existing.payload.configuredFarmZone, configuredFarmZone)
           ) {
             return existing;
+          }
+          if (syncConfig.marketTtlHours === null) {
+            throw new MissingMasterSettingsError(["external.market_ttl_hours"]);
           }
 
           const endpoint = process.env.SIPSA_SOAP_URL || "http://appweb.dane.gov.co:9001/sipsaWS/SrvSipsaUpraBeanService";

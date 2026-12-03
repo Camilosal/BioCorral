@@ -340,7 +340,10 @@ function configuredFarmZone(settings: Record<string, string>) {
 async function syncSipsaI(forceRefresh: boolean): Promise<DANEFileResult> {
   const existing = await getExternalSnapshot<DANEFileSnapshotPayload>("dane_sipsa_i");
   if (!forceRefresh && existing && !isSnapshotExpired(existing)) return existing;
+  const enabled = (await getSettings())["external.sync_enabled"] === "true";
+  if (!enabled && existing) return existing;
   try {
+    if (!enabled) throw new Error("Sincronización externa desactivada");
     const publication = await fetchLatestOfficialDaneXlsx(
       SIPSA_I_HISTORY_PAGE,
       /\/files\/operaciones\/SIPSA\/anex-SIPSAinsumosmunicipio-(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)20\d{2}\.xlsx$/i,
@@ -391,7 +394,10 @@ async function syncSipsaI(forceRefresh: boolean): Promise<DANEFileResult> {
 async function syncGeih(forceRefresh: boolean): Promise<DANEFileResult> {
   const existing = await getExternalSnapshot<DANEFileSnapshotPayload>("dane_labor_geih");
   if (!forceRefresh && existing && !isSnapshotExpired(existing)) return existing;
+  const enabled = (await getSettings())["external.sync_enabled"] === "true";
+  if (!enabled && existing) return existing;
   try {
+    if (!enabled) throw new Error("Sincronización externa desactivada");
     const publication = await fetchLatestOfficialDaneXlsx(
       GEIH_HISTORY_PAGE,
       /\/files\/operaciones\/GEIH\/anex-GEIH-(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)20\d{2}\.xlsx$/i,

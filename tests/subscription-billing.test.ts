@@ -144,7 +144,7 @@ describe("Suscripción por Ciclo Productivo y Pagos Wompi Nequi/Daviplata/PSE (T
     process.env.RESERVAS_PAYMENT_INTENTS_URL = "https://reservas.test/api/pagos/intentos";
     process.env.RESERVAS_PAYMENT_API_SECRET = testReservationsSecret;
     process.env.RESERVAS_PAYMENT_RESULT_SECRET = "test-result-secret-for-subscription-suite";
-    process.env.APP_URL = "https://app.iwage.co";
+    process.env.APP_URL = "https://biocorral.iwage.co";
 
     reservationsFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const requestBody = JSON.parse(String(init?.body)) as { reference: string };
@@ -544,11 +544,11 @@ describe("Suscripción por Ciclo Productivo y Pagos Wompi Nequi/Daviplata/PSE (T
     const adapterToken = `strapi-adapter-${randomUUID()}`;
 
     try {
-      process.env.APP_URL = "https://app.iwage.co";
+      process.env.APP_URL = "https://biocorral.iwage.co";
       process.env.IWAGRANJA_PAYMENT_API_SECRET = serviceSecret;
       process.env.IWAGRANJA_PAYMENT_RESULT_URL = "http://127.0.0.1:62554/api/billing/reservas";
       process.env.IWAGRANJA_PAYMENT_RESULT_SECRET = "iwagranja-http-e2e-result-secret";
-      process.env.IWAGRANJA_RETURN_ORIGINS = "https://app.iwage.co";
+      process.env.IWAGRANJA_RETURN_ORIGINS = "https://biocorral.iwage.co";
       Reflect.set(process.env, "NODE_ENV", "test");
       process.env.RESERVAS_PAYMENT_API_SECRET = serviceSecret;
       process.env.RESERVAS_PAYMENT_RESULT_SECRET = "iwagranja-http-e2e-result-secret";
@@ -719,7 +719,7 @@ describe("Suscripción por Ciclo Productivo y Pagos Wompi Nequi/Daviplata/PSE (T
             if (upstream.status !== 201) proxyErrors.push(`primer POST central devolvió ${upstream.status}`);
             try { firstCentralIntent = JSON.parse(body) as Record<string, unknown>; }
             catch { proxyErrors.push("la respuesta central inicial no era JSON válido"); }
-            // El endpoint de Reservas ya persistió en PostgreSQL; corta el socket antes de que IwaGranja reciba la respuesta.
+            // El endpoint de Reservas ya persistió en PostgreSQL; corta el socket antes de que BioCorral reciba la respuesta.
             outgoing.destroy();
             return;
           }
@@ -901,7 +901,7 @@ describe("Suscripción por Ciclo Productivo y Pagos Wompi Nequi/Daviplata/PSE (T
     expect(centralRequestBody.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/i);
     expect(centralRequestBody.amountInCents).toBe(quote.totalBeforeLogisticsAndTaxCop * 100);
     expect(centralRequestBody.currency).toBe("COP");
-    expect(new URL(centralRequestBody.returnUrl).origin).toBe("https://app.iwage.co");
+    expect(new URL(centralRequestBody.returnUrl).origin).toBe("https://biocorral.iwage.co");
 
     const repeatedCheckoutRes = await checkoutPOST(
       mockRequest("http://localhost/api/billing/checkout", {

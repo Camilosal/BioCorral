@@ -15,7 +15,7 @@ import { computeMeatInventory, meatInventoryBookBalance } from "@/lib/inventory"
 import { assertDateNotClosed, assertNoActiveWithdrawal } from "@/lib/sanitary-locks";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
-import { loadSpeciesParams } from "@/lib/species-db";
+import { loadSpeciesMasterParams } from "@/lib/species-db";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ function normalizeExitReferences(body: Record<string, any>, quantity: number): s
 }
 
 async function configuredMarketReferencePrice(species: string): Promise<number> {
-  const params = await loadSpeciesParams(species);
+  const params = await loadSpeciesMasterParams(species);
   const value = Number(params.find((item) => item.species === species)?.marketPriceKgCanalCOP ?? 0);
   return Number.isFinite(value) && value > 0 ? value : 0;
 }

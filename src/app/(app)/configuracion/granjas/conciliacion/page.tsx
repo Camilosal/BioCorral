@@ -132,7 +132,7 @@ export default function BillingReconciliationPage() {
       <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" aria-label="Alcance del reporte">
         <p className="font-semibold">Alcance de esta revisión</p>
         <p className="mt-1">
-          Compara los pagos registrados en IwaGranja con su bitácora de suscripción. Aún no consulta
+          Compara los pagos registrados en BioCorral con su bitácora de suscripción. Aún no consulta
           Reservas ni Wompi; esta vista no reemplaza la conciliación entre esos sistemas.
         </p>
       </section>

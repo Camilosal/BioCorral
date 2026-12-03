@@ -95,7 +95,7 @@ export async function assertLocationEntryAllowed(
   if (location.sanitaryEmptyUntil && location.sanitaryEmptyUntil >= opts.date) {
     throw new ApiHttpError(
       409,
-      `El lugar "${location.name}" está en vacío sanitario (21 días) hasta ${location.sanitaryEmptyUntil} y no admite ingreso de animales.`,
+      `El lugar "${location.name}" está en vacío sanitario hasta ${location.sanitaryEmptyUntil} y no admite ingreso de animales.`,
       { code: "SANITARY_EMPTY_LOCK", sanitaryEmptyUntil: location.sanitaryEmptyUntil },
     );
   }

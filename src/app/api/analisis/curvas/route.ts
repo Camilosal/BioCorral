@@ -1,3 +1,4 @@
+import { getConfiguredNumbers } from "@/lib/settings";
 import { db } from "@/db";
 import { broilerBatches, catalogos, eggProduction, farmLocations, hens, weightLogs } from "@/db/schema";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
@@ -5,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
 import { getStandardCurve, interpolateStandard } from "@/lib/standard-curves";
 import { getDbWeightCurve } from "@/lib/breed-standards-db";
-import { calibrateTargetForEnvironment, computeEmpiricalCurveCalibration } from "@/lib/zootechnics";
+import { calibrateTargetForEnvironment, ENVIRONMENT_CURVE_SETTING_KEYS, EMPIRICAL_CURVE_SETTING_KEYS, computeEmpiricalCurveCalibration } from "@/lib/zootechnics";
 import { syncWeatherSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +68,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     species,
     selectedLoc?.altitudeMeters ?? null,
     selectedLoc?.floorType ?? null,
+    await getConfiguredNumbers(ENVIRONMENT_CURVE_SETTING_KEYS),
   );
   const curve = baseCurve.metric === "peso" && envCal.factor !== 1
     ? {
@@ -238,6 +240,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   }
 
   const empiricalCalibration = computeEmpiricalCurveCalibration({
+    settings: await getConfiguredNumbers(EMPIRICAL_CURVE_SETTING_KEYS),
     points: curve.points,
     observations: actualPoints.map((pt) => ({
       week: pt.week,

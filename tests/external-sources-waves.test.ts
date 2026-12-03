@@ -6,6 +6,7 @@ import {
   farmLocations,
   healthControl,
   sensorReadings,
+  users,
 } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { getSettings, updateSettings } from "@/lib/settings";
@@ -68,7 +69,16 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
   let savedSettingsSnapshot: Record<string, string> = {};
 
   beforeAll(async () => {
+    // El contrato de estas pruebas es el comportamiento con fuentes no disponibles.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Proveedor no disponible en prueba")));
+    const [admin] = await db.select({ id: users.id }).from(users).where(and(
+      eq(users.farmId, DEFAULT_ADMIN_USER.farmId), eq(users.role, "admin"),
+    )).limit(1);
+    if (!admin) throw new Error("La base aislada debe tener un administrador para confirmar datos maestros.");
+    DEFAULT_ADMIN_USER.id = admin.id;
+    vi.mocked(getSessionUser).mockResolvedValue(DEFAULT_ADMIN_USER as never);
     const current = await getSettings();
+    await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     savedSettingsSnapshot = {
       "farm.country": current["farm.country"] || "Colombia",
       "farm.department": current["farm.department"] || "Cundinamarca",
@@ -82,6 +92,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
   });
 
   afterAll(async () => {
+    vi.unstubAllGlobals();
     if (createdHealthIds.length > 0) {
       await db.delete(healthControl).where(inArray(healthControl.id, createdHealthIds));
     }
@@ -93,7 +104,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     }
     await updateSettings(
       Object.entries(savedSettingsSnapshot).map(([key, value]) => ({ key, value })),
-      null,
+      DEFAULT_ADMIN_USER.id,
     );
   });
 
@@ -137,7 +148,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     expect(computeIthIndex(30, 75)).toBeGreaterThan(78);
 
     // Probar modo offline determinístico + aplicación DIVIPOLA
-    await updateSettings([{ key: "external.sync_enabled", value: "false" }], null);
+    await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     try {
       const divRes = await fuentesPOST(
         mockRequest("http://localhost/api/configuracion/fuentes-externas", {
@@ -168,9 +179,9 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       expect(predRes.status).toBe(200);
       const predJson = await parseJson(predRes);
       expect(predJson.weatherContext).toBeTruthy();
-      expect(typeof predJson.weatherContext.currentIth).toBe("number");
-      expect(typeof predJson.weatherContext.currentTempC).toBe("number");
-      expect(typeof predJson.weatherContext.feedIntakeFactor).toBe("number");
+      expect(predJson.weatherContext).toMatchObject({
+        currentIth: null, currentTempC: null, feedIntakeFactor: 1, thermalStressLevel: "pendiente",
+      });
 
       const curvasRes = await curvasGET(
         mockRequest("http://localhost/api/analisis/curvas?species=pollo"),
@@ -178,7 +189,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       expect(curvasRes.status).toBe(200);
       const curvasJson = await parseJson(curvasRes);
       expect(curvasJson.externalWeather).toBeTruthy();
-      expect(typeof curvasJson.externalWeather.currentIth).toBe("number");
+      expect(curvasJson.externalWeather.currentIth).toBeNull();
 
       const alertasRes = await alertasGET(
         mockRequest("http://localhost/api/produccion/alertas"),
@@ -187,7 +198,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       const alertasJson = await parseJson(alertasRes);
       expect(Array.isArray(alertasJson)).toBe(true);
     } finally {
-      await updateSettings([{ key: "external.sync_enabled", value: "true" }], null);
+      await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     }
   });
 
@@ -303,14 +314,21 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     expect(acctJson.taxAndFinanceContext.agriculturalRetentionThresholdCop).toBeGreaterThan(0);
     expect(Array.isArray(acctJson.taxAndFinanceContext.finagroLines)).toBe(true);
 
-    await updateSettings([{ key: "external.sync_enabled", value: "false" }], null);
+    const bridgeRequest = () => mockRequest("http://localhost/api/configuracion/fuentes-externas", {
+      method: "POST",
+      body: { action: "bridge_weather_to_sensors" },
+    });
+    await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
+    const unavailable = await fuentesPOST(bridgeRequest());
+    expect(unavailable.status).toBe(409);
+
+    await updateSettings([{ key: "external.sync_enabled", value: "true" }], DEFAULT_ADMIN_USER.id);
+    const getUnavailable = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url) => String(url).startsWith("https://api.open-meteo.com/v1/forecast")
+      ? Response.json({ current: { temperature_2m: 26, relative_humidity_2m: 70 } })
+      : getUnavailable(url)));
     try {
-      const iotRes = await fuentesPOST(
-        mockRequest("http://localhost/api/configuracion/fuentes-externas", {
-          method: "POST",
-          body: { action: "bridge_weather_to_sensors" },
-        }),
-      );
+      const iotRes = await fuentesPOST(bridgeRequest());
       expect(iotRes.status).toBe(200);
       const iotJson = await parseJson(iotRes);
       expect(iotJson.ok).toBe(true);
@@ -318,7 +336,8 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       createdSensorIds.push(iotJson.result.readingId);
       expect(iotJson.iotStatus.readingsLast24h).toBeGreaterThanOrEqual(1);
     } finally {
-      await updateSettings([{ key: "external.sync_enabled", value: "true" }], null);
+      vi.stubGlobal("fetch", getUnavailable);
+      await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     }
 
     // RBAC: operario no puede ejecutar acciones POST de configuración externa
@@ -363,7 +382,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     expect(nationalZone.coverageLabel).toContain("Promedio nacional");
 
     // 4. Expirar snapshot de clima manualmente y verificar que GET auto-sincronice según su periodo
-    await updateSettings([{ key: "external.sync_enabled", value: "false" }], null);
+    await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     try {
       await db
         .update(externalDataSnapshots)
@@ -428,7 +447,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       expect(regStateJson.activeZone.coverageScope).toBe("regional");
       expect(regStateJson.activeZone.coverageLabel).toContain("Antioquia");
     } finally {
-      await updateSettings([{ key: "external.sync_enabled", value: "true" }], null);
+      await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     }
   });
 

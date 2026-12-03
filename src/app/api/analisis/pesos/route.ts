@@ -1,9 +1,10 @@
+import { getConfiguredNumbers } from "@/lib/settings";
 import { db } from "@/db";
 import { weightLogs } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { broilerBatches } from "@/db/schema";
 import { getStandardCurve } from "@/lib/standard-curves";
-import { computeEmpiricalCurveCalibration } from "@/lib/zootechnics";
+import { EMPIRICAL_CURVE_SETTING_KEYS, computeEmpiricalCurveCalibration } from "@/lib/zootechnics";
 import { learnFromBiologicalCalibrationAction } from "@/lib/agent/ui-memory-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
@@ -75,6 +76,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         (r) => r.weekNumber != null && (!resolvedBreed || !r.breed || r.breed === resolvedBreed),
       );
       const cal = computeEmpiricalCurveCalibration({
+        settings: await getConfiguredNumbers(EMPIRICAL_CURVE_SETTING_KEYS),
         points: refCurve.points,
         observations: matching.map((r) => ({
           week: Number(r.weekNumber),

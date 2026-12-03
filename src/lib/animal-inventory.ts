@@ -3,12 +3,12 @@ import { broilerBatches, farmLocations, hens, roosters } from "@/db/schema";
 import {
   SPECIES_ORDER,
   isBirdSpecies,
-  loadSpeciesParams,
+  loadSpeciesMasterParams,
   speciesIcon,
   speciesLabel,
   type SpeciesDbParams,
 } from "./species-db";
-import { getNumberSetting } from "./settings";
+import { getConfiguredNumbers } from "./settings";
 import {
   isBatchPresent,
   isHenLaying,
@@ -17,7 +17,7 @@ import {
 } from "./animal-status";
 
 /**
- * Inventario consolidado de animales del gallinero.
+ * Inventario consolidado de animales dBioCorral.
  *
  * La unidad de inventario es "animal", no "gallina": incluye gallinas, gallos,
  * pollos, codornices, patos, conejos y cuyes. El término "aves" se usa solo para las
@@ -59,7 +59,7 @@ export interface AnimalInventorySummary {
   totalNonBirds: number;
   /** Gallinas registradas en total (incluye vendidas, faenadas y muertas). */
   registeredHens: number;
-  /** Gallinas que siguen en el gallinero. */
+  /** Gallinas que siguen en BioCorral. */
   activeHens: number;
   /** Gallinas en postura (estado "activa"). */
   layingHens: number;
@@ -97,7 +97,7 @@ function buildPriceMap(params: SpeciesDbParams[]) {
     if (!map.has(p.species)) {
       map.set(p.species, {
         canalPrice: p.marketPriceKgCanalCOP,
-        yieldPct: p.carcassYieldPercent || 70,
+        yieldPct: p.carcassYieldPercent,
       });
     }
   }
@@ -113,13 +113,13 @@ function buildTargetWeightMap(params: SpeciesDbParams[]) {
 }
 
 export async function computeAnimalInventory(): Promise<AnimalInventory> {
-  const [henRows, roosterRows, batchRows, locationRows, speciesParams, fallbackLivePrice] = await Promise.all([
+  const [henRows, roosterRows, batchRows, locationRows, speciesParams, settings] = await Promise.all([
     db.select().from(hens),
     db.select().from(roosters),
     db.select().from(broilerBatches),
     db.select({ id: farmLocations.id, name: farmLocations.name }).from(farmLocations),
-    loadSpeciesParams(),
-    getNumberSetting("inventory.bird_price_per_kg"),
+    loadSpeciesMasterParams(),
+    getConfiguredNumbers(["inventory.bird_price_per_kg", "lifecycle.peso_venta_kg"]),
   ]);
 
   const priceMap = buildPriceMap(speciesParams);
@@ -129,10 +129,10 @@ export async function computeAnimalInventory(): Promise<AnimalInventory> {
   const livePriceFor = (species: string): number => {
     const priceSpecies = species === "gallo" ? "gallina" : species;
     const info = priceMap.get(priceSpecies);
-    if (info && info.canalPrice > 0) {
+    if (info && info.canalPrice > 0 && info.yieldPct > 0) {
       return Math.max(0, Math.round(info.canalPrice * (info.yieldPct / 100)));
     }
-    return Math.max(0, Math.round(fallbackLivePrice));
+    return Math.max(0, Math.round(settings["inventory.bird_price_per_kg"] ?? 0));
   };
 
   const groups: AnimalGroup[] = [];
@@ -164,7 +164,7 @@ export async function computeAnimalInventory(): Promise<AnimalInventory> {
 
   // ─── Gallinas ───
   const presentHens = henRows.filter((h) => isHenPresent(h.status));
-  const henTargetWeight = targetWeightMap.get("gallina") ?? 2.5;
+  const henTargetWeight = targetWeightMap.get("gallina") || settings["lifecycle.peso_venta_kg"] || 0;
   const hensByLocation = new Map<string, typeof presentHens>();
   for (const hen of presentHens) {
     const key = hen.locationId || "unassigned";
@@ -181,14 +181,14 @@ export async function computeAnimalInventory(): Promise<AnimalInventory> {
       avgWeightKg: weights.length ? weights.reduce((sum, weight) => sum + weight, 0) / weights.length : henTargetWeight,
       weightEstimated: weights.length === 0,
       source: "hen",
-      detail: "Hembras en el gallinero",
+      detail: "Hembras en BioCorral",
       locationName,
     });
   }
 
   // ─── Gallos ───
   const presentRoosters = roosterRows.filter((r) => isRoosterPresent(r.status));
-  const roosterTargetWeight = targetWeightMap.get("gallina") ?? 3;
+  const roosterTargetWeight = targetWeightMap.get("gallo") || targetWeightMap.get("gallina") || 0;
   const roostersByLocation = new Map<string, typeof presentRoosters>();
   for (const rooster of presentRoosters) {
     const key = rooster.locationId || "unassigned";

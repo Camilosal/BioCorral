@@ -1,6 +1,6 @@
-# Contribuyendo a IwaGranja (Core Abierto)
+# Contribuyendo a BioCorral (Core Abierto)
 
-¡Gracias por tu interés en mejorar **IwaGranja**! Este repositorio aloja el **Core Abierto Operativo (GNU AGPLv3)** dentro de una arquitectura [Open-Core de 3 capas](docs/estrategia-open-core.md). Damos la bienvenida tanto a contribuciones de software como a mejoras zootécnicas, curvas productivas y adaptaciones normativas para Latinoamérica.
+¡Gracias por tu interés en mejorar **BioCorral**! Este repositorio aloja el **Core Abierto Operativo (GNU AGPLv3)** dentro de una arquitectura [Open-Core de 3 capas](docs/estrategia-open-core.md). Damos la bienvenida tanto a contribuciones de software como a mejoras zootécnicas, curvas productivas y adaptaciones normativas para Latinoamérica.
 
 ---
 
@@ -13,7 +13,7 @@ Valoramos especialmente Pull Requests de universidades, zootecnistas, médicos v
 - Adaptaciones regulatorias por país sobre bioseguridad, clasificación comercial de huevo o bienestar animal (p. ej. ICA/ICONTEC en Colombia, SENASA en Perú, AGROCALIDAD en Ecuador, SENASICA en México).
 
 ### 2. Reporte de Errores e Issues
-Antes de abrir un issue, revisa los [issues existentes](https://github.com/Camilosal/El-Gallinero/issues) e incluye:
+Antes de abrir un issue, revisa los [issues existentes](https://github.com/Camilosal/BioCorral/issues) e incluye:
 - Descripción clara y pasos exactos para reproducirlo.
 - Entorno (Node.js, PostgreSQL, navegador o dispositivo móvil si es PWA offline).
 - Capturas o logs relevantes (nunca incluyas datos reales de productores, credenciales ni tokens).

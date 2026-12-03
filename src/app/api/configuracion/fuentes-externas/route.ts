@@ -5,7 +5,7 @@ import { attachments, purchaseProducts } from "@/db/schema";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { requirePermission } from "@/lib/rbac-server";
 import { getSessionUser } from "@/lib/auth";
-import { getExternalSyncConfig, getSettings, getTaxAndFinanceDefaults, updateSettings } from "@/lib/settings";
+import { getConfiguredNumbers, getExternalSyncConfig, getSettings, updateSettings } from "@/lib/settings";
 import {
   COLOMBIA_DIVIPOLA_CATALOG,
   resolveZoneWithFallback,
@@ -240,25 +240,25 @@ function formatPeriodLabel(hours: number): string {
 }
 
 function getSourceScheduleDefinitions(syncConfig: {
-  weatherTtlHours: number;
-  marketTtlHours: number;
+  weatherTtlHours: number | null;
+  marketTtlHours: number | null;
 }) {
-  const weatherH = Math.max(1, syncConfig.weatherTtlHours || 3);
-  const marketH = Math.max(1, syncConfig.marketTtlHours || 12);
+  const weatherH = syncConfig.weatherTtlHours;
+  const marketH = syncConfig.marketTtlHours;
   return [
     {
       sourceKey: "open_meteo" as ExternalSourceKey,
       label: "Clima e índice ITH en galpón (Open-Meteo)",
       domainLabel: "Clima y estrés térmico",
       periodHours: weatherH,
-      periodLabel: formatPeriodLabel(weatherH),
+      periodLabel: weatherH === null ? "Pendiente de confirmación" : formatPeriodLabel(weatherH),
     },
     {
       sourceKey: "dane_sipsa_trm" as ExternalSourceKey,
       label: "Precios mayoristas DANE SIPSA-P y TRM de la SFC",
       domainLabel: "Mercado e insumos",
       periodHours: marketH,
-      periodLabel: formatPeriodLabel(marketH),
+      periodLabel: marketH === null ? "Pendiente de confirmación" : formatPeriodLabel(marketH),
     },
     {
       sourceKey: "dane_price_indices" as ExternalSourceKey,
@@ -484,13 +484,18 @@ async function buildStateResponse(options?: {
     listExternalSnapshots(),
     getSettings(),
     getExternalSyncConfig(),
-    getTaxAndFinanceDefaults(),
+    getConfiguredNumbers([
+      "external.tax_uvt_cop", "external.finagro_ibr_ea_pct", "tax.retefuente_compras_threshold_uvt", "tax.retefuente_agro_threshold_uvt",
+    ]),
     listExternalObservations("dane_sipsa_trm", 200),
     listExternalObservations("banrep_sdmx", 300),
     listExternalObservations("dane_sipsa_i", 5000),
     listExternalObservations("dane_price_indices", 300),
     listExternalObservations("dane_labor_geih", 300),
   ]);
+  const uvtCop = taxDefaults["external.tax_uvt_cop"];
+  const retaCompras = taxDefaults["tax.retefuente_compras_threshold_uvt"];
+  const retaAgro = taxDefaults["tax.retefuente_agro_threshold_uvt"];
   const sortedMarketHistory = marketHistory
     .sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime())
     .slice(0, 200);
@@ -633,12 +638,12 @@ async function buildStateResponse(options?: {
     colombianHolidays: holidays,
     taxContext: taxSnap?.payload || {
       year: currentYear,
-      uvtCop: taxDefaults.uvtCop,
-      reteComprasThresholdUvt: taxDefaults.reteComprasThresholdUvt,
-      reteAgroThresholdUvt: taxDefaults.reteAgroThresholdUvt,
-      retentionPurchasesThresholdCop: Math.round(taxDefaults.uvtCop * taxDefaults.reteComprasThresholdUvt),
-      retentionAgroThresholdCop: Math.round(taxDefaults.uvtCop * taxDefaults.reteAgroThresholdUvt),
-      finagroIbrEaPct: taxDefaults.finagroIbrEaPct,
+      uvtCop: uvtCop,
+      reteComprasThresholdUvt: retaCompras,
+      reteAgroThresholdUvt: retaAgro,
+      retentionPurchasesThresholdCop: uvtCop === null || retaCompras === null ? null : Math.round(uvtCop * retaCompras),
+      retentionAgroThresholdCop: uvtCop === null || retaAgro === null ? null : Math.round(uvtCop * retaAgro),
+      finagroIbrEaPct: taxDefaults["external.finagro_ibr_ea_pct"],
       finagroLines: [],
       nextHoliday: holidays.find((h) => h.date >= todayIso) || holidays[0] || null,
       holidaysCount: holidays.length,

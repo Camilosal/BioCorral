@@ -1,0 +1,71 @@
+[
+  {
+    "code": "Jumbo",
+    "label": "Jumbo (>78 g)",
+    "rangeHint": ">78 g",
+    "minWeightG": 78.1,
+    "maxWeightG": null,
+    "legacyAliases": [
+      "jumbo"
+    ],
+    "exclusiveMinimumG": 78
+  },
+  {
+    "code": "AAA",
+    "label": "AAA (67 – 77.9 g)",
+    "rangeHint": "67–77.9 g",
+    "minWeightG": 67,
+    "maxWeightG": 77.9,
+    "legacyAliases": [
+      "aaa",
+      "extra"
+    ]
+  },
+  {
+    "code": "AA",
+    "label": "AA (60 – 66.9 g)",
+    "rangeHint": "60–66.9 g",
+    "minWeightG": 60,
+    "maxWeightG": 66.9,
+    "legacyAliases": [
+      "aa",
+      "grande"
+    ]
+  },
+  {
+    "code": "A",
+    "label": "A (53 – 59.9 g)",
+    "rangeHint": "53–59.9 g",
+    "minWeightG": 53,
+    "maxWeightG": 59.9,
+    "legacyAliases": [
+      "a",
+      "mediano",
+      "mediana"
+    ]
+  },
+  {
+    "code": "B",
+    "label": "B (46 – 52.9 g)",
+    "rangeHint": "46–52.9 g",
+    "minWeightG": 46,
+    "maxWeightG": 52.9,
+    "legacyAliases": [
+      "b",
+      "pequeño",
+      "pequeno",
+      "pequeña",
+      "pequena"
+    ]
+  },
+  {
+    "code": "C",
+    "label": "C (<46 g)",
+    "rangeHint": "<46 g",
+    "minWeightG": null,
+    "maxWeightG": 45.9,
+    "legacyAliases": [
+      "c"
+    ]
+  }
+]

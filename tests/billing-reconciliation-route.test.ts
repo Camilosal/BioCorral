@@ -104,7 +104,7 @@ describe("ruta de conciliación de Super-Administración", () => {
     expect(report).toMatchObject({
       scope: "iwagranja_local",
       completeScan: true,
-      sources: { comparedSystems: ["IwaGranja"] },
+      sources: { comparedSystems: ["BioCorral"] },
       limitations: expect.arrayContaining([expect.stringContaining("No consulta Reservas ni Wompi")]),
     });
     expect(report.findings.map((finding: { code: string }) => finding.code)).toEqual([

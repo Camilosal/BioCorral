@@ -104,7 +104,7 @@ export async function fetchTextWithTimeout(
   try {
     const response = await fetch(url, {
       method: "GET",
-      headers: { Accept: "text/csv, text/plain;q=0.9, */*;q=0.1", "User-Agent": "IwaGranja/1.0" },
+      headers: { Accept: "text/csv, text/plain;q=0.9, */*;q=0.1", "User-Agent": "BioCorral/1.0" },
       signal: controller.signal,
       cache: "no-store",
     });
@@ -148,7 +148,7 @@ export async function fetchBytesWithTimeout(
   try {
     const response = await fetch(url, {
       method: "GET",
-      headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream;q=0.9, */*;q=0.1", "User-Agent": "IwaGranja/1.0" },
+      headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream;q=0.9, */*;q=0.1", "User-Agent": "BioCorral/1.0" },
       signal: controller.signal,
       cache: "no-store",
     });
@@ -265,7 +265,7 @@ export async function fetchSipsaCityPricesWithTimeout(
       headers: {
         Accept: "application/soap+xml, text/xml",
         "Content-Type": "application/soap+xml; charset=utf-8",
-        "User-Agent": "IwaGranja/1.0 (DANE SIPSA connector)",
+        "User-Agent": "BioCorral/1.0 (DANE SIPSA connector)",
       },
       body: envelope,
       signal: controller.signal,

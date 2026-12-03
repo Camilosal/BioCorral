@@ -90,16 +90,14 @@ export function ScaleModeControl({ variant = "topbar" }: ScaleModeControlProps) 
 
   const buttonClass =
     variant === "hero"
-      ? `inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--iw-radius-control)] border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-          isMediano
-            ? "border-white/30 bg-white/15 text-white hover:bg-white/25"
-            : "border-[var(--iw-color-sage)]/45 bg-[var(--iw-color-forest-dark)]/70 text-[var(--iw-color-paper)] hover:bg-[var(--iw-color-forest-dark)]/90"
-        }`
-      : `inline-flex h-9 min-h-[36px] sm:h-10 sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-[var(--iw-radius-control)] border px-2 sm:px-3 py-0 text-xs sm:text-sm font-semibold shadow-xs transition-colors shrink-0 cursor-pointer ${
-          isMediano
-            ? "border-[var(--iw-semantic-status-info)]/40 bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-status-info)] hover:bg-[var(--iw-semantic-bg-feature)]"
-            : "border-[var(--iw-semantic-status-warning)]/40 bg-[var(--iw-color-paper)] text-[var(--iw-semantic-status-warning)] hover:bg-[var(--iw-semantic-bg-subtle)]"
-        }`;
+      ? `inline-flex min-h-[42px] items-center gap-1.5 rounded-[var(--iw-radius-control)] border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${isMediano
+        ? "border-white/30 bg-white/15 text-white hover:bg-white/25"
+        : "border-[var(--iw-color-sage)]/45 bg-[var(--iw-color-forest-dark)]/70 text-[var(--iw-color-paper)] hover:bg-[var(--iw-color-forest-dark)]/90"
+      }`
+      : `inline-flex h-9 min-h-[36px] sm:h-10 sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-[var(--iw-radius-control)] border px-2 sm:px-3 py-0 text-xs sm:text-sm font-semibold shadow-xs transition-colors shrink-0 cursor-pointer ${isMediano
+        ? "border-[var(--iw-semantic-status-info)]/40 bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-status-info)] hover:bg-[var(--iw-semantic-bg-feature)]"
+        : "border-[var(--iw-semantic-status-warning)]/40 bg-[var(--iw-color-paper)] text-[var(--iw-semantic-status-warning)] hover:bg-[var(--iw-semantic-bg-subtle)]"
+      }`;
 
   return (
     <div ref={containerRef} className="relative">
@@ -119,13 +117,12 @@ export function ScaleModeControl({ variant = "topbar" }: ScaleModeControlProps) 
         </span>
         <span className="sm:hidden">{isMediano ? "M" : "P"}</span>
         <span
-          className={`${variant === "topbar" ? "hidden sm:inline " : ""}rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-            variant === "hero"
-              ? "bg-white/20 text-white"
-              : isMediano
-                ? "bg-[var(--iw-semantic-status-info)]/15 text-[var(--iw-semantic-status-info)]"
-                : "bg-[var(--iw-semantic-status-warning)]/15 text-[var(--iw-semantic-status-warning)]"
-          }`}
+          className={`${variant === "topbar" ? "hidden sm:inline " : ""}rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${variant === "hero"
+            ? "bg-white/20 text-white"
+            : isMediano
+              ? "bg-[var(--iw-semantic-status-info)]/15 text-[var(--iw-semantic-status-info)]"
+              : "bg-[var(--iw-semantic-status-warning)]/15 text-[var(--iw-semantic-status-warning)]"
+            }`}
         >
           {unlockedCount}/5
         </span>
@@ -157,11 +154,10 @@ export function ScaleModeControl({ variant = "topbar" }: ScaleModeControlProps) 
               aria-checked={currentScale === "PEQUENO"}
               disabled={saving}
               onClick={() => void selectScale("PEQUENO")}
-              className={`w-full rounded-[var(--iw-radius-control)] p-2.5 text-left transition-colors mb-1 cursor-pointer border ${
-                currentScale === "PEQUENO"
-                  ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-feature)]"
-                  : "border-transparent hover:bg-[var(--iw-semantic-bg-subtle)]"
-              }`}
+              className={`w-full rounded-[var(--iw-radius-control)] p-2.5 text-left transition-colors mb-1 cursor-pointer border ${currentScale === "PEQUENO"
+                ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-feature)]"
+                : "border-transparent hover:bg-[var(--iw-semantic-bg-subtle)]"
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[var(--iw-semantic-text-primary)]">
@@ -182,11 +178,10 @@ export function ScaleModeControl({ variant = "topbar" }: ScaleModeControlProps) 
               aria-checked={currentScale === "MEDIANO"}
               disabled={saving}
               onClick={() => void selectScale("MEDIANO")}
-              className={`w-full rounded-[var(--iw-radius-control)] p-2.5 text-left transition-colors cursor-pointer border ${
-                currentScale === "MEDIANO"
-                  ? "border-[var(--iw-semantic-status-info)] bg-[var(--iw-semantic-bg-subtle)]"
-                  : "border-transparent hover:bg-[var(--iw-semantic-bg-subtle)]"
-              }`}
+              className={`w-full rounded-[var(--iw-radius-control)] p-2.5 text-left transition-colors cursor-pointer border ${currentScale === "MEDIANO"
+                ? "border-[var(--iw-semantic-status-info)] bg-[var(--iw-semantic-bg-subtle)]"
+                : "border-transparent hover:bg-[var(--iw-semantic-bg-subtle)]"
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[var(--iw-semantic-text-primary)]">

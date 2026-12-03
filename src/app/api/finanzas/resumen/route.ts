@@ -64,6 +64,7 @@ export const GET = withApiHandler(async () => {
       0,
     );
     const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+      operationalSettings: bioCtx.operationalSettings,
       fromDate: hace30DiasStr,
       toDate: hoyStr,
     });
@@ -74,6 +75,8 @@ export const GET = withApiHandler(async () => {
       broilerBatches: bioCtx.batches,
       locations: bioCtx.locations,
       marketPrices: bioCtx.marketOverrides,
+      operationalSettings: bioCtx.operationalSettings,
+      targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
       referenceDate: hoyStr,
     });
     const threeLayer = computeThreeLayerFinancials({

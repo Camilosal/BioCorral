@@ -44,7 +44,7 @@ interface InventoryData {
     sizes: SizeSummary[];
   };
   lots: EggLot[];
-  aging: { label: string; count: number }[];
+  aging: { label: string; count: number; severity?: "normal" | "warning" | "critical" }[];
   oldestLot: EggLot | null;
   estimatedValue: number | null;
   storageAlerts?: Array<{
@@ -73,7 +73,7 @@ export default function InventarioPage() {
   useEffect(() => { load(); }, [load]);
 
   const riskLots = data?.lots.filter((l) => l.remaining > 0 && l.ageDays > 14) || [];
-  const expiring = data?.aging.find((a) => a.label === ">21 días")?.count || 0;
+  const expiring = data?.aging.find((a) => a.severity === "critical")?.count || 0;
 
   const filteredSizes = useMemo(() => {
     const sizes = data?.summary.sizes ?? [];
@@ -159,7 +159,7 @@ export default function InventarioPage() {
             <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
               <p className="font-semibold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Atención: {expiring} huevos tienen más de 21 días de edad.</span>
+                <span>Atención: {expiring} huevos superan el umbral de antigüedad configurado.</span>
               </p>
               <p className="mt-1">Prioriza su venta o uso antes de que pierdan calidad. El sistema PEPS ya los marca como siguientes en salir.</p>
             </div>
@@ -176,7 +176,7 @@ export default function InventarioPage() {
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 {data.aging.map((b) => {
                   const pct = data.summary.available > 0 ? Math.round((b.count / data.summary.available) * 100) : 0;
-                  const isOld = b.label === ">21 días" || b.label === "15-21 días";
+                  const isOld = b.severity === "critical" || b.severity === "warning";
                   return (
                     <div key={b.label} className={`p-3 rounded-xl border ${isOld && b.count > 0 ? "bg-red-50 border-red-200" : "bg-slate-50 border-slate-200"}`}>
                       <p className="text-xs text-slate-500">{b.label}</p>

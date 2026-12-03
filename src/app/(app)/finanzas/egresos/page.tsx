@@ -762,8 +762,8 @@ export default function EgresosPage() {
     <div>
       <PageHeader
         title="Egresos / Gastos"
-        description="Gestión de egresos, costos operativos y compras del gallinero"
-        help="Registra todos los gastos y egresos del gallinero.\n\n• Los egresos por 'Compra de alimento' pueden registrarse como compras detalladas con presentaciones (bultos, costales) que actualizan automáticamente el inventario.\n• Otros egresos son registros simples de gastos.\n• Las compras de alimento generan automáticamente movimientos de entrada en el inventario de alimentación.\n• Todos los egresos afectan el balance financiero."
+        description="Gestión de egresos, costos operativos y compras dBioCorral"
+        help="Registra todos los gastos y egresos dBioCorral.\n\n• Los egresos por 'Compra de alimento' pueden registrarse como compras detalladas con presentaciones (bultos, costales) que actualizan automáticamente el inventario.\n• Otros egresos son registros simples de gastos.\n• Las compras de alimento generan automáticamente movimientos de entrada en el inventario de alimentación.\n• Todos los egresos afectan el balance financiero."
         actions={
           <div className="flex flex-wrap items-end gap-2">
             <Select value={period} onChange={(e) => setPeriod(e.target.value)}>

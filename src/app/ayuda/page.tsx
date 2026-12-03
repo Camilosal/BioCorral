@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
 import { FAQS } from "@/lib/legal-content";
 import { buildFaqNode, buildPageMetadata, canonicalUrlFor } from "@/lib/seo";
 
-const TITLE = "Centro de ayuda y preguntas frecuentes · IwaGranja";
+const TITLE = "Centro de ayuda y preguntas frecuentes · BioCorral";
 const DESCRIPTION =
   "Respuestas directas sobre pagos por ciclo con Nequi o PSE, modo sin señal, exportación en Excel, cierre de ciclo y el rol de Gina.";
 
@@ -14,7 +15,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/ayuda",
   ogImage: "/images/guia/configuracion-panel.webp",
-  ogImageAlt: "Panel de configuración, planes y soporte en IwaGranja",
+  ogImageAlt: "Panel de configuración, planes y soporte en BioCorral",
 });
 
 export default function AyudaPage() {
@@ -38,17 +39,22 @@ export default function AyudaPage() {
           Ver términos del servicio →
         </Link>
       </p>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="max-w-3xl divide-y divide-[var(--iw-semantic-border-default)] border-y border-[var(--iw-semantic-border-default)]">
         {FAQS.map((f) => (
-          <article key={f.q} className="flex flex-col rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-5">
-            <h2 className="text-base font-bold text-[var(--iw-semantic-text-primary)]">{f.q}</h2>
-            <p className="mt-1.5 flex-1 text-[var(--iw-semantic-text-primary)] leading-relaxed">{f.a}</p>
-            {f.image && (
-              <div className="relative mt-4 aspect-[16/9] overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)]">
-                <Image src={f.image.src} alt={f.image.alt} fill sizes="(max-width: 768px) 100vw, 520px" className="object-cover object-top" />
-              </div>
-            )}
-          </article>
+          <details key={f.q} className="group">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 font-semibold">
+              {f.q}
+              <ChevronDown size={19} aria-hidden="true" className="shrink-0 text-[var(--iw-semantic-action-primary)] motion-safe:transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="pb-5">
+              <p className="leading-relaxed text-[var(--iw-semantic-text-secondary)]">{f.a}</p>
+              {f.image && (
+                <div className="relative mt-4 aspect-video max-w-lg overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)]">
+                  <Image src={f.image.src} alt={f.image.alt} fill sizes="(max-width: 640px) 100vw, 512px" className="object-contain" />
+                </div>
+              )}
+            </div>
+          </details>
         ))}
       </div>
       <p className="mt-8 text-sm text-[var(--iw-semantic-text-secondary)]">

@@ -245,119 +245,47 @@ export interface HarvestWindowWarning {
   message: string;
 }
 
-/**
- * Evalúa si un lote entró en ventana óptima de sacrificio o superó el límite de eficiencia FCR.
- * - Pato Pekín: aviso sem 7 (>= 49d), crítico sem 8 (>= 56d).
- * - Cuy engorde: aviso >= 75d, crítico >= 90d.
- * - Pollo engorde: aviso >= 35d, crítico >= 49d.
- */
+export const HARVEST_WINDOW_KEYS = {
+  pollo: ["harvest.days_pollo", "alerts.chicken_overdue_days"],
+  codorniz: ["harvest.days_codorniz", "alerts.quail_overdue_days"],
+  pato: ["harvest.days_pato", "alerts.duck_overdue_days"],
+  conejo: ["harvest.days_conejo", "alerts.rabbit_overdue_days"],
+  cuy: ["harvest.days_cuy", "alerts.cuy_overdue_days"],
+} as const;
+
 export function evaluateHarvestWindowWarning(batch: {
   species: string;
   ageDays: number;
   code?: string | null;
+  ageWarningDays?: number | null;
+  ageCriticalDays?: number | null;
 }): HarvestWindowWarning | null {
-  const sp = (batch.species || "").trim().toLowerCase();
-  const ageDays = Math.max(0, Math.round(Number(batch.ageDays) || 0));
-  const label = batch.code ? `Lote ${batch.code}` : `Lote ${sp}`;
+  const species = batch.species.trim().toLowerCase();
+  const ageDays = Math.max(0, Math.round(batch.ageDays));
+  const critical = batch.ageCriticalDays != null && ageDays >= batch.ageCriticalDays;
+  if (!critical && (batch.ageWarningDays == null || ageDays < batch.ageWarningDays)) return null;
 
-  if (sp === "pato") {
-    if (ageDays >= 56) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "critical",
-        title: `Tope de consumo en patos (${ageDays} días · sem ${Math.floor(ageDays / 7)})`,
-        message: `${label} llegó o superó las 8 semanas (día 56). A partir de aquí gastan mucha comida por cada kilo ganado; programa cosecha o venta pronto.`,
-      };
-    }
-    if (ageDays >= 49) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "warning",
-        title: `Ventana óptima de cosecha Pato Pekín (sem 7–8 · ${ageDays}d)`,
-        message: `${label} entró en ventana comercial (49–56 días). Aprovecha su mejor peso antes de superar el día 56.`,
-      };
-    }
-  } else if (sp === "cuy") {
-    if (ageDays >= 90) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "critical",
-        title: `Tope de engorde en cuyes (${ageDays} días > 90d)`,
-        message: `${label} superó los 90 días recomendados de engorde; sostenerlo reduce tu ganancia porque come mucho más por kilo.`,
-      };
-    }
-    if (ageDays >= 75) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "warning",
-        title: `Ventana óptima de sacrificio cuyes (días 75–90 · ${ageDays}d)`,
-        message: `${label} está en ventana óptima de salida comercial (75–90 días).`,
-      };
-    }
-  } else if (sp === "pollo") {
-    if (ageDays >= 49) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "critical",
-        title: `Tope de ciclo pollo alcanzado (${ageDays} días >= 49d)`,
-        message: `${label} alcanzó o superó el día 49; la conversión alimenticia cae rápidamente después de la semana 7.`,
-      };
-    }
-    if (ageDays >= 35) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "warning",
-        title: `Ventana óptima de cosecha pollo (días 35–49 · ${ageDays}d)`,
-        message: `${label} está listo para selección/faena entre días 35 y 49.`,
-      };
-    }
-  } else if (sp === "codorniz") {
-    if (ageDays >= 52) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "critical",
-        title: `Tope de ciclo codorniz alcanzado (${ageDays} días >= 52d)`,
-        message: `${label} superó el día 52; programa venta o selección para evitar consumo improductivo.`,
-      };
-    }
-    if (ageDays >= 42) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "warning",
-        title: `Ventana óptima de cosecha codorniz (días 42–52 · ${ageDays}d)`,
-        message: `${label} entró en ventana comercial de codorniz de carne (42–52 días).`,
-      };
-    }
-  } else if (sp === "conejo") {
-    if (ageDays >= 90) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "critical",
-        title: `Tope de ciclo cunicola alcanzado (${ageDays} días >= 90d)`,
-        message: `${label} superó los 90 días; el FCR aumenta rápidamente tras el destete tardío.`,
-      };
-    }
-    if (ageDays >= 75) {
-      return {
-        species: sp,
-        ageDays,
-        severity: "warning",
-        title: `Ventana óptima de beneficio conejos (días 75–90 · ${ageDays}d)`,
-        message: `${label} está en peso/edad comercial óptima para beneficio (75–90 días).`,
-      };
-    }
-  }
+  return {
+    species,
+    ageDays,
+    severity: critical ? "critical" : "warning",
+    title: critical ? "Lote por encima de la ventana de salida" : "Lote en ventana de salida",
+    message: `${batch.code ? `Lote ${batch.code}` : `Lote de ${species}`} · ${ageDays} días. Revisa los pesos y programa la salida.`,
+  };
+}
 
-  return null;
+export function withHarvestWindowSettings(
+  batch: Parameters<typeof evaluateHarvestWindowWarning>[0] | null,
+  settings: Record<string, string>,
+) {
+  if (!batch) return null;
+  const keys = HARVEST_WINDOW_KEYS[batch.species as keyof typeof HARVEST_WINDOW_KEYS];
+  if (!keys) return batch;
+  return {
+    ...batch,
+    ageWarningDays: settings[keys[0]] ? Number(settings[keys[0]]) : null,
+    ageCriticalDays: settings[keys[1]] ? Number(settings[keys[1]]) : null,
+  };
 }
 
 export function buildEggMicroInsight(input: {
@@ -577,7 +505,7 @@ export function buildFeedMicroInsight(input: {
   remainingStockAfter?: number | null;
   unitCost?: number | null;
   activeAnimalsCount?: number | null;
-  batch?: { species: string; ageDays: number; code?: string | null } | null;
+  batch?: Parameters<typeof evaluateHarvestWindowWarning>[0] | null;
   offline?: boolean;
 }): MicroInsightPayload {
   const habit = recordDailyHabitStep("alimentacion", input.date);
@@ -717,7 +645,7 @@ export function buildMortalityMicroInsight(input: {
   causeLabel: string;
   locationName?: string | null;
   remainingPopulation?: number | null;
-  batch?: { species: string; ageDays: number; code?: string | null } | null;
+  batch?: Parameters<typeof evaluateHarvestWindowWarning>[0] | null;
   notes?: string | null;
   offline?: boolean;
 }): MicroInsightPayload {
@@ -1318,26 +1246,31 @@ export function buildIncubationMicroInsight(input: {
   species: string;
   startDate: string;
   eggsSet: number;
-  expectedHatchDate?: string;
-  turnStopDate?: string;
+  expectedHatchDate?: string | null;
+  turnStopDate?: string | null;
   eggsHatched?: number;
-  fertileEggs?: number;
+  fertileEggs?: number | null;
+  hatchTargetPct?: number | null;
   batchCode?: string;
   isCompletion?: boolean;
 }): MicroInsightPayload {
   const habit = recordDailyHabitStep("reproduccion", input.startDate);
   const sp = (input.species || "gallina").toLowerCase();
-  const cycleDays = sp === "codorniz" ? 17 : sp === "pato" ? 28 : 21;
-  const turnStopDay = sp === "codorniz" ? 14 : sp === "pato" ? 25 : 18;
+  const start = Date.parse(input.startDate);
+  const expectedHatch = Date.parse(input.expectedHatchDate || "");
+  const cycleDays = Math.round((expectedHatch - start) / 86_400_000);
+  const hasCycle = Number.isFinite(cycleDays) && cycleDays > 0;
 
   if (input.isCompletion) {
     const hatched = Number(input.eggsHatched || 0);
-    const fertile = Number(input.fertileEggs || input.eggsSet || 1);
-    const hatchPct = fertile > 0 ? Math.round((hatched / fertile) * 100) : 0;
+    const fertile = input.fertileEggs ?? 0;
+    const hatchPct = fertile > 0 ? hatched / fertile * 100 : null;
+    const hatchStatus = hatchPct === null || input.hatchTargetPct == null
+      ? "info" : hatchPct >= input.hatchTargetPct ? "positive" : "warning";
     return {
       id: `inc-done-${Date.now()}`,
       categoryLabel: "Micro-Reporte de Incubación y Eclosión",
-      tone: hatchPct >= 75 ? "positive" : "warning",
+      tone: hatchStatus,
       title: `¡Eclosión completada! ${hatched} crías nacidas`,
       subtitle: input.batchCode
         ? `Asignadas automáticamente al lote ${input.batchCode}.`
@@ -1351,9 +1284,10 @@ export function buildIncubationMicroInsight(input: {
         },
         {
           label: "Eclosión / Fértiles",
-          value: `${hatchPct}%`,
-          helper: hatchPct >= 80 ? "Excelente incubación" : "Revisar humedad final",
-          highlight: hatchPct >= 75 ? "good" : "warn",
+          value: hatchPct === null ? "Sin dato" : `${Math.round(hatchPct)}%`,
+          helper: fertile <= 0 ? "Registra la ovoscopía para medir este indicador."
+            : input.hatchTargetPct == null ? "Meta pendiente en Datos Maestros." : `Meta de la granja ${input.hatchTargetPct}%`,
+          highlight: hatchStatus === "positive" ? "good" : hatchStatus === "warning" ? "warn" : undefined,
         },
         {
           label: "Destino Automático",
@@ -1364,11 +1298,12 @@ export function buildIncubationMicroInsight(input: {
       ],
       nudgeTitle: "Tus crías ya hacen parte del inventario productivo",
       nudgeBody: `Al cerrar la incubación, el sistema creó automáticamente las altas en tu inventario para que empieces a controlar su alimento de iniciación y vacunas desde el Día 1.`,
-      normativeTag: `Ciclo ${sp.toUpperCase()} (${cycleDays} días)`,
+      normativeTag: hasCycle ? `Ciclo ${sp.toUpperCase()} (${cycleDays} días)` : undefined,
       whatsappText:
         `🐣 *Eclosión Completada (${input.startDate})*\n` +
         `🐦 Especie: ${sp.toUpperCase()}\n` +
-        `✅ Nacidos: *${hatched} crías* (${hatchPct}% sobre fértiles)` +
+        `✅ Nacidos: *${hatched} crías*` +
+        (hatchPct === null ? "" : ` (${Math.round(hatchPct)}% sobre fértiles)`) +
         (input.batchCode ? `\n📦 Nuevo lote: *${input.batchCode}*` : ""),
       habit,
     };
@@ -1379,35 +1314,34 @@ export function buildIncubationMicroInsight(input: {
     categoryLabel: "Micro-Reporte de Incubadora Multi-Especie",
     tone: "positive",
     title: `Tanda de ${input.eggsSet} huevos de ${sp} iniciada`,
-    subtitle: `Calendario de ovoscopía, freno de volteo y eclosión programado.`,
+    subtitle: "Consulta las fechas registradas de volteo y eclosión.",
     metrics: [
       {
         label: "Ciclo Biológico",
-        value: `${cycleDays} días`,
+        value: hasCycle ? `${cycleDays} días` : "Pendiente",
         helper: `${input.eggsSet} huevos en bandeja`,
         highlight: "good",
       },
       {
         label: "Freno de Volteo",
-        value: input.turnStopDate || `Día ${turnStopDay}`,
-        helper: `Subir humedad los últimos 3 días`,
+        value: input.turnStopDate || "Pendiente",
+        helper: "Fecha prevista para detener el volteo",
         highlight: "warn",
       },
       {
         label: "Eclosión Esperada",
-        value: input.expectedHatchDate || `+${cycleDays} días`,
-        helper: sp === "gallina" ? "Ovoscopía día 7 y 14" : "Alerta en calendario",
+        value: input.expectedHatchDate || "Pendiente",
+        helper: "Fecha prevista de eclosión",
         highlight: "good",
       },
     ],
-    nudgeTitle: `Alerta de bloqueo de volteo agendada para el día ${turnStopDay}`,
-    nudgeBody: `Detener el volteo exactamente en el día ${turnStopDay} (${sp}) y subir la humedad relativa permite que el embrión se posicione en la cámara de aire y aumenta hasta un 20% la tasa de nacimientos.`,
-    normativeTag: `Incubación Simultánea · Día ${turnStopDay} Sin Volteo`,
+    nudgeTitle: input.turnStopDate ? "Detención del volteo programada" : "Fecha de volteo pendiente",
+    nudgeBody: input.turnStopDate ? `Registra la revisión de la incubadora para el ${input.turnStopDate}.` : "Completa los parámetros de incubación de la granja.",
     whatsappText:
       `🥚 *Nueva Tanda de Incubación (${input.startDate})*\n` +
       `🐦 Especie: ${sp.toUpperCase()} (${input.eggsSet} huevos)\n` +
-      `🛑 Detener volteo: ${input.turnStopDate || `Día ${turnStopDay}`}\n` +
-      `🐣 Eclosión esperada: ${input.expectedHatchDate || `+${cycleDays} días`}`,
+      `🛑 Detener volteo: ${input.turnStopDate || "Pendiente"}\n` +
+      `🐣 Eclosión esperada: ${input.expectedHatchDate || "Pendiente"}`,
     habit,
   };
 }

@@ -30,7 +30,7 @@ export interface PrivatePricingFinancialPolicy {
 
 export class PricingConfigurationError extends Error {
   constructor() {
-    super("El cálculo de precio institucional no está disponible temporalmente. Contacta al equipo de IwaGranja.");
+    super("El cálculo de precio institucional no está disponible temporalmente. Contacta al equipo de BioCorral.");
     this.name = "PricingConfigurationError";
   }
 }

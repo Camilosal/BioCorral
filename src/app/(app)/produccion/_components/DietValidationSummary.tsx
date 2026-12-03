@@ -65,7 +65,7 @@ export function DietValidationSummary({
           </span>
         </div>
         <span className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
-          Ref: {validation.requirement.stageLabel} · {validation.requirement.source}
+          {validation.requirement ? `Ref. ${validation.requirement.stageLabel} · ${validation.requirement.source}` : "Referencia de etapa pendiente"}
         </span>
       </div>
 
@@ -128,7 +128,7 @@ export function DietValidationSummary({
         ))}
       </div>
 
-      {validation.requirement.speciesNotes && (
+      {validation.requirement?.speciesNotes && (
         <p className="mt-2 text-[11px] text-[var(--iw-semantic-text-secondary)]">
           <strong>Nota técnica:</strong> {validation.requirement.speciesNotes}
         </p>

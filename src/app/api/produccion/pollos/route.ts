@@ -1,8 +1,10 @@
+import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
 import { db } from "@/db";
 import { broilerBatches, chickenSales, slaughter, mortalityRecords, eggProduction, autoconsumoLogs, weightLogs } from "@/db/schema";
 import { eq, desc, sql, inArray, and } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { batchReadiness } from "@/lib/flock";
+import { getBatchProductionTargets, loadSpeciesMasterParams } from "@/lib/species-db";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { lockEggInventory, lockMeatInventory } from "@/lib/inventory-locks";
 import { deleteChickenSalesAndLinkedFinance } from "@/lib/animal-sales";
@@ -23,13 +25,20 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 
   // ─── Sincronización automática: lotes activos que ya cumplen el objetivo ───
   const toMarkReady: string[] = [];
+  const masters = data.some((batch) => (batch.targetDays == null && batch.targetWeeks == null) || batch.targetWeightKg == null)
+    ? await loadSpeciesMasterParams() : [];
   const enriched = data.map((batch) => {
-    const rd = batchReadiness(batch);
+    const targets = getBatchProductionTargets(masters, batch.species, batch.breed);
+    const rd = batchReadiness({
+      ...batch,
+      targetDays: batch.targetDays ?? (batch.targetWeeks == null ? targets.targetDays : null),
+      targetWeightKg: batch.targetWeightKg ?? targets.targetWeightKg,
+    });
     if (batch.status === "activo" && rd.ready) {
       toMarkReady.push(batch.id);
       batch = { ...batch, status: "listo_sacrificio" as typeof batch.status };
     }
-    return { ...batch, ageWeeks: rd.ageWeeks, readinessReasons: batch.status === "listo_sacrificio" ? rd.reasons : [] };
+    return { ...batch, masterTargetDays: targets.targetDays, masterTargetWeightKg: targets.targetWeightKg, ageWeeks: rd.ageWeeks, readinessReasons: batch.status === "listo_sacrificio" ? rd.reasons : [] };
   });
 
   if (toMarkReady.length > 0) {
@@ -73,6 +82,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       breed: body.breed,
       startDate: body.startDate,
       initialQuantity: body.initialQuantity,
+      initialLiveWeightKg: parseOptionalMeasuredWeight(body.initialLiveWeightKg, "La biomasa inicial"),
       currentQuantity: body.currentQuantity,
       targetWeeks: body.targetWeeks,
       targetDays: body.targetDays,
@@ -90,7 +100,12 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
 
   // Reevaluar: si estaba listo pero los nuevos datos ya no cumplen, vuelve a activo
   let status = updated.status;
-  const rd = batchReadiness(updated);
+  const targets = getBatchProductionTargets(await loadSpeciesMasterParams(updated.species), updated.species, updated.breed);
+  const rd = batchReadiness({
+    ...updated,
+    targetDays: updated.targetDays ?? (updated.targetWeeks == null ? targets.targetDays : null),
+    targetWeightKg: updated.targetWeightKg ?? targets.targetWeightKg,
+  });
   if (updated.status === "listo_sacrificio" && !rd.ready) {
     status = "activo";
     await db.update(broilerBatches).set({ status: "activo", updatedAt: new Date() }).where(eq(broilerBatches.id, updated.id));

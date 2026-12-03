@@ -11,7 +11,7 @@ import {
   transactions,
 } from "@/db/schema";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
-import { getSettings } from "@/lib/settings";
+import { getConfiguredNumbers } from "@/lib/settings";
 import { addDaysIso, todayColombiaIso } from "@/lib/date-validation";
 import { getFeedInventoryProjection } from "@/lib/feeding/inventory";
 import { getProgressiveOnboardingState } from "@/lib/onboarding-server";
@@ -77,40 +77,37 @@ export function filterBriefingFindingsByFlags(
   return findings.filter((finding) => !finding.href || isHrefEnabledByFlags(finding.href, flags));
 }
 
-/** Mortalidad de hoy vs. media móvil de los 7 días previos (umbral configurable). */
+/** Mortalidad de hoy frente al promedio diario de la ventana configurada. */
 export async function detectMortalityAnomaly(todayIso: string): Promise<BriefingFinding | null> {
-  const sinceIso = addDaysIso(todayIso, -7);
+  const keys = [
+    "assistant.mortality_anomaly_factor",
+    "assistant.mortality_baseline_days",
+    "assistant.mortality_min_daily_count",
+  ] as const;
+  const settings = await getConfiguredNumbers(keys);
+  const [factor, days, minimumCount] = keys.map((key) => settings[key]);
+  if (factor === null || days === null || minimumCount === null) return null;
+
   const rows = await db
     .select({ date: mortalityRecords.date, quantity: mortalityRecords.quantity })
     .from(mortalityRecords)
-    .where(gte(mortalityRecords.date, sinceIso));
+    .where(and(gte(mortalityRecords.date, addDaysIso(todayIso, -days)), lte(mortalityRecords.date, todayIso)));
 
   let todayTotal = 0;
   let previousTotal = 0;
-  const previousDays = new Set<string>();
   for (const row of rows) {
     if (row.date === todayIso) todayTotal += row.quantity;
-    else if (row.date < todayIso) {
-      previousTotal += row.quantity;
-      previousDays.add(row.date);
-    }
+    else previousTotal += row.quantity;
   }
-  // Media móvil sobre los 7 días calendario previos (días sin registro cuentan como 0).
-  const movingAvg = previousTotal / 7;
-  const settings = await getSettings();
-  const factorRaw = Number(settings["assistant.mortality_anomaly_factor"]);
-  const factor = Number.isFinite(factorRaw) && factorRaw >= 1.2 ? factorRaw : 2;
-
-  // Piso mínimo de 3 unidades para no alertar por ruido de granjas pequeñas.
-  if (todayTotal < 3) return null;
-  if (todayTotal <= movingAvg * factor) return null;
+  const movingAvg = previousTotal / days;
+  if (todayTotal < minimumCount || todayTotal <= movingAvg * factor) return null;
 
   return {
     code: "mortalidad_anormal",
     severity: "critical",
     title: "Mortalidad por encima de lo normal",
     detail:
-      `Hoy se registraron ${todayTotal} muertes, frente a un promedio de ${movingAvg.toFixed(1)} al día en la última semana ` +
+      `Hoy se registraron ${todayTotal} muertes, frente a un promedio de ${movingAvg.toFixed(1)} al día en los ${days} días anteriores ` +
       `(umbral ${factor}×). Revisa agua, temperatura y signos de enfermedad; si sigue subiendo, consulta al veterinario.`,
     href: "/produccion/mortalidad",
   };
@@ -336,7 +333,7 @@ async function narrateWithLlm(findings: BriefingFinding[], dateIso: string, scal
         {
           role: "system",
           content:
-            "Eres Gina, la asistente de granja de IwaGranja. Redacta un briefing diario en español de campo, cercano y sin tecnicismos. " +
+            "Eres Gina, la asistente de granja de BioCorral. Redacta un briefing diario en español de campo, cercano y sin tecnicismos. " +
             `Máximo ${maxBullets} viñetas priorizadas (primero lo crítico). No inventes cifras: usa solo los hallazgos entregados. ` +
             "No ejecutes acciones ni prometas registros: solo informas. Si un hallazgo trae enlace, menciónalo como ruta de la app.",
         },

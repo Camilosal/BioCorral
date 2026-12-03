@@ -1,8 +1,11 @@
+import { loadConceptCustomizations } from "@/lib/finance/concept-customizations-db";
+import { applyConceptCustomizations } from "@/lib/finance/concept-customizations";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
 import {
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
   STANDARD_EXPENSE_FAMILIES,
+  STANDARD_EXPENSE_CATALOG,
   searchStandardExpenseCatalog,
 } from "@/lib/finance/standard-expense-catalog";
 
@@ -21,13 +24,14 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const opexOnly = searchParams.get("opexOnly") === "true";
   const excludeFood = searchParams.get("excludeFood") === "true";
 
+  const catalog = applyConceptCustomizations(STANDARD_EXPENSE_CATALOG, await loadConceptCustomizations("egresos"));
   const items = searchStandardExpenseCatalog(q, {
     family,
     treatment,
     priority,
     opexOnly,
     excludeFood,
-  });
+  }, catalog);
 
   return NextResponse.json({
     total: items.length,

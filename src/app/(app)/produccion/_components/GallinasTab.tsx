@@ -118,7 +118,8 @@ export default function GallinasPage({ embedded = false }: { embedded?: boolean 
   }, [estadoParam]);
   const { items: breedItems } = useCatalog("raza", breeds);
   const breedOptions = getBreedsForSpecies(breedItems, "gallina", editing ? form.breed : null);
-  const { values: statusOptions } = useCatalog("estado_gallina", statusFallback);
+  const { items: stateItems, values: statusOptions } = useCatalog("estado_gallina", statusFallback);
+  const statusName = useCallback((value: string) => stateItems.find((item) => item.value === value)?.customLabel || statusLabels[value] || value, [stateItems]);
 
   const load = useCallback(() => {
     Promise.all([
@@ -201,14 +202,14 @@ export default function GallinasPage({ embedded = false }: { embedded?: boolean 
           h.code,
           h.breed,
           henStage(h),
-          statusLabels[h.status] || h.status,
+          statusName(h.status),
           h.notes,
           h.lifecycleReasons?.join(" "),
         ]),
       );
     }
     return result;
-  }, [statusFiltered, stageFilter, search, henStage]);
+  }, [statusFiltered, stageFilter, search, henStage, statusName]);
 
   const filtersActive = filter !== "en_inventario" || stageFilter !== "todas" || search.trim().length > 0;
   const resetFilters = () => {
@@ -315,7 +316,7 @@ export default function GallinasPage({ embedded = false }: { embedded?: boolean 
                 <option value="todos">Todas ({hens.length})</option>
                 {statusOptions.map((s) => (
                   <option key={s} value={s}>
-                    {statusLabels[s] || s.charAt(0).toUpperCase() + s.slice(1)} ({statusCounts.get(s) ?? 0})
+                    {statusName(s)} ({statusCounts.get(s) ?? 0})
                   </option>
                 ))}
               </select>
@@ -368,7 +369,7 @@ export default function GallinasPage({ embedded = false }: { embedded?: boolean 
                     <Badge color={stageColors[stage] || "gray"}>{stage}</Badge>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge color={statusColors[h.status]}>{statusLabels[h.status] || h.status}</Badge>
+                    <Badge color={statusColors[h.status]}>{statusName(h.status)}</Badge>
                     {h.lifecycleReasons && h.lifecycleReasons.length > 0 && (
                       <p className="text-xs text-orange-600 mt-1">{h.lifecycleReasons.join(" · ")}</p>
                     )}
@@ -396,7 +397,7 @@ export default function GallinasPage({ embedded = false }: { embedded?: boolean 
           </Select>
           <Input label="Fecha de Nacimiento" help="Fecha de nacimiento de la gallina. El sistema calcula automáticamente su edad y etapa de crecimiento." type="date" value={form.birthDate} onChange={(e) => setForm({ ...form, birthDate: e.target.value })} />
           <Select label="Estado" help="Estado actual de la gallina. 'Activa' es el estado normal. 'Empollando' si está incubando. 'Enferma' si necesita atención. El sistema puede sugerir 'recomendada sacrificio' automáticamente." value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-            {statusOptions.map((s) => <option key={s} value={s}>{statusLabels[s] || s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
+            {statusOptions.map((s) => <option key={s} value={s}>{statusName(s)}</option>)}
           </Select>
           <Input label="Peso (kg)" help="Peso actual de la gallina en kilogramos. Importante para monitorear salud y rendimiento." type="number" step="0.01" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} placeholder="Ej: 2.5" />
           <Textarea label="Notas" help="Observaciones sobre la gallina: comportamiento, salud, tratamientos, etc." value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Observaciones sobre la gallina..." />

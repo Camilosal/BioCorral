@@ -196,7 +196,7 @@ export default function RegistroPage() {
             className="mx-auto mb-3 rounded-2xl bg-[var(--iw-semantic-bg-page)] p-1.5 border border-[var(--iw-semantic-border-default)] shadow-sm"
           />
           <p className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--iw-semantic-action-primary)]">
-            IwaGranja · Plan Gratis
+            BioCorral · Plan Gratis
           </p>
           <h1 className="font-display text-2xl font-bold text-[var(--iw-semantic-text-primary)] mt-1">
             {createdAccount
@@ -461,7 +461,7 @@ export default function RegistroPage() {
         <div className="mt-6 text-center space-y-1.5">
           <div className="inline-flex items-center gap-1.5 text-xs text-[var(--iw-semantic-text-secondary)]">
             <Leaf className="w-3.5 h-3.5 text-[var(--iw-semantic-action-primary)]" />
-            <span>IwaGranja · Estándar ICA / NTC 1240</span>
+            <span>BioCorral · Estándar ICA / NTC 1240</span>
           </div>
           <DeveloperCredit variant="inline" className="justify-center" />
           <LegalLinksBar className="pt-1" />

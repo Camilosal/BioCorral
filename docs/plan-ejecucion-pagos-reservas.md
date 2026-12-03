@@ -1,8 +1,10 @@
-# Plan de ejecución en Reservas para los pagos de IwaGranja
+# Plan de ejecución en Reservas para los pagos de BioCorral
+
+> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
 
 **Instrucción para la instancia de Reservas.** Implementa los pasos R1 a R6 en un checkout editable de Reservas. Trabaja en desarrollo, prepara los cambios para revisión y devuelve la evidencia indicada al final. La primera salida cubre suscripciones prepago de Productor. El corte en producción requiere autorización explícita.
 
-**Contrato entre sistemas.** IwaGranja calcula el importe, valida la aceptación y decide la activación, los permisos y la vigencia. Reservas crea o recupera el intento, abre el checkout Wompi, verifica el resultado del procesador y lo entrega a IwaGranja. Mantén la referencia `IWG-` desde el intento hasta la conciliación. Incluye las órdenes `ORD-` y reservas `RSV-` en la regresión porque comparten el registro de pagos y el webhook.
+**Contrato entre sistemas.** BioCorral calcula el importe, valida la aceptación y decide la activación, los permisos y la vigencia. Reservas crea o recupera el intento, abre el checkout Wompi, verifica el resultado del procesador y lo entrega a BioCorral. Mantén la referencia `IWG-` desde el intento hasta la conciliación. Incluye las órdenes `ORD-` y reservas `RSV-` en la regresión porque comparten el registro de pagos y el webhook.
 
 ## R1 · Preparar el entorno y levantar la línea base
 
@@ -25,13 +27,13 @@
 - [ ] Revisar `src/pages/api/pagos/webhook.ts`. Mantener la validación de firma y ambiente, la consulta canónica de Wompi por el ID firmado y el contraste con el intento tipado. Un fallo transitorio de Wompi o de persistencia debe devolver un error recuperable. Una firma inválida se rechaza antes de tocar pagos o crear casos de conciliación.
 - [ ] Crear un registro duradero para eventos autenticados que requieran revisión. Debe poder almacenar incidencias sin una fila de pago, como una referencia `IWG-` desconocida. Cubrir diferencias de importe, moneda, ambiente, tipo de pago o transacción, y estados desconocidos o incompatibles con el estado vigente. Guardar identificador del caso, referencia, ID Wompi, ambiente, motivo, fechas, estado, vínculo al pago cuando exista y los campos mínimos para conciliar. Confirmar a Wompi la recepción de una incidencia válida solo después de guardarla.
 - [ ] Guardar la transición válida del pago y su evento de salida en una operación atómica. El modelo actual conserva un solo evento en la fila del pago. Implementar una bandeja de salida por evento o demostrar que el modelo elegido conserva cada resultado pendiente y evita que un evento antiguo sobrescriba a uno nuevo. Aplicar deduplicación por identidad estable del evento y actualizaciones condicionadas a la versión o estado leído. El webhook y el worker deben compartir las mismas reglas de entrega.
-- [ ] Separar el estado financiero, el estado de entrega y el estado de revisión. Conservar el pago aprobado y abrir una revisión ante un resultado tardío incompatible. Reservar el estado de reembolso para un reembolso verificado y una resolución aprobada. El retorno del navegador consulta o presenta el resultado, mientras que la activación depende del evento procesado por IwaGranja.
+- [ ] Separar el estado financiero, el estado de entrega y el estado de revisión. Conservar el pago aprobado y abrir una revisión ante un resultado tardío incompatible. Reservar el estado de reembolso para un reembolso verificado y una resolución aprobada. El retorno del navegador consulta o presenta el resultado, mientras que la activación depende del evento procesado por BioCorral.
 
 **Cierre.** Repetir o recibir eventos fuera de orden deja una sola incidencia por evento y causa, conserva los resultados pendientes y nunca activa una suscripción por inferencia.
 
 ## R4 · Acotar reintentos y operar los casos pendientes
 
-- [ ] Ajustar `src/lib/iwagranja-payment-results.ts`, `src/pages/api/pagos/reintentar-resultados.ts` y el worker `scripts/payment-result-retry-worker.mjs`. Documentar y probar el contrato con `POST /api/billing/reservas` de IwaGranja. Interpretar la respuesta estructurada, incluyendo los estados aceptados y los marcadores de revisión que devuelve el receptor. Una respuesta vacía, una página HTML o un JSON inesperado requiere diagnóstico aunque llegue con HTTP 200.
+- [ ] Ajustar `src/lib/iwagranja-payment-results.ts`, `src/pages/api/pagos/reintentar-resultados.ts` y el worker `scripts/payment-result-retry-worker.mjs`. Documentar y probar el contrato con `POST /api/billing/reservas` de BioCorral. Interpretar la respuesta estructurada, incluyendo los estados aceptados y los marcadores de revisión que devuelve el receptor. Una respuesta vacía, una página HTML o un JSON inesperado requiere diagnóstico aunque llegue con HTTP 200.
 
 | Resultado de entrega | Tratamiento en Reservas |
 |---|---|
@@ -42,21 +44,21 @@
 | Firma rechazada, destino incorrecto, ambiente equivocado o respuesta inesperada | Registrar el fallo de integración y alertar. Permitir recuperar el mismo evento después de corregir la configuración. |
 
 - [ ] Mantener las demoras actuales como punto de partida y documentar el máximo de intentos, contando el despacho inicial. Seleccionar trabajos por próxima ejecución con orden estable y límite de lote. Asegurar que el webhook y el worker no puedan sobrescribir el avance del mismo evento. El contador y la fecha deben corresponder al evento entregado.
-- [ ] Habilitar el scheduler en desarrollo con el bloqueo Redis y la identidad de servicio. Probar dos workers simultáneos, expiración del bloqueo, caída del receptor y pérdida de la respuesta después de que IwaGranja persistió el resultado. Cada recuperación debe conservar referencia e identidad del evento.
+- [ ] Habilitar el scheduler en desarrollo con el bloqueo Redis y la identidad de servicio. Probar dos workers simultáneos, expiración del bloqueo, caída del receptor y pérdida de la respuesta después de que BioCorral persistió el resultado. Cada recuperación debe conservar referencia e identidad del evento.
 - [ ] Exponer a Operaciones los casos pendientes, en revisión y agotados, con búsqueda por referencia o ID Wompi, motivo, antigüedad e intentos. Habilitar reenvío autorizado del mismo evento y cierre auditado con actor, motivo y evidencia. Definir alertas para aprobados sin activación, casos agotados y cola atrasada. Mantener el registro de revisiones separado de las acciones financieras de reembolso.
 
 **Cierre.** Un operador puede seguir, recuperar o escalar un evento desde Reservas. Un fallo temporal se recupera sin duplicar el cobro lógico ni extender dos veces la vigencia.
 
-## R5 · Habilitar conciliación entre Reservas e IwaGranja
+## R5 · Habilitar conciliación entre Reservas y BioCorral
 
-- [ ] Acordar con la instancia de IwaGranja una consulta interna de solo lectura o un exporte operativo, con acceso restringido y alcance `iwagranja/subscription`. Incluir referencia, ambiente, importe en centavos, moneda, estado financiero, ID Wompi, resultado de entrega, última fecha y estado de revisión. Usar paginación estable y filtros para investigación, sin incluir secretos, datos de tarjeta ni cuerpos completos de webhooks.
-- [ ] Comparar contra los intentos y eventos de activación de IwaGranja y, cuando corresponda, contra la transacción canónica de Wompi. Registrar los casos que solo existan en uno de los sistemas, las referencias que compitan por una transacción y los pagos aprobados sin activación. Documentar quién atiende cada caso, cómo se registra la resolución y cuándo procede volver a entregar el evento.
+- [ ] Acordar con la instancia de BioCorral una consulta interna de solo lectura o un exporte operativo, con acceso restringido y alcance `iwagranja/subscription`. Incluir referencia, ambiente, importe en centavos, moneda, estado financiero, ID Wompi, resultado de entrega, última fecha y estado de revisión. Usar paginación estable y filtros para investigación, sin incluir secretos, datos de tarjeta ni cuerpos completos de webhooks.
+- [ ] Comparar contra los intentos y eventos de activación de BioCorral y, cuando corresponda, contra la transacción canónica de Wompi. Registrar los casos que solo existan en uno de los sistemas, las referencias que compitan por una transacción y los pagos aprobados sin activación. Documentar quién atiende cada caso, cómo se registra la resolución y cuándo procede volver a entregar el evento.
 
 **Cierre.** Un reporte de desarrollo permite seguir cada caso por referencia de punta a punta. La revisión histórica real queda pendiente si falta una fuente autorizada.
 
 ## R6 · Validar la integración y entregar evidencia
 
-Configurar los pares HMAC por ambiente mediante el gestor de secretos. En Reservas se usan `IWAGRANJA_PAYMENT_API_SECRET`, `IWAGRANJA_PAYMENT_RESULT_SECRET` e `IWAGRANJA_PAYMENT_OUTBOX_SECRET`. Coordinar `IWAGRANJA_PAYMENT_RESULT_URL`, `IWAGRANJA_RETURN_ORIGINS` y la URL de `POST /api/pagos/intentos` con IwaGranja. Las llaves pública y privada y los secretos de eventos e integridad de Wompi deben pertenecer a Sandbox en este entorno. Registrar únicamente nombres y presencia de variables. Confirmar que IwaGranja de prueba está configurada para aceptar el ambiente `test`.
+Configurar los pares HMAC por ambiente mediante el gestor de secretos. En Reservas se usan `IWAGRANJA_PAYMENT_API_SECRET`, `IWAGRANJA_PAYMENT_RESULT_SECRET` e `IWAGRANJA_PAYMENT_OUTBOX_SECRET`. Coordinar `IWAGRANJA_PAYMENT_RESULT_URL`, `IWAGRANJA_RETURN_ORIGINS` y la URL de `POST /api/pagos/intentos` con BioCorral. Las llaves pública y privada y los secretos de eventos e integridad de Wompi deben pertenecer a Sandbox en este entorno. Registrar únicamente nombres y presencia de variables. Confirmar que BioCorral de prueba está configurada para aceptar el ambiente `test`.
 
 | Prueba | Evidencia requerida |
 |---|---|
@@ -81,7 +83,7 @@ Este seguimiento registra el código y las verificaciones locales de esta ejecuc
 | R2 | Verificado en desarrollo | La migración explícita y su prueba están en el código fuente de Reservas. Pasaron 17 pruebas de migración y preflight. PostgreSQL de pruebas confirmó creación, reejecución, preservación de filas, rechazo de duplicados y admisión de varios nulos. | Incorporar el cambio al control de versiones y evaluar su despliegue por separado. |
 | R3 | En curso | Outbox durable `pago-evento`, casos `pago-revision`, persistencia atómica del resultado IWG, deduplicación y protección de estados finales. Los tests del webhook IWG y el `VOIDED` tardío ORD pasaron. | Repetir carreras/transiciones en PostgreSQL real y verificar el reinicio de Strapi con el esquema previo. No se infiere reembolso desde `VOIDED`. |
 | R4 | En curso | Acuse JSON estructurado, clasificación de receptor, hasta 7 intentos automáticos, `Retry-After` acotado, lease/token, cuarentena de referencias desconocidas y herramientas administrativas con motivo/evidencia. El worker informa fallos, revisiones y agotamientos. | Probar Redis, scheduler, dos workers, caída y recuperación del receptor y alertas integradas en un entorno aislado. La validación local usa dobles/pruebas unitarias. |
-| R5 | En curso | Reporte de solo lectura `iwagranja/subscription` en Reservas, paginación estable por fecha/ID, filtros por estado/ambiente/referencia y pantalla administrativa. Tres pruebas ejercitan filtros, límites y cursor con Knex simulado. | Acordar un exporte o consulta restringida de IwaGranja y comparar pagos/eventos de activación contra Reservas y, cuando aplique, Wompi. La ruta existente de IwaGranja solo expone una conciliación local con sesión Super-Admin. |
+| R5 | En curso | Reporte de solo lectura `iwagranja/subscription` en Reservas, paginación estable por fecha/ID, filtros por estado/ambiente/referencia y pantalla administrativa. Tres pruebas ejercitan filtros, límites y cursor con Knex simulado. | Acordar un exporte o consulta restringida de BioCorral y comparar pagos/eventos de activación contra Reservas y, cuando aplique, Wompi. La ruta existente de BioCorral solo expone una conciliación local con sesión Super-Admin. |
 | R6 | En curso | `npm test`: 92 aprobadas, 0 fallidas, 2 omitidas; `npx tsc --noEmit --pretty false` en Strapi y `npm run build` en Astro terminaron correctamente. | Las dos omitidas requieren PostgreSQL de prueba. Falta Wompi Sandbox, la entrega entre servicios y la regresión integrada `ORD-`/`RSV-` con base real. |
 
 ### Artefactos de esta ejecución
@@ -92,35 +94,35 @@ Este seguimiento registra el código y las verificaciones locales de esta ejecuc
 
 ## Adenda R5 · Exportación HMAC conectada en desarrollo — 2026-11-24
 
-IwaGranja ahora expone `GET /api/v1/integrations/billing/reconciliation` para el alcance `iwagranja/subscription`. Verifica HMAC-SHA256 sobre timestamp, método, ruta y query; rechaza relojes con más de cinco minutos de diferencia y limita cada flujo de datos a 100 filas por página. Exporta solo referencia, ambiente, importe en centavos, moneda, estado, ID Wompi y fechas, junto con eventos de activación/revisión. No incluye FarmID, `rawPayload`, secretos ni datos de tarjeta. `payment_review_required` también se incluye en el reporte local de Super-Administración.
+BioCorral ahora expone `GET /api/v1/integrations/billing/reconciliation` para el alcance `iwagranja/subscription`. Verifica HMAC-SHA256 sobre timestamp, método, ruta y query; rechaza relojes con más de cinco minutos de diferencia y limita cada flujo de datos a 100 filas por página. Exporta solo referencia, ambiente, importe en centavos, moneda, estado, ID Wompi y fechas, junto con eventos de activación/revisión. No incluye FarmID, `rawPayload`, secretos ni datos de tarjeta. `payment_review_required` también se incluye en el reporte local de Super-Administración.
 
 Reservas consume el exporte desde el BFF protegido por sesión administrativa, mantiene paginación independiente de pagos y eventos y compara por referencia los resultados visibles. Marca discrepancias de importe, moneda, ambiente y transacción; detecta pagos aprobados sin evento de activación aplicado y eventos en revisión. La interfaz advierte que la ausencia en una página parcial no demuestra ausencia en el sistema. Wompi canónico e históricos no se consultan.
 
-La configuración queda pendiente: `RESERVAS_RECONCILIATION_HMAC_SECRET` en IwaGranja debe compartir valor con `IWAGRANJA_RECONCILIATION_HMAC_SECRET` en Reservas; `IWAGRANJA_RECONCILIATION_URL` debe apuntar al endpoint HTTPS. Solo se añadieron los nombres a `.env.example`; no se leyeron ni cambiaron archivos con credenciales. El Proxy permite pasar este endpoint a su verificación HMAC propia. También se corrigió su allowlist para que `POST /api/billing/reservas` alcance el handler que ya verifica la firma del receptor.
+La configuración queda pendiente: `RESERVAS_RECONCILIATION_HMAC_SECRET` en BioCorral debe compartir valor con `IWAGRANJA_RECONCILIATION_HMAC_SECRET` en Reservas; `IWAGRANJA_RECONCILIATION_URL` debe apuntar al endpoint HTTPS. Solo se añadieron los nombres a `.env.example`; no se leyeron ni cambiaron archivos con credenciales. El Proxy permite pasar este endpoint a su verificación HMAC propia. También se corrigió su allowlist para que `POST /api/billing/reservas` alcance el handler que ya verifica la firma del receptor.
 
 El estado R5 avanza, pero sigue **En curso**: faltan configurar el par HMAC de prueba, hacer una consulta cruzada real con datos sintéticos compartidos, incorporar la fuente canónica de Wompi y ejecutar la conciliación histórica autorizada. El resultado de pruebas y compilación se agrega al registro de evidencia al final del plan maestro.
 
 ### Verificación local posterior de R5 — 2026-11-24
 
 - Reservas: `npm test` completó 97 pruebas (95 aprobadas, 0 fallidas y 2 omitidas porque no existe PostgreSQL aislado); `npm run build` finalizó correctamente. La vista Astro incluye el estado del exporte HMAC y el cruce paginado.
-- IwaGranja: `npm run typecheck`, ESLint focalizado y las cuatro suites relacionadas pasaron. Vitest terminó con 14/14 pruebas usando `DATABASE_URL` sintética para que el guard del proyecto no cargara la base de producción.
+- BioCorral: `npm run typecheck`, ESLint focalizado y las cuatro suites relacionadas pasaron. Vitest terminó con 14/14 pruebas usando `DATABASE_URL` sintética para que el guard del proyecto no cargara la base de producción.
 - No se configuraron secretos ni se invocó el endpoint entre servicios. La prueba de HMAC usa un fetch simulado; PostgreSQL, Redis, Wompi Sandbox y el cotejo histórico permanecen pendientes.
 
-### Build de IwaGranja — 2026-11-24
+### Build de BioCorral — 2026-11-24
 
 `DATABASE_URL='postgresql://127.0.0.1:15432/gallinero_test' npm run build` terminó correctamente: compilación, TypeScript y 209 páginas generadas; Next incluyó la nueva ruta HMAC como dinámica. Se usó una URL sintética para el proceso y no se conectó una base. Reservas también mantiene el build Astro aprobado.
 
 ## Adenda de verificación ampliada — 2026-11-24
 
-Para ejecutar las puertas PostgreSQL se creó un contenedor temporal sin volumen, publicado solo en `127.0.0.1:25433`, con las bases `gallinero_test_db` y `reservas_test`. IwaGranja aplicó 23 migraciones y cargó catálogos sintéticos. Ninguna prueba usó Producción, el PostgreSQL persistente de desarrollo ni Redis compartido.
+Para ejecutar las puertas PostgreSQL se creó un contenedor temporal sin volumen, publicado solo en `127.0.0.1:25433`, con las bases `gallinero_test_db` y `reservas_test`. BioCorral aplicó 23 migraciones y cargó catálogos sintéticos. Ninguna prueba usó Producción, el PostgreSQL persistente de desarrollo ni Redis compartido.
 
 | Área | Resultado | Alcance y límite |
 |---|---|---|
 | Reservas, suite completa | 96 aprobadas, 0 fallidas, 1 omitida de 97 | `RESERVAS_TEST_DATABASE_URL` habilitó la carrera y recuperación contra PostgreSQL sintético. La segunda prueba que requiere una instancia real de Strapi local quedó omitida. |
 | Reservas, API de intentos PostgreSQL | 1 aprobada, 0 fallidas, 1 omitida | Verifica concurrencia, respuesta perdida y recuperación en un esquema temporal; no sustituye la migración física protegida ni la prueba contra Strapi real. |
-| IwaGranja, facturación | 11/11 aprobadas | Incluye la prueba HTTP IwaGranja→handler de Reservas→adaptador PostgreSQL sintético y la carrera de estado `review`. |
-| IwaGranja, conciliación y Proxy | 28/28 aprobadas | Exportación HMAC, filtros, clasificación, reporte Super-Admin y allowlist. La conexión remota aún usa un fetch de prueba; no se configuró un par HMAC real. |
-| IwaGranja, estático y build | Typecheck y ESLint focalizado aprobados; build aprobado | Next generó 209 páginas e incluyó `/api/v1/integrations/billing/reconciliation` como ruta dinámica. |
+| BioCorral, facturación | 11/11 aprobadas | Incluye la prueba HTTP BioCorral→handler de Reservas→adaptador PostgreSQL sintético y la carrera de estado `review`. |
+| BioCorral, conciliación y Proxy | 28/28 aprobadas | Exportación HMAC, filtros, clasificación, reporte Super-Admin y allowlist. La conexión remota aún usa un fetch de prueba; no se configuró un par HMAC real. |
+| BioCorral, estático y build | Typecheck y ESLint focalizado aprobados; build aprobado | Next generó 209 páginas e incluyó `/api/v1/integrations/billing/reconciliation` como ruta dinámica. |
 
 La pasada completa de Vitest anterior a las dos correcciones terminó con 575 aprobadas y 7 fallidas en 6 archivos. Se corrigieron y verificaron en la suite dirigida los dos fallos de pagos: las fixtures HTTP omitían la llave privada sintética de Wompi, y la respuesta idempotente de un pago ya en revisión no devolvía `reviewRequired: true`. No se repitió la suite global después de esas correcciones. Quedaron sin investigar cinco fallos de otras áreas: timeout en `external-sources-waves.test.ts`, grupo de gallinaza ausente en `flows.test.ts`, expectativa legal en `launch-legal.test.ts`, conflicto 409 en `superadmin-tenants.test.ts` y mock de voz en `telegram-agent-channel.test.ts`.
 
@@ -161,7 +163,7 @@ Corrección de precisión: `docker inspect` mostró que las imágenes de Postgre
 
 Con el sandbox activo, se creó en `reservas_test` un usuario administrador y un API token sintéticos, guardados solo en la copia temporal. `npm test` en `reservas-copy` terminó con **98/98 aprobadas, 0 fallidas y 0 omitidas**. Esto incluyó ambas pruebas de `payment-intents-api-postgres.test.mjs`: carrera/recuperación contra PostgreSQL real de prueba y colisión concurrente contra Strapi 5.51 real normalizada a 409.
 
-También se invocó concurrentemente el handler de `POST /api/pagos/reintentar-resultados` contra el Strapi y Redis aislados. El ganador respondió 200 con conteos en cero (no había eventos pendientes); la segunda llamada respondió 202 con `alreadyRunning: true`. Se valida auth, exclusión con Redis y la ruta de claim vacía. No se probó entrega de un evento pendiente a IwaGranja ni el ciclo de reintentos con receptor caído; R4 sigue **En curso**.
+También se invocó concurrentemente el handler de `POST /api/pagos/reintentar-resultados` contra el Strapi y Redis aislados. El ganador respondió 200 con conteos en cero (no había eventos pendientes); la segunda llamada respondió 202 con `alreadyRunning: true`. Se valida auth, exclusión con Redis y la ruta de claim vacía. No se probó entrega de un evento pendiente a BioCorral ni el ciclo de reintentos con receptor caído; R4 sigue **En curso**.
 
 Esta evidencia completa la ejecución local de las suites de Reservas, no el ciclo Wompi oficial. R1–R6 conservan **En curso** hasta ejecutar los pasos restantes de sus criterios, especialmente históricos autorizados, entrega transaccional real de un evento y checkout Wompi Sandbox con aprobación/rechazo/pendiente.
 
@@ -173,7 +175,7 @@ En la copia aislada `reservas-copy`, se inyectaron las variables Wompi de Sandbo
 
 R6 queda **En curso**: están verificados el acceso a la API oficial Sandbox y el inicio idempotente del checkout con llaves reales, pero no los resultados aprobados/declinados/pendientes ni sus webhooks. La URL de eventos se configura separadamente desde el dashboard de Wompi para cada ambiente; no figura en el `.env` central. Como su destino Sandbox no es verificable desde este entorno, no se envió una transacción que pudiera notificar a un sistema ajeno al sandbox. El `APP_URL` central tampoco se usó para el callback local.
 
-Para el ciclo transaccional falta confirmar una URL de eventos accesible que apunte a un receptor aislado de prueba, y disponer en esa instancia de los secretos HMAC de integración de Reservas/IwaGranja. El `.env` central revisado no define `IWAGRANJA_PAYMENT_API_SECRET`, `IWAGRANJA_PAYMENT_RESULT_SECRET`, `IWAGRANJA_PAYMENT_OUTBOX_SECRET`, `IWAGRANJA_PAYMENT_RESULT_URL` ni los secretos HMAC de conciliación; las copias locales conservan valores sintéticos. También siguen pendientes la fuente histórica autorizada de R1 y la regresión integrada `ORD-`/`RSV-`.
+Para el ciclo transaccional falta confirmar una URL de eventos accesible que apunte a un receptor aislado de prueba, y disponer en esa instancia de los secretos HMAC de integración de Reservas/BioCorral. El `.env` central revisado no define `IWAGRANJA_PAYMENT_API_SECRET`, `IWAGRANJA_PAYMENT_RESULT_SECRET`, `IWAGRANJA_PAYMENT_OUTBOX_SECRET`, `IWAGRANJA_PAYMENT_RESULT_URL` ni los secretos HMAC de conciliación; las copias locales conservan valores sintéticos. También siguen pendientes la fuente histórica autorizada de R1 y la regresión integrada `ORD-`/`RSV-`.
 
 Referencia técnica vigente de Wompi: [Ambientes y llaves](https://docs.wompi.co/docs/colombia/ambientes-y-llaves/), [Tokens de aceptación](https://docs.wompi.co/docs/colombia/tokens-de-aceptacion/) y [Eventos](https://docs.wompi.co/docs/colombia/eventos/).
 
@@ -237,15 +239,15 @@ El usuario pidió continuar con los pendientes del ciclo. Se conserva el cierre 
 | Área | Evidencia de esta reanudación | Estado |
 |---|---|---|
 | R2 · índice Wompi | La migración `20261125000100-ensure-wompi-transaction-unique-index.js` figura aplicada en producción; el índice fue verificado válido y único. | Cerrado y desplegado. |
-| IwaGranja · pruebas enfocadas | Con PostgreSQL efímera y sus 26 migraciones aplicadas, facturación/checkout/conciliación pasó 41 pruebas y omitió 1 que requiere la integración completa. TypeScript y ESLint enfocado pasaron. El seed demo también pasó después de corregir su orden de borrado de dependencias. | Desarrollo validado parcialmente. |
+| BioCorral · pruebas enfocadas | Con PostgreSQL efímera y sus 26 migraciones aplicadas, facturación/checkout/conciliación pasó 41 pruebas y omitió 1 que requiere la integración completa. TypeScript y ESLint enfocado pasaron. El seed demo también pasó después de corregir su orden de borrado de dependencias. | Desarrollo validado parcialmente. |
 | Reservas · concurrencia e idempotencia | Las pruebas API/DB seleccionadas pasaron 3 casos contra PostgreSQL efímera y omitieron 1 que requiere una instancia Strapi local. La sesión anterior registra 108 aprobadas y 2 omitidas en la suite completa. | No sustituye el webhook Wompi ni la entrega de un evento real. |
-| Suite completa IwaGranja | Se inició con base sintética; se observaron fallos en pruebas de dominios ajenos al canal y la ejecución quedó sin resumen final. No se considera aprobada. | Pendiente de diagnóstico y ejecución completa en CI. |
+| Suite completa BioCorral | Se inició con base sintética; se observaron fallos en pruebas de dominios ajenos al canal y la ejecución quedó sin resumen final. No se considera aprobada. | Pendiente de diagnóstico y ejecución completa en CI. |
 | Compose central | Se añadieron al Compose raíz las referencias de entorno de ambos servicios y workers de reintento/expiración bajo el perfil optativo `billing`. `docker compose config --quiet` pasó con el perfil normal y con `billing`. | Cambio local validado; no se reiniciaron contenedores. |
-| Producción · configuración | La inspección de nombres y prefijos encontró llaves `pub_test_` en IwaGranja y Reservas, una `prv_test_` en Reservas, y ausencia de `WOMPI_ENVIRONMENT`, URLs y secretos HMAC del canal en los contenedores activos. | El checkout no está habilitado para cobros reales. |
+| Producción · configuración | La inspección de nombres y prefijos encontró llaves `pub_test_` en BioCorral y Reservas, una `prv_test_` en Reservas, y ausencia de `WOMPI_ENVIRONMENT`, URLs y secretos HMAC del canal en los contenedores activos. | El checkout no está habilitado para cobros reales. |
 
 El responsable informó previamente que el ensayo Sandbox externo funcionó. Esa confirmación se conserva como evidencia del usuario, pero no se repitió desde esta sesión ni acredita llaves Live. El endpoint de eventos compartido es `https://reservas.iwage.co/api/pagos/webhook`; no se pudo inspeccionar desde aquí a qué ambiente del dashboard de Wompi pertenece.
 
-Para activar producción faltan las credenciales Live de Wompi en el gestor de secretos, los pares HMAC de servicio y conciliación en ambos contenedores, la URL de intentos `https://reservas.iwage.co/api/pagos/intentos`, el callback `https://app.iwage.co/api/billing/reservas`, el origen autorizado `https://app.iwage.co`, iniciar los dos workers con `--profile billing` y verificar el estado del webhook Live en el dashboard. No se habilitaron esos valores ni se reiniciaron servicios porque los contenedores actuales conservan llaves de prueba.
+Para activar producción faltan las credenciales Live de Wompi en el gestor de secretos, los pares HMAC de servicio y conciliación en ambos contenedores, la URL de intentos `https://reservas.iwage.co/api/pagos/intentos`, el callback `https://biocorral.iwage.co/api/billing/reservas`, el origen autorizado `https://biocorral.iwage.co`, iniciar los dos workers con `--profile billing` y verificar el estado del webhook Live en el dashboard. No se habilitaron esos valores ni se reiniciaron servicios porque los contenedores actuales conservan llaves de prueba.
 
 La fuente de Reservas disponible bajo `data/app_reservas` no tiene checkout Git independiente y el repositorio contenedor no tiene remoto configurado. La migración R2 ya está desplegada, pero no hay un destino Git al que enviar cambios nuevos de Reservas desde este checkout.
 
@@ -259,18 +261,43 @@ La validación focalizada de Gallinero terminó con 41 pruebas aprobadas y 1 omi
 
 No se desplegó el código ni se reiniciaron servicios: los contenedores productivos todavía presentan llaves Wompi de prueba y carecen de los secretos/URL HMAC interservicio. Activar pagos en esas condiciones no sería seguro. La lista de contenedores confirmó que el PostgreSQL efímero de pruebas fue eliminado; siguen únicamente los servicios habituales `gallinero_web`, `reservas_web`, `reservas_strapi` y `reservas_sync_cron`. No se eliminaron servicios compartidos de staging.
 
-El cableado del Compose raíz se conserva como cambio local pendiente. Ese repositorio no tiene remoto configurado y `docker-compose.yml` contiene numerosas personalizaciones ajenas; por eso no se añadió el archivo completo al commit ni se aplicó el Compose. Para continuar con una activación real faltan credenciales Live de Wompi, URL de eventos confirmada para el ambiente Live, secretos HMAC distintos y coincidentes entre IwaGranja y Reservas, URL de intents y callback de resultado, configuración segura del gestor de secretos, y una ventana de despliegue con monitorización/rollback. El ciclo no queda cerrado hasta validar aprobación, rechazo, pendiente, reintentos y conciliación en el ambiente correspondiente.
+El cableado del Compose raíz se conserva como cambio local pendiente. Ese repositorio no tiene remoto configurado y `docker-compose.yml` contiene numerosas personalizaciones ajenas; por eso no se añadió el archivo completo al commit ni se aplicó el Compose. Para continuar con una activación real faltan credenciales Live de Wompi, URL de eventos confirmada para el ambiente Live, secretos HMAC distintos y coincidentes entre BioCorral y Reservas, URL de intents y callback de resultado, configuración segura del gestor de secretos, y una ventana de despliegue con monitorización/rollback. El ciclo no queda cerrado hasta validar aprobación, rechazo, pendiente, reintentos y conciliación en el ambiente correspondiente.
 
-### Despliegue de IwaGranja–Reservas sin Wompi Live — 2026-11-25 (Bogotá)
+### Despliegue de BioCorral–Reservas sin Wompi Live — 2026-11-25 (Bogotá)
 
 A petición del responsable se puso en producción el código de `f5239b2`, omitiendo deliberadamente Wompi Live. La imagen se construyó desde el commit limpio publicado (sin incluir las 127 personalizaciones locales ajenas) y quedó etiquetada como `negocio-gallinero_app:latest`; se conservó `negocio-gallinero_app:rollback-before-f5239b2` para reversión. Next compiló, TypeScript terminó y generó 209 páginas estáticas. No hay migraciones Drizzle nuevas en este release; el índice R2 de Reservas ya estaba aplicado y verificado.
 
-Se generaron secretos HMAC independientes para solicitud, resultado, outbox, conciliación y cron; los pares entre aplicaciones coinciden y cumplen el mínimo de longitud. Las URLs configuradas son `https://reservas.iwage.co/api/pagos/intentos`, `https://app.iwage.co/api/billing/reservas` y el origen de retorno `https://app.iwage.co`. Los secretos quedaron solo en `/home/ubuntu/negocio/.env` con modo `0600`; el respaldo anterior está en `/home/ubuntu/negocio/.env.before-billing-setup`, también con modo `0600`. Los archivos no se incluyeron en Git.
+Se generaron secretos HMAC independientes para solicitud, resultado, outbox, conciliación y cron; los pares entre aplicaciones coinciden y cumplen el mínimo de longitud. Las URLs configuradas son `https://reservas.iwage.co/api/pagos/intentos`, `https://biocorral.iwage.co/api/billing/reservas` y el origen de retorno `https://biocorral.iwage.co`. Los secretos quedaron solo en `/home/ubuntu/negocio/.env` con modo `0600`; el respaldo anterior está en `/home/ubuntu/negocio/.env.before-billing-setup`, también con modo `0600`. Los archivos no se incluyeron en Git.
 
 Antes de recrear los servicios se validaron respaldos de PostgreSQL 16: `/home/ubuntu/negocio/backups/el_gallinero-pre-billing-f5239b2.dump` (711 entradas) y `/home/ubuntu/negocio/backups/reservas-pre-billing-f5239b2.dump` (779 entradas), con permisos `0600`. Se preservó la configuración administrativa vigente de Reservas.
 
-`reservas_web` recibió el entorno HMAC, `gallinero_web` se recreó con la imagen publicada y ambos permanecen activos sin reinicios posteriores. Las pruebas de enlace dieron HTTP 400 al body vacío firmado para intents (autenticación válida; rechazo anterior a crear registros) y HTTP 200 a la consulta HMAC de conciliación con filtro aleatorio sin resultados. La API de salud y la página de planes públicas de IwaGranja respondieron HTTP 200; Reservas conservó su redirección HTTP 302.
+`reservas_web` recibió el entorno HMAC, `gallinero_web` se recreó con la imagen publicada y ambos permanecen activos sin reinicios posteriores. Las pruebas de enlace dieron HTTP 400 al body vacío firmado para intents (autenticación válida; rechazo anterior a crear registros) y HTTP 200 a la consulta HMAC de conciliación con filtro aleatorio sin resultados. La API de salud y la página de planes públicas de BioCorral respondieron HTTP 200; Reservas conservó su redirección HTTP 302.
 
 Se activó `gallinero_subscription_expiry_scheduler`. Su URL inicial interna no pasó el validador del scheduler; se corrigió a HTTPS público y el proceso quedó estable, con cero reinicios y primer ciclo `vencidas=0 pendientes=0`. No se inició `reservas_payment_retry_worker`: Wompi sigue con llaves de prueba, `WOMPI_ENVIRONMENT` quedó sin configurar y el checkout permanece cerrado en producción. Así no se aplican eventos Sandbox a suscripciones productivas. El ensayo Sandbox reportado por el usuario se conserva como prueba externa; no se configuró ni se usó Live.
 
 El contenedor PostgreSQL efímero y los archivos temporales de build/preflight se retiraron. Se conservaron los contenedores compartidos. El Compose raíz tiene el cableado de runtime aplicado en este host, pero su repositorio local no tiene remoto y el archivo contiene personalizaciones ajenas; no se incorporó completo al commit de Gallinero. GitHub Actions sigue sin estado visible desde esta sesión. El objetivo queda completado para el alcance solicitado sin Live: la integración autenticada y los vencimientos están desplegados; la activación de cobros/reintentos Wompi queda expresamente fuera de este despliegue.
+
+### Cierre selectivo y estado vigente — 2026-11-28
+
+| Paso | Estado al cierre de esta revisión | Evidencia o pendiente |
+|---|---|---|
+| R1 | Aplazado | No hay una fuente histórica autorizada para levantar y cotejar la línea base. La revisión histórica no se ejecutó. |
+| R2 | Cerrado y desplegado | La migración `20261125000100-ensure-wompi-transaction-unique-index.js` figura en el registro de Strapi y PostgreSQL confirma `pagos_wompi_transaction_id_unique_idx` como único, válido y listo sobre `pagos.wompi_transaction_id`. Pruebas focalizadas: 17/17. Suite actual de Reservas: 108 aprobadas, 0 fallidas y 2 omitidas. Health de Strapi: HTTP 204; raíz de la web: HTTP 302. Las consultas de producción fueron de solo lectura. |
+| R3 | En curso; no incluido en este cierre selectivo | La suite local ejercita webhook, outbox, deduplicación y estados fuera de orden. Sigue pendiente demostrar las carreras/transiciones del outbox contra PostgreSQL real según el criterio R3; no se declara cerrado ni aplazado. |
+| R4 | Aplazado | Se pospone la validación operativa integrada de Redis, scheduler, workers, caída/recuperación y alertas. |
+| R5 | Aplazado para conciliación histórica | No hay histórico autorizado para cotejar. El reporte implementado y sus pruebas locales no equivalen a una conciliación histórica. |
+| R6 | Aplazado tras prueba externa reportada por el usuario | El usuario confirma que la integración fue probada externamente y funciona. No se repitió esa prueba en esta revisión. |
+
+R2 queda cerrado. El plan integral permanece abierto por R3 dentro del alcance no aplazado: falta la evidencia de concurrencia/transiciones en PostgreSQL real. Los aplazamientos anteriores son decisiones de alcance y no resultados de pruebas.
+
+### Cierre de R3 y estado final del alcance solicitado — 2026-11-28
+
+La evidencia nueva de R3 supersede el estado “En curso” de la adenda anterior:
+
+- `RESERVAS_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:25441/reservas_test node --test --test-reporter=spec tests/pago-evento-postgres.test.mjs`: 1/1 aprobada con Strapi 5.51 y PostgreSQL 16 descartable. Probó aprobaciones y pendientes concurrentes, duplicado estable, rollback conjunto de evento/caso al fallar una escritura, un único lease entre dos workers, rechazo de un ACK obsoleto, referencia huérfana y discrepancias de importe, moneda, ambiente, tipo y transacción. Un `DECLINED` tardío y un `REFUNDED` desconocido conservaron el pago aprobado y quedaron en revisión.
+- `node --test --test-reporter=spec tests/wompi-webhook-retry-boundary.test.mjs`: 1/1 aprobada. La firma inválida no hizo llamadas externas; fallos de Wompi o de persistencia devolvieron HTTP 503 y no iniciaron la entrega.
+- `node --test --test-reporter=spec tests/wompi-iwg-outbox.test.mjs tests/wompi-webhook-verification.test.mjs tests/wompi-voided-review.test.mjs`: 6/6 aprobadas.
+- `DATABASE_URL=postgresql://postgres@127.0.0.1:25441/gallinero_test npx vitest run tests/subscription-billing.test.ts -t 'checkout Productor a 18 meses y webhooks concurrentes activan una sola vez'`: 1 aprobada y 11 omitidas. La integración consultó el intento aún pendiente antes del webhook; dos aprobaciones concurrentes generaron una activación, y los eventos posteriores no cambiaron la vigencia.
+- Suite completa de Reservas: 109 aprobadas, 0 fallidas y 3 omitidas. TypeScript de Strapi pasó con `npx tsc --noEmit --pretty false`.
+
+R3 queda **Cerrado** para el criterio de persistencia, revisión, deduplicación, orden y entrega compartida. R2 y R3 quedan cerrados. R1, R4, la conciliación histórica de R5 y R6 permanecen **Aplazados** por decisión del usuario; R6 cuenta con la prueba externa reportada por el usuario, no repetida en esta sesión. No se modificaron datos productivos durante la verificación de R3.

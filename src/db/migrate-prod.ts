@@ -31,6 +31,16 @@ export const FARM_SHORT_CODE_MIGRATION_FILE = "drizzle/0020_farm_short_code_and_
 export const FEED_SPECIES_IMAGE_DESCRIPTION_MIGRATION_FILE = "drizzle/0021_feed_species_image_description.sql";
 export const FEED_SPECIES_ALIGNMENT_BACKFILL_MIGRATION_FILE = "drizzle/0022_feed_species_alignment_backfill.sql";
 
+export const MASTER_CATALOG_CONFIRMATION_MIGRATION_FILE = "drizzle/0037_master_catalog_confirmation.sql";
+export const BATCH_PRODUCTION_TARGETS_MIGRATION_FILE = "drizzle/0038_batch_production_targets.sql";
+export const MASTER_SETTING_CONFIRMATION_MIGRATION_FILE = "drizzle/0039_master_setting_confirmation.sql";
+
+export const TENANT_OWNED_CATALOGS_MIGRATION_FILE = "drizzle/0040_tenant_owned_catalogs.sql";
+
+export const MEASURED_PRODUCTION_INPUTS_MIGRATION_FILE = "drizzle/0041_measured_production_inputs.sql";
+export const CATALOG_CUSTOM_LABELS_MIGRATION_FILE = "drizzle/0042_catalog_custom_labels.sql";
+export const DAILY_LAYING_POPULATION_MIGRATION_FILE = "drizzle/0043_daily_laying_population.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -55,6 +65,13 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FARM_SHORT_CODE_MIGRATION_FILE,
   FEED_SPECIES_IMAGE_DESCRIPTION_MIGRATION_FILE,
   FEED_SPECIES_ALIGNMENT_BACKFILL_MIGRATION_FILE,
+  MASTER_CATALOG_CONFIRMATION_MIGRATION_FILE,
+  BATCH_PRODUCTION_TARGETS_MIGRATION_FILE,
+  MASTER_SETTING_CONFIRMATION_MIGRATION_FILE,
+  TENANT_OWNED_CATALOGS_MIGRATION_FILE,
+  MEASURED_PRODUCTION_INPUTS_MIGRATION_FILE,
+  CATALOG_CUSTOM_LABELS_MIGRATION_FILE,
+  DAILY_LAYING_POPULATION_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Globe, RefreshCw, MapPin, CloudSun, TrendingUp, ShieldAlert, Landmark, Cpu, TableProperties, KeyRound, Copy, Check } from "lucide-react";
@@ -11,7 +12,7 @@ interface SyncScheduleItem {
   sourceKey: string;
   label: string;
   domainLabel: string;
-  periodHours: number;
+  periodHours: number | null;
   periodLabel: string;
   status: string;
   providerName: string;
@@ -42,7 +43,7 @@ interface WeatherForecastDay {
   minTempC: number;
   humidityPct: number;
   maxIth: number;
-  precipitationMm: number;
+  precipitationMm: number | null;
 }
 
 interface WeatherPayload {
@@ -53,12 +54,12 @@ interface WeatherPayload {
   latitude: number;
   longitude: number;
   altitudeMeters: number;
-  currentTempC: number;
-  currentHumidityPct: number;
-  apparentTempC: number;
-  windSpeedKmh: number;
-  precipitationMm: number;
-  currentIth: number;
+  currentTempC: number | null;
+  currentHumidityPct: number | null;
+  apparentTempC: number | null;
+  windSpeedKmh: number | null;
+  precipitationMm: number | null;
+  currentIth: number | null;
   thermalStressLevel: string;
   feedIntakeFactor: number;
   feedIntakeNote: string;
@@ -143,12 +144,12 @@ interface ExternalControlState {
   colombianHolidays: ColombianHoliday[];
   taxContext: {
     year: number;
-    uvtCop: number;
-    reteComprasThresholdUvt: number;
-    reteAgroThresholdUvt: number;
-    retentionPurchasesThresholdCop: number;
-    retentionAgroThresholdCop: number;
-    finagroIbrEaPct: number;
+    uvtCop: number | null;
+    reteComprasThresholdUvt: number | null;
+    reteAgroThresholdUvt: number | null;
+    retentionPurchasesThresholdCop: number | null;
+    retentionAgroThresholdCop: number | null;
+    finagroIbrEaPct: number | null;
     finagroLines: Array<{ segment: string; rateNote: string; termNote: string }>;
     nextHoliday: ColombianHoliday | null;
     holidaysCount: number;
@@ -182,6 +183,8 @@ function StatusBadge({ status, expired }: { status: string; expired?: boolean })
 }
 
 export default function FuentesExternasControlPage() {
+  const { values: masterSettings } = useMasterSettings();
+  const forecastWarningIth = Number(masterSettings["sensors.ith_forecast_warning"]);
   const [state, setState] = useState<ExternalControlState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -527,17 +530,17 @@ export default function FuentesExternasControlPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-lg border border-slate-200 p-3">
                     <p className="text-xs text-slate-500">Temperatura actual</p>
-                    <p className="text-xl font-bold text-slate-900">{weather.currentTempC} °C</p>
-                    <p className="text-[11px] text-slate-500">Sensación {weather.apparentTempC} °C</p>
+                    <p className="text-xl font-bold text-slate-900">{weather.currentTempC == null ? "—" : `${weather.currentTempC} °C`}</p>
+                    <p className="text-[11px] text-slate-500">Sensación {weather.apparentTempC == null ? "—" : `${weather.apparentTempC} °C`}</p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3">
                     <p className="text-xs text-slate-500">Humedad relativa</p>
-                    <p className="text-xl font-bold text-slate-900">{weather.currentHumidityPct}%</p>
-                    <p className="text-[11px] text-slate-500">Viento {weather.windSpeedKmh} km/h</p>
+                    <p className="text-xl font-bold text-slate-900">{weather.currentHumidityPct == null ? "—" : `${weather.currentHumidityPct}%`}</p>
+                    <p className="text-[11px] text-slate-500">Viento {weather.windSpeedKmh == null ? "—" : `${weather.windSpeedKmh} km/h`}</p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3">
                     <p className="text-xs text-slate-500">Índice ITH</p>
-                    <p className="text-xl font-bold text-slate-900">{weather.currentIth}</p>
+                    <p className="text-xl font-bold text-slate-900">{weather.currentIth ?? "—"}</p>
                     <p className="text-[11px] text-slate-500 capitalize">
                       {weather.thermalStressLevel.replace(/_/g, " ")}
                     </p>
@@ -547,7 +550,7 @@ export default function FuentesExternasControlPage() {
                     <p className="text-xl font-bold text-slate-900">
                       {Math.round(weather.feedIntakeFactor * 100)}%
                     </p>
-                    <p className="text-[11px] text-slate-500">Bodega NTC 1240: {weather.ntc1240StorageRisk?.outOfRange ? "Vigilar" : "Normal"}</p>
+                    <p className="text-[11px] text-slate-500">Bodega NTC 1240: {weather.currentIth == null ? "Pendiente" : weather.ntc1240StorageRisk?.outOfRange ? "Vigilar" : "Sin alerta"}</p>
                   </div>
                 </div>
 
@@ -563,7 +566,7 @@ export default function FuentesExternasControlPage() {
                     <div
                       key={day.date}
                       className={`rounded-lg border p-2.5 text-xs ${
-                        day.maxIth >= 75
+                        Number.isFinite(forecastWarningIth) && day.maxIth >= forecastWarningIth
                           ? "border-red-200 bg-red-50/70"
                           : "border-slate-200 bg-slate-50/50"
                       }`}
@@ -573,7 +576,7 @@ export default function FuentesExternasControlPage() {
                         {day.minTempC}° / <strong>{day.maxTempC}°C</strong>
                       </p>
                       <p className="text-[11px] text-slate-500">ITH máx {day.maxIth}</p>
-                      <p className="text-[11px] text-slate-500">Lluvia {day.precipitationMm} mm</p>
+                      <p className="text-[11px] text-slate-500">Lluvia {day.precipitationMm == null ? "—" : `${day.precipitationMm} mm`}</p>
                     </div>
                   ))}
                 </div>
@@ -722,14 +725,14 @@ export default function FuentesExternasControlPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-3 mb-3 text-xs">
                   <div className="rounded-lg border border-slate-200 p-2.5">
-                    <p className="text-slate-500">UVT configurada / Tope agro ({state.taxContext.reteAgroThresholdUvt} UVT)</p>
+                    <p className="text-slate-500">UVT configurada / Tope agro ({state.taxContext.reteAgroThresholdUvt ?? "—"} UVT)</p>
                     <p className="font-bold text-slate-900">
                       {formatCop(state.taxContext.uvtCop)} · {formatCop(state.taxContext.retentionAgroThresholdCop)}
                     </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-2.5">
                     <p className="text-slate-500">Tasa guardada en Datos Maestros</p>
-                    <p className="font-bold text-slate-900">{state.taxContext.finagroIbrEaPct}% E.A.</p>
+                    <p className="font-bold text-slate-900">{state.taxContext.finagroIbrEaPct === null ? "Pendiente" : `${state.taxContext.finagroIbrEaPct}% E.A.`}</p>
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-500 mb-3">

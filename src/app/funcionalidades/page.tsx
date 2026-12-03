@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, CheckCircle2, Layers3, ListChecks, ShieldCheck, Sparkles } from "lucide-react";
+import { LandingShowcase } from "@/components/LandingShowcase";
+import { AnimalRadar } from "@/components/landing/AnimalRadar";
 import { PublicPageShell } from "@/components/LegalPage";
-import { AI_AUTOMATION_PILLARS, ADOPTION_HIGHLIGHTS } from "@/lib/landing-showcase";
+import { AI_AUTOMATION_PILLARS } from "@/lib/landing-showcase";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Funcionalidades de IwaGranja · Gestión para granjas mixtas";
+const TITLE = "Funcionalidades de BioCorral · Gestión para granjas mixtas";
 const DESCRIPTION =
-  "Funcionalidades de IwaGranja por área: producción, sanidad, finanzas, trabajo sin señal, asistente Gina con voz y Telegram, y API/MCP para agentes de IA.";
+  "Funcionalidades de BioCorral por área: producción, sanidad, finanzas, trabajo sin señal, asistente Gina con voz y Telegram, y API/MCP para agentes de IA.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: "/funcionalidades",
   ogImage: "/images/guia/inicio-dashboard.webp",
-  ogImageAlt: "Panel operativo de IwaGranja para granjas mixtas",
+  ogImageAlt: "Panel operativo de BioCorral para granjas mixtas",
 });
 
 const MODULES = [
@@ -82,30 +85,61 @@ const PLATFORM_TOOLS = [
 export default function FuncionalidadesPage() {
   return (
     <PublicPageShell
-      title="Funcionalidades de IwaGranja"
-      intro="Un recorrido por las áreas que puedes gestionar en la plataforma. El acceso a algunas funciones depende del plan, la configuración y los datos disponibles en cada granja."
+      title="Funcionalidades de BioCorral"
+      intro="Comprueba si BioCorral cubre los animales y las tareas de tu granja. Algunas funciones dependen del plan y de cómo configures tu operación."
       path="/funcionalidades"
       description={DESCRIPTION}
       headerAction={{ href: "/planes", label: "Ver planes" }}
     >
       <div className="space-y-10">
-        <nav aria-label="Secciones de funcionalidades" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ["#modulos", "Áreas de gestión"],
-            ["#campo", "Trabajo en campo"],
-            ["/#modulos", "Módulos y normas"],
-            ["/guia", "Guía de uso"],
-          ].map(([href, label]) => (
-            <Link key={href} href={href} className="rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2.5 text-center text-sm font-semibold text-[var(--iw-semantic-text-primary)] hover:border-[var(--iw-semantic-border-strong)] hover:text-[var(--iw-semantic-action-primary-hover)]">{label}</Link>
-          ))}
-        </nav>
+        <section aria-labelledby="funcionalidades-especies" className="grid items-center gap-6 rounded-2xl bg-[var(--iw-semantic-bg-feature)] p-5 md:grid-cols-2 sm:p-7">
+          <div>
+            <h2 id="funcionalidades-especies" className="font-display text-2xl font-bold">Seis especies en una sola granja</h2>
+            <p className="mt-2 max-w-prose text-[var(--iw-semantic-text-secondary)]">Compara lotes sin mezclar sus registros. Revisa postura en ponedoras y codornices, pesajes en lotes de engorde o reproducción en conejos, y consulta las existencias por especie.</p>
+            <Link href="/#como-funciona" className="mt-3 inline-flex min-h-12 items-center gap-2 font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+              Probar la granja multiespecie <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">
+            <AnimalRadar />
+          </div>
+        </section>
 
-        <section id="modulos" aria-labelledby="funcionalidades-modulos" className="scroll-mt-6">
+        <section aria-labelledby="funcionalidades-adopcion" className="grid items-start gap-6 md:grid-cols-2">
+          <div>
+            <h2 id="funcionalidades-adopcion" className="font-display text-2xl font-bold">Activa el menú según el trabajo de tu granja</h2>
+            <Image src="/images/guia/configuracion-modulos.webp" alt="Pantalla de BioCorral para configurar los módulos de la granja" width={1000} height={563} sizes="(max-width: 767px) 100vw, 50vw" className="mt-3 w-full rounded-xl border border-[var(--iw-semantic-border-default)]" />
+          </div>
+          <div className="space-y-3">
+            <p className="text-sm leading-relaxed">Dos ejemplos de cómo organizar el menú según las especies, tareas y el plan de tu granja.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl bg-[var(--iw-semantic-bg-feature)] p-4">
+                <h3 className="font-semibold">Primera semana</h3>
+                <ul className="mt-2 ml-4 list-disc space-y-1 text-sm">
+                  <li>Dar de alta los lotes actuales.</li>
+                  <li>Registrar alimento y producción.</li>
+                  <li>Revisar existencias.</li>
+                </ul>
+              </div>
+              <div className="rounded-xl border border-[var(--iw-semantic-border-default)] p-4">
+                <h3 className="font-semibold">Cuando cambia la operación</h3>
+                <ul className="mt-2 ml-4 list-disc space-y-1 text-sm">
+                  <li>Activar incubación si empiezas a criar.</li>
+                  <li>Usar QR para abrir fichas de galpones y corrales.</li>
+                  <li>Repartir gastos compartidos y comparar costos por especie.</li>
+                </ul>
+              </div>
+            </div>
+            <Link className="inline-flex min-h-12 items-center text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4" href="/guia/escala-y-modulos">Ver cómo configurar módulos</Link>
+          </div>
+        </section>
+
+        <section id="modulos" aria-labelledby="funcionalidades-modulos" className="scroll-mt-20">
           <div className="mb-5 flex items-start gap-3">
             <Layers3 className="mt-1 h-5 w-5 shrink-0 text-[var(--iw-semantic-action-primary)]" />
             <div>
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--iw-semantic-action-primary)]">Áreas de gestión</p>
-              <h2 id="funcionalidades-modulos" className="mt-1 text-xl font-bold text-[var(--iw-semantic-text-primary)]">La operación conectada por especie, lote y actividad</h2>
+              <h2 id="funcionalidades-modulos" className="mt-1 font-display text-2xl font-bold text-[var(--iw-semantic-text-primary)]">La operación conectada por especie, lote y actividad</h2>
               <p className="mt-1 max-w-3xl text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">Las funciones se complementan para registrar movimientos, consultar existencias y revisar indicadores con el nivel de detalle que requiere cada unidad productiva.</p>
             </div>
           </div>
@@ -127,12 +161,12 @@ export default function FuncionalidadesPage() {
           </div>
         </section>
 
-        <section id="campo" aria-labelledby="funcionalidades-campo" className="scroll-mt-6 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-5 sm:p-7">
+        <section id="campo" aria-labelledby="funcionalidades-campo" className="scroll-mt-20 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-5 sm:p-7">
           <div className="flex items-start gap-3">
             <Sparkles className="mt-1 h-5 w-5 shrink-0 text-[var(--iw-semantic-action-primary)]" />
             <div>
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--iw-semantic-action-primary)]">Experiencia de campo</p>
-              <h2 id="funcionalidades-campo" className="mt-1 text-xl font-bold text-[var(--iw-semantic-text-primary)]">Menos pasos para registrar y revisar</h2>
+              <h2 id="funcionalidades-campo" className="mt-1 font-display text-2xl font-bold text-[var(--iw-semantic-text-primary)]">Menos pasos para registrar y revisar</h2>
               <p className="mt-1 max-w-3xl text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">La app combina captura rápida, lectura de códigos, asistencia por voz y tareas relacionadas con los registros.</p>
             </div>
           </div>
@@ -150,17 +184,22 @@ export default function FuncionalidadesPage() {
             ))}
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
-            <Link href="/#como-funciona" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Ver la demostración en la landing <ArrowRight className="h-4 w-4" /></Link>
+            <Link href="/#como-funciona" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Probar la demostración <ArrowRight className="h-4 w-4" /></Link>
             <Link href="/realidad-campo" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Leer sobre los retos de campo <ArrowRight className="h-4 w-4" /></Link>
           </div>
         </section>
+
+        <details className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">
+          <summary className="cursor-pointer px-5 py-4 font-semibold">Explorar más pantallas y flujos</summary>
+          <LandingShowcase />
+        </details>
 
         <section aria-labelledby="funcionalidades-referencias">
           <div className="flex items-start gap-3">
             <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-[var(--iw-semantic-action-primary)]" />
             <div>
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--iw-semantic-action-primary)]">Normas y referencias</p>
-              <h2 id="funcionalidades-referencias" className="mt-1 text-xl font-bold text-[var(--iw-semantic-text-primary)]">Información de apoyo para la operación</h2>
+              <h2 id="funcionalidades-referencias" className="mt-1 font-display text-2xl font-bold text-[var(--iw-semantic-text-primary)]">Información de apoyo para la operación</h2>
               <p className="mt-1 max-w-3xl text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">La plataforma incorpora referencias y herramientas de consulta para apoyar la gestión. Su disponibilidad no sustituye la revisión de la fuente vigente ni el criterio de profesionales competentes.</p>
             </div>
           </div>
@@ -171,26 +210,12 @@ export default function FuncionalidadesPage() {
 
         <section aria-labelledby="funcionalidades-plataforma" className="border-t border-[var(--iw-semantic-border-default)] pt-7">
           <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--iw-semantic-action-primary)]">Administración de la plataforma</p>
-          <h2 id="funcionalidades-plataforma" className="mt-1 text-xl font-bold text-[var(--iw-semantic-text-primary)]">Configuración para cada granja y equipo</h2>
+          <h2 id="funcionalidades-plataforma" className="mt-1 font-display text-2xl font-bold text-[var(--iw-semantic-text-primary)]">Configuración para cada granja y equipo</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {PLATFORM_TOOLS.map((item) => (
               <article key={item.title} className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
                 <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">{item.title}</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{item.summary}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section aria-labelledby="funcionalidades-adopcion" className="border-t border-[var(--iw-semantic-border-default)] pt-7">
-          <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--iw-semantic-action-primary)]">Adopción y escala</p>
-          <h2 id="funcionalidades-adopcion" className="mt-1 text-xl font-bold text-[var(--iw-semantic-text-primary)]">El arranque puede ser gradual</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {ADOPTION_HIGHLIGHTS.map((item) => (
-              <article key={item.id} className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--iw-semantic-action-primary)]">{item.badge}</p>
-                <h3 className="mt-2 text-sm font-bold text-[var(--iw-semantic-text-primary)]">{item.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{item.description}</p>
               </article>
             ))}
           </div>

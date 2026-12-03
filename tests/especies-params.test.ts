@@ -49,6 +49,8 @@ describe("Parámetros Zootécnicos Multiespecie y Calculadoras", () => {
     };
     // Lote de 20 pollos, 5 para hogar (autoconsumo), 15 para venta
     const calc = calcularRentabilidadLote(polloParams, 20, 40000, 5, 15);
+    const estimatedFeedKg = 20 * polloParams.cycleDays * polloParams.dailyFeedGPerHead / 1000;
+    expect(calc.kgAlimentoTotal).toBeCloseTo(estimatedFeedKg);
 
     // 20 pollos * 2.5 kg * 72% rendimiento = 36 kg canal total
     expect(calc.kgCanalTotal).toBeCloseTo(36, 1);

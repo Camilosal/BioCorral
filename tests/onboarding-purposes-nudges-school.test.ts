@@ -36,6 +36,11 @@ import {
   type SchoolInsightFamily,
 } from "@/lib/school-curriculum";
 import { getGuide } from "@/lib/guide-data";
+import {
+  buildIwagranjaFormacionSsoUrl,
+  resolveFormacionEntitlements,
+  resolveFormacionStudentEmail,
+} from "@/lib/formacion-sso";
 import { mockRequest, parseJson } from "./helpers";
 
 function createMemoryStorage(): Pick<Storage, "getItem" | "setItem"> {
@@ -311,8 +316,10 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
     expect(adapted.valueKind).toBe("estimate");
     expect(adapted.reasonCode).toBe("evento_operativo");
     expect(adapted.learningAction).toBeDefined();
-    expect(adapted.learningAction!.isSchoolModuleMounted).toBe(false);
-    expect(adapted.learningAction!.targetHref.startsWith("/escuela")).toBe(false);
+    expect(adapted.learningAction!.isSchoolModuleMounted).toBe(true);
+    expect(adapted.learningAction!.targetHref).toBe(
+      `/escuela/${adapted.learningAction!.routeId}/${adapted.learningAction!.lessonId}`,
+    );
     const guideSlug = adapted.learningAction!.appGuideHref.replace(/^\/guia\//, "");
     expect(getGuide(guideSlug)).toBeDefined();
 
@@ -374,8 +381,8 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
     expect(homeAdaptedEggs.nextAction?.mode).toBe("alimentacion");
   });
 
-  it("mantiene el contrato desacoplado de la Escuela (8 rutas x plantilla de 10 bloques) separado de /guia sin enlaces rotos", () => {
-    expect(SCHOOL_MODULE_MOUNTED).toBe(false);
+  it("mantiene el contrato de la Escuela (8 rutas x plantilla de 10 bloques) montado en /escuela y separado de /guia sin enlaces rotos", () => {
+    expect(SCHOOL_MODULE_MOUNTED).toBe(true);
     expect(SCHOOL_BASE_ROUTE).toBe("/escuela");
     expect(SCHOOL_CURRICULUM_ROUTES).toHaveLength(8);
     expect(SCHOOL_MICROLESSONS).toHaveLength(8);
@@ -419,13 +426,55 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
         purpose: "hogar",
         species: "gallina",
       });
-      expect(bridge.isSchoolModuleMounted).toBe(false);
-      expect(bridge.targetHref.startsWith("/escuela")).toBe(false);
-      expect(bridge.targetHref === "/analisis/normas" || bridge.targetHref.startsWith("/guia/")).toBe(
-        true,
-      );
+      expect(bridge.isSchoolModuleMounted).toBe(true);
+      expect(bridge.targetHref).toBe(`/escuela/${bridge.route.id}/${bridge.lesson.id}`);
       expect(bridge.fallbackAppGuideHref.startsWith("/guia/")).toBe(true);
       expect(bridge.practiceHref.startsWith("/")).toBe(true);
     }
+  });
+
+  it("construye enlaces SSO HMAC-SHA256 válidos hacia formacion.iwage.co con email y entitlements", () => {
+    expect(resolveFormacionStudentEmail({ id: "abcdef12-3456", username: "Granjero.Sol" })).toBe(
+      "granjero.sol.abcdef12@iwagranja.iwage.co",
+    );
+    expect(resolveFormacionStudentEmail({ id: "abcdef12", username: "Productor@Iwage.CO" })).toBe(
+      "productor@iwage.co",
+    );
+    expect(resolveFormacionEntitlements("producer", true)).toEqual([
+      "iwagranja:member",
+      "iwagranja:plan:producer",
+      "iwagranja:paid",
+    ]);
+
+    const secret = "test-iwagranja-sso-secret";
+    const ssoUrl = buildIwagranjaFormacionSsoUrl({
+      userId: "user-12345678",
+      username: "admin_granja",
+      name: "Carlos Productor",
+      planKey: "producer",
+      isPaidActive: true,
+      redirectTo: "/aula/escuela-operacion-iwagranja/esc-manejo-espacio-v1",
+      publicBaseUrl: "https://formacion.iwage.co",
+      secret,
+      nowMs: 1_800_000_000_000,
+    });
+
+    const parsed = new URL(ssoUrl);
+    expect(parsed.origin).toBe("https://formacion.iwage.co");
+    expect(parsed.pathname).toBe("/auth/sso");
+    expect(parsed.searchParams.get("source")).toBe("iwagranja");
+
+    const encoded = parsed.searchParams.get("payload") || "";
+    const sig = parsed.searchParams.get("sig") || "";
+    const expectedSig = crypto.createHmac("sha256", secret).update(encoded).digest("base64url");
+    expect(sig).toBe(expectedSig);
+
+    const claims = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    expect(claims.source).toBe("iwagranja");
+    expect(claims.email).toBe("admin_granja.user1234@iwagranja.iwage.co");
+    expect(claims.iwagranjaUserId).toBe("user-12345678");
+    expect(claims.entitlements).toEqual(["iwagranja:member", "iwagranja:plan:producer", "iwagranja:paid"]);
+    expect(claims.redirectTo).toBe("/aula/escuela-operacion-iwagranja/esc-manejo-espacio-v1");
+    expect(claims.exp).toBe(1_800_000_060);
   });
 });

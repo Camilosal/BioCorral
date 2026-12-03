@@ -44,7 +44,7 @@ const statusLabels: Record<string, { label: string; color: string }> = {
 };
 
 const taskTemplates = [
-  "Limpieza y desinfección del gallinero",
+  "Limpieza y desinfección dBioCorral",
   "Revisión y reparación de nidales",
   "Cambio de cama / viruta",
   "Revisión del sistema de agua",
@@ -151,7 +151,7 @@ export default function MantenimientoPage() {
   return (
     <div>
       <PageHeader
-        title="Mantenimiento del Gallinero"
+        title="Mantenimiento dBioCorral"
         description="Programación y seguimiento de tareas de mantenimiento e infraestructura"
         help="Registra tareas por lugar o por equipo. Al completar una tarea periódica se programa automáticamente la próxima fecha. El Inicio muestra los vencimientos de los próximos siete días."
         actions={<div className="flex flex-wrap gap-2"><HeroActionLink href="/operaciones/activos" tone="glass"><Building2 className="w-4 h-4" aria-hidden="true" /> Activos y equipos</HeroActionLink><HeroActionButton tone="solid" onClick={openNew}>+ Nueva Tarea</HeroActionButton></div>}
@@ -172,7 +172,7 @@ export default function MantenimientoPage() {
           Tareas Rápidas (click para crear)
         </h3>
         <div className="flex flex-wrap gap-2">
-              {taskOptions.map((t) => (
+          {taskOptions.map((t) => (
             <button key={t} onClick={() => { setEditing(null); setError(""); setForm({ title: t, description: "", scheduledDate: new Date().toISOString().split("T")[0], status: "pendiente", cost: "0", completedDate: "", locationId: "", assetId: "", recurrenceIntervalDays: "" }); setModalOpen(true); }}
               className="px-3 py-1.5 text-xs bg-slate-100 hover:bg-green-100 rounded-full text-slate-600 hover:text-green-700 transition-colors">
               {t}
@@ -235,7 +235,7 @@ export default function MantenimientoPage() {
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? "Editar Tarea" : "Nueva Tarea de Mantenimiento"}>
         <div className="space-y-4">
           {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
-          <Input label="Título de la Tarea" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Ej: Limpieza del gallinero" required help="Nombre corto y descriptivo de la tarea" />
+          <Input label="Título de la Tarea" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Ej: Limpieza dBioCorral" required help="Nombre corto y descriptivo de la tarea" />
           <Textarea label="Descripción" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Detalles de la tarea..." help="Detalles adicionales, materiales necesarios, instrucciones, etc." />
           <Select label="Equipo asociado (opcional)" value={form.assetId} onChange={(e) => {
             const asset = assets.find((item) => item.id === e.target.value);

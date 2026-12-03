@@ -25,8 +25,8 @@ export const LEGAL = {
   whatsapp: env("LEGAL_WHATSAPP", "3026693366"),
   /** Texto exacto sobre IVA mostrado junto a los precios. */
   ivaNote: "IVA no cobrado",
-  sitio: "app.iwage.co",
-  marca: "IwaGranja",
+  sitio: "biocorral.iwage.co",
+  marca: "BioCorral",
 } as const;
 
 export const SIC_URL = "https://www.sic.gov.co";

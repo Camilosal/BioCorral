@@ -211,15 +211,15 @@ export async function alignFarmFeedsToStandardCatalog(
       row.nutritionProfile ??
       (std
         ? {
-            group: std.group,
-            botanicalName: std.botanicalName,
-            presentation: std.presentation,
-            origin: std.origin,
-            preparation: std.preparation,
-            evidenceQuality: std.evidenceQuality,
-            risks: std.risks,
-            sourceUrl: std.sourceUrl,
-          }
+          group: std.group,
+          botanicalName: std.botanicalName,
+          presentation: std.presentation,
+          origin: std.origin,
+          preparation: std.preparation,
+          evidenceQuality: std.evidenceQuality,
+          risks: std.risks,
+          sourceUrl: std.sourceUrl,
+        }
         : null);
 
     const existingSpecies = Array.isArray(row.allowedSpecies) ? row.allowedSpecies : [];
@@ -227,13 +227,13 @@ export async function alignFarmFeedsToStandardCatalog(
       existingSpecies.length > 0 && !upgradedDedicatedConcentrate
         ? existingSpecies
         : std?.targetSpecies ??
-          inferDefaultSpeciesByFeed({
-            standardCatalogId: nextStdId,
-            group: nextCatalogGroup,
-            feedType: nextFeedType,
-            name: row.name,
-            sanitaryStatus: nextSanitary,
-          });
+        inferDefaultSpeciesByFeed({
+          standardCatalogId: nextStdId,
+          group: nextCatalogGroup,
+          feedType: nextFeedType,
+          name: row.name,
+          sanitaryStatus: nextSanitary,
+        });
     const nextImageUrl =
       (!upgradedDedicatedConcentrate ? row.imageUrl : null) ||
       std?.imageUrl ||

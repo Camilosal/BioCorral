@@ -1,3 +1,5 @@
+import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
+import { getConfiguredNumbers } from "@/lib/settings";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import {
@@ -266,6 +268,7 @@ async function processMortalidadMutation(item: MutationItem) {
         : "pollo";
 
     await tx.insert(mortalityRecords).values({
+      totalWeightKg: parseOptionalMeasuredWeight(body.totalWeightKg, "El peso total de las bajas"),
       id,
       date,
       species,
@@ -291,7 +294,9 @@ async function processPesajeMutation(item: MutationItem) {
   if (existing) return;
 
   const parsedWeightsG = parseIndividualWeightsInput(body.individualWeightsG);
-  const uniformity = parsedWeightsG.length > 0 ? computeUniformityStats(parsedWeightsG, 10) : null;
+  const uniformity = parsedWeightsG.length > 0
+    ? computeUniformityStats(parsedWeightsG, (await getConfiguredNumbers(["alerts.uniformity_tolerance_pct"]))["alerts.uniformity_tolerance_pct"])
+    : null;
   const resolvedWeightKg =
     body.avgWeightKg != null && body.avgWeightKg !== ""
       ? Number(body.avgWeightKg)
@@ -381,7 +386,7 @@ async function processPesajeMutation(item: MutationItem) {
     sampleSize: sample,
     individualWeightsG: parsedWeightsG.length > 0 ? parsedWeightsG : null,
     cvPercent: uniformity ? String(uniformity.cvPercent) : null,
-    uniformityPct: uniformity ? String(uniformity.uniformityPct) : null,
+    uniformityPct: uniformity?.uniformityPct != null ? String(uniformity.uniformityPct) : null,
     dailyGainG: computedDailyGainG != null ? String(computedDailyGainG) : null,
     notes: body.notes || null,
   });

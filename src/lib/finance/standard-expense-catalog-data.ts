@@ -4358,7 +4358,7 @@ export const RAW_STANDARD_EXPENSE_CATALOG: ReadonlyArray<RawStandardExpenseEntry
     "family": "22 Activos / inversión",
     "familyCode": "22",
     "familyLabel": "Activos / inversión",
-    "concept": "Construcción inicial del gallinero",
+    "concept": "Construcción inicial dBioCorral",
     "treatment": "CAPEX",
     "driver": "EVENTO",
     "costUnit": "activo",

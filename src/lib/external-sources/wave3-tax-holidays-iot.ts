@@ -1,7 +1,8 @@
 import { desc, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { sensorReadings } from "@/db/schema";
-import { getExternalSyncConfig, getTaxAndFinanceDefaults } from "@/lib/settings";
+import { ApiHttpError } from "@/lib/api-handler";
+import { getConfiguredNumbers, getExternalSyncConfig, getTaxAndFinanceDefaults } from "@/lib/settings";
 import {
   fetchJsonWithTimeout,
   getExternalSnapshot,
@@ -254,7 +255,13 @@ export async function syncIotTelemetryStatusSnapshot(
 export async function bridgeWeatherToSensorReading(locationId?: string | null) {
   const weather = await syncWeatherSnapshot({ forceRefresh: true });
   const w = weather.payload;
-  const triggered = w.currentIth >= 72;
+  if (weather.status !== "ok" || w.currentIth === null) {
+    throw new ApiHttpError(409, "El proveedor de clima aún no tiene una lectura disponible para importar.");
+  }
+  const { "sensors.ith_warning": warning, "sensors.ith_critical": critical } = await getConfiguredNumbers([
+    "sensors.ith_warning", "sensors.ith_critical",
+  ]);
+  const triggered = (warning !== null && w.currentIth >= warning) || (critical !== null && w.currentIth >= critical);
 
   const [created] = await db
     .insert(sensorReadings)

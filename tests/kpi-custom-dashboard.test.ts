@@ -123,6 +123,7 @@ describe("kpi-dashboard domain helpers", () => {
       evaluateKpiStatus(85, {
         direction: "higher_is_better",
         customTarget: 90,
+        customTargetBands: { lower: 0.85, upper: null },
         benchmarkTarget: 82,
         warningThreshold: 72,
         criticalThreshold: 60,
@@ -277,6 +278,8 @@ describe("API /api/analisis/kpis y /api/analisis/kpis/config conectados a granja
         quantity: "30.00",
         isEntry: false,
         movementType: "consumo_manual",
+        batchId,
+        productionPurpose: "postura_huevo",
         species: "codorniz",
         locationId,
         unitCost: "3000.00",
@@ -459,7 +462,7 @@ describe("API /api/analisis/kpis y /api/analisis/kpis/config conectados a granja
     expect(badBatch.status).toBe(400);
 
     const missingBatch = await kpisGET(
-      mockRequest(`http://localhost/api/analisis/kpis?batchId=${randomUUID()}`)
+      mockRequest(`http://localhost/api/analisis/kpis?period=30&batchId=${randomUUID()}`)
     );
     expect(missingBatch.status).toBe(404);
   });
@@ -499,7 +502,8 @@ describe("API /api/analisis/kpis y /api/analisis/kpis/config conectados a granja
 
     expect(body.feedAutonomy.currentStockKg).toBe(100);
     expect(body.feedAutonomy.dailyConsumptionKg).toBe(1);
-    expect(body.feedAutonomy.daysRemaining).toBe(100);
+    expect(body.feedAutonomy.daysRemaining).toBeNull();
+    expect(body.laying.rate).toBeNull();
     expect(body.feedAutonomy.source).toBe("movements");
 
     expect(body.benchmarks.breedLabel).toBe("Coturnix japonica");

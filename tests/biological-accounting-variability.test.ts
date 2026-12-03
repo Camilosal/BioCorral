@@ -1,11 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+  type BiologicalOperationSettings,
   classifyTransactionNature,
   computeAssetsDepreciationSummary,
   computeFeedWarehouseValuation,
   computeThreeLayerFinancials,
   evaluateBiologicalPortfolio,
 } from "@/lib/analytics/biological-valuation";
+
+const confirmedValuation: BiologicalOperationSettings = {
+  "valuation.asset_cycle_days": 42,
+  "valuation.commercial_stage_pct": 50,
+  "valuation.harvest_stage_pct": 92,
+  "valuation.cycle_days_cuy": 82,
+  "valuation.cycle_days_pato": 49,
+  "valuation.lay_start_weeks_gallina": 18,
+  "valuation.lay_end_weeks_gallina": 100,
+  "valuation.early_curve_min_weight_g": 40,
+  "valuation.early_curve_min_pct": 15,
+  "curve.high_altitude_m": 2200,
+  "curve.high_altitude_factor": 0.94,
+  "harvest.days_cuy": 75,
+  "harvest.days_pato": 49,
+};
 
 describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", () => {
   it("advierte cuando una valoración no tiene precios maestros para no confundir cero con un precio real", () => {
@@ -21,6 +38,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
       }],
     });
 
+    expect(portfolio.units[0].valuationStage).toBe("pendiente_configuracion");
     expect(portfolio.units[0].biologicalValueCop).toBe(0);
     expect(portfolio.alerts.some((alert) =>
       alert.id === "batch-without-master-prices-missing-master-price" &&
@@ -46,7 +64,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
           residualValue: 0,
         },
       ],
-      { fromDate: "2026-01-01", toDate: "2026-01-07", avgCycleDays: 42 },
+      { fromDate: "2026-01-01", toDate: "2026-01-07", operationalSettings: confirmedValuation },
     );
     // 7 días / (18 * 42 días) * 1,800,000 = 16,666.67 COP
     expect(assetsSummaryWeek1.periodDepreciationCop).toBeCloseTo(16666.67, 1);
@@ -63,6 +81,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
     // Valor biológico Semana 1: 197 pollos vivos @ 0.18 kg
     // chickUnit vacunado ($500k + $160k) / 200 = $3,300 * (1 - 7/42) + 0.18 * 7200 = 2750 + 1296 = 4046 -> * 197 = 797,062
     const bioWeek1 = evaluateBiologicalPortfolio({
+      operationalSettings: confirmedValuation,
       flocks: [],
       broilerBatches: [
         {
@@ -109,6 +128,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
 
     // Semana 6 (Cosecha día 42): 192 pollos * 2.70 kg * $7,200 = $3,732,480 COP
     const bioWeek6 = evaluateBiologicalPortfolio({
+      operationalSettings: confirmedValuation,
       flocks: [],
       broilerBatches: [
         {
@@ -139,6 +159,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
     );
 
     const portfolio = evaluateBiologicalPortfolio({
+      operationalSettings: confirmedValuation,
       locations: [
         {
           id: "loc-alta",
@@ -223,9 +244,8 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
     const cuyBatch = portfolio.units.find((u) => u.id === "b-cuy");
     expect(cuyBatch?.environmentFactor).toBe(1);
     expect(cuyBatch?.environmentNotes.some((n) => n.toLowerCase().includes("ascitis"))).toBe(false);
-    expect(cuyBatch?.environmentNotes.some((n) => n.toLowerCase().includes("cuy andino"))).toBe(true);
-    expect(portfolio.alerts.some((a) => a.species === "pato" && a.title.includes("Patos"))).toBe(true);
-    expect(portfolio.alerts.some((a) => a.species === "cuy" && a.title.includes("Cuyes"))).toBe(true);
+    expect(portfolio.alerts.some((a) => a.id.endsWith("-pato-inflection"))).toBe(true);
+    expect(portfolio.alerts.some((a) => a.id.endsWith("-cuy-window"))).toBe(true);
 
     // Vacío sanitario cuando no hay animales activos pero sí descanso ICA vigente
     const sanitaryRest = evaluateBiologicalPortfolio({

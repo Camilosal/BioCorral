@@ -1,3 +1,4 @@
+import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -18,13 +19,23 @@ import { checkEggStorageTelemetry, generateEggLotCode } from "@/lib/ntc1240";
 import { canPerformAction } from "@/lib/rbac";
 import { assertDateNotClosed } from "@/lib/sanitary-locks";
 import { getEggStorageThresholds, getEggValidationThreshold } from "@/lib/settings";
-import { loadSpeciesParams } from "@/lib/species-db";
+import { loadSpeciesMasterParams } from "@/lib/species-db";
 
 export interface RegisterEggProductionOptions {
   id?: string;
   isUpdate?: boolean;
   sessionRole?: string | null;
   isOfflineSync?: boolean;
+}
+
+function parseOptionalOpeningPopulation(value: unknown) {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const count = Number(value);
+  if ((typeof value !== "number" && typeof value !== "string") || !Number.isInteger(count) || count <= 0 || count > 2147483647) {
+    throw new ApiHttpError(400, "El número de aves al iniciar el día debe ser un entero positivo");
+  }
+  return count;
 }
 
 export interface EggProductionNormalizedInput {
@@ -42,6 +53,8 @@ export interface EggProductionNormalizedInput {
   refPrice: string | null;
   storageTempC: string | null;
   storageHumidityPct: string | null;
+  birdsAtStart?: number | null;
+  averageEggWeightG?: string | null;
   requestedLotCode: string | null;
   notes: string | null;
   sizes: { size: string; quantity: number }[];
@@ -192,7 +205,7 @@ export async function validateAndNormalizeEggProductionInput(
       throw new ApiHttpError(400, "El lugar debe coincidir con el alojamiento actual del lote");
     }
 
-    const speciesParams = await loadSpeciesParams(species);
+    const speciesParams = await loadSpeciesMasterParams(species);
     const breedText = String(batch.breed || "").toLowerCase();
     const maturity =
       speciesParams.find((param) => breedText && param.breed.toLowerCase().includes(breedText)) ||
@@ -315,7 +328,7 @@ export async function validateAndNormalizeEggProductionInput(
   const effectiveRole =
     options.sessionRole !== undefined ? options.sessionRole : (await getSessionUser())?.role;
   const canSetReferencePrice = canPerformAction(effectiveRole, "sales:write");
-  const configuredEggPrice = (await loadSpeciesParams(species)).find(
+  const configuredEggPrice = (await loadSpeciesMasterParams(species)).find(
     (params) => params.species === species,
   )?.marketPriceEggUnitCOP;
   const requestedReferencePrice =
@@ -374,6 +387,8 @@ export async function validateAndNormalizeEggProductionInput(
     refPrice,
     storageTempC,
     storageHumidityPct,
+    birdsAtStart: parseOptionalOpeningPopulation(body.birdsAtStart),
+    averageEggWeightG: parseOptionalMeasuredWeight(body.averageEggWeightG, "El peso promedio del huevo", true),
     requestedLotCode,
     notes: body.notes || null,
     sizes,
@@ -451,6 +466,7 @@ export async function registerEggProduction(
   options: RegisterEggProductionOptions = {},
 ) {
   const isUpdate = Boolean(options.isUpdate);
+  const storageThresholds = await getEggStorageThresholds();
   const candidateId =
     typeof options.id === "string" && options.id.trim()
       ? options.id.trim()
@@ -470,7 +486,7 @@ export async function registerEggProduction(
         storageWarnings: checkEggStorageTelemetry(
           existing.storageTempC,
           existing.storageHumidityPct,
-          await getEggStorageThresholds(),
+          storageThresholds,
         ),
       };
     }
@@ -504,6 +520,8 @@ export async function registerEggProduction(
           lotCode: input.requestedLotCode ?? undefined,
           storageTempC: input.storageTempC,
           storageHumidityPct: input.storageHumidityPct,
+          averageEggWeightG: input.averageEggWeightG,
+          birdsAtStart: input.birdsAtStart,
           notes: input.notes,
         })
         .where(eq(eggProduction.id, input.id!))
@@ -550,7 +568,7 @@ export async function registerEggProduction(
       storageWarnings: checkEggStorageTelemetry(
         updated.storageTempC,
         updated.storageHumidityPct,
-        await getEggStorageThresholds(),
+        storageThresholds,
       ),
     };
   }
@@ -580,6 +598,8 @@ export async function registerEggProduction(
         lotCode: lotCodeToSave,
         storageTempC: input.storageTempC,
         storageHumidityPct: input.storageHumidityPct,
+          averageEggWeightG: input.averageEggWeightG,
+          birdsAtStart: input.birdsAtStart,
         notes: input.notes,
       })
       .returning();
@@ -609,7 +629,7 @@ export async function registerEggProduction(
     storageWarnings: checkEggStorageTelemetry(
       created.storageTempC,
       created.storageHumidityPct,
-      await getEggStorageThresholds(),
+      storageThresholds,
     ),
   };
 }

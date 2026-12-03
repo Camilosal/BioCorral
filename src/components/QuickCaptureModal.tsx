@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -37,6 +39,7 @@ import {
   buildExpenseMicroInsight,
   buildFeedMicroInsight,
   buildMortalityMicroInsight,
+  withHarvestWindowSettings,
   buildSaleMicroInsight,
   type MicroInsightPayload,
 } from "@/lib/micro-insights";
@@ -329,6 +332,7 @@ function distributeEggSizes(
 }
 
 export default function QuickCaptureModal() {
+  const { values: masterSettings } = useMasterSettings();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<QuickCaptureMode>("huevos");
   const [online, setOnline] = useState(true);
@@ -341,6 +345,10 @@ export default function QuickCaptureModal() {
   const { config: onboardingConfig } = useOnboardingState();
 
   const { locations } = useFarmLocations(true);
+  const { items: mortalityCatalog } = useCatalog("causa_mortalidad");
+  const mortalityOptions = mortalityCatalog.length ? mortalityCatalog.map((item) => ({
+    value: item.value, label: item.customLabel || MORTALITY_CAUSES.find((cause) => cause.value === item.value)?.label || item.value,
+  })) : MORTALITY_CAUSES;
   const { items: sizeCatalog } = useCatalog("tamano_huevo");
   const { values: expenseCategories } = useCatalog("categoria_egreso", DEFAULT_EXPENSE_CATEGORIES);
   const { values: incomeCategories } = useCatalog("categoria_ingreso", DEFAULT_INCOME_CATEGORIES);
@@ -824,12 +832,13 @@ export default function QuickCaptureModal() {
     () => findStandardExpenseFamily(expCategory),
     [expCategory],
   );
+  const { items: farmExpenseConcepts } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG, open);
   const quickFamilyConcepts = useMemo(
     () =>
       selectedQuickFamilyMeta
-        ? STANDARD_EXPENSE_CATALOG.filter((c) => c.family === selectedQuickFamilyMeta.name)
+        ? farmExpenseConcepts.filter((c) => c.family === selectedQuickFamilyMeta.name)
         : [],
-    [selectedQuickFamilyMeta],
+    [farmExpenseConcepts, selectedQuickFamilyMeta],
   );
 
   const applyLastEggRecord = () => {
@@ -1057,7 +1066,7 @@ export default function QuickCaptureModal() {
             locationName: locName,
             remainingStockAfter,
             activeAnimalsCount: birdsInLoc > 0 ? birdsInLoc : null,
-            batch: feedBatchInfo,
+            batch: withHarvestWindowSettings(feedBatchInfo, masterSettings),
             offline: result.offline,
           }),
           {
@@ -1129,7 +1138,7 @@ export default function QuickCaptureModal() {
       }
       setDraftMortalityId(createDraftEntityId("qmort"));
 
-      const causeLabel = MORTALITY_CAUSES.find((c) => c.value === mortCause)?.label || mortCause;
+      const causeLabel = mortalityOptions.find((c) => c.value === mortCause)?.label || mortCause;
       const birdTypeLabel =
         MORTALITY_BIRD_TYPES.find((bt) => bt.value === mortBirdType)?.label || mortBirdType;
       const locName = locations.find((l) => l.id === loc)?.name || "la granja";
@@ -1162,7 +1171,7 @@ export default function QuickCaptureModal() {
             locationName: locName,
             remainingPopulation: remainingPop,
             notes: mortNotes.trim() || null,
-            batch: mortBatchInfo,
+            batch: withHarvestWindowSettings(mortBatchInfo, masterSettings),
             offline: result.offline,
           }),
           {
@@ -2094,7 +2103,7 @@ export default function QuickCaptureModal() {
                     <Tooltip text="Motivo más probable de la pérdida para vigilar alertas sanitarias o de manejo." />
                   </span>
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                    {MORTALITY_CAUSES.map((c) => (
+                    {mortalityOptions.map((c) => (
                       <button
                         key={c.value}
                         type="button"
@@ -2215,7 +2224,7 @@ export default function QuickCaptureModal() {
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setExpCatalogId(nextId);
-                      const std = findStandardExpenseById(nextId);
+                      const std = farmExpenseConcepts.find((item) => item.id === nextId);
                       if (std && !expDescription.trim()) {
                         setExpDescription(std.concept);
                       }

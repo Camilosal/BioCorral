@@ -176,7 +176,7 @@ describe("B3 · runtime del agente con política de delegación", () => {
   });
 
   it("escritura delegable en auto se ejecuta sin tarjeta y queda auditada como delegated_auto", async () => {
-    await saveDelegationPolicy({ registrar_presupuesto: "auto" });
+    await saveDelegationPolicy({ registrar_presupuesto: "auto" }, tempUserId);
     hoisted.apiCalls.length = 0;
     vi.mocked(callLlm)
       .mockResolvedValueOnce({
@@ -213,7 +213,7 @@ describe("B3 · runtime del agente con política de delegación", () => {
   });
 
   it("intento de auto en una venta queda pending_confirmation: el piso duro prevalece", async () => {
-    await saveDelegationPolicy({ registrar_venta_huevos: "auto" });
+    await saveDelegationPolicy({ registrar_venta_huevos: "auto" }, tempUserId);
     const policy = await getDelegationPolicy();
     expect(policy.registrar_venta_huevos).toBe("confirm");
     hoisted.apiCalls.length = 0;

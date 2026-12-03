@@ -1,3 +1,5 @@
+import { INCUBATION_SETTING_KEYS, type IncubationSpecies } from "@/lib/configuration/production-settings";
+import { getBatchProductionTargets, loadSpeciesMasterParams } from "@/lib/species-db";
 import { db } from "@/db";
 import { incubation, hens, roosters, broilerBatches, birdAcquisitions, animalLocationMovements, farmLocations } from "@/db/schema";
 import { eq, desc, sql, and, inArray } from "drizzle-orm";
@@ -5,19 +7,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAvailableForExit } from "@/lib/lifecycle";
 import { HEN_PRESENT_STATUSES } from "@/lib/animal-status";
 import { assignMales, requiredRoosters } from "@/lib/flock";
-import { getFlockRules, getIncubationRulesForSpecies } from "@/lib/settings";
+import { getNumberSetting, getIncubationRulesForSpecies, getConfiguredNumbers } from "@/lib/settings";
 import { ApiHttpError, withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { addDaysIso } from "@/lib/date-validation";
 import { assertDateNotClosed, assertLocationEntryAllowed } from "@/lib/sanitary-locks";
 import { assertCanCreateActiveBatch, lockActiveBatchQuota } from "@/lib/subscription";
 
 export const dynamic = "force-dynamic";
-
-const INCUBATION_SPECS: Record<string, { days: number; turnStopDay: number; tempC: string; humidityPct: string; label: string }> = {
-  gallina: { days: 21, turnStopDay: 18, tempC: "37.8", humidityPct: "55.0", label: "Gallina (21d)" },
-  codorniz: { days: 17, turnStopDay: 14, tempC: "37.7", humidityPct: "60.0", label: "Codorniz (17d)" },
-  pato: { days: 28, turnStopDay: 25, tempC: "37.5", humidityPct: "65.0", label: "Pato (28d)" },
-};
 
 export const GET = withApiHandler(async () => {
   const [data, locations, batches] = await Promise.all([
@@ -83,7 +79,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "La cantidad de huevos debe ser un entero mayor que cero" }, { status: 400 });
   }
   const species = String(body.species || "gallina").trim().toLowerCase();
-  if (!INCUBATION_SPECS[species]) {
+  if (!Object.hasOwn(INCUBATION_SETTING_KEYS, species)) {
     return NextResponse.json({ error: "Especie de incubación inválida (gallina, codorniz o pato)" }, { status: 400 });
   }
   if (species !== "gallina" && body.henId) {
@@ -94,8 +90,19 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Fecha de inicio inválida" }, { status: 400 });
   }
 
-  const spec = INCUBATION_SPECS[species];
-  const { days: incubationDays, turnStopDaysBefore } = await getIncubationRulesForSpecies(species);
+  const climateKeys = INCUBATION_SETTING_KEYS[species as IncubationSpecies];
+  const [{ days: incubationDays, turnStopDaysBefore }, climate] = await Promise.all([
+    getIncubationRulesForSpecies(species),
+    getConfiguredNumbers([climateKeys.temp, climateKeys.humidity]),
+  ]);
+  const humidityTargetPct = body.humidityTargetPct === "" || body.humidityTargetPct == null
+    ? climate[climateKeys.humidity] : Number(body.humidityTargetPct);
+  const tempTargetC = body.tempTargetC === "" || body.tempTargetC == null
+    ? climate[climateKeys.temp] : Number(body.tempTargetC);
+  if ((humidityTargetPct !== null && (!Number.isFinite(humidityTargetPct) || humidityTargetPct < 0 || humidityTargetPct > 100)) ||
+      (tempTargetC !== null && (!Number.isFinite(tempTargetC) || tempTargetC < 0 || tempTargetC > 60))) {
+    return NextResponse.json({ error: "Temperatura o humedad objetivo inválida" }, { status: 400 });
+  }
   const expectedHatchDate = addDaysIso(String(body.startDate), incubationDays);
   const turnStopDays = Math.max(1, incubationDays - turnStopDaysBefore);
   const turnStopDate = body.turnStopDate || addDaysIso(String(body.startDate), turnStopDays);
@@ -137,8 +144,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       startDate: body.startDate,
       turnStopDate,
       expectedHatchDate,
-      humidityTargetPct: body.humidityTargetPct ? String(body.humidityTargetPct) : spec.humidityPct,
-      tempTargetC: body.tempTargetC ? String(body.tempTargetC) : spec.tempC,
+      humidityTargetPct: humidityTargetPct === null ? null : String(humidityTargetPct),
+      tempTargetC: tempTargetC === null ? null : String(tempTargetC),
       eggsSet,
       fertileEggs,
       discardedEggs,
@@ -187,7 +194,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Estado de eclosión inválido" }, { status: 400 });
   }
 
-  const flockRules = await getFlockRules();
+  const speciesMasters = body.isComplete ? await loadSpeciesMasterParams() : [];
 
   const result = await db.transaction(async (tx) => {
     const [before] = await tx.select().from(incubation).where(eq(incubation.id, body.id)).for("update");
@@ -310,9 +317,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
           currentQuantity: eggsHatched,
           acquisitionId: acquisition.id,
           locationId: destLocationId,
-          targetWeeks: sp === "codorniz" ? 6 : 9,
-          targetDays: sp === "codorniz" ? 42 : 63,
-          targetWeightKg: sp === "codorniz" ? "0.18" : "3.20",
+          ...getBatchProductionTargets(speciesMasters, sp, sp === "codorniz" ? "Codorniz Japonesa" : "Pato Pekín"),
           notes: `Eclosión multiespecie (${eggsHatched} crías)`,
         }).returning();
         if (destLocationId) {
@@ -364,7 +369,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
         const assignmentPlan = assignMales(
           males,
           roosterRows.length,
-          requiredRoosters(hensInCoop, flockRules.hensPerRooster),
+          requiredRoosters(hensInCoop, await getNumberSetting("flock.hens_per_rooster")),
         );
         assignedRoosters = assignmentPlan.toRoosters;
         assignedBatchQuantity = assignmentPlan.toSlaughter;
@@ -488,8 +493,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
             currentQuantity: assignedBatchQuantity,
             acquisitionId: acquisition.id,
             locationId: destinationLocationId,
-            targetWeeks: flockRules.defaultTargetWeeks,
-            targetWeightKg: String(flockRules.defaultTargetWeightKg),
+            ...getBatchProductionTargets(speciesMasters, "pollo", "Pollo de engorde"),
             notes: `Machos de eclosión (${updated.eggsHatched ?? 0} nacidos)`,
           }).returning();
           if (destinationLocationId) await tx.insert(animalLocationMovements).values({

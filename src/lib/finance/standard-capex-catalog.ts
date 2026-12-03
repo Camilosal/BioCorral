@@ -23,6 +23,7 @@ export interface CapexFrontierRedirect {
 }
 
 export interface StandardCapexItem extends RawStandardCapexEntry {
+  localNote?: string;
   isPhysicalOrIntangibleCapex: boolean;
   isDepreciable: boolean;
   isNonDepreciableLand: boolean;
@@ -368,9 +369,10 @@ export function searchStandardCapexCatalog(
     priority?: string;
     excludeFrontier?: boolean;
   } = {},
+  items = STANDARD_CAPEX_CATALOG,
 ): StandardCapexItem[] {
   const normQ = normalizeText(query);
-  return STANDARD_CAPEX_CATALOG.filter((item) => {
+  return items.filter((item) => {
     if (filters.excludeFrontier && item.isFrontierExclusion) return false;
     if (filters.family && filters.family !== "all" && item.family !== filters.family) return false;
     if (filters.subfamily && filters.subfamily !== "all" && item.subfamily !== filters.subfamily) {

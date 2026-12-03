@@ -18,7 +18,7 @@ interface EggInventory {
     available: number;
     sizes: { size: string; price: number | null; available: number; produced: number; sold: number }[];
   };
-  aging: { label: string; count: number }[];
+  aging: { label: string; count: number; severity?: "normal" | "warning" | "critical" }[];
     estimatedValue: number | null;
 }
 
@@ -111,8 +111,8 @@ export default function InventarioTab() {
     );
   }
 
-  const expiringEggs = eggData?.aging.find((a) => a.label === ">21 días")?.count || 0;
-  const oldEggs = eggData?.aging.find((a) => a.label === "15-21 días")?.count || 0;
+  const expiringEggs = eggData?.aging.find((a) => a.severity === "critical")?.count || 0;
+  const oldEggs = eggData?.aging.find((a) => a.severity === "warning")?.count || 0;
   const lowFeeds = balanceData?.foods.filter((f) => f.isLow) || [];
   const lowSupplies = balanceData?.supplies.filter((s) => s.isLow) || [];
 
@@ -145,10 +145,10 @@ export default function InventarioTab() {
             <span>Alertas de Inventario</span>
           </p>
           {expiringEggs > 0 && (
-            <p className="text-sm text-red-600">• {expiringEggs} huevos tienen más de 21 días — vender o usar pronto</p>
+            <p className="text-sm text-red-600">• {expiringEggs} huevos superan el umbral crítico de antigüedad</p>
           )}
           {oldEggs > 0 && (
-            <p className="text-sm text-orange-600">• {oldEggs} huevos entre 15-21 días — monitorear</p>
+            <p className="text-sm text-orange-600">• {oldEggs} huevos están en el tramo de advertencia</p>
           )}
           {lowFeeds.map((f) => (
             <p key={f.feedId} className="text-sm text-red-600">
@@ -210,7 +210,7 @@ export default function InventarioTab() {
               {expiringEggs > 0 && (
                 <p className="text-xs text-red-600 mt-2 flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{expiringEggs} huevos por vencer (&gt;21 días)</span>
+                  <span>{expiringEggs} huevos por encima del umbral crítico</span>
                 </p>
               )}
               {canSeeFinancials && <p className="text-xs text-slate-400 mt-1">Valor estimado: ${(eggData.estimatedValue ?? 0).toLocaleString()}</p>}

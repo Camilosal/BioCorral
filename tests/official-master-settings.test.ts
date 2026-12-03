@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SETTING_DEFS } from "@/lib/settings";
+import { MASTER_REFERENCES, SETTING_DEFS } from "@/lib/settings";
 
 describe("Valores maestros oficiales con vigencia y referencia", () => {
   it("usa los valores oficiales 2026 como referencia y permite revisar sus fuentes desde Catálogos", () => {
@@ -8,11 +8,17 @@ describe("Valores maestros oficiales con vigencia y referencia", () => {
     const transport = SETTING_DEFS.find((setting) => setting.key === "payroll.transport_allowance_cop");
     const transportLimit = SETTING_DEFS.find((setting) => setting.key === "payroll.transport_allowance_max_smlmv");
 
-    expect(uvt).toMatchObject({ default: "52374", group: "Impuestos y retenciones", effectiveFrom: "2026-01-01", reviewRequired: true });
+    expect(MASTER_REFERENCES).toMatchObject({
+      "external.tax_uvt_cop": "52374",
+      "payroll.smlmv_cop": "1750905",
+      "payroll.transport_allowance_cop": "249095",
+      "payroll.transport_allowance_max_smlmv": "2",
+    });
+    expect(uvt).toMatchObject({ group: "Impuestos y retenciones", effectiveFrom: "2026-01-01", reviewRequired: true });
     expect(uvt?.sourceUrl).toContain("dian.gov.co");
-    expect(minimumWage).toMatchObject({ default: "1750905", group: "Costos laborales y nómina", effectiveFrom: "2026-01-01", reviewRequired: true });
+    expect(minimumWage).toMatchObject({ group: "Costos laborales y nómina", effectiveFrom: "2026-01-01", reviewRequired: true });
     expect(minimumWage?.sourceUrl).toContain("funcionpublica.gov.co");
-    expect(transport).toMatchObject({ default: "249095", group: "Costos laborales y nómina", effectiveFrom: "2026-01-01", reviewRequired: true });
-    expect(transportLimit).toMatchObject({ default: "2", group: "Costos laborales y nómina", effectiveFrom: "2026-01-01", reviewRequired: true });
+    expect(transport).toMatchObject({ group: "Costos laborales y nómina", effectiveFrom: "2026-01-01", reviewRequired: true });
+    expect(transportLimit).toMatchObject({ group: "Costos laborales y nómina", effectiveFrom: "2026-01-01", reviewRequired: true });
   });
 });

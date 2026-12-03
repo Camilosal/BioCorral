@@ -414,6 +414,8 @@ export const feedMovements = pgTable("feed_movements", {
   stageCatalogoId: uuid("stage_catalogo_id").references(() => catalogos.id), // etapa destino (solo consumo)
   henCount: integer("hen_count"), // animales en el grupo al momento del consumo
   species: varchar("species", { length: 20 }), // especie que consumió (consumos de programa)
+  batchId: uuid("batch_id").references(() => broilerBatches.id, { onDelete: "set null" }),
+  productionPurpose: varchar("production_purpose", { length: 20 }),
   unitCost: decimal("unit_cost", { precision: 10, scale: 2 }), // costo por unidad del alimento al momento del consumo
   locationId: uuid("location_id").references(() => farmLocations.id, { onDelete: "set null" }),
   date: date("date").notNull(),
@@ -430,6 +432,8 @@ export const eggProduction = pgTable("egg_production", {
   batchId: uuid("batch_id").references(() => broilerBatches.id), // lote atribuible (ej. lote de codornices)
   locationId: uuid("location_id").references(() => farmLocations.id, { onDelete: "set null" }),
   totalCollected: integer("total_collected").notNull(),
+  birdsAtStart: integer("birds_at_start"),
+  averageEggWeightG: decimal("average_egg_weight_g", { precision: 7, scale: 2 }),
   broken: integer("broken").default(0).notNull(),
   discarded: integer("discarded").default(0).notNull(),
   forIncubation: integer("for_incubation").default(0).notNull(),
@@ -511,9 +515,10 @@ export const broilerBatches = pgTable("broiler_batches", {
   startDate: date("start_date").notNull(),
   initialQuantity: integer("initial_quantity").notNull(),
   currentQuantity: integer("current_quantity").notNull(),
-  targetWeeks: integer("target_weeks").default(7).notNull(),
+  initialLiveWeightKg: decimal("initial_live_weight_kg", { precision: 12, scale: 3 }),
+  targetWeeks: integer("target_weeks"),
   targetDays: integer("target_days"),
-  targetWeightKg: decimal("target_weight_kg", { precision: 6, scale: 2 }).default("2.5").notNull(),
+  targetWeightKg: decimal("target_weight_kg", { precision: 6, scale: 2 }),
   avgWeightKg: decimal("avg_weight_kg", { precision: 6, scale: 2 }),
   feedConversionTarget: decimal("feed_conversion_target", { precision: 4, scale: 2 }),
   status: broilerBatchStatusEnum("status").default("activo").notNull(),
@@ -577,7 +582,7 @@ export const eggSalesItems = pgTable("egg_sales_items", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-// ─── Mantenimiento del gallinero ───
+// ─── Mantenimiento dBioCorral ───
 export const maintenance = pgTable("maintenance", {
   farmId: farmIdCol(),
   id: uuid("id").defaultRandom().primaryKey(),
@@ -716,6 +721,7 @@ export const catalogos = pgTable("catalogos", {
   id: uuid("id").defaultRandom().primaryKey(),
   category: varchar("category", { length: 50 }).notNull(), // raza, comprador, proveedor, unidad_medida, etapa_crecimiento, ...
   value: varchar("value", { length: 200 }).notNull(),
+  customLabel: varchar("custom_label", { length: 150 }),
   price: decimal("price", { precision: 12, scale: 2 }),
   units: integer("units"), // unidades por presentación (ej: docena = 12, caja x30 = 30)
   tipo: varchar("tipo", { length: 50 }), // subtipo: ej "huevos", "aves", "general" para presentacion_venta
@@ -735,6 +741,7 @@ export const catalogos = pgTable("catalogos", {
   sortOrder: integer("sort_order").default(0).notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  confirmedAt: timestamp("confirmed_at"),
 }, (t) => [
   uniqueIndex("catalogos_category_value_idx").on(t.farmId, t.category, t.value),
 ]);
@@ -898,6 +905,7 @@ export const mortalityRecords = pgTable("mortality_records", {
   species: animalSpeciesEnum("species").default("pollo"),
   birdType: varchar("bird_type", { length: 50 }).notNull(),
   quantity: integer("quantity").notNull(),
+  totalWeightKg: decimal("total_weight_kg", { precision: 12, scale: 3 }),
   cause: mortalityCauseEnum("cause").notNull(),
   henId: uuid("hen_id").references(() => hens.id),
   roosterId: uuid("rooster_id").references(() => roosters.id),
@@ -1183,7 +1191,8 @@ export const appSettings = pgTable("app_settings", {
   id: uuid("id").defaultRandom().primaryKey(),
   key: varchar("key", { length: 100 }).notNull(),
   value: text("value").notNull(),
-  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  confirmedAt: timestamp("confirmed_at"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("app_settings_farm_key_unique_idx").on(t.farmId, t.key),

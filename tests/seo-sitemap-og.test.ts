@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import sitemap from "@/app/sitemap";
 import { BITACORA_ARTICLES } from "@/lib/bitacora-content";
 import { guides } from "@/lib/guide-data";
-import { buildPageMetadata, resolveOgImageDimensions, STATIC_ROUTE_LAST_MODIFIED } from "@/lib/seo";
+import { buildPageMetadata, buildSoftwareNode, resolveOgImageDimensions, STATIC_ROUTE_LAST_MODIFIED } from "@/lib/seo";
 
 function readImageDimensions(relPublicPath: string): { width: number; height: number } {
   const fullPath = path.join(process.cwd(), "public", relPublicPath.replace(/^\//, ""));
@@ -24,6 +24,14 @@ function readImageDimensions(relPublicPath: string): { width: number; height: nu
 }
 
 describe("SEO-01 y SEO-02 — Sitemap granular y dimensiones OG reales", () => {
+  it("publica BioCorral como software y enlaza al repositorio renombrado", () => {
+    const software = buildSoftwareNode();
+
+    expect(software.name).toBe("BioCorral");
+    expect(software.codeRepository).toBe("https://github.com/Camilosal/BioCorral");
+    expect(software.license).toBe("https://github.com/Camilosal/BioCorral/blob/main/LICENSE");
+  });
+
   it("sitemap cubre todas las rutas públicas sin duplicados ni rutas privadas", () => {
     const entries = sitemap();
     const expectedCount =
@@ -33,12 +41,12 @@ describe("SEO-01 y SEO-02 — Sitemap granular y dimensiones OG reales", () => {
     const urls = entries.map((e) => e.url);
     expect(new Set(urls).size).toBe(expectedCount);
     for (const url of urls) {
-      expect(url.startsWith("https://app.iwage.co")).toBe(true);
+      expect(url.startsWith("https://biocorral.iwage.co")).toBe(true);
       expect(url).not.toMatch(/\/(dashboard|api|login)(\/|$)/);
       // F3: ninguna ruta privada de la app (/inicio, /configuracion/*, ...) en el sitemap.
       expect(url).not.toMatch(/\/(inicio|configuracion|exportar|analisis)(\/|$)/);
     }
-    expect(urls).toContain("https://app.iwage.co/planes");
+    expect(urls).toContain("https://biocorral.iwage.co/planes");
     expect(urls.some((url) => /\/planes\/(semilla|ciclo-60d|semestral-ponedora|mediano-mensual)$/.test(url))).toBe(false);
 
     const uniqueDates = new Set(
@@ -64,9 +72,9 @@ describe("SEO-01 y SEO-02 — Sitemap granular y dimensiones OG reales", () => {
       "/hero-illustration.png",
       "/hero-illustration.webp",
       "/modules-diagram.png",
-      "/logo-iwagranja-horizontal.webp",
-      "/logo-iwagranja.webp",
-      "/logo-iwagranja-mark.webp",
+      "/logo-biocorral-horizontal.webp",
+      "/logo-biocorral.webp",
+      "/logo-biocorral-mark.webp",
       "/icon-192.png",
       "/icon-512.png",
       ...BITACORA_ARTICLES.map((a) => a.image.src),

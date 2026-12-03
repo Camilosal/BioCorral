@@ -29,7 +29,7 @@ export const TERMINAL_STATUSES = HEN_TERMINAL_STATUSES;
 /** Estados gobernados por el motor automático */
 export const AUTO_STATUSES = ["activa", "recomendada_sacrificio"];
 
-/** Estados de aves que siguen en el gallinero y pueden ir a sacrificio o venta */
+/** Estados de aves que siguen en BioCorral y pueden ir a sacrificio o venta */
 export const AVAILABLE_FOR_EXIT = HEN_EXIT_AVAILABLE_STATUSES;
 
 export interface StageRange {
@@ -89,7 +89,7 @@ export function stageForAge(stages: StageRange[], weeks: number): StageRange | n
  * Reglas de recomendación de sacrificio (cualquiera de las dos basta):
  *  1. La etapa de postura ya pasó (edad ≥ finPosturaWeeks)
  *  2. Tiene el peso adecuado para venta (peso ≥ pesoVentaKg)
- * El objetivo es liberar espacio en el gallinero cuando el ave ya cumplió
+ * El objetivo es liberar espacio en BioCorral cuando el ave ya cumplió
  * su ciclo productivo o cuando tiene el peso comercial deseado.
  */
 export function evaluateLifecycle(

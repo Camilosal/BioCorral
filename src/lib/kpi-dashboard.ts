@@ -133,9 +133,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 82,
-    warningThreshold: 72,
-    criticalThreshold: 60,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/produccion/huevos",
     drilldownLabel: "Ver registros de postura",
   },
@@ -145,15 +145,15 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     category: "postura",
     title: "Postura sobre lote inicial",
     shortTitle: "Postura lote inicial",
-    description: "Mide productividad incluyendo bajas del lote desde el alojamiento (en zootecnia: HAA).",
-    unit: "%",
+    description: "Huevos acumulados desde el alojamiento por cada ave del lote inicial.",
+    unit: "huevos/ave",
     defaultSize: "compact",
-    supportsCustomTarget: true,
+    supportsCustomTarget: false,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 78,
-    warningThreshold: 68,
-    criticalThreshold: 55,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/produccion/huevos",
     drilldownLabel: "Auditar postura y aves",
   },
@@ -169,9 +169,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "lower_is_better",
-    defaultTarget: 350,
-    warningThreshold: 430,
-    criticalThreshold: 520,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/finanzas",
     drilldownLabel: "Revisar costos de postura",
   },
@@ -187,9 +187,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 80,
-    warningThreshold: 0,
-    criticalThreshold: -0.01,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/finanzas/ventas",
     drilldownLabel: "Ver ventas y equilibrio",
   },
@@ -205,9 +205,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "lower_is_better",
-    defaultTarget: 1.5,
-    warningThreshold: 3,
-    criticalThreshold: 5,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/produccion/mortalidad",
     drilldownLabel: "Ver historial de bajas",
   },
@@ -223,9 +223,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 10,
-    warningThreshold: 5,
-    criticalThreshold: 3,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/inventarios/alimentacion",
     drilldownLabel: "Ver inventario de alimento",
   },
@@ -241,9 +241,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 1,
-    warningThreshold: 0,
-    criticalThreshold: -0.01,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/finanzas",
     drilldownLabel: "Ver flujo financiero",
   },
@@ -259,9 +259,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "lower_is_better",
-    defaultTarget: 8500,
-    warningThreshold: 10500,
-    criticalThreshold: 12500,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/inventarios/carne",
     drilldownLabel: "Ver inventario de carne",
   },
@@ -277,9 +277,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 300,
-    warningThreshold: 250,
-    criticalThreshold: 200,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/produccion/pollos",
     drilldownLabel: "Ver lotes de engorde",
   },
@@ -295,9 +295,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: true,
     direction: "higher_is_better",
-    defaultTarget: 80,
-    warningThreshold: 70,
-    criticalThreshold: 60,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/produccion/peso",
     drilldownLabel: "Revisar pesajes y lotes",
   },
@@ -313,9 +313,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     supportsCustomTarget: true,
     supportsPinToHome: false,
     direction: "higher_is_better",
-    defaultTarget: 20,
-    warningThreshold: 8,
-    criticalThreshold: 0,
+    defaultTarget: null,
+    warningThreshold: null,
+    criticalThreshold: null,
     drilldownHref: "/operaciones/activos",
     drilldownLabel: "Ver inversión y activos",
   },
@@ -412,6 +412,15 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     drilldownLabel: "Ver equipos y bodega",
   },
 };
+
+export const KPI_TARGET_FIELDS = ["defaultTarget", "warningThreshold", "criticalThreshold"] as const;
+
+export type KpiTargetField = typeof KPI_TARGET_FIELDS[number];
+export type KpiWidgetTargets = Record<KpiTargetField, number | null>;
+
+export function kpiTargetKey(widget: KpiWidgetId, field: KpiTargetField) {
+  return `kpi.widget.${widget}.${field}`;
+}
 
 export interface FarmPresetSignals {
   activeSpecies?: string[];
@@ -698,6 +707,7 @@ export interface EvaluateKpiStatusOptions {
   benchmarkTarget?: number | null;
   warningThreshold?: number | null;
   criticalThreshold?: number | null;
+  customTargetBands?: { lower: number | null; upper: number | null };
 }
 
 const STATUS_LABELS: Record<KpiHealthStatus, string> = {
@@ -723,8 +733,10 @@ export function evaluateKpiStatus(
   if (options.direction === "higher_is_better") {
     if (typeof target === "number" && Number.isFinite(target)) {
       if (typeof options.customTarget === "number" && Number.isFinite(options.customTarget)) {
-        const warnFloor = target > 0 ? target * 0.85 : target - Math.max(Math.abs(target) * 0.15, 1);
         if (value >= target) return { status: "optimal", label: STATUS_LABELS.optimal };
+        const multiplier = options.customTargetBands?.lower;
+        if (multiplier == null) return { status: "neutral", label: STATUS_LABELS.neutral };
+        const warnFloor = target - Math.max(Math.abs(target) * (1 - multiplier), target > 0 ? 0 : 1);
         if (value >= warnFloor) return { status: "warning", label: STATUS_LABELS.warning };
         return { status: "critical", label: STATUS_LABELS.critical };
       }
@@ -748,8 +760,10 @@ export function evaluateKpiStatus(
   // lower_is_better
   if (typeof target === "number" && Number.isFinite(target)) {
     if (typeof options.customTarget === "number" && Number.isFinite(options.customTarget)) {
-      const warnCeil = target > 0 ? target * 1.25 : target === 0 ? 1 : target * 0.75;
       if (value <= target) return { status: "optimal", label: STATUS_LABELS.optimal };
+      const multiplier = options.customTargetBands?.upper;
+      if (multiplier == null) return { status: "neutral", label: STATUS_LABELS.neutral };
+      const warnCeil = target === 0 ? 1 : target + Math.abs(target) * (multiplier - 1);
       if (value <= warnCeil) return { status: "warning", label: STATUS_LABELS.warning };
       return { status: "critical", label: STATUS_LABELS.critical };
     }
@@ -800,8 +814,8 @@ export interface PreviousPeriodComparison {
   startDate: string;
   endDate: string;
   mortalityRate: number;
-  layingRate: number;
-  layingHaaRate: number;
+  layingRate: number | null;
+  layingHaaRate: number | null;
   costPerEgg: number;
   eggMargin: number;
   avgSalePricePerEgg: number;
@@ -849,12 +863,12 @@ export interface KpiFeedAutonomy {
 }
 
 export interface KpiBenchmarks {
-  layingTargetPct: number;
-  mortalityMaxPct: number;
-  fcrTarget: number;
-  epefTarget: number;
-  uniformityTargetPct: number;
-  feedAutonomyMinDays: number;
+  layingTargetPct: number | null;
+  mortalityMaxPct: number | null;
+  fcrTarget: number | null;
+  epefTarget: number | null;
+  uniformityTargetPct: number | null;
+  feedAutonomyMinDays: number | null;
   referenceEggPrice: number | null;
   referenceMeatPriceKg: number | null;
   breedLabel: string;
@@ -890,13 +904,13 @@ export interface KpiDashboardData {
     byCause: Array<{ cause: string; total: number }>;
   };
   laying: {
-    rate: number;
-    haaRate: number;
+    rate: number | null;
+    haaRate: number | null;
     totalEggs: number;
     eligibleEggs: number;
     eligibleAnimals: number;
     avgDaily: number;
-    series: Array<{ date: string; total: number }>;
+    series: Array<{ date: string; total: number; rate: number | null }>;
   };
   costPerUnit: {
     perEgg: number;
@@ -918,7 +932,7 @@ export interface KpiDashboardData {
     uniformityPct: number | null;
     dailyGainG: number | null;
     epef: number | null;
-    feedKgConsumed: number;
+    feedKgConsumed: number | null;
     slaughterWindowAlerts: Array<{
       id: string;
       code: string;
@@ -945,9 +959,10 @@ export interface KpiDashboardData {
   peakProduction: {
     peakWeek: string | null;
     peakDate: string | null;
-    peakRate: number;
-    currentRate: number;
-    declinePercent: number;
+    warningDeclinePct?: number | null;
+    peakRate: number | null;
+    currentRate: number | null;
+    declinePercent: number | null;
     avgDaily: number;
     totalEggs: number;
   };
@@ -955,6 +970,9 @@ export interface KpiDashboardData {
   finance: KpiFinanceSummary;
   feedAutonomy: KpiFeedAutonomy;
   benchmarks: KpiBenchmarks;
+  widgetTargets?: Partial<Record<KpiWidgetId, KpiWidgetTargets>>;
+  customTargetBands?: { lower: number | null; upper: number | null };
+  missingSettings?: string[];
   farmContext: KpiFarmContext;
   customConfig: {
     config: KpiDashboardConfig;

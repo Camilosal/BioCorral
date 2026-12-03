@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import ClientAppLayout from "./_client-layout";
 
 export const metadata: Metadata = {
-  title: "Panel operativo · IwaGranja",
+  title: "Panel operativo · BioCorral",
   robots: { index: false, follow: false },
 };
 

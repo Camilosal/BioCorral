@@ -2181,7 +2181,7 @@ const consultarKpisYAlimentacion: AgentTool = {
   parameters: {
     type: "object",
     properties: {
-      dias: { type: "integer", minimum: 1, maximum: 365, description: "Período de análisis en días. Por defecto 30." },
+      dias: { type: "integer", minimum: 1, maximum: 365, description: "Período de análisis en días. Si se omite, usa el parámetro confirmado de la granja." },
       especie: { type: "string", description: "Filtro opcional de especie para KPIs." },
       lugar: { type: "string", description: "Filtro opcional de lugar para KPIs." },
     },
@@ -2190,21 +2190,22 @@ const consultarKpisYAlimentacion: AgentTool = {
   kind: "read",
   requiresConfirmation: false,
   async execute(args, ctx) {
-    const days = args.dias ? asNumber(args.dias, "dias", { min: 1, integer: true }) : 30;
+    const days = args.dias ? asNumber(args.dias, "dias", { min: 1, integer: true }) : null;
     const sp = args.especie ? normalizeSpecies(String(args.especie)) : null;
     const loc = args.lugar ? await findAnyLocationByName(ctx, args.lugar) : null;
-    const params = new URLSearchParams({ days: String(days) });
+    const params = new URLSearchParams();
+    if (days !== null) params.set("period", String(days));
     if (sp) params.set("species", sp);
     if (loc) params.set("locationId", loc.id);
 
     const [kpis, comp, pred] = await Promise.all([
       ctx.api.get<any>(`/api/analisis/kpis?${params.toString()}`),
-      ctx.api.get<any>(`/api/produccion/alimentacion/comparativo?days=${days}`).catch(() => null),
-      ctx.api.post<any>("/api/produccion/alimentacion/prediccion", { days: Math.min(days, 60) }).catch(() => null),
+      ctx.api.get<any>(days === null ? "/api/produccion/alimentacion/comparativo" : `/api/produccion/alimentacion/comparativo?days=${days}`).catch(() => null),
+      ctx.api.post<any>("/api/produccion/alimentacion/prediccion", days === null ? {} : { days: Math.min(days, 60) }).catch(() => null),
     ]);
 
     return {
-      periodoDias: days,
+      periodoDias: kpis?.periodDays ?? days,
       kpis: {
         mortalidad: kpis.mortality ?? null,
         postura: kpis.laying ?? null,
@@ -2967,7 +2968,7 @@ const registrarCierreDiario: AgentTool = {
 const consultarConocimiento: AgentTool = {
   name: "consultar_conocimiento",
   description:
-    "Busca en el manual operativo completo de IwaGranja (43 guías reales de pantallas/flujos) y normas técnicas " +
+    "Busca en el manual operativo completo de BioCorral (43 guías reales de pantallas/flujos) y normas técnicas " +
     "colombianas (NTC 1240, Res. ICA 3651/8452, retiro vacunal, ITH/NH3, compostaje AGROSAVIA 3:1:1/7:2:2, ciclos cuy/conejo).",
   parameters: {
     type: "object",

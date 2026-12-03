@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { catalogos } from "@/db/schema";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { SPECIES_BIOLOGY_FALLBACKS, type SpeciesProductionParams } from "./species-params";
 
 /** Orden canónico de especies para reportes y desgloses. */
@@ -91,9 +91,9 @@ export interface SpeciesDbParams extends SpeciesProductionParams {
   isActive?: boolean;
 }
 
-function rowToParams(row: typeof catalogos.$inferSelect): SpeciesDbParams {
+function rowToParams(row: typeof catalogos.$inferSelect, preview = false): SpeciesDbParams {
   const species = row.tipo || "gallina";
-  const cycleWeeks = row.minWeeks ?? 8;
+  const cycleWeeks = row.minWeeks ?? (preview ? 8 : 0);
   return {
     id: row.id,
     species,
@@ -102,14 +102,14 @@ function rowToParams(row: typeof catalogos.$inferSelect): SpeciesDbParams {
     icon: speciesIcon(species),
     cycleWeeks,
     cycleDays: row.maxWeeks ?? cycleWeeks * 7,
-    targetWeightKg: Number(row.targetWeightKg ?? 2),
-    carcassYieldPercent: row.units ?? 70,
-    dailyFeedGPerHead: row.dailyFeedG ?? 100,
+    targetWeightKg: Number(row.targetWeightKg ?? (preview ? 2 : 0)),
+    carcassYieldPercent: row.units ?? (preview ? 70 : 0),
+    dailyFeedGPerHead: row.dailyFeedG ?? (preview ? 100 : 0),
     feedCostPerKgCOP: Number(row.feedCostPerKg ?? 0),
     initialUnitCostCOP: row.initialUnitCostCop == null ? undefined : Number(row.initialUnitCostCop),
     pointOfLayUnitValueCOP: row.pointOfLayUnitValueCop == null ? undefined : Number(row.pointOfLayUnitValueCop),
     breederUnitValueCOP: row.breederUnitValueCop == null ? undefined : Number(row.breederUnitValueCop),
-    feedConversionRatio: Number(row.feedConversionRatio ?? 2.5),
+    feedConversionRatio: Number(row.feedConversionRatio ?? (preview ? 2.5 : 0)),
     marketPriceKgCanalCOP: Number(row.price ?? 0),
     marketPriceEggUnitCOP: row.eggPrice == null ? undefined : Number(row.eggPrice),
     eggsPerDayPerFemale: row.expectedEggsPerHen ? Number(row.expectedEggsPerHen) : undefined,
@@ -139,7 +139,7 @@ export async function loadSpeciesParams(species?: string): Promise<SpeciesDbPara
       .orderBy(asc(catalogos.sortOrder), asc(catalogos.value));
 
     if (rows.length === 0) return fallback;
-    const mapped = rows.map(rowToParams);
+    const mapped = rows.map((row) => rowToParams(row, true));
     const presentSpecies = new Set(mapped.map((item) => item.species));
     const missingDefaults = fallback.filter((item) => !presentSpecies.has(item.species));
     return missingDefaults.length > 0 ? [...mapped, ...missingDefaults] : mapped;
@@ -150,20 +150,36 @@ export async function loadSpeciesParams(species?: string): Promise<SpeciesDbPara
 
 /** Lee solo precios configurados en Catálogos, sin referencias estáticas ni sustitutos. */
 export async function loadSpeciesMasterParams(species?: string): Promise<SpeciesDbParams[]> {
-  const conditions = [eq(catalogos.category, "params_especie"), eq(catalogos.isActive, true)];
+  const conditions = [eq(catalogos.category, "params_especie"), eq(catalogos.isActive, true), isNotNull(catalogos.confirmedAt)];
   if (species) conditions.push(eq(catalogos.tipo, species));
   const rows = await db
     .select()
     .from(catalogos)
     .where(and(...conditions))
     .orderBy(asc(catalogos.sortOrder), asc(catalogos.value));
-  return rows.map(rowToParams);
+  return rows.map((row) => rowToParams(row));
 }
 
 /** Primer registro (registro base) por especie. */
 export async function loadDefaultSpeciesParams(species: string): Promise<SpeciesDbParams | undefined> {
-  const rows = await loadSpeciesParams(species);
+  const rows = await loadSpeciesMasterParams(species);
   return rows[0];
+}
+
+export function getBatchProductionTargets(
+  masters: readonly SpeciesDbParams[],
+  species: string,
+  breed: string,
+) {
+  const entries = masters.filter((master) => master.species === species);
+  const normalizedBreed = breed.trim().toLowerCase();
+  const master = entries.find((entry) => entry.breed.trim().toLowerCase() === normalizedBreed) ?? entries[0];
+  const targetDays = master && master.cycleDays > 0 ? master.cycleDays : null;
+  return {
+    targetDays,
+    targetWeeks: targetDays === null ? null : Math.ceil(targetDays / 7),
+    targetWeightKg: master && master.targetWeightKg > 0 ? String(master.targetWeightKg) : null,
+  };
 }
 
 /** Precio de mercado por kg canal, tomando el primer registro activo de cada especie. */

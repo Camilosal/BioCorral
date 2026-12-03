@@ -104,8 +104,8 @@ describe("QR multi-entidad de granja con URL nativa y namespace", () => {
       raw: "https://mi-granja.local/dashboard/ubicaciones/loc-9",
     });
 
-    expect(parseFarmLoginQr("https://app.iwage.co/login?granja=7k4m2x")).toBe("7K4M2X");
-    expect(parseFarmLoginQr("https://app.iwage.co/escanear?f=7K4M2X&qr=LOC%3A1")).toBeNull();
+    expect(parseFarmLoginQr("https://biocorral.iwage.co/login?granja=7k4m2x")).toBe("7K4M2X");
+    expect(parseFarmLoginQr("https://biocorral.iwage.co/escanear?f=7K4M2X&qr=LOC%3A1")).toBeNull();
     expect(parseQrTarget("")).toBeNull();
     expect(parseQrTarget("OTRO:123")).toBeNull();
   });

@@ -1,7 +1,7 @@
 import type { FarmPurposeKey } from "./onboarding";
 
 /**
- * Contrato modular de la Escuela IwaGranja (Cap. XVII · Secciones 75, 76, 79 y 80).
+ * Contrato modular de la Escuela BioCorral (Cap. XVII · Secciones 75, 76, 79 y 80).
  *
  * Distinción de producto (no negociable):
  * - `/guia` (`src/lib/guide-data.ts`): manual operativo sobre CÓMO USAR la app (pantallas y flujos del software).
@@ -13,8 +13,9 @@ import type { FarmPurposeKey } from "./onboarding";
  * `resolveSchoolLearningBridge`, que apunta a rutas reales activas sin exponer enlaces rotos.
  */
 
-export const SCHOOL_MODULE_MOUNTED = false;
+export const SCHOOL_MODULE_MOUNTED = true;
 export const SCHOOL_BASE_ROUTE = "/escuela";
+export const FORMACION_FLAGSHIP_PROGRAM_SLUG = "escuela-operacion-iwagranja";
 
 export type SchoolAccessLevel =
   | "L0_esencial"
@@ -72,7 +73,7 @@ export interface SchoolMicroLesson {
   block5Checklist: readonly string[];
   /** Bloque 6: Práctica "Hazlo en tu granja" sin formulario paralelo. */
   block6PracticeTask: string;
-  /** Bloque 7: Módulo existente de IwaGranja donde queda registrada la acción. */
+  /** Bloque 7: Módulo existente de BioCorral donde queda registrada la acción. */
   block7PracticeModuleHref: string;
   /** Bloque 8: Familia de MicroInsightCard que da seguimiento al registro. */
   block8FollowUpInsightFamily: SchoolInsightFamily;
@@ -516,4 +517,23 @@ export function resolveSchoolLearningBridge(params: {
     practiceHref,
     reasonCode,
   };
+}
+
+export function getSchoolRouteById(routeId: string): SchoolCurriculumRoute | undefined {
+  return SCHOOL_CURRICULUM_ROUTES.find((r) => r.id === routeId);
+}
+
+export function getSchoolMicroLessonById(lessonId: string): SchoolMicroLesson | undefined {
+  return SCHOOL_MICROLESSONS.find((l) => l.id === lessonId);
+}
+
+export function resolveFormacionRouteSlug(routeId: SchoolCurriculumRouteId): string {
+  return `iwg-ruta-${routeId.replace(/_/g, "-")}`;
+}
+
+export function resolveFormacionAulaPath(
+  lessonId: string,
+  programSlug = FORMACION_FLAGSHIP_PROGRAM_SLUG,
+): string {
+  return `/aula/${programSlug}/${lessonId}`;
 }

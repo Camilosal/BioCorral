@@ -175,7 +175,7 @@ export default function BatchQrSheetModal({
                       <div class="title">${escapeHtml(plate.title)}</div>
                       ${plate.subtitle ? `<div class="sub">${escapeHtml(plate.subtitle)}</div>` : ""}
                       <div class="species">Especies: ${escapeHtml(speciesText)}</div>
-                      <div class="offline-note">Escanear con cámara celular o Escáner QR IwaGranja</div>
+                      <div class="offline-note">Escanear con cámara celular o Escáner QR BioCorral</div>
                       <div class="payload">${escapeHtml(plate.scannerUrl || plate.payload)}</div>
                     </div>
                   </div>
@@ -193,7 +193,7 @@ export default function BatchQrSheetModal({
         <html lang="es">
           <head>
             <meta charset="utf-8" />
-            <title>Plancha QR en Lote · IwaGranja (${escapeHtml(layout)})</title>
+            <title>Plancha QR en Lote · BioCorral (${escapeHtml(layout)})</title>
             <style>
               * { box-sizing: border-box; }
               @page { size: A4; margin: 10mm; }

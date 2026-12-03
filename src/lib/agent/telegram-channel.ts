@@ -187,7 +187,7 @@ async function getLinkedUser(userId: string) {
 }
 
 const PAIRING_INSTRUCTIONS =
-  "🔗 Este chat aún no está vinculado a IwaGranja.\n\n" +
+  "🔗 Este chat aún no está vinculado a BioCorral.\n\n" +
   "1. Entra a Configuración → Módulos → Canal Telegram en la app.\n" +
   "2. Pulsa «Generar código» (dura 10 minutos y es de un solo uso).\n" +
   "3. Envíame aquí: /start CODIGO\n\n" +

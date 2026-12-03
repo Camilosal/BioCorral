@@ -177,12 +177,12 @@ interface ExternalMasterTablesState {
   colombianHolidays: ColombianHoliday[];
   taxContext: {
     year: number;
-    uvtCop: number;
-    reteComprasThresholdUvt: number;
-    reteAgroThresholdUvt: number;
-    retentionPurchasesThresholdCop: number;
-    retentionAgroThresholdCop: number;
-    finagroIbrEaPct: number;
+    uvtCop: number | null;
+    reteComprasThresholdUvt: number | null;
+    reteAgroThresholdUvt: number | null;
+    retentionPurchasesThresholdCop: number | null;
+    retentionAgroThresholdCop: number | null;
+    finagroIbrEaPct: number | null;
     finagroLines: Array<{ segment: string; rateNote: string; termNote: string }>;
   };
 }
@@ -1152,17 +1152,17 @@ export default function FuentesExternasTab() {
                 <p className="text-lg font-bold text-slate-900">{formatCop(state.taxContext.uvtCop)}</p>
               </div>
               <div className="rounded-lg border border-slate-200 p-3">
-                <p className="text-slate-500">Base retención agropecuaria ({state.taxContext.reteAgroThresholdUvt} UVT)</p>
+                <p className="text-slate-500">Base retención agropecuaria ({state.taxContext.reteAgroThresholdUvt ?? "—"} UVT)</p>
                 <p className="text-lg font-bold text-slate-900">
                   {formatCop(state.taxContext.retentionAgroThresholdCop)}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Compras generales ({state.taxContext.reteComprasThresholdUvt} UVT): {formatCop(state.taxContext.retentionPurchasesThresholdCop)}
+                  Compras generales ({state.taxContext.reteComprasThresholdUvt ?? "—"} UVT): {formatCop(state.taxContext.retentionPurchasesThresholdCop)}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 p-3">
                 <p className="text-slate-500">Tasa de referencia guardada en Datos Maestros</p>
-                <p className="text-lg font-bold text-slate-900">{state.taxContext.finagroIbrEaPct}% E.A.</p>
+                <p className="text-lg font-bold text-slate-900">{state.taxContext.finagroIbrEaPct === null ? "Pendiente" : `${state.taxContext.finagroIbrEaPct}% E.A.`}</p>
               </div>
             </div>
 

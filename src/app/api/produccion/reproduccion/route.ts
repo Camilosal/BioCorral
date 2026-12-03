@@ -1,3 +1,6 @@
+import { ELITE_DAM_GAIN_KEY, REPRODUCTION_SETTING_KEYS } from "@/lib/configuration/production-settings";
+import { getConfiguredNumbers } from "@/lib/settings";
+import { getBatchProductionTargets, loadSpeciesMasterParams } from "@/lib/species-db";
 import { db } from "@/db";
 import { animalLocationMovements, broilerBatches, farmLocations, reproductionEvents } from "@/db/schema";
 import { and, desc, eq, or } from "drizzle-orm";
@@ -9,34 +12,9 @@ import { assertCanCreateActiveBatch } from "@/lib/subscription";
 
 export const dynamic = "force-dynamic";
 
-const SPECIES_REPRO_CONFIG = {
-  conejo: {
-    label: "Conejos (F1 híbrido)",
-    gestationDays: 31,
-    palpationDay: 14,
-    nestboxDay: 26,
-    weaningDays: 32,
-    maxRecommendedParities: 5,
-    prefix: "L-CON-D",
-    targetWeeks: 11,
-    targetWeightKg: "2.40",
-  },
-  cuy: {
-    label: "Cuyes mejorados",
-    gestationDays: 67,
-    palpationDay: 18,
-    nestboxDay: 58,
-    weaningDays: 18,
-    maxRecommendedParities: 4,
-    prefix: "L-CUY-D",
-    targetWeeks: 13,
-    targetWeightKg: "1.10",
-  },
-} as const;
-
-type MammalSpecies = keyof typeof SPECIES_REPRO_CONFIG;
+const WEANED_BATCH_PREFIX = { conejo: "L-CON-D", cuy: "L-CUY-D" } as const;
+type MammalSpecies = keyof typeof REPRODUCTION_SETTING_KEYS;
 const VALID_EVENT_TYPES = new Set(["empadre", "palpacion", "nidal", "parto", "destete", "diagnostico"]);
-const ELITE_DAM_GAIN_G_DAY = 32;
 
 function normCode(value: unknown): string | null {
   if (value == null) return null;
@@ -120,12 +98,13 @@ async function nextWeanedBatchCode(tx: any, prefix: string): Promise<string> {
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
   const speciesParam = searchParams.get("species");
-  const [rows, locations, batches] = await Promise.all([
+  const [rows, locations, batches, thresholds] = await Promise.all([
     speciesParam && (speciesParam === "conejo" || speciesParam === "cuy")
       ? db.select().from(reproductionEvents).where(eq(reproductionEvents.species, speciesParam)).orderBy(desc(reproductionEvents.eventDate), desc(reproductionEvents.createdAt)).limit(300)
       : db.select().from(reproductionEvents).orderBy(desc(reproductionEvents.eventDate), desc(reproductionEvents.createdAt)).limit(300),
     db.select({ id: farmLocations.id, name: farmLocations.name }).from(farmLocations),
     db.select({ id: broilerBatches.id, code: broilerBatches.code }).from(broilerBatches),
+    getConfiguredNumbers([REPRODUCTION_SETTING_KEYS.conejo.parities, REPRODUCTION_SETTING_KEYS.cuy.parities, ELITE_DAM_GAIN_KEY]),
   ]);
 
   const locNames = new Map(locations.map((l) => [l.id, l.name]));
@@ -133,7 +112,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 
   const enriched = rows.map((row) => {
     const sp = (row.species === "cuy" ? "cuy" : "conejo") as MammalSpecies;
-    const cfg = SPECIES_REPRO_CONFIG[sp];
+    const maxParities = thresholds[REPRODUCTION_SETTING_KEYS[sp].parities];
+    const eliteGain = thresholds[ELITE_DAM_GAIN_KEY];
     const gain = row.litterDailyGainG != null ? Number(row.litterDailyGainG) : null;
     const parity = Number(row.parityNumber || 1);
     return {
@@ -141,8 +121,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       locationName: row.locationId ? locNames.get(row.locationId) || null : null,
       batchCode: row.batchId ? batchCodes.get(row.batchId) || null : null,
       weanedBatchCode: row.weanedBatchId ? batchCodes.get(row.weanedBatchId) || null : null,
-      cullRecommended: parity >= cfg.maxRecommendedParities,
-      isEliteDam: gain != null && gain >= ELITE_DAM_GAIN_G_DAY,
+      cullRecommended: maxParities === null ? null : parity >= maxParities,
+      isEliteDam: eliteGain === null || gain === null ? null : gain >= eliteGain,
     };
   });
 
@@ -159,7 +139,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Especie reproductiva inválida (usa conejo o cuy)" }, { status: 400 });
   }
   const species: MammalSpecies = speciesRaw;
-  const cfg = SPECIES_REPRO_CONFIG[species];
+  const keys = REPRODUCTION_SETTING_KEYS[species];
+  const settings = await getConfiguredNumbers([...Object.values(keys), ELITE_DAM_GAIN_KEY]);
+  const maxParities = settings[keys.parities];
+  const eliteGain = settings[ELITE_DAM_GAIN_KEY];
 
   const eventType = String(body.eventType || "empadre").trim().toLowerCase();
   if (!VALID_EVENT_TYPES.has(eventType)) {
@@ -222,9 +205,12 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     let expectedNestboxDate = body.expectedNestboxDate || null;
     let expectedBirthDate = body.expectedBirthDate || null;
     if (eventType === "empadre") {
-      expectedPalpationDate = expectedPalpationDate || addDaysIso(body.eventDate, cfg.palpationDay);
-      expectedNestboxDate = expectedNestboxDate || addDaysIso(body.eventDate, cfg.nestboxDay);
-      expectedBirthDate = expectedBirthDate || addDaysIso(body.eventDate, cfg.gestationDays);
+      const palpation = settings[keys.palpation];
+      const nestbox = settings[keys.nestbox];
+      const gestation = settings[keys.gestation];
+      if (!expectedPalpationDate && palpation !== null) expectedPalpationDate = addDaysIso(body.eventDate, palpation);
+      if (!expectedNestboxDate && nestbox !== null) expectedNestboxDate = addDaysIso(body.eventDate, nestbox);
+      if (!expectedBirthDate && gestation !== null) expectedBirthDate = addDaysIso(body.eventDate, gestation);
     }
 
     const bornAlive = body.bornAlive != null && body.bornAlive !== "" ? Number(body.bornAlive) : null;
@@ -250,15 +236,16 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         throw new Error("La suma de machos y hembras destetados debe coincidir con el total destetado");
       }
       if (litterDailyGainG == null && litterWeanWeightG != null) {
-        const birthWeight = parentEvent?.litterBirthWeightG != null ? Number(parentEvent.litterBirthWeightG) : 0;
-        let days: number = cfg.weaningDays;
-        if (parentEvent?.eventDate) {
+        const birthWeight = parentEvent?.litterBirthWeightG != null ? Number(parentEvent.litterBirthWeightG) : null;
+        let days = settings[keys.weaning];
+        if (parentEvent?.eventType === "parto") {
           const diffMs = new Date(`${body.eventDate}T12:00:00`).getTime() - new Date(`${parentEvent.eventDate}T12:00:00`).getTime();
           const parsedDays = Math.round(diffMs / 86400000);
           if (parsedDays > 0) days = parsedDays;
         }
-        const gain = Math.max(0, (litterWeanWeightG - birthWeight) / days);
-        litterDailyGainG = gain.toFixed(2);
+        if (birthWeight !== null && days !== null && days > 0) {
+          litterDailyGainG = Math.max(0, (litterWeanWeightG - birthWeight) / days).toFixed(2);
+        }
       }
     }
 
@@ -285,7 +272,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         date: body.eventDate,
         lock: true,
       });
-      const code = await nextWeanedBatchCode(tx, cfg.prefix);
+      const code = await nextWeanedBatchCode(tx, WEANED_BATCH_PREFIX[species]);
+      const breed = species === "cuy" ? "Cuy Mejorado" : "F1 Híbrido";
+      const targets = getBatchProductionTargets(await loadSpeciesMasterParams(species), species, breed);
       const sexLabel = weanedMales != null && weanedFemales != null ? ` (${weanedMales}M / ${weanedFemales}H)` : "";
       const [batch] = await tx
         .insert(broilerBatches)
@@ -293,13 +282,11 @@ export const POST = withApiHandler(async (req: NextRequest) => {
           code,
           species: species as any,
           purpose: (body.weanPurpose || "engorde_carne") as any,
-          breed: species === "cuy" ? "Cuy Mejorado" : "F1 Híbrido",
+          breed,
           startDate: body.eventDate,
           initialQuantity: weanedTotal!,
           currentQuantity: weanedTotal!,
-          targetWeeks: cfg.targetWeeks,
-          targetDays: cfg.targetWeeks * 7,
-          targetWeightKg: cfg.targetWeightKg,
+          ...targets,
           locationId: String(effectiveLocationId),
           notes: `Destete de madre ${damCode}${sexLabel} · Parto #${parityNumber}`,
         })
@@ -379,8 +366,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return {
       ...inserted,
       weanedBatchCode,
-      cullRecommended: inserted.parityNumber >= cfg.maxRecommendedParities,
-      isEliteDam: gainNum != null && gainNum >= ELITE_DAM_GAIN_G_DAY,
+      cullRecommended: maxParities === null ? null : inserted.parityNumber >= maxParities,
+      isEliteDam: eliteGain === null || gainNum === null ? null : gainNum >= eliteGain,
     };
   });
 

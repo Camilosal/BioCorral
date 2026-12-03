@@ -12,6 +12,17 @@ describe("Automated Migration Runner & Normative Pack Version", () => {
     expect(secondRun.applied).toEqual([]);
     expect(secondRun.skipped).toEqual([...ORDERED_MIGRATION_SCRIPTS]);
 
+    const confirmedSettingsSchema = await pool.query<{ has_confirmation: boolean; delete_rule: string }>(`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'app_settings' AND column_name = 'confirmed_at'
+      ) AS has_confirmation,
+      delete_rule
+      FROM information_schema.referential_constraints
+      WHERE constraint_schema = 'public' AND constraint_name = 'app_settings_updated_by_users_id_fk'
+    `);
+    expect(confirmedSettingsSchema.rows).toEqual([{ has_confirmation: true, delete_rule: "SET NULL" }]);
+
     const schemaCheck = await pool.query<{ table_name: string }>(`
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public'

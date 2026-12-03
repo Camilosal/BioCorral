@@ -1,3 +1,4 @@
+import { getBatchProductionTargets, loadSpeciesMasterParams } from "@/lib/species-db";
 import { db } from "@/db";
 import {
   animalLocationMovements,
@@ -543,15 +544,6 @@ function defaultStandardCatalogForSpecies(speciesList: string[]): string {
   return "IG-003";
 }
 
-function defaultTargetDaysForSpecies(species: string): { weeks: number; weightKg: string } {
-  if (species === "codorniz") return { weeks: 5, weightKg: "0.15" };
-  if (species === "pato") return { weeks: 9, weightKg: "3.20" };
-  if (species === "conejo") return { weeks: 11, weightKg: "2.40" };
-  if (species === "cuy") return { weeks: 13, weightKg: "1.10" };
-  if (species === "gallina") return { weeks: 80, weightKg: "1.90" };
-  return { weeks: 7, weightKg: "2.50" };
-}
-
 /**
  * Protocolo "Día 1 sin Fricción":
  * Registra datos mínimos del predio, unidades vivas al día de hoy y saldo actual en bodega,
@@ -622,6 +614,7 @@ export async function executeDay1Setup(
     Array.isArray(payload.especies) ? payload.especies.map((s) => normalizeDay1Species(String(s))) : [],
   );
 
+  const speciesMasters = await loadSpeciesMasterParams();
   await db.transaction(async (tx) => {
     await upsertRawAppSetting(tx, "farm.name", nombrePredio, userId);
     if (ciudad) await upsertRawAppSetting(tx, "farm.city", ciudad, userId);
@@ -786,7 +779,7 @@ export async function executeDay1Setup(
             .limit(1);
           if (dup) batchCode = await nextCodeInTx(tx, broilerBatches, batchPrefix, "-");
         }
-        const defaults = defaultTargetDaysForSpecies(species);
+        const targets = getBatchProductionTargets(speciesMasters, batchSpecies, breed);
         const [batch] = await tx
           .insert(broilerBatches)
           .values({
@@ -797,9 +790,7 @@ export async function executeDay1Setup(
             startDate: birthOrStartDate,
             initialQuantity: qty,
             currentQuantity: qty,
-            targetWeeks: defaults.weeks,
-            targetDays: defaults.weeks * 7,
-            targetWeightKg: defaults.weightKg,
+            ...targets,
             acquisitionId: acquisition.id,
             locationId: location.id,
             notes: "Lote vivo inicial registrado en Onboarding Día 1.",

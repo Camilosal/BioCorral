@@ -101,10 +101,10 @@ describe("Lanzamiento: legal, confianza, soporte, recuperación y bitácora", ()
     expect(whatsappLink()).toBe("https://wa.me/573026693366");
   });
 
-  it("los términos dejan claro que el cálculo de precio no contrata ni procesa pagos", () => {
+  it("los términos y planes aclaran la aceptación previa, la renovación y los precios", () => {
     const t = flat(getTerminos());
-    expect(t).toContain("no constituye contrato");
-    expect(t).toContain("no inicia cobros");
+    expect(t).toContain("aceptas las condiciones antes de continuar al checkout");
+    expect(t).toContain("La revisión del costo no inicia un cobro");
     expect(t).toContain("Las suscripciones pagadas anteriores conservan las condiciones aceptadas");
     for (const needle of [
       "NIT/RUT",
@@ -119,11 +119,12 @@ describe("Lanzamiento: legal, confianza, soporte, recuperación y bitácora", ()
       expect(t, needle).toContain(needle);
     }
     const landing = read("src/app/page.tsx");
-    expect(landing).toContain("PLAN_PROMISES.noAutoCharge");
-    expect(landing).toContain("PLAN_PROMISES.expiry");
-    expect(landing).toContain("priceNote()");
+    const plans = read("src/app/planes/page.tsx");
+    expect(plans).toContain("PLAN_PROMISES.noAutoCharge");
+    expect(plans).toContain("PLAN_PROMISES.expiry");
+    expect(plans).toContain("priceNote()");
     expect(read("src/lib/legal.ts")).toContain("PLAN_PROMISES.pricesCop");
-    expect(landing).toContain("<LandingFooter />");
+    expect(landing).toContain("<LandingFooter");
   });
 
   it("retracto y privacidad están finalizados, enlazan la SIC y detallan Decreto 090", () => {
@@ -205,15 +206,22 @@ describe("Lanzamiento: legal, confianza, soporte, recuperación y bitácora", ()
     }
   });
 
-  it("la landing orienta a productor y agregador hacia el cálculo del costo", () => {
+  it("la landing enruta a productor y agregador hacia registro y cálculo de costos", () => {
     const landing = read("src/app/page.tsx");
+    const journeys = read("src/components/landing/LandingJourneys.tsx");
+    const pricing = read("src/components/pricing/InteractivePricingPage.tsx");
     expect(landing).not.toContain("Entrar al sistema");
-    expect(landing).toContain("Tu granja");
-    const plansCards = read("src/components/LandingSubscriptionPlans.tsx");
-    expect(landing).toContain("<LandingSubscriptionPlans");
-    expect(landing).toContain("organización y sus proyectos");
-    expect(plansCards).toContain("Calcular mi plan");
-    expect(plansCards).toContain("Calcular un proyecto");
+    expect(landing).toContain("<LandingJourneys");
+    expect(landing).toContain('href="/planes"');
+    expect(landing).toContain('href="/planes?restorePlan=1&segment=aggregator"');
+    expect(journeys).toContain("Tengo una granja");
+    expect(journeys).toContain("Gestiono un proyecto");
+    expect(journeys).toContain('href: "/registro"');
+    expect(journeys).toContain('href: "/recursos/herramientas/p1"');
+    expect(pricing).toContain("Comparar planes");
+    expect(pricing).toContain("Organizaciones y proyectos");
+    expect(pricing).toContain("Configurar Productor");
+    expect(pricing).toContain("Configurar Organización");
   });
 
   it("el registro exige la autorización y guarda constancia", async () => {

@@ -21,7 +21,7 @@ export async function loadMasterSettings(forceRefresh = false): Promise<MasterSe
     settingsRequest = apiFetch("/api/configuracion/parametros")
       .then((response) => (response.ok ? response.json() : []))
       .then((items: Array<{ key: string; value: string }>) => {
-        cachedSettings = Object.fromEntries(items.map((item) => [item.key, item.value]));
+        cachedSettings = Object.fromEntries(items.filter((item) => item.value !== "").map((item) => [item.key, item.value]));
         cachedAt = Date.now();
         publishSettings(cachedSettings);
         return cachedSettings;

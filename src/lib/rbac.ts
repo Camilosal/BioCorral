@@ -184,7 +184,15 @@ export function canAccessAppRoute(role: string | null | undefined, href: string)
   const path = href.split("?")[0].replace(/\/$/, "") || "/";
   const params = new URLSearchParams(href.split("?")[1] || "");
 
-  if (path === "/inicio" || path === "/manual" || path.startsWith("/manual/")) return true;
+  if (
+    path === "/inicio" ||
+    path === "/manual" ||
+    path.startsWith("/manual/") ||
+    path === "/escuela" ||
+    path.startsWith("/escuela/")
+  ) {
+    return true;
+  }
   if (normalized === "directivo") {
     if (["/analisis/fuentes-externas", "/analisis/razas", "/analisis/kpis"].includes(path)) return false;
     return path === "/analisis" || path.startsWith("/analisis/");

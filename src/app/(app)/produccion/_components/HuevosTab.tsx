@@ -1,5 +1,6 @@
 "use client";
 
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -32,6 +33,8 @@ interface EggDetail {
 }
 
 interface EggRecord {
+  birdsAtStart?: number | null;
+  averageEggWeightG?: string | null;
   id: string;
   date: string;
   species?: string;
@@ -89,6 +92,14 @@ import { computeDailyEggAverage } from "@/lib/kpi-dictionary";
 export { computeDailyEggAverage };
 
 export default function HuevosPage() {
+  const { values: settings } = useMasterSettings();
+  const storageNumber = (key: string) => settings[key] === undefined ? null : Number(settings[key]);
+  const storageThresholds = {
+    minTempC: storageNumber("eggs.storage_temp_min_c"),
+    maxTempC: storageNumber("eggs.storage_temp_max_c"),
+    minHumidityPct: storageNumber("eggs.storage_humidity_min_pct"),
+    maxHumidityPct: storageNumber("eggs.storage_humidity_max_pct"),
+  };
   const searchParams = useSearchParams();
   const { priceEgg } = useSpeciesCatalog();
   const role = useAppRole();
@@ -122,6 +133,8 @@ export default function HuevosPage() {
     lotCode: string;
     storageTempC: string;
     storageHumidityPct: string;
+    averageEggWeightG: string;
+    birdsAtStart: string;
     notes: string;
   }>({
     date: new Date().toISOString().split("T")[0],
@@ -135,10 +148,10 @@ export default function HuevosPage() {
     forIncubation: 0,
     quantityAutoconsumo: 0,
     quantityExcedente: 0,
-    referenceUnitPrice: "600",
+    referenceUnitPrice: "",
     lotCode: "",
     storageTempC: "",
-    storageHumidityPct: "",
+    storageHumidityPct: "", averageEggWeightG: "", birdsAtStart: "",
     notes: "",
   });
 
@@ -255,7 +268,7 @@ export default function HuevosPage() {
     setForm((prev) => ({
       ...prev,
       species,
-      referenceUnitPrice: String(refPrice),
+      referenceUnitPrice: refPrice > 0 ? String(refPrice) : "",
       batchId: "",
       locationId: "",
       totalUnits: 0,
@@ -290,10 +303,10 @@ export default function HuevosPage() {
       forIncubation: 0,
       quantityAutoconsumo: 0,
       quantityExcedente: 0,
-      referenceUnitPrice: "600",
+      referenceUnitPrice: "",
       lotCode: generateEggLotCode(todayIso, "gallina"),
       storageTempC: "",
-      storageHumidityPct: "",
+      storageHumidityPct: "", averageEggWeightG: "", birdsAtStart: "",
       notes: "",
     });
     setModalOpen(true);
@@ -303,7 +316,7 @@ export default function HuevosPage() {
     "1": () => {
       const todayIso = new Date().toISOString().split("T")[0];
       setEditing(null); setError(""); setConfirmOverLimit(false); setOverLimitMsg(""); setQuickMode(true); setQuickTotal(0); setSampleEggWeightG("");
-      setForm({ date: todayIso, species: "gallina", batchId: "", locationId: "", totalUnits: 0, sizes: {}, broken: 0, discarded: 0, forIncubation: 0, quantityAutoconsumo: 0, quantityExcedente: 0, referenceUnitPrice: "600", lotCode: generateEggLotCode(todayIso, "gallina"), storageTempC: "", storageHumidityPct: "", notes: "" });
+      setForm({ date: todayIso, species: "gallina", batchId: "", locationId: "", totalUnits: 0, sizes: {}, broken: 0, discarded: 0, forIncubation: 0, quantityAutoconsumo: 0, quantityExcedente: 0, referenceUnitPrice: "", lotCode: generateEggLotCode(todayIso, "gallina"), storageTempC: "", storageHumidityPct: "", averageEggWeightG: "", birdsAtStart: "", notes: "" });
       setModalOpen(true);
     },
   });
@@ -334,10 +347,12 @@ export default function HuevosPage() {
       forIncubation: r.forIncubation,
       quantityAutoconsumo: autoQty,
       quantityExcedente: excQty,
-      referenceUnitPrice: r.referenceUnitPrice || String(priceEgg(sp)),
+      referenceUnitPrice: r.referenceUnitPrice ?? "",
       lotCode: r.lotCode || generateEggLotCode(r.date, sp, r.id.slice(0, 4)),
       storageTempC: r.storageTempC ? String(r.storageTempC) : "",
       storageHumidityPct: r.storageHumidityPct ? String(r.storageHumidityPct) : "",
+      averageEggWeightG: String(r.averageEggWeightG ?? ""),
+      birdsAtStart: String(r.birdsAtStart ?? ""),
       notes: r.notes || "",
     });
     setModalOpen(true);
@@ -431,6 +446,8 @@ export default function HuevosPage() {
       referenceUnitPrice: form.referenceUnitPrice || null,
       lotCode: ntc1240Enabled ? form.lotCode.trim() || null : null,
       storageTempC: ntc1240Enabled && form.storageTempC ? Number(form.storageTempC) : null,
+      averageEggWeightG: form.averageEggWeightG || null,
+      birdsAtStart: form.birdsAtStart || null,
       storageHumidityPct: ntc1240Enabled && form.storageHumidityPct ? Number(form.storageHumidityPct) : null,
       notes: form.notes || null,
       sizes: sizesToSave,
@@ -474,6 +491,8 @@ export default function HuevosPage() {
         quantityAutoconsumo: payload.quantityAutoconsumo,
         quantityExcedente: payload.quantityExcedente,
         referenceUnitPrice: payload.referenceUnitPrice,
+        averageEggWeightG: payload.averageEggWeightG,
+        birdsAtStart: payload.birdsAtStart === null ? null : Number(payload.birdsAtStart),
         lotCode: payload.lotCode,
         notes: payload.notes ? `${payload.notes} (Guardado en móvil)` : "Guardado en móvil",
         details: sizesToSave,
@@ -750,7 +769,7 @@ export default function HuevosPage() {
               const icon = SPECIES_ICON[sp] || "egg";
               const autoUnits = r.quantityAutoconsumo || 0;
               const excUnits = r.quantityExcedente || Math.max(0, r.totalCollected - r.broken - r.forIncubation - autoUnits);
-              const savings = autoUnits * Number(r.referenceUnitPrice || priceEgg(sp));
+              const savings = autoUnits * Number(r.referenceUnitPrice ?? 0);
 
               return (
                 <tr key={r.id} className="hover:bg-slate-50">
@@ -1086,9 +1105,9 @@ export default function HuevosPage() {
                   placeholder="75 – 85 %"
                 />
               </div>
-              {checkEggStorageTelemetry(form.storageTempC, form.storageHumidityPct).length > 0 && (
+              {checkEggStorageTelemetry(form.storageTempC, form.storageHumidityPct, storageThresholds).length > 0 && (
                 <p className="text-xs text-amber-700 font-medium">
-                  {checkEggStorageTelemetry(form.storageTempC, form.storageHumidityPct).join(" · ")}
+                  {checkEggStorageTelemetry(form.storageTempC, form.storageHumidityPct, storageThresholds).join(" · ")}
                 </p>
               )}
             </div>
@@ -1139,6 +1158,13 @@ export default function HuevosPage() {
             </div>
           </div>
 
+          <Input label="Aves en postura al iniciar el día" type="number" min="1" step="1"
+            value={form.birdsAtStart} onChange={(event) => setForm({ ...form, birdsAtStart: event.target.value })}
+            help="Usa el mismo conteo del lugar y lote si registras varias recolecciones ese día."
+          />
+          <Input label="Peso promedio medido por huevo (g)" type="number" min="0.01" step="0.01"
+            value={form.averageEggWeightG} onChange={(event) => setForm({ ...form, averageEggWeightG: event.target.value })}
+            help="Registra el promedio de la muestra para calcular conversión en kg de huevo." />
           <Textarea
             label="Notas"
             value={form.notes}

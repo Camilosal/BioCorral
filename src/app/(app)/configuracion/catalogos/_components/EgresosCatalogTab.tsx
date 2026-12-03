@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Input, Select, StatCard, Table } from "@/components/ui";
+import ConceptCustomizationForm, { type EditableConcept } from "./ConceptCustomizationForm";
+import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
 import { apiFetch } from "@/lib/fetch";
 import {
   DRIVER_LABELS,
@@ -14,6 +16,8 @@ import {
 } from "@/lib/finance/standard-expense-catalog";
 
 export default function EgresosCatalogTab() {
+  const { items, reload, error, loaded } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG);
+  const [editing, setEditing] = useState<EditableConcept | null>(null);
   const [search, setSearch] = useState("");
   const [familyFilter, setFamilyFilter] = useState("all");
   const [treatmentFilter, setTreatmentFilter] = useState("all");
@@ -27,8 +31,8 @@ export default function EgresosCatalogTab() {
         family: familyFilter,
         treatment: treatmentFilter,
         priority: priorityFilter,
-      }),
-    [search, familyFilter, treatmentFilter, priorityFilter],
+      }, items),
+    [items, search, familyFilter, treatmentFilter, priorityFilter],
   );
 
   const p1Count = useMemo(
@@ -64,6 +68,7 @@ export default function EgresosCatalogTab() {
 
   return (
     <div className="space-y-5">
+      {error && <p role="alert">{error}</p>}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-4">
         <StatCard icon="book-open" label="Conceptos estándar" value={String(STANDARD_EXPENSE_CATALOG.length)} color="green" />
         <StatCard icon="folder" label="Familias / centros" value={String(STANDARD_EXPENSE_FAMILIES.length)} color="blue" />
@@ -153,6 +158,9 @@ export default function EgresosCatalogTab() {
                 </td>
                 <td className="px-4 py-3 text-sm font-medium text-[var(--iw-semantic-text-primary)]">
                   <div>{item.concept}</div>
+                  {item.localNote && <p className="mt-1 text-xs text-[var(--iw-semantic-text-secondary)]">{item.localNote}</p>}
+                  <Button type="button" variant="ghost" disabled={!loaded} aria-expanded={editing?.id === item.id} onClick={() => setEditing(editing?.id === item.id ? null : item)} aria-label={`Editar ${item.concept}`}>Editar</Button>
+                  {editing?.id === item.id && <ConceptCustomizationForm key={item.id} catalog="egresos" item={editing} onClose={() => setEditing(null)} onSave={reload} />}
                   {item.measurementEvidence && (
                     <div className="mt-0.5 text-[11px] font-normal text-[var(--iw-semantic-text-secondary)]">
                       Evidencia: {item.measurementEvidence}

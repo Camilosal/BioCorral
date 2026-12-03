@@ -11,7 +11,7 @@ import {
 } from "@/lib/bitacora-content";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Bitácora de campo · IwaGranja";
+const TITLE = "Bitácora de campo · BioCorral";
 const DESCRIPTION =
   "Guías prácticas de avicultura y granjas mixtas: costo por huevo, tiempos de retiro, NTC 1240, operación sin señal y compostaje de gallinaza.";
 
@@ -20,14 +20,14 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/bitacora",
   ogImage: "/images/guia/finanzas-balance.webp",
-  ogImageAlt: "Bitácora técnica de campo de IwaGranja",
+  ogImageAlt: "Bitácora técnica de campo de BioCorral",
 });
 
 export default function BitacoraPage() {
   return (
     <PublicPageShell
       title="Bitácora de campo"
-      intro="Guías prácticas nacidas en el gallinero piloto de Ambalá (Ibagué) para llevar costos reales, sanidad verificable e inventario sin depender de la señal."
+      intro="Guías prácticas nacidas en BioCorral piloto de Ambalá (Ibagué) para llevar costos reales, sanidad verificable e inventario sin depender de la señal."
       path="/bitacora"
       description={DESCRIPTION}
       pageType="CollectionPage"
@@ -37,16 +37,6 @@ export default function BitacoraPage() {
       ]}
       headerAction={{ href: "/recursos", label: "Todos los recursos" }}
     >
-      <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">{BITACORA_CADENCE_NOTE}</p>
-        <Link
-          href="/registro"
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-[var(--iw-semantic-action-primary)] px-4 py-2 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] transition hover:bg-[var(--iw-semantic-action-primary-hover)]"
-        >
-          {BITACORA_CTA_LABEL}
-        </Link>
-      </div>
-
       <div className="grid gap-6 md:grid-cols-2">
         {BITACORA_ARTICLES.map((article) => {
           const words = countArticleWords(article);
@@ -94,17 +84,29 @@ export default function BitacoraPage() {
                   >
                     Leer artículo completo
                   </Link>
-                  <Link
-                    href="/registro"
-                    className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-3.5 py-2 text-xs font-bold text-[var(--iw-semantic-action-primary-text)] transition hover:bg-[var(--iw-semantic-action-primary-hover)]"
-                  >
-                    {BITACORA_CTA_LABEL}
-                  </Link>
                 </div>
               </div>
             </article>
           );
         })}
+      </div>
+
+      <div className="mt-8 rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-color-forest-dark)] p-6 text-[var(--iw-color-white)]">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-base font-bold">¿Quieres llevar estos controles directo en tu finca?</p>
+            <p className="mt-1 text-sm text-[var(--iw-color-paper)]">
+              Empieza sin señal en el galpón y revisa tu costo real desde el primer día.{" "}
+              {BITACORA_CADENCE_NOTE}
+            </p>
+          </div>
+          <Link
+            href="/registro"
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-xl bg-[var(--iw-color-paper)] px-5 py-3 text-sm font-extrabold text-[var(--iw-color-ink-strong)] transition hover:bg-[var(--iw-color-white)]"
+          >
+            {BITACORA_CTA_LABEL}
+          </Link>
+        </div>
       </div>
 
       <section aria-labelledby="bitacora-materiales" className="mt-10">
@@ -117,7 +119,7 @@ export default function BitacoraPage() {
           <ResourceVisualCard
             href="/guia"
             category="Manual de uso"
-            title="Guía paso a paso de IwaGranja"
+            title="Guía paso a paso de BioCorral"
             summary="Recorre los módulos con instrucciones y capturas de referencia disponibles."
             image="/images/guia/inicio-dashboard.webp"
             imageAlt="Captura real del panel de inicio incluida en el manual de uso"
@@ -129,7 +131,7 @@ export default function BitacoraPage() {
             title="La realidad del campo y cómo se aborda"
             summary="Consulta los problemas operativos descritos y las respuestas que se pueden explorar en la aplicación."
             image="/images/heroes/guia-1x.webp"
-            imageAlt="Imagen de portada usada en las páginas de guía de IwaGranja"
+            imageAlt="Imagen de portada usada en las páginas de guía de BioCorral"
             actionLabel="Leer la página"
           />
           <ResourceVisualCard
@@ -138,7 +140,7 @@ export default function BitacoraPage() {
             title="Código abierto y participación"
             summary="Conoce el repositorio, las formas de participar y las opciones documentadas para desplegar el proyecto."
             image="/images/guia/configuracion-modulos.webp"
-            imageAlt="Captura real de la configuración de módulos de IwaGranja incluida como referencia del proyecto"
+            imageAlt="Captura real de la configuración de módulos de BioCorral incluida como referencia del proyecto"
             actionLabel="Conocer el proyecto"
           />
         </div>

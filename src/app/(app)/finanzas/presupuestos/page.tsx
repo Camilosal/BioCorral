@@ -1,5 +1,6 @@
 "use client";
 
+import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { BarChart3 } from "lucide-react";
 import { PageHeader, HeroActionButton, Button, Card, Table, Badge, Modal, Input, Select, Textarea, EmptyState, StatCard } from "@/components/ui";
@@ -14,7 +15,6 @@ import {
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
   STANDARD_EXPENSE_CATALOG,
   TREATMENT_LABELS,
-  findStandardExpenseById,
   findStandardExpenseFamily,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
@@ -60,6 +60,7 @@ const initialBudgetForm = () => {
 };
 
 export default function PresupuestosPage() {
+  const { items: farmExpenseConcepts } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG);
   const searchParams = useSearchParams();
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [loading, setLoading] = useState(true);
@@ -374,7 +375,7 @@ export default function PresupuestosPage() {
             {items.map((item, i) => {
               const famMeta = findStandardExpenseFamily(item.expenseFamily || item.category);
               const familyConcepts = famMeta
-                ? STANDARD_EXPENSE_CATALOG.filter((c) => c.family === famMeta.name)
+                ? farmExpenseConcepts.filter((c) => c.family === famMeta.name)
                 : [];
               return (
                 <div key={i} className="mb-3 rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-2.5">
@@ -426,7 +427,7 @@ export default function PresupuestosPage() {
                           value={item.expenseCatalogId || ""}
                           disabled={familyConcepts.length === 0}
                           onChange={(e) => {
-                            const std = findStandardExpenseById(e.target.value);
+                            const std = farmExpenseConcepts.find((concept) => concept.id === e.target.value);
                             updateItem(i, {
                               expenseCatalogId: std?.id || "",
                               description: std?.concept || "",

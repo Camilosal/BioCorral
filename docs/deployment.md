@@ -1,5 +1,7 @@
 # Despliegue y Operación de Base de Datos
 
+> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
+
 ## Inicialización limpia en una instancia nueva
 
 Para levantar cualquier instancia nueva (local, VPS o Docker) desde una base de datos PostgreSQL vacía, usa un único comando idempotente:
@@ -84,14 +86,14 @@ Consideraciones operativas:
 3. **Rate limit y auditoría:** 60 solicitudes/minuto por token (en memoria, por instancia). Toda acción queda en `ai_actions` con `origin: external_agent` y `token_id`.
 4. **Sin configuración extra:** no requiere variables de entorno nuevas; usa la misma base de datos y el mismo puerto de la app. Las rutas se auto-autentican (no necesitan sesión de navegador).
 5. **Preparar el token:** en **Exportar → Conectores**, crea un token con `agent:read` para consultas. Añade `agent:write` solo si necesitas que el agente proponga registros; esas acciones sensibles siguen requiriendo confirmación y el token vence en máximo 90 días.
-6. **Claude (servidor remoto):** en `Customize → Connectors`, selecciona `Add custom connector`, agrega la URL `https://app.iwage.co/api/mcp` y continúa. Como el servidor usa un token fijo y no OAuth, elige `No sign in`; en `Request headers`, añade `Authorization` con el valor `Bearer <TOKEN>`. Después conecta el conector y habilítalo en la conversación desde `+ → Connectors`. En planes Team/Enterprise, primero debe agregarlo un propietario desde `Organization settings → Connectors`. Para MCP remoto, Claude Desktop se configura desde Connectors; `claude_desktop_config.json` corresponde a servidores locales.
+6. **Claude (servidor remoto):** en `Customize → Connectors`, selecciona `Add custom connector`, agrega la URL `https://biocorral.iwage.co/api/mcp` y continúa. Como el servidor usa un token fijo y no OAuth, elige `No sign in`; en `Request headers`, añade `Authorization` con el valor `Bearer <TOKEN>`. Después conecta el conector y habilítalo en la conversación desde `+ → Connectors`. En planes Team/Enterprise, primero debe agregarlo un propietario desde `Organization settings → Connectors`. Para MCP remoto, Claude Desktop se configura desde Connectors; `claude_desktop_config.json` corresponde a servidores locales.
 
-   En **otros clientes**, usa el transporte Streamable HTTP, la URL `https://app.iwage.co/api/mcp` y el encabezado `Authorization: Bearer <TOKEN>`. La forma de configurar ese encabezado depende del cliente. Si solo admite OAuth y no permite encabezados fijos, no podrá autenticarse con esta implementación.
+   En **otros clientes**, usa el transporte Streamable HTTP, la URL `https://biocorral.iwage.co/api/mcp` y el encabezado `Authorization: Bearer <TOKEN>`. La forma de configurar ese encabezado depende del cliente. Si solo admite OAuth y no permite encabezados fijos, no podrá autenticarse con esta implementación.
 
    Verificación rápida sin cliente MCP:
 
    ```bash
-   curl -s https://app.iwage.co/api/mcp -H "Authorization: Bearer glli_exp_TU_TOKEN" \
+   curl -s https://biocorral.iwage.co/api/mcp -H "Authorization: Bearer glli_exp_TU_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
    ```
@@ -104,7 +106,7 @@ El bot envía alertas y el parte diario, y además recibe consultas, notas de vo
 2. **Registrar el webhook** con el secret_token (una sola vez por entorno):
 
    ```bash
-   TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... APP_URL=https://app.iwage.co \
+   TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... APP_URL=https://biocorral.iwage.co \
      node scripts/telegram-setup.mjs
    # Para volver a modo getUpdates en desarrollo:
    node scripts/telegram-setup.mjs --delete

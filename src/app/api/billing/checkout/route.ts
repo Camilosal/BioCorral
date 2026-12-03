@@ -95,7 +95,7 @@ function sameCommercialQuote(savedValue: unknown, currentValue: unknown): boolea
   return JSON.stringify(canonicalizeQuoteValue(saved)) === JSON.stringify(canonicalizeQuoteValue(current));
 }
 
-/** Creates or recovers a central payment intent only after recalculating the offer in IwaGranja. */
+/** Creates or recovers a central payment intent only after recalculating the offer in BioCorral. */
 export const POST = withApiHandler(async (req: NextRequest) => {
   const payload = await safeParseJson(req);
   if (!record(payload) || payload.segment !== "producer") {
@@ -219,7 +219,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const production = process.env.NODE_ENV === "production";
   const returnOrigin = process.env.APP_URL?.trim() || (process.env.NODE_ENV === "production" ? "" : "http://localhost:3000");
   const generatedReturnUrl = makeReturnUrl(returnOrigin, reference, production);
-  if (!generatedReturnUrl || (sandboxStaging && new URL(generatedReturnUrl).hostname === "app.iwage.co")) {
+  if (!generatedReturnUrl || (sandboxStaging && new URL(generatedReturnUrl).hostname === "biocorral.iwage.co")) {
     return NextResponse.json({ error: "El regreso seguro después del pago no está configurado." }, { status: 503 });
   }
   let existingPayload = record(existingPayment?.rawPayload) ? existingPayment.rawPayload : {};
@@ -332,7 +332,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     reference,
     amountInCents,
     currency,
-    description: `Suscripción IwaGranja Productor · ${quote.users} usuarios · ${quote.periodMonths} meses`,
+    description: `Suscripción BioCorral Productor · ${quote.users} usuarios · ${quote.periodMonths} meses`,
     expiresAt,
     returnUrl,
     customer: { fullName: acceptedBy.name },

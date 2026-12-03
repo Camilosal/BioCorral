@@ -1,6 +1,8 @@
 "use client";
 
+import { useMasterSettings } from "@/lib/use-master-settings";
 import { useEffect, useState, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, BookOpen, ClipboardList, Image as ImageIcon, Lightbulb, Package, Pencil, Search, ShoppingCart, Sparkles, TrendingDown, TrendingUp, Upload, X } from "lucide-react";
 import { PageHeader, HeroActionButton, Button, Card, Table, Badge, Modal, Input, Select, Textarea, EmptyState, StatCard, Tooltip as FieldTooltip } from "@/components/ui";
@@ -183,23 +185,32 @@ const movementTypeLabels: Record<string, string> = {
 const entryMovementTypes = ["compra", "donacion", "traslado", "produccion_propia", "ajuste", "otro"];
 const exitMovementTypes = ["consumo_manual", "venta", "uso_interno", "merma", "traslado", "ajuste", "otro"];
 
+function sumRecordedMass(values: (number | null)[]) {
+  const recorded = values.filter((value): value is number => value !== null);
+  return recorded.length > 0 ? Number(recorded.reduce((sum, value) => sum + value, 0).toFixed(2)) : null;
+}
+
+function showKg(value: number | null) {
+  return value === null ? "Sin dato" : `${value} kg`;
+}
+
 interface ComparativoItem {
   feedId: string;
   feedName: string;
   plannedDaily: number;
   plannedTotal: number;
-  actualTotal: number;
-  entryTotal: number;
-  variance: number;
-  variancePercent: number;
-  currentStock: number;
-  costPerUnit: number;
+  actualTotal: number | null;
+  entryTotal: number | null;
+  variance: number | null;
+  variancePercent: number | null;
+  currentStock: number | null;
+  costPerUnit: number | null;
 }
 
 interface DailyData {
   fecha: string;
   planned: Record<string, number>;
-  actual: Record<string, number>;
+  actual: Record<string, number | null>;
 }
 
 interface DietPerformanceItem {
@@ -208,7 +219,8 @@ interface DietPerformanceItem {
   dailyFeedPerAnimalKg: number | null;
   feedCostPerKg: number | null;
   totalWeightGainKg: number;
-  estimatedFeedKg: number;
+  measuredFeedKg: number | null;
+  measuredBatches?: number;
   fcr: number | null;
   costPerKgGain: number | null;
 }
@@ -298,12 +310,17 @@ const stageColors: Record<string, string> = {
   Postura: "green",
 };
 
-export default function AlimentacionPage() {
+export default function AlimentacionPage({ catalogView }: { catalogView?: "programs" | "feeds" } = {}) {
+  const catalogOnly = Boolean(catalogView);
+  const { values: masterValues } = useMasterSettings();
+  const varianceWarning = masterValues["feeding.comparison_variance_warning_pct"];
+  const varianceLimit = varianceWarning === undefined ? null : Number(varianceWarning);
   const searchParams = useSearchParams();
   const router = useRouter();
   const requestedTab = searchParams.get("subtab");
   const feedingTabs = ["inventario", "movimientos", "etapas", "comparativo", "prediccion"] as const;
-  const tab = feedingTabs.includes(requestedTab as (typeof feedingTabs)[number]) ? requestedTab as (typeof feedingTabs)[number] : "inventario";
+  const tab = catalogView === "programs" ? "etapas" : catalogView === "feeds" ? "inventario"
+    : feedingTabs.includes(requestedTab as (typeof feedingTabs)[number]) ? requestedTab as (typeof feedingTabs)[number] : "inventario";
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [stages, setStages] = useState<Stage[]>([]);
@@ -371,7 +388,8 @@ export default function AlimentacionPage() {
   const [savingFeed, setSavingFeed] = useState(false);
   const [fichaFeed, setFichaFeed] = useState<FeedFichaRecord | null>(null);
   const [explorerOpen, setExplorerOpen] = useState(false);
-  const [movForm, setMovForm] = useState({ feedId: "", quantity: "", isEntry: true, movementType: "compra", stageCatalogoId: "", henCount: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
+  const [movementBatches, setMovementBatches] = useState<{ id: string; code: string; locationId: string | null; status: string }[]>([]);
+  const [movForm, setMovForm] = useState({ feedId: "", quantity: "", isEntry: true, movementType: "compra", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
   const [movementError, setMovementError] = useState("");
   const [lastInsight, setLastInsight] = useState<MicroInsightPayload | null>(null);
   const [prediccion, setPrediccion] = useState<PredictionData | null>(null);
@@ -427,6 +445,24 @@ export default function AlimentacionPage() {
       }
     });
 
+    if (catalogView) {
+      const getJson = async (url: string) => {
+        const response = await apiFetch(url);
+        if (!response.ok) throw new Error("No se pudo cargar la configuración de alimentación");
+        return response.json();
+      };
+      void Promise.all([
+        getJson("/api/produccion/alimentacion"),
+        catalogView === "programs" ? getJson("/api/produccion/etapas") : Promise.resolve([]),
+        catalogView === "programs" ? getJson("/api/dashboard/setup/feeding-review").catch(() => null) : Promise.resolve(null),
+      ]).then(([inventory, stageList, review]) => {
+        setFeeds(normalizeFeedList(inventory));
+        setStages(Array.isArray(stageList) ? stageList : []);
+        if (review && typeof review.reviewed === "boolean") setFeedingReview(review);
+      }).catch((cause: Error) => setReviewNotice(cause.message)).finally(() => setLoading(false));
+      return;
+    }
+
     apiFetch("/api/produccion/alimentacion/prediccion", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -455,7 +491,7 @@ export default function AlimentacionPage() {
     })).catch(() => {
       // Si falla la red, mantenemos los datos de IndexedDB
     }).finally(() => setLoading(false));
-  }, [comparativoDays, prediccionDays]);
+  }, [catalogView, comparativoDays, prediccionDays]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -626,13 +662,13 @@ export default function AlimentacionPage() {
       normalizeFeedSpeciesList(f.allowedSpecies).length > 0
         ? normalizeFeedSpeciesList(f.allowedSpecies)
         : std?.targetSpecies ??
-          inferDefaultSpeciesByFeed({
-            standardCatalogId: f.standardCatalogId,
-            group: resolvedGroup,
-            feedType: f.feedType,
-            name: f.name,
-            sanitaryStatus: f.sanitaryStatus,
-          });
+        inferDefaultSpeciesByFeed({
+          standardCatalogId: f.standardCatalogId,
+          group: resolvedGroup,
+          feedType: f.feedType,
+          name: f.name,
+          sanitaryStatus: f.sanitaryStatus,
+        });
     const resolvedRegional =
       normalizeRegionalNamesList(f.regionalNames).length > 0
         ? normalizeRegionalNamesList(f.regionalNames)
@@ -695,6 +731,8 @@ export default function AlimentacionPage() {
     const { regionalNamesText, ...restForm } = form;
     const payload = {
       ...restForm,
+      currentStock: catalogView === "feeds" ? undefined : restForm.currentStock,
+      unit: catalogView === "feeds" && editing ? undefined : restForm.unit,
       regionalNames: normalizeRegionalNamesList(regionalNamesText),
     };
     const body = editing ? { ...payload, id: editing.id } : payload;
@@ -717,16 +755,24 @@ export default function AlimentacionPage() {
   };
 
   const removeFeed = async (id: string) => {
-    if (!confirm("¿Eliminar este alimento y sus movimientos?")) return;
+    if (!confirm("¿Eliminar este alimento?")) return;
     await apiFetch(`/api/produccion/alimentacion?id=${id}`, { method: "DELETE" });
     load();
   };
 
   const openMovement = (entry = true) => {
-    setMovForm({ feedId: feeds[0]?.id || "", quantity: "", isEntry: entry, movementType: entry ? "compra" : "consumo_manual", stageCatalogoId: "", henCount: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
+    setMovForm({ feedId: feeds[0]?.id || "", quantity: "", isEntry: entry, movementType: entry ? "compra" : "consumo_manual", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
     setMovementError("");
     setMovModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!movModalOpen || movForm.isEntry) return;
+    apiFetch("/api/produccion/pollos")
+      .then((res) => res.ok ? res.json() : [])
+      .then((rows) => setMovementBatches(Array.isArray(rows) ? rows : []))
+      .catch(() => setMovementBatches([]));
+  }, [movModalOpen, movForm.isEntry]);
 
   const saveMovement = async () => {
     setMovementError("");
@@ -897,10 +943,11 @@ export default function AlimentacionPage() {
         minWeeks,
         maxWeeks,
         lines,
+        masterValues,
         availableFeeds: feeds,
       });
     },
-    [feeds],
+    [feeds, masterValues],
   );
 
   const addRecommendedFeedToProgram = (feedId: string, suggestedGrams = 15) => {
@@ -1005,7 +1052,7 @@ export default function AlimentacionPage() {
     },
     movimiento: () => {
       selectTab("movimientos");
-      setMovForm({ feedId: "", quantity: "", isEntry: false, movementType: "consumo_manual", stageCatalogoId: "", henCount: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
+      setMovForm({ feedId: "", quantity: "", isEntry: false, movementType: "consumo_manual", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
       setMovementError("");
       setMovModalOpen(true);
     },
@@ -1178,10 +1225,7 @@ export default function AlimentacionPage() {
           Math.round(
             Object.values(day.planned).reduce((sum, value) => sum + value, 0) * 100,
           ) / 100,
-        real:
-          Math.round(
-            Object.values(day.actual).reduce((sum, value) => sum + value, 0) * 100,
-          ) / 100,
+        medido: sumRecordedMass(Object.values(day.actual)),
       })),
     [dailyData],
   );
@@ -1203,7 +1247,7 @@ export default function AlimentacionPage() {
 
   return (
     <div>
-      <PageHeader
+      {!catalogOnly && <PageHeader
         theme="alimentacion"
         title="Gestión de Alimentación"
         description="Alimentos, movimientos, programas por etapa y predicción de consumo"
@@ -1221,7 +1265,23 @@ export default function AlimentacionPage() {
             <HeroActionButton tone="solid" onClick={openNewFeed}>+ Nuevo Alimento</HeroActionButton>
           </div>
         }
-      />
+      />}
+
+      {catalogView === "programs" && (
+        <p className="mb-4 text-sm text-[var(--iw-semantic-text-secondary)]">
+          {masterValues["feeding.auto_consume_programs"] === "true"
+            ? "Los programas descuentan alimento automáticamente."
+            : "Las salidas medidas se registran desde Alimentación."}{" "}
+          <Link href="/configuracion/catalogos?tab=parametros" className="font-semibold underline">Ajustar descuento de alimento</Link>
+        </p>
+      )}
+      {catalogOnly && reviewNotice && <p role="alert" className="mb-3 text-sm">{reviewNotice}</p>}
+      {catalogView === "feeds" && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-lg">Fichas de alimentos de la granja</h2>
+          <Button onClick={openNewFeed}>Nuevo alimento</Button>
+        </div>
+      )}
 
       {lastInsight && (
         <div className="mb-6">
@@ -1234,7 +1294,7 @@ export default function AlimentacionPage() {
         </div>
       )}
 
-      {/* Stats */}
+      {!catalogOnly && <>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-4 mb-6">
         <StatCard icon="sprout" label="Alimentos de Granja" value={farmFeeds.length} color="green" />
         <StatCard icon="cart" label="Suplementarios" value={purchasedFeeds.length} color="blue" />
@@ -1259,9 +1319,9 @@ export default function AlimentacionPage() {
           </div>
         </Card>
       )}
+      </>}
 
-      {/* Tabs */}
-      <div className="flex gap-2 mb-4 flex-wrap">
+      {!catalogOnly && <div className="flex gap-2 mb-4 flex-wrap">
         <button onClick={() => selectTab("inventario")} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium ${tab === "inventario" ? "bg-green-600 text-white" : "bg-white text-slate-600 border"}`}>
           <ClipboardList className="w-4 h-4" aria-hidden="true" />
           <span>Inventario</span>
@@ -1276,13 +1336,13 @@ export default function AlimentacionPage() {
         </button>
         <button onClick={() => selectTab("comparativo")} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium ${tab === "comparativo" ? "bg-green-600 text-white" : "bg-white text-slate-600 border"}`}>
           <TrendingUp className="w-4 h-4" aria-hidden="true" />
-          <span>Planificado vs Real</span>
+          <span>Planificado y medido</span>
         </button>
         <button onClick={() => selectTab("prediccion")} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium ${tab === "prediccion" ? "bg-green-600 text-white" : "bg-white text-slate-600 border"}`}>
           <Sparkles className="w-4 h-4" aria-hidden="true" />
           <span>Predicción de Stock</span>
         </button>
-      </div>
+      </div>}
 
       {/* Tab: Inventario */}
       {tab === "inventario" && (
@@ -1378,11 +1438,10 @@ export default function AlimentacionPage() {
               <button
                 type="button"
                 onClick={() => setFeedSpeciesFilter("all")}
-                className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                  feedSpeciesFilter === "all"
-                    ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-                    : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-                }`}
+                className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${feedSpeciesFilter === "all"
+                  ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
+                  : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+                  }`}
               >
                 Todos los animales
               </button>
@@ -1391,11 +1450,10 @@ export default function AlimentacionPage() {
                   key={sp.value}
                   type="button"
                   onClick={() => setFeedSpeciesFilter(sp.value)}
-                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                    feedSpeciesFilter === sp.value
-                      ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-                      : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-                  }`}
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${feedSpeciesFilter === sp.value
+                    ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
+                    : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+                    }`}
                 >
                   <AppIcon
                     icon={
@@ -1522,7 +1580,7 @@ export default function AlimentacionPage() {
                       <div className="flex flex-wrap gap-2">
                         <button type="button" onClick={() => setFichaFeed(f)} className="text-[var(--iw-semantic-action-primary)] hover:underline text-xs font-semibold">Ver ficha</button>
                         <button type="button" onClick={() => openEditFeed(f)} className="text-blue-600 hover:underline text-xs">Editar</button>
-                        <button type="button" onClick={() => removeFeed(f.id)} className="text-red-600 hover:underline text-xs">Eliminar</button>
+                        {!catalogOnly && <button type="button" onClick={() => removeFeed(f.id)} className="text-red-600 hover:underline text-xs">Eliminar</button>}
                       </div>
                     </td>
                   </tr>
@@ -1837,29 +1895,29 @@ export default function AlimentacionPage() {
                     }
                   />
                 ) : (
-                  <Table headers={["Alimento", "Planificado/día", `Planificado (${comparativoDays}d)`, `Real (${comparativoDays}d)`, "Entradas", "Diferencia", "%", "Stock", "Costo/kg"]}>
+                  <Table headers={["Alimento", "Planificado/día", `Planificado (${comparativoDays}d)`, `Medido (${comparativoDays}d)`, "Entradas", "Diferencia", "%", "Stock", "Costo/kg"]}>
                     {filteredComparativo.map((item) => {
-                      const isOver = item.variance > 0;
-                      const isUnder = item.variance < 0;
+                      const isOver = item.variance !== null && item.variance > 0;
+                      const isUnder = item.variance !== null && item.variance < 0;
                       return (
                         <tr key={item.feedId} className={`hover:bg-slate-50 ${isUnder ? "bg-orange-50" : isOver ? "bg-blue-50" : ""}`}>
                           <td className="px-4 py-2 font-medium">{item.feedName}</td>
                           <td className="px-4 py-2">{item.plannedDaily} kg</td>
                           <td className="px-4 py-2">{item.plannedTotal} kg</td>
-                          <td className="px-4 py-2 font-semibold">{item.actualTotal} kg</td>
-                          <td className="px-4 py-2 text-green-600">{item.entryTotal} kg</td>
+                          <td className="px-4 py-2 font-semibold">{showKg(item.actualTotal)}</td>
+                          <td className="px-4 py-2 text-green-600">{showKg(item.entryTotal)}</td>
                           <td className="px-4 py-2">
                             <span className={`font-bold ${isUnder ? "text-orange-600" : isOver ? "text-blue-600" : "text-slate-500"}`}>
-                              {item.variance > 0 ? "+" : ""}{item.variance} kg
+                              {isOver ? "+" : ""}{showKg(item.variance)}
                             </span>
                           </td>
                           <td className="px-4 py-2">
-                            <span className={`text-sm font-semibold ${item.variancePercent > 10 ? "text-red-600" : item.variancePercent < -10 ? "text-orange-600" : "text-green-600"}`}>
-                              {item.variancePercent > 0 ? "+" : ""}{item.variancePercent}%
+                            <span className={`text-sm font-semibold ${varianceLimit === null || item.variancePercent === null ? "text-slate-600" : item.variancePercent > varianceLimit ? "text-red-600" : item.variancePercent < -varianceLimit ? "text-orange-600" : "text-green-600"}`}>
+                              {item.variancePercent === null ? "—" : `${item.variancePercent > 0 ? "+" : ""}${item.variancePercent}%`}
                             </span>
                           </td>
-                          <td className="px-4 py-2">{item.currentStock} kg</td>
-                          <td className="px-4 py-2">${item.costPerUnit.toLocaleString()}</td>
+                          <td className="px-4 py-2">{showKg(item.currentStock)}</td>
+                          <td className="px-4 py-2">{item.costPerUnit === null ? "—" : `$${item.costPerUnit.toLocaleString("es-CO")}`}</td>
                         </tr>
                       );
                     })}
@@ -1874,7 +1932,7 @@ export default function AlimentacionPage() {
             <Card>
               <h3 className="font-semibold text-slate-700 mb-1 flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-slate-600" aria-hidden="true" />
-                <span>Consumo diario total: Planificado vs Real</span>
+                <span>Consumo diario planificado y medido</span>
               </h3>
               <p className="text-xs text-slate-500 mb-3">
                 Suma de todos los alimentos por día. El detalle por alimento está en la tabla.
@@ -1887,7 +1945,7 @@ export default function AlimentacionPage() {
                   <Tooltip />
                   <Legend />
                   <Bar dataKey="planificado" name="Planificado" fill="var(--iw-color-info)" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="real" name="Real" fill="var(--iw-color-forest)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="medido" name="Medido" fill="var(--iw-color-forest)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </Card>
@@ -1901,12 +1959,12 @@ export default function AlimentacionPage() {
                 <p className="text-2xl font-bold text-blue-600">{comparativo.reduce((s, c) => s + c.plannedTotal, 0).toFixed(1)} kg</p>
               </Card>
               <Card>
-                <p className="text-sm text-slate-500">Total Consumido</p>
-                <p className="text-2xl font-bold text-green-600">{comparativo.reduce((s, c) => s + c.actualTotal, 0).toFixed(1)} kg</p>
+                <p className="text-sm text-slate-500">Total medido</p>
+                <p className="text-2xl font-bold text-green-600">{showKg(sumRecordedMass(comparativo.map((item) => item.actualTotal)))}</p>
               </Card>
               <Card>
-                <p className="text-sm text-slate-500">Total Entradas (Compras)</p>
-                <p className="text-2xl font-bold text-purple-600">{comparativo.reduce((s, c) => s + c.entryTotal, 0).toFixed(1)} kg</p>
+                <p className="text-sm text-slate-500">Total de entradas</p>
+                <p className="text-2xl font-bold text-purple-600">{showKg(sumRecordedMass(comparativo.map((item) => item.entryTotal)))}</p>
               </Card>
             </div>
           )}
@@ -1928,7 +1986,7 @@ export default function AlimentacionPage() {
                     <td className="px-4 py-2">{row.dailyFeedPerAnimalKg != null ? `${(row.dailyFeedPerAnimalKg * 1000).toFixed(0)} g` : "—"}</td>
                     <td className="px-4 py-2">{row.feedCostPerKg != null ? `$${row.feedCostPerKg.toLocaleString()}` : "—"}</td>
                     <td className="px-4 py-2">{row.totalWeightGainKg} kg</td>
-                    <td className="px-4 py-2">{row.estimatedFeedKg} kg</td>
+                    <td className="px-4 py-2">{row.measuredFeedKg === null ? "Sin dato" : `${row.measuredFeedKg} kg`}</td>
                     <td className="px-4 py-2 font-bold">
                       {row.fcr != null ? <Badge color={row.fcr <= 2.2 ? "green" : row.fcr <= 3.2 ? "blue" : "orange"}>{row.fcr}:1</Badge> : "—"}
                     </td>
@@ -2216,13 +2274,12 @@ export default function AlimentacionPage() {
 
             {selectedStandardItem && (
               <div
-                className={`rounded-lg border p-2.5 text-xs space-y-1 ${
-                  selectedStandardItem.isBlocked
-                    ? "border-[var(--iw-semantic-status-danger)]/50 bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-status-danger)]"
-                    : selectedStandardItem.sanitaryStatus === "RESTRINGIDO"
-                      ? "border-[var(--iw-semantic-status-warning)]/45 bg-[var(--iw-color-paper)] text-[var(--iw-semantic-text-primary)]"
-                      : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
-                }`}
+                className={`rounded-lg border p-2.5 text-xs space-y-1 ${selectedStandardItem.isBlocked
+                  ? "border-[var(--iw-semantic-status-danger)]/50 bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-status-danger)]"
+                  : selectedStandardItem.sanitaryStatus === "RESTRINGIDO"
+                    ? "border-[var(--iw-semantic-status-warning)]/45 bg-[var(--iw-color-paper)] text-[var(--iw-semantic-text-primary)]"
+                    : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
+                  }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold">
@@ -2310,11 +2367,10 @@ export default function AlimentacionPage() {
                 return (
                   <label
                     key={sp.value}
-                    className={`flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[var(--iw-radius-control)] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      checked
-                        ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)]"
-                        : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)]"
-                    }`}
+                    className={`flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[var(--iw-radius-control)] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${checked
+                      ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)]"
+                      : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)]"
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -2423,10 +2479,10 @@ export default function AlimentacionPage() {
             {feedTypeSelectOptions.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </Select>
           <div className="grid grid-cols-2 gap-3">
-            <Select label="Unidad de medida" help="Unidad en que se mide este alimento (kg, libras, litros, etc.)." value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
+            <Select label="Unidad de medida" disabled={catalogView === "feeds" && Boolean(editing)} help="Unidad en que se mide este alimento (kg, libras, litros, etc.)." value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
               {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
             </Select>
-            <Input label="Stock actual" help="Cantidad actual disponible de este alimento." type="number" step="0.01" value={form.currentStock} onChange={(e) => setForm({ ...form, currentStock: e.target.value })} />
+            {catalogView !== "feeds" && <Input label="Stock actual" help="Cantidad actual disponible de este alimento." type="number" step="0.01" value={form.currentStock} onChange={(e) => setForm({ ...form, currentStock: e.target.value })} />}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Input label="Stock mínimo" help="Se actualiza automáticamente en la predicción según el consumo estimado y el horizonte elegido. Mientras no haya consumo programado, puedes definirlo manualmente." type="number" step="0.01" value={form.minStock} onChange={(e) => setForm({ ...form, minStock: e.target.value })} />
@@ -2519,7 +2575,21 @@ export default function AlimentacionPage() {
           </Select>
           <Input label="Cantidad" help="Cantidad de alimento que entra o sale, en la unidad del alimento." type="number" step="0.01" value={movForm.quantity} onChange={(e) => setMovForm({ ...movForm, quantity: e.target.value })} placeholder="Ej: 5.5" />
           <Input label="Fecha" help="Fecha del movimiento." type="date" value={movForm.date} onChange={(e) => setMovForm({ ...movForm, date: e.target.value })} />
-          <FarmLocationSelect value={movForm.locationId} onChange={(locationId) => setMovForm({ ...movForm, locationId })} allowUnassigned={movForm.isEntry} label={movForm.isEntry ? "Lugar (opcional para una entrada)" : "Lugar donde se suministró *"} help={movForm.isEntry ? "Las compras pueden quedar en el inventario general." : "El consumo queda asociado a este lugar para comparar alimento por espacio."} />
+          <FarmLocationSelect value={movForm.locationId} onChange={(locationId) => setMovForm({ ...movForm, locationId, batchId: "" })} allowUnassigned={movForm.isEntry} label={movForm.isEntry ? "Lugar (opcional para una entrada)" : "Lugar donde se suministró *"} help={movForm.isEntry ? "Las compras pueden quedar en el inventario general." : "El consumo queda asociado a este lugar para comparar alimento por espacio."} />
+          {!movForm.isEntry && movForm.movementType === "consumo_manual" && (
+            <>
+              <Select label="Lote al que se suministró" value={movForm.batchId} onChange={(event) => setMovForm({ ...movForm, batchId: event.target.value })}>
+                <option value="">Sin lote atribuido</option>
+                {movementBatches.filter((batch) => batch.locationId === movForm.locationId && ["activo", "listo_sacrificio"].includes(batch.status))
+                  .map((batch) => <option key={batch.id} value={batch.id}>{batch.code}</option>)}
+              </Select>
+              {!movForm.batchId && <Select label="Destino del consumo" value={movForm.productionPurpose}
+                onChange={(event) => setMovForm({ ...movForm, productionPurpose: event.target.value })}>
+                <option value="">Sin destino atribuido</option>
+                <option value="postura_huevo">Postura de gallinas</option>
+              </Select>}
+            </>
+          )}
           <Textarea label="Notas" help="Detalles opcionales del movimiento: factura, observaciones, etc." value={movForm.notes} onChange={(e) => setMovForm({ ...movForm, notes: e.target.value })} placeholder="Detalles del movimiento..." />
           <div className="flex gap-3">
             <Button onClick={saveMovement} disabled={!movForm.feedId || !movForm.quantity}>
@@ -2767,17 +2837,17 @@ export default function AlimentacionPage() {
         onEdit={
           fichaFeed?.id
             ? (feed) => {
-                const found = feeds.find((x) => x.id === feed.id);
-                if (found) openEditFeed(found);
-              }
+              const found = feeds.find((x) => x.id === feed.id);
+              if (found) openEditFeed(found);
+            }
             : undefined
         }
         onUseFeed={
           !fichaFeed?.id && fichaFeed?.standardCatalogId
             ? (feed) => {
-                const std = findStandardFeedById(feed.standardCatalogId);
-                if (std) openNewFeedFromStandard(std);
-              }
+              const std = findStandardFeedById(feed.standardCatalogId);
+              if (std) openNewFeedFromStandard(std);
+            }
             : undefined
         }
         useFeedLabel="Crear alimento con esta ficha"

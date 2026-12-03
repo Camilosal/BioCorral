@@ -285,7 +285,7 @@ export default function BalancePage() {
     <div>
       <PageHeader
         title="Inventarios y Valorización"
-        description="Todo el inventario del gallinero y su valor: animales, huevos, carne, gallinaza, alimentos e insumos."
+        description="Todo el inventario dBioCorral y su valor: animales, huevos, carne, gallinaza, alimentos e insumos."
         help="Esta es la vista completa de existencias para valorizar la granja. Incluye animales en pie (gallinas, gallos, pollos, codornices, patos, conejos y cuyes), huevos disponibles, carne, gallinaza, alimentos e insumos. El valor total suma todas las categorías con los precios de Catálogos y los costos registrados. Los indicadores en rojo señalan stock bajo. Usa los accesos rápidos para gestionar cada categoría y este balance para ver el capital invertido en inventario."
       />
 

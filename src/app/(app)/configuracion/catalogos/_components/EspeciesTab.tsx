@@ -30,6 +30,7 @@ interface SpeciesItem {
   eggPrice: string | null;
   sortOrder: number;
   isActive: boolean;
+  confirmedAt?: string | null;
 }
 
 const SPECIES = [
@@ -64,6 +65,11 @@ const EMPTY = {
   isActive: "true",
 };
 
+function formatReferencePrice(value: string | null, missingLabel = "Por definir") {
+  const amount = Number(value);
+  return amount > 0 ? `$${amount.toLocaleString("es-CO")}` : missingLabel;
+}
+
 export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" }) {
   const pricesOnly = mode === "prices";
   const [items, setItems] = useState<SpeciesItem[]>([]);
@@ -73,6 +79,7 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
   const [form, setForm] = useState({ ...EMPTY });
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -91,6 +98,7 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
     setEditing(null);
     setForm({ ...EMPTY });
     setError("");
+    setConfirmed(false);
     setModalOpen(true);
   };
 
@@ -117,6 +125,7 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
       isActive: item.isActive ? "true" : "false",
     });
     setError("");
+    setConfirmed(false);
     setModalOpen(true);
   };
 
@@ -126,10 +135,15 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
       setError("La raza o nombre es obligatorio");
       return;
     }
+    if (!confirmed) {
+      setError("Confirma los datos de la especie antes de guardarlos para los cálculos.");
+      return;
+    }
     const payload = {
       category: "params_especie",
       ...form,
       isActive: form.isActive === "true",
+      confirmReference: confirmed,
     };
     const res = await apiFetch("/api/configuracion/catalogos", {
       method: editing ? "PUT" : "POST",
@@ -198,7 +212,7 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
             </h3>
             <p className="text-xs text-slate-500 mt-1">
               {pricesOnly
-                ? "Cada especie aparece una vez. Estos valores alimentan los cálculos y prellenan operaciones nuevas; el precio final de venta sigue siendo ajustable."
+                ? "Completa los precios y costos de referencia de las especies que manejas. Los valores de cada raza se ajustan en Producción por especie."
                 : "Definen el ciclo, peso, conversión alimenticia, rendimiento en canal y precios usados por las calculadoras, el inventario y la valoración de animales."}
             </p>
           </div>
@@ -227,17 +241,18 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
           <Table headers={pricesOnly
             ? ["Especie", "Raza / nombre", "$/kg canal", "Costo alimento/kg", "Costo inicial/animal", "Valor postura", "Pie de cría", "$/huevo", "Estado", ""]
             : ["Especie", "Raza / nombre", "$/kg canal", "Rdto.", "Ciclo", "Peso", "Consumo", "FCR", "Huevos/día", "$/huevo", "Estado", ""]}>
-            {visibleItems.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-50">
+            {visibleItems.map((item) => {
+              const laysEggs = item.tipo === "gallina" || item.tipo === "codorniz" || item.tipo === "pato";
+              return <tr key={item.id} className="hover:bg-slate-50">
                 <td className="px-4 py-3 font-medium capitalize">{item.tipo || "—"}</td>
-                <td className="px-4 py-3">{item.value}</td>
-                <td className="px-4 py-3">{item.price ? `$${Number(item.price).toLocaleString()}` : "—"}</td>
+                <td className="px-4 py-3">{item.value}<span className="ml-2 text-xs text-slate-600">{item.confirmedAt ? "Confirmado" : "Por revisar"}</span></td>
+                <td className="px-4 py-3">{formatReferencePrice(item.price, pricesOnly ? "Por definir" : "—")}</td>
                 {pricesOnly ? (
                   <>
-                    <td className="px-4 py-3">{item.feedCostPerKg ? `$${Number(item.feedCostPerKg).toLocaleString()}` : "—"}</td>
-                    <td className="px-4 py-3">{item.initialUnitCostCop ? `$${Number(item.initialUnitCostCop).toLocaleString()}` : "—"}</td>
-                    <td className="px-4 py-3">{item.pointOfLayUnitValueCop ? `$${Number(item.pointOfLayUnitValueCop).toLocaleString()}` : "—"}</td>
-                    <td className="px-4 py-3">{item.breederUnitValueCop ? `$${Number(item.breederUnitValueCop).toLocaleString()}` : "—"}</td>
+                    <td className="px-4 py-3">{formatReferencePrice(item.feedCostPerKg)}</td>
+                    <td className="px-4 py-3">{formatReferencePrice(item.initialUnitCostCop)}</td>
+                    <td className="px-4 py-3">{formatReferencePrice(item.pointOfLayUnitValueCop, laysEggs ? "Por definir" : "—")}</td>
+                    <td className="px-4 py-3">{formatReferencePrice(item.breederUnitValueCop)}</td>
                   </>
                 ) : (
                   <>
@@ -249,7 +264,7 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
                     <td className="px-4 py-3">{item.expectedEggsPerHen || "—"}</td>
                   </>
                 )}
-                <td className="px-4 py-3">{item.eggPrice ? `$${Number(item.eggPrice).toLocaleString()}` : "—"}</td>
+                <td className="px-4 py-3">{formatReferencePrice(item.eggPrice, pricesOnly && laysEggs ? "Por definir" : "—")}</td>
                 <td className="px-4 py-3"><Badge color={item.isActive ? "green" : "gray"}>{item.isActive ? "Activo" : "Inactivo"}</Badge></td>
                 <td className="px-4 py-3">
                   <div className="flex gap-2 text-xs">
@@ -258,15 +273,19 @@ export default function EspeciesTab({ mode = "all" }: { mode?: "all" | "prices" 
                     <button onClick={() => remove(item.id)} className="text-red-600 hover:underline">Eliminar</button>
                   </div>
                 </td>
-              </tr>
-            ))}
+              </tr>;
+            })}
           </Table>
         )}
       </Card>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={pricesOnly ? "Editar precios y costos de especie" : editing ? "Editar especie / raza" : "Agregar especie / raza"}>
         <div className="space-y-3">
-          {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
+          <label className="flex min-h-12 items-center gap-3 text-sm text-slate-700">
+              <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+              Confirmo los datos de esta especie para usarlos en cálculos de la granja.
+            </label>
+            {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
           <div className="grid grid-cols-2 gap-3">
             <Select label="Especie" value={form.tipo} onChange={(e) => set("tipo", e.target.value)} disabled={pricesOnly}>
               {SPECIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

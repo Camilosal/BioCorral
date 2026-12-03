@@ -1,3 +1,4 @@
+import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
 import { NextRequest, NextResponse } from "next/server";
 import { desc, eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
@@ -508,10 +509,6 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       });
     }
 
-    return { farm, owner, subscription };
-  });
-
-  await runWithFarmContext(created.farm.id, async () => {
     const initialConfig = {
       ...createDefaultProgressiveConfig(scale),
       onboardingCompleted: false,
@@ -519,17 +516,17 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
     const settingsEntries: Array<{ farmId: string; key: string; value: string }> = [
       {
-        farmId: created.farm.id,
+        farmId: farm.id,
         key: PROGRESSIVE_CONFIG_SETTING_KEY,
         value: JSON.stringify(initialConfig),
       },
       {
-        farmId: created.farm.id,
+        farmId: farm.id,
         key: "farm.name",
         value: farmName,
       },
       {
-        farmId: created.farm.id,
+        farmId: farm.id,
         key: "farm.admin_name",
         value: ownerName,
       },
@@ -537,22 +534,20 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
     if (municipality) {
       settingsEntries.push({
-        farmId: created.farm.id,
+        farmId: farm.id,
         key: "farm.city",
         value: municipality,
       });
     }
 
-    for (const entry of settingsEntries) {
-      await db
-        .insert(appSettings)
-        .values(entry)
-        .onConflictDoUpdate({
-          target: [appSettings.farmId, appSettings.key],
-          set: { value: entry.value, updatedAt: new Date() },
-        });
-    }
+    await tx.execute(sql`select set_config('app.current_farm_id', ${farm.id}, true)`);
+    await tx.insert(appSettings).values(settingsEntries);
+    await seedTenantMasterCatalog(farm.id, tx);
 
+    return { farm, owner, subscription };
+  });
+
+  await runWithFarmContext(created.farm.id, async () => {
     await seedStarterFeedsAndPrograms(created.farm.id);
   });
 

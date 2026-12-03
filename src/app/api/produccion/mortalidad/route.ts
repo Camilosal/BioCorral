@@ -1,3 +1,4 @@
+import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
 import { isDateOnly } from "@/lib/date-validation";
 import { db } from "@/db";
 import { mortalityRecords, hens, roosters, broilerBatches, slaughter, chickenSales, farmLocations } from "@/db/schema";
@@ -58,6 +59,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       birdType: mortalityRecords.birdType,
       species: mortalityRecords.species,
       quantity: mortalityRecords.quantity,
+      totalWeightKg: mortalityRecords.totalWeightKg,
       cause: mortalityRecords.cause,
       henId: mortalityRecords.henId,
       roosterId: mortalityRecords.roosterId,
@@ -176,6 +178,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         species: birdType === "gallina" || birdType === "gallo" ? "gallina" : BATCH_MORTALITY_SPECIES[birdType],
         birdType,
         quantity: qty,
+        totalWeightKg: parseOptionalMeasuredWeight(body.totalWeightKg, "El peso total de las bajas"),
         cause,
         henId: henId || null,
         roosterId: roosterId || null,
@@ -389,6 +392,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
         species: birdType === "gallina" || birdType === "gallo" ? "gallina" : BATCH_MORTALITY_SPECIES[birdType],
         birdType,
         quantity,
+        totalWeightKg: parseOptionalMeasuredWeight(body.totalWeightKg, "El peso total de las bajas"),
         cause,
         henId,
         roosterId,

@@ -8,8 +8,8 @@ services:
       WOMPI_PRIVATE_KEY: ${BILLING_SANDBOX_WOMPI_PRIVATE_KEY:?Llave privada Sandbox requerida}
       WOMPI_INTEGRITY_SECRET: ${BILLING_SANDBOX_WOMPI_INTEGRITY_SECRET:?Secreto de integridad Sandbox requerido}
       WOMPI_EVENTS_SECRET: ${BILLING_SANDBOX_WOMPI_EVENTS_SECRET:?Secreto de eventos Sandbox requerido}
-      IWAGRANJA_RETURN_ORIGINS: ${BILLING_SANDBOX_IWAGRANJA_ORIGIN:?Origen HTTPS de IwaGranja Sandbox requerido}
-      IWAGRANJA_PAYMENT_RESULT_URL: ${BILLING_SANDBOX_IWAGRANJA_ORIGIN:?Origen HTTPS de IwaGranja Sandbox requerido}/api/billing/reservas
+      IWAGRANJA_RETURN_ORIGINS: ${BILLING_SANDBOX_IWAGRANJA_ORIGIN:?Origen HTTPS de BioCorral Sandbox requerido}
+      IWAGRANJA_PAYMENT_RESULT_URL: ${BILLING_SANDBOX_IWAGRANJA_ORIGIN:?Origen HTTPS de BioCorral Sandbox requerido}/api/billing/reservas
       IWAGRANJA_PAYMENT_API_SECRET: ${BILLING_SANDBOX_INTENT_SECRET:?Secreto del intento de prueba requerido}
       IWAGRANJA_PAYMENT_RESULT_SECRET: ${BILLING_SANDBOX_RESULT_SECRET:?Secreto del resultado de prueba requerido}
       IWAGRANJA_PAYMENT_OUTBOX_SECRET: ${BILLING_SANDBOX_OUTBOX_SECRET:?Secreto del worker de prueba requerido}

@@ -222,14 +222,21 @@ describe("Integración integral P0 / P1 / P2 del estudio técnico", () => {
     const uni = computeUniformityStats([1500, 1520, 1480, 1510, 1490], 10);
     expect(uni).not.toBeNull();
     expect(uni!.uniformityPct).toBe(100);
-    expect(uni!.cvStatus).toBe("excelente");
+    expect(computeUniformityStats([1500, 1520])?.uniformityPct).toBeNull();
 
     expect(computeDailyGainG(100, 460, 10)).toBe(36);
     const epef = computeEpef({ livabilityPct: 96, bodyWeightKg: 2.5, ageDays: 42, fcr: 1.65 });
     expect(epef).not.toBeNull();
     expect(epef!).toBeGreaterThan(340);
 
-    const cal = calibrateTargetForEnvironment("pollo", 2600, "pastoreo");
+    const cal = calibrateTargetForEnvironment("pollo", 2600, "pastoreo", {
+      "curve.high_altitude_m": 2200,
+      "curve.medium_altitude_m": 1600,
+      "curve.high_altitude_factor": 0.94,
+      "curve.medium_altitude_factor": 0.97,
+      "curve.pasture_factor": 0.95,
+      "curve.confined_factor": 1.02,
+    });
     expect(cal.factor).toBeCloseTo(0.893, 3);
     expect(cal.notes.length).toBe(2);
 
@@ -254,7 +261,8 @@ describe("Integración integral P0 / P1 / P2 del estudio técnico", () => {
     expect(classifyWeightNtc1240(49).code).toBe("B");
     expect(classifyWeightNtc1240(43).code).toBe("C");
     expect(generateEggLotCode("2026-11-12", "gallina", "TEST")).toBe("H-20261112-GAL-TEST");
-    expect(checkEggStorageTelemetry(18, 60)).toHaveLength(2);
+    expect(checkEggStorageTelemetry(18, 60)).toHaveLength(0);
+    expect(checkEggStorageTelemetry(18, 60, { minTempC: 10, maxTempC: 15, minHumidityPct: 75, maxHumidityPct: 85 })).toHaveLength(2);
 
     const [loc] = await db.insert(farmLocations).values({
       code: `TEST-GAL-${Date.now()}`,

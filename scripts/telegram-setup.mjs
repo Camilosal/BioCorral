@@ -3,7 +3,7 @@
  * C3: registra el webhook del bot de Telegram con secret_token.
  *
  * Uso:
- *   TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... APP_URL=https://app.iwage.co \
+ *   TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... APP_URL=https://biocorral.iwage.co \
  *     node scripts/telegram-setup.mjs
  *
  * Opciones:
@@ -45,7 +45,7 @@ try {
       process.exit(1);
     }
     if (!appUrl || !appUrl.startsWith("https://")) {
-      console.error("[telegram-setup] Falta APP_URL pública con HTTPS (ej. https://app.iwage.co).");
+      console.error("[telegram-setup] Falta APP_URL pública con HTTPS (ej. https://biocorral.iwage.co).");
       process.exit(1);
     }
     const webhookUrl = `${appUrl}/api/telegram/webhook`;

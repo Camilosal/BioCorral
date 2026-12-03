@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/inventarios/huevos/consolidado
- * Balance consolidado de todo el inventario del gallinero:
+ * Balance consolidado de todo el inventario dBioCorral:
  * 1. Alimentos (stock actual, valor estimado, días restantes por consumo)
  * 2. Huevos por tamaño (PEPS: disponible y valor)
  * 3. Aves por estado (gallinas, gallos, lotes de engorde)
@@ -148,7 +148,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 
   const birds = {
     hens: {
-      // "active" = gallinas que siguen en el gallinero (29)
+      // "active" = gallinas que siguen en BioCorral (29)
       active: henSummary.present,
       // "laying" = gallinas en postura (22)
       laying: henSummary.laying,
@@ -275,11 +275,11 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const visibleAnimals = canSeeValues
     ? animalInv
     : {
-        ...animalInv,
-        summary: { ...animalInv.summary, totalValue: null },
-        species: animalInv.species.map((species) => ({ ...species, estimatedValue: null })),
-        groups: animalInv.groups.map((group) => ({ ...group, pricePerKg: null, estimatedValue: null })),
-      };
+      ...animalInv,
+      summary: { ...animalInv.summary, totalValue: null },
+      species: animalInv.species.map((species) => ({ ...species, estimatedValue: null })),
+      groups: animalInv.groups.map((group) => ({ ...group, pricePerKg: null, estimatedValue: null })),
+    };
   const visibleBirds = { ...birds, animals: visibleAnimals, species: visibleAnimals.species };
 
   return NextResponse.json({
