@@ -1,7 +1,7 @@
 {
   "name": "BioCorral",
   "short_name": "BioCorral",
-  "description": "Tu granja, todo bajo control. Gestión de animales, producción, sanidad, inventarios y finanzas.",
+  "description": "El control inteligente de tus especies menores. Gestión de animales, producción, sanidad, inventarios y finanzas.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#faf6ec",

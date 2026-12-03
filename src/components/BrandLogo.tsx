@@ -3,9 +3,9 @@ import { APP_BRAND } from "@/lib/branding";
 
 interface BrandLogoProps {
   /**
-   * - `horizontal`: versión ancha con nombre + eslogan ("BioCorral · Tu granja, todo bajo control.") para cabeceras web y app.
-   * - `square`: versión cuadrada sin eslogan ("BioCorral") para tarjetas, acceso, pies de página y demás vistas.
-   * - `mark`: emblema compacto sin texto (sol, cerca y brote) para íconos reducidos o sidebar colapsado.
+   * - `horizontal`: logotipo horizontal con el nombre y el lema para cabeceras web y app.
+   * - `square`: símbolo cuadrado para tarjetas, acceso, pies de página y demás vistas.
+   * - `mark`: símbolo compacto sin texto para íconos reducidos o sidebar colapsado.
    */
   variant?: "horizontal" | "square" | "mark" | "full";
   size?: number;

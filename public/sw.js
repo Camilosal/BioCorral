@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v17';
+const CACHE_VERSION = 'v18';
 const RECOVERY_PATH = '/sin-conexion';
 const build = new URL(self.location.href).searchParams.get('build') || '';
 const buildSuffix = /^[a-f0-9]{7,64}$/.test(build) ? '-' + build : '';

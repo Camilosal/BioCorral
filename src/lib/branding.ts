@@ -1,6 +1,6 @@
 export const APP_BRAND = {
   name: "BioCorral",
-  slogan: "Tu granja, todo bajo control.",
+  slogan: "El control inteligente de tus especies menores",
   subtitle: "Sistema de gestión agropecuaria",
   horizontalLogoSrc: "/logo-biocorral-horizontal.webp",
   squareLogoSrc: "/logo-biocorral.webp",
