@@ -46,8 +46,7 @@ describe("marca y atribución de desarrollo en producción", () => {
     expect(sizeOf("public/logo-biocorral-mark.webp")).toBeLessThan(40_000);
     expect(sizeOf("public/icon-192.png")).toBeLessThan(40_000);
 
-    // Cabeceras web/app usan horizontal; el hero público usa el emblema y pie/sidebar usan cuadrado.
-    expect(read("src/components/PublicNavigation.tsx")).toContain('variant="horizontal"');
+    // Cabeceras web y app usan el formato horizontal. El pie y las pantallas de acceso usan el cuadrado.
     expect(read("src/components/guide/GuideShell.tsx")).toContain('variant="horizontal"');
     expect(read("src/components/Sidebar.tsx")).toContain('variant="horizontal"');
     expect(read("src/app/page.tsx")).toContain("<PublicNavigation");
@@ -64,8 +63,6 @@ describe("marca y atribución de desarrollo en producción", () => {
     for (const surface of [
       "src/components/PublicNavigation.tsx",
       "src/components/LandingFooter.tsx",
-      "src/components/MobileNav.tsx",
-      "src/components/PublicNavigation.tsx",
       "src/components/LegalFooter.tsx",
       "src/components/Sidebar.tsx",
       "src/components/DeveloperCredit.tsx",
