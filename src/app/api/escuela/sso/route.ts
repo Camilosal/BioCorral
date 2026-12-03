@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { buildIwagranjaFormacionSsoUrl } from "@/lib/formacion-sso";
+import { getSchoolCatalog } from "@/lib/school-catalog-repository";
 import {
   getSchoolMicroLessonById,
   resolveFormacionAulaPath,
@@ -13,12 +14,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL("/login?next=/escuela", req.url));
   }
 
-  const lessonId = req.nextUrl.searchParams.get("lessonId")?.trim() || "";
+  const lessonKey =
+    req.nextUrl.searchParams.get("lessonKey")?.trim() ||
+    req.nextUrl.searchParams.get("lessonId")?.trim() ||
+    "";
   const customRedirect = req.nextUrl.searchParams.get("redirect")?.trim() || "";
-  const lesson = lessonId ? getSchoolMicroLessonById(lessonId) : undefined;
+  const catalog = await getSchoolCatalog();
+  const lesson = lessonKey ? getSchoolMicroLessonById(lessonKey, catalog.lessons) : undefined;
 
   const redirectTo = lesson
-    ? resolveFormacionAulaPath(lesson.id)
+    ? resolveFormacionAulaPath(lesson)
     : customRedirect || "/marca/app_iwagranja";
 
   const sub = await getFarmSubscriptionStatus(user.farmId).catch(() => null);

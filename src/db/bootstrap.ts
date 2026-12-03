@@ -1,6 +1,6 @@
 import path from "path";
 import { hashPassword } from "@/lib/auth";
-import { pool } from "./index";
+import { pool } from "./maintenance";
 import { runPendingMigrations } from "./migrate-prod";
 import { runCoreSeed, type CoreSeedResult } from "./seed-config";
 import { DEFAULT_FARM_ID } from "./tenant-context";

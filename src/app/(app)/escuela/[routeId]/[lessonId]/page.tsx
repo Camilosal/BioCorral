@@ -9,16 +9,40 @@ import {
   ExternalLink,
   GraduationCap,
 } from "lucide-react";
+import { resolveFormacionStationQrUrl } from "@/lib/formacion-practice-bridge";
+import { resolveRouteAndLessonFromCatalog } from "@/lib/school-catalog-repository";
 import {
-  resolveFormacionStationQrUrl,
-} from "@/lib/formacion-practice-bridge";
-import {
-  SCHOOL_CURRICULUM_ROUTES,
-  SCHOOL_MICROLESSONS,
-  getSchoolMicroLessonById,
-  getSchoolRouteById,
+  SCHOOL_STAGES,
   resolveFormacionRouteSlug,
+  type SchoolInsightFamily,
+  type SchoolNetworkCategory,
 } from "@/lib/school-curriculum";
+
+export const dynamic = "force-dynamic";
+
+const INSIGHT_FAMILY_LABELS: Record<SchoolInsightFamily, string> = {
+  huevos: "Recolección y postura",
+  alimentacion: "Alimentación y bodega",
+  mortalidad: "Bajas y alertas tempranas",
+  venta: "Ventas y servicio al comprador",
+  gasto: "Costos, egresos y margen",
+  sanidad: "Sanidad y bioseguridad",
+  reproduccion: "Bienestar, cría y lotes",
+  incubacion: "Incubación y reemplazo",
+  soberania: "Autoconsumo y disponibilidad familiar",
+  compostaje: "Circularidad y aprovechamiento",
+  registro: "Registro de campo y modo sin señal",
+};
+
+const NETWORK_CATEGORY_LABELS: Record<SchoolNetworkCategory, string> = {
+  proveedores: "Proveedores de insumos",
+  compradores: "Compradores y canales locales",
+  tecnicos: "Acompañamiento técnico y veterinario",
+  financiacion: "Gestión financiera y crédito",
+  formacion: "Comunidad y tutores de Formación",
+  programas: "Programas y alianzas rurales",
+  comunidad_aprendices: "Intercambio entre productores",
+};
 
 export default async function EscuelaLeccionPage({
   params,
@@ -26,22 +50,24 @@ export default async function EscuelaLeccionPage({
   params: Promise<{ routeId: string; lessonId: string }>;
 }) {
   const { routeId, lessonId } = await params;
-  const route = getSchoolRouteById(routeId);
-  const lesson = getSchoolMicroLessonById(lessonId);
+  const { catalog, route, lesson } = await resolveRouteAndLessonFromCatalog(routeId, lessonId);
 
   if (!route || !lesson || lesson.routeId !== route.id) {
     notFound();
   }
 
-  const routeIdx = SCHOOL_CURRICULUM_ROUTES.findIndex((r) => r.id === route.id);
-  const prevRoute = routeIdx > 0 ? SCHOOL_CURRICULUM_ROUTES[routeIdx - 1] : null;
+  const stage = SCHOOL_STAGES.find((s) => s.key === route.stageKey);
+  const routeIdx = catalog.routes.findIndex((r) => r.id === route.id);
+  const prevRoute = routeIdx > 0 ? catalog.routes[routeIdx - 1] : null;
   const nextRoute =
-    routeIdx >= 0 && routeIdx < SCHOOL_CURRICULUM_ROUTES.length - 1
-      ? SCHOOL_CURRICULUM_ROUTES[routeIdx + 1]
+    routeIdx >= 0 && routeIdx < catalog.routes.length - 1
+      ? catalog.routes[routeIdx + 1]
       : null;
 
-  const ssoLessonHref = `/api/escuela/sso?lessonId=${encodeURIComponent(lesson.id)}`;
-  const formacionRouteSlug = resolveFormacionRouteSlug(route.id);
+  const siblingLessons = catalog.lessons.filter((l) => l.routeId === route.id);
+
+  const ssoLessonHref = `/api/escuela/sso?lessonKey=${encodeURIComponent(lesson.canonicalKey)}`;
+  const formacionRouteSlug = resolveFormacionRouteSlug(route.id, catalog.routes);
   const stationQrHref = resolveFormacionStationQrUrl({
     recursoSlug: formacionRouteSlug,
     estacion: `granja_${route.id}`,
@@ -55,7 +81,7 @@ export default async function EscuelaLeccionPage({
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-800"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Volver a las 8 rutas de la Escuela</span>
+          <span>Volver a la Ruta Maestra de la Escuela</span>
         </Link>
 
         <a
@@ -64,24 +90,46 @@ export default async function EscuelaLeccionPage({
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--iw-color-forest-dark)] px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
         >
-          <span>Guardar avance y certificar en Formación Hub</span>
+          <span>Ampliar lección y certificar en Formación</span>
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
       </div>
+
+      {siblingLessons.length > 1 && (
+        <nav
+          aria-label="Otras microlecciones de este módulo"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs"
+        >
+          <span className="font-semibold text-slate-600">En este módulo:</span>
+          {siblingLessons.map((sib) => {
+            const active = sib.canonicalKey === lesson.canonicalKey;
+            return (
+              <Link
+                key={sib.canonicalKey}
+                href={`/escuela/${route.id}/${sib.canonicalKey}`}
+                className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                  active
+                    ? "bg-emerald-700 text-white"
+                    : "bg-white border border-slate-200 text-slate-700 hover:border-emerald-300"
+                }`}
+              >
+                {sib.title}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
 
       <article className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6 shadow-xs">
         <header className="space-y-2 border-b border-slate-100 pb-5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-0.5 font-semibold text-emerald-900">
               <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
-              Ruta {routeIdx + 1}: {route.title}
+              {stage ? `${stage.title} · ` : ""}{route.title}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700 font-medium">
               <Clock className="h-3 w-3" aria-hidden="true" />
               {lesson.durationMinutes} min
-            </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600 font-mono">
-              {lesson.id}
             </span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900">{lesson.title}</h1>
@@ -140,7 +188,7 @@ export default async function EscuelaLeccionPage({
         <section className="rounded-xl bg-emerald-900 text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-200">
-              6–7. Práctica: Hazlo en tu granja
+              Práctica: Hazlo en tu granja
             </p>
             <p className="mt-1 text-sm leading-relaxed">{lesson.block6PracticeTask}</p>
           </div>
@@ -148,7 +196,7 @@ export default async function EscuelaLeccionPage({
             href={lesson.block7PracticeModuleHref}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-slate-900 hover:bg-amber-300 shrink-0"
           >
-            <span>Ir al módulo ({lesson.block7PracticeModuleHref})</span>
+            <span>Ir a operar en la app</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </section>
@@ -156,35 +204,29 @@ export default async function EscuelaLeccionPage({
         {/* Bloques 8, 9 y 10 */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p className="font-bold uppercase tracking-wider text-slate-500">8. Seguimiento automático</p>
-            <p className="mt-1.5 text-slate-800">
-              Familia de tarjeta de pulso:{" "}
-              <span className="font-mono font-semibold">{lesson.block8FollowUpInsightFamily}</span>
+            <p className="font-bold uppercase tracking-wider text-slate-500">Seguimiento en tu operación</p>
+            <p className="mt-1.5 font-semibold text-slate-800">
+              {INSIGHT_FAMILY_LABELS[lesson.block8FollowUpInsightFamily] || "Pulso de la granja"}
             </p>
           </section>
 
           <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p className="font-bold uppercase tracking-wider text-slate-500">9. Red territorial</p>
-            <p className="mt-1.5 text-slate-800">
-              Categoría en Mi Red:{" "}
-              <span className="font-mono font-semibold">{lesson.block9NetworkCategory}</span>
+            <p className="font-bold uppercase tracking-wider text-slate-500">Apoyo y red territorial</p>
+            <p className="mt-1.5 font-semibold text-slate-800">
+              {NETWORK_CATEGORY_LABELS[lesson.block9NetworkCategory] || "Apoyo técnico"}
             </p>
           </section>
 
           <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
-            <p className="font-bold uppercase tracking-wider text-slate-500">10. Trazabilidad y manual</p>
-            <p className="text-slate-700">
-              Versión <span className="font-mono">{lesson.block10EditorialMeta.version}</span> ·{" "}
-              {lesson.block10EditorialMeta.reviewedBy}
-            </p>
-            <p className="text-slate-600">{lesson.block10EditorialMeta.sources.join(" · ")}</p>
+            <p className="font-bold uppercase tracking-wider text-slate-500">Manual y referencia</p>
+            <p className="text-slate-700">{lesson.block10EditorialMeta.reviewedBy}</p>
             <div className="flex flex-wrap gap-3 pt-1">
               <Link
                 href={`/guia/${lesson.block10EditorialMeta.appGuideSlug}`}
                 className="inline-flex items-center gap-1 font-semibold text-emerald-800 hover:underline"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Manual de uso (/guia/{lesson.block10EditorialMeta.appGuideSlug})</span>
+                <span>Manual paso a paso en la app</span>
               </Link>
               {lesson.block10EditorialMeta.normCode && (
                 <Link href="/analisis/normas" className="font-semibold text-slate-700 hover:underline">
@@ -197,14 +239,14 @@ export default async function EscuelaLeccionPage({
                 rel="noopener noreferrer"
                 className="font-semibold text-indigo-800 hover:underline"
               >
-                Ficha QR estación ↗
+                Ficha QR de estación ↗
               </a>
             </div>
           </section>
         </div>
       </article>
 
-      <nav className="flex flex-wrap items-center justify-between gap-3 pt-2" aria-label="Navegación entre rutas">
+      <nav className="flex flex-wrap items-center justify-between gap-3 pt-2" aria-label="Navegación entre módulos">
         {prevRoute ? (
           <Link
             href={`/escuela/${prevRoute.id}/${prevRoute.inauguralLessonId}`}

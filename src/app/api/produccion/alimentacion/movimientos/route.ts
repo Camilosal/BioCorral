@@ -1,9 +1,10 @@
 import { learnFromFeedMovementAction } from "@/lib/agent/ui-memory-bridge";
 import { db } from "@/db";
+import { getSessionUser } from "@/lib/auth";
+import { canPerformAction } from "@/lib/rbac";
 import { feedMovements, feedInventory, catalogos, farmLocations } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { runFeedProgramCatchup } from "@/lib/feeding/runProgram";
 import { registerFeedMovement } from "@/lib/feeding/feed-movement-service";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { deleteFeedMovementAndReverseStock } from "@/lib/financial-records";
@@ -11,13 +12,14 @@ import { deleteFeedMovementAndReverseStock } from "@/lib/financial-records";
 export const dynamic = "force-dynamic";
 
 export const GET = withApiHandler(async () => {
-  await runFeedProgramCatchup();
   const data = await db
     .select({
       id: feedMovements.id,
       feedId: feedMovements.feedId,
+      species: feedMovements.species,
       feedName: feedInventory.name,
       feedUnit: feedInventory.unit,
+      unitCost: feedMovements.unitCost,
       quantity: feedMovements.quantity,
       batchId: feedMovements.batchId,
       productionPurpose: feedMovements.productionPurpose,
@@ -39,7 +41,9 @@ export const GET = withApiHandler(async () => {
     .leftJoin(farmLocations, eq(feedMovements.locationId, farmLocations.id))
     .orderBy(desc(feedMovements.createdAt))
     .limit(100);
-  return NextResponse.json(data);
+  const user = await getSessionUser();
+  const canSeeCosts = canPerformAction(user?.role, "finance:read");
+  return NextResponse.json(canSeeCosts ? data : data.map(({ unitCost: _unitCost, ...row }) => row));
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {

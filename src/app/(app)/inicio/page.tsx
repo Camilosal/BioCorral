@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchActiveFarmMeta } from "@/lib/active-farm-client";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -47,12 +49,15 @@ interface StageData {
 interface StockProjection {
   feedId: string;
   feedName: string;
+  feedUnit: string;
   dailyNeedKg: number;
-  currentStockKg: number;
+  currentStockKg: number | null;
+  unitConversionVerified: boolean;
   daysRemaining: number | null;
 }
 
 interface FcrData {
+  unconvertedFeedMovements: number;
   feedConsumed30d: number | null;
   fcrEggs: number | null;
   fcrChicks: number | null;
@@ -114,7 +119,6 @@ interface DashboardData {
   supplyAlerts: number;
 }
 
-const ACTIVE_FARM_META_STORAGE_KEY = "galli-active-farm-meta";
 
 interface AttentionItem {
   id: string;
@@ -173,33 +177,11 @@ export default function Dashboard() {
 
   useEffect(() => {
     let active = true;
-    apiFetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data?.farmId) return;
-        const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
-        const farmMeta = {
-          id: String(data.farmId),
-          farmId: String(data.farmId),
-          name: data.farmName ?? null,
-          farmName: data.farmName ?? null,
-          slug: data.farmSlug ?? null,
-          farmSlug: data.farmSlug ?? null,
-          code: resolvedCode,
-          farmCode: resolvedCode,
-        };
-        setFarmId(farmMeta.farmId);
-        setFarmCode(resolvedCode);
-        try {
-          localStorage.setItem(ACTIVE_FARM_META_STORAGE_KEY, JSON.stringify(farmMeta));
-          if (resolvedCode) {
-            localStorage.setItem("galli-last-farm-code", resolvedCode);
-          }
-        } catch {
-          // El valor de la sesión sigue disponible aunque no se pueda guardar en caché.
-        }
-      })
-      .catch(() => undefined);
+    void fetchActiveFarmMeta().then((meta) => {
+      if (!active || !meta) return;
+      setFarmId(meta.id);
+      setFarmCode(meta.code);
+    });
 
     return () => {
       active = false;
@@ -230,8 +212,13 @@ export default function Dashboard() {
 
   const loadHomeData = useCallback(() => {
     apiFetch("/api/dashboard")
-      .then((r) => r.json())
-      .then((d: DashboardData) => {
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`No se pudo cargar el tablero (${response.status})`);
+        const data = await response.json();
+        if (!Array.isArray(data?.stockProjection)) throw new Error("Respuesta inválida del tablero");
+        return data as DashboardData;
+      })
+      .then((d) => {
         setData(d);
         setLoadedAtMs(Date.now());
       })
@@ -239,7 +226,7 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
     apiFetch("/api/dashboard/tareas-pendientes")
       .then((r) => (r.ok ? r.json() : null))
-      .then(setTareas)
+      .then((data) => setTareas(data?.setup ? data : null))
       .catch(() => { });
     void refreshOnboarding();
   }, [refreshOnboarding]);
@@ -335,8 +322,17 @@ export default function Dashboard() {
         <p className="text-xs text-slate-600 mt-1">
           {isOffline
             ? "Conéctate a Internet una vez y abre 'Guardar copia offline' en el indicador superior."
-            : "Intenta recargar la página o verifica la conexión con el servidor."}
+            : "Verifica la conexión con el servidor."}
         </p>
+        <button type="button" className="min-h-12 font-semibold text-emerald-800" onClick={loadHomeData}>
+          Volver a intentar
+        </button>
+        {onboardingState && canManageSetup && (
+          <button type="button" className="ml-4 min-h-12 font-semibold text-emerald-800" onClick={() => setWizardOpen(true)}>
+            Asistente inicial
+          </button>
+        )}
+        <OnboardingWizardModal open={wizardOpen} onClose={() => setWizardOpen(false)} onCompleted={loadHomeData} />
       </div>
     );
   }
@@ -985,11 +981,11 @@ export default function Dashboard() {
                           <div className="flex justify-between items-center">
                             <span className="text-sm font-medium text-slate-800">{item.feedName}</span>
                             <span className={`text-sm font-bold ${isCritical ? "text-rose-700" : "text-slate-800"}`}>
-                              {item.daysRemaining !== null ? `${item.daysRemaining} días` : "Sin límite"}
+                              {!item.unitConversionVerified ? "Unidad sin equivalencia" : item.daysRemaining !== null ? `${item.daysRemaining} días` : "Sin consumo estimado"}
                             </span>
                           </div>
                           <div className="flex justify-between text-xs text-slate-500 mt-0.5">
-                            <span>{item.currentStockKg} kg disponibles</span>
+                            <span>{item.currentStockKg === null ? (item.feedUnit || "Unidad") + " sin equivalencia" : item.currentStockKg + " kg disponibles"}</span>
                             <span>{item.dailyNeedKg} kg/día</span>
                           </div>
                         </div>
@@ -1107,6 +1103,7 @@ export default function Dashboard() {
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
                   <p className="text-lg font-bold text-slate-900">{data.fcr.feedConsumed30d ?? "—"}</p>
                   <p className="text-xs text-slate-500">kg de alimento</p>
+                  {(data.fcr.unconvertedFeedMovements ?? 0) > 0 && <p className="text-[11px] text-amber-700">{data.fcr.unconvertedFeedMovements} movimientos sin equivalencia</p>}
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-lg text-center">
                   <p className="text-lg font-bold text-slate-900">{data.fcr.fcrEggs ?? "—"}</p>

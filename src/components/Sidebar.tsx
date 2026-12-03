@@ -1,5 +1,8 @@
 "use client";
 
+import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
+import { clearCachedActiveFarmMeta, fetchActiveFarmMeta } from "@/lib/active-farm-client";
+
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
@@ -36,6 +39,7 @@ const COLLAPSED_KEY = "sidebar-collapsed";
 const ACTIVE_FARM_META_STORAGE_KEY = "galli-active-farm-meta";
 
 interface ActiveFarmMeta {
+  userId?: string | null;
   id?: string;
   farmId: string;
   code?: string | null;
@@ -44,6 +48,19 @@ interface ActiveFarmMeta {
   farmName?: string | null;
   slug?: string | null;
   farmSlug?: string | null;
+}
+
+interface SessionAccountMeta {
+  name: string;
+  username: string;
+  role: string;
+}
+
+function accountRoleLabel(role: string): string {
+  const normalized = role.trim().toLowerCase();
+  if (normalized === "admin" || normalized === "superadmin") return "Administrador de plataforma";
+  if (normalized === "propietario") return "Propietario de granja";
+  return normalized ? normalized.replaceAll("_", " ") : "Rol no disponible";
 }
 
 export default function Sidebar() {
@@ -55,6 +72,7 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [farmMeta, setFarmMeta] = useState<ActiveFarmMeta | null>(null);
+  const [accountMeta, setAccountMeta] = useState<SessionAccountMeta | null>(null);
   const query = searchParams.toString();
   const locationKey = query ? `${pathname}?${query}` : pathname;
   const mobileOpen = mobileOpenAt === locationKey;
@@ -160,34 +178,20 @@ export default function Sidebar() {
       // Ignore storage read errors
     }
 
-    fetch("/api/auth/me", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data?.farmId) return;
-        const resolvedCode = typeof data.farmCode === "string" ? data.farmCode : null;
-        const nextMeta: ActiveFarmMeta = {
-          id: String(data.farmId),
-          farmId: String(data.farmId),
-          code: resolvedCode,
-          farmCode: resolvedCode,
-          name: data.farmName ?? null,
-          farmName: data.farmName ?? null,
-          slug: data.farmSlug ?? null,
-          farmSlug: data.farmSlug ?? null,
-        };
-        setFarmMeta(nextMeta);
-        try {
-          localStorage.setItem(ACTIVE_FARM_META_STORAGE_KEY, JSON.stringify(nextMeta));
-          if (resolvedCode) {
-            localStorage.setItem("galli-last-farm-code", resolvedCode);
-          }
-        } catch {
-          // Ignore storage write errors
-        }
-      })
-      .catch(() => {
-        // Offline / unauthenticated fallback keeps cached FarmID if available
+    void fetchActiveFarmMeta().then((meta) => {
+      if (!active || !meta) return;
+      setAccountMeta({
+        name: meta.accountName || meta.username || "Cuenta activa",
+        username: meta.username,
+        role: meta.role,
       });
+      setFarmMeta({
+        farmId: meta.id,
+        farmCode: meta.code,
+        farmName: meta.name,
+        farmSlug: meta.slug,
+      });
+    });
 
     return () => {
       active = false;
@@ -195,16 +199,16 @@ export default function Sidebar() {
   }, []);
 
   const logout = async () => {
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${OFFLINE_LOGOUT_COOKIE}=1; Path=/; SameSite=Lax; Max-Age=604800${secure}`;
     clearOfflineCryptoKey(true);
-    try {
-      localStorage.removeItem(ACTIVE_FARM_META_STORAGE_KEY);
-    } catch {
-      // Ignore storage clear errors
-    }
+    clearCachedActiveFarmMeta();
     clearCachedAppRole();
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.location.replace("/login");
+    }
   };
 
   const isItemActive = (href: string) => {
@@ -286,6 +290,39 @@ export default function Sidebar() {
             </Link>
           )}
         </div>
+
+        {accountMeta && (
+          <div className={"border-b border-[var(--iw-color-forest)] " + (collapsed ? "px-2 py-2" : "px-4 py-3")}>
+            {collapsed ? (
+              <div className="flex justify-center">
+                <span
+                  role="img"
+                  aria-label={"Sesión activa: " + accountMeta.name + ", usuario " + (accountMeta.username || "no disponible") + ", " + accountRoleLabel(accountMeta.role) + ", granja " + (farmMeta?.farmName || "no identificada")}
+                  title={accountMeta.name + (accountMeta.username ? " · @" + accountMeta.username : "") + " · " + accountRoleLabel(accountMeta.role) + " · " + (farmMeta?.farmName || "Granja no identificada")}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-[var(--iw-color-forest)] text-sm font-semibold text-[var(--iw-color-paper)]"
+                >
+                  {accountMeta.name.slice(0, 1).toLocaleUpperCase("es-CO")}
+                </span>
+              </div>
+            ) : (
+              <div className="min-w-0" aria-label="Identidad de la sesión activa">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--iw-color-sage)]">
+                  Sesión activa
+                </p>
+                <p className="mt-1 truncate text-sm font-semibold text-[var(--iw-color-white)]" title={accountMeta.name}>
+                  {accountMeta.name}
+                </p>
+                <p className="truncate text-xs text-[var(--iw-color-paper)]">
+                  {accountMeta.username ? "@" + accountMeta.username + " · " : ""}
+                  {accountRoleLabel(accountMeta.role)}
+                </p>
+                <p className="mt-1 truncate text-xs text-[var(--iw-color-sage)]" title={farmMeta?.farmName || "Granja no identificada"}>
+                  Granja activa: {farmMeta?.farmName || "No identificada"}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Collapse toggle - desktop only */}
         <button

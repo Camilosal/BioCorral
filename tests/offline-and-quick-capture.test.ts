@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import crypto from "node:crypto";
 import {
@@ -19,16 +19,70 @@ import {
   hens,
   offlineMutationReceipts,
   transactions,
+  users,
 } from "@/db/schema";
+import { getSessionUser } from "@/lib/auth";
+import { __setSettingsCacheForTests } from "@/lib/settings";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { POST as syncBatchPOST } from "@/app/api/sync/batch/route";
 import { POST as finanzasPOST } from "@/app/api/finanzas/finanzas/route";
 import { POST as sanidadPOST } from "@/app/api/sanidad/control/route";
 import { DELETE as movimientosDELETE } from "@/app/api/produccion/alimentacion/movimientos/route";
 
+const defaultFarmId = "00000000-0000-0000-0000-000000000001";
+const sessionOrigin = {
+  farmId: defaultFarmId,
+  userId: "fb59f936-e3c8-4c33-9354-610cd8c852bf",
+};
+const activeSession = {
+  id: sessionOrigin.userId,
+  username: "Camilosal",
+  name: "Camilo Saldarriaga",
+  role: "admin",
+  farmId: defaultFarmId,
+  homeFarmId: defaultFarmId,
+  lifecycleState: "active" as const,
+  lifecycleEpoch: "55f692bd-594f-4978-b95e-0fd655fcf15f",
+  lifecycleGeneration: 0,
+};
+
 let cleanupData: TestCleanup;
 let extraHealthIds: string[] = [];
 let extraMutationIds: string[] = [];
+
+beforeAll(async () => {
+  // Una sesión real siempre corresponde a una fila de users: al guardar un egreso, el
+  // aprendizaje de memoria escribe en agent_memories (FK a users) dentro de la misma transacción.
+  await db.insert(users).values({
+    id: sessionOrigin.userId,
+    farmId: defaultFarmId,
+    username: `offline_${sessionOrigin.userId.slice(0, 8)}`,
+    passwordHash: "test-hash-not-used",
+    name: activeSession.name,
+    role: "admin",
+  }).onConflictDoNothing();
+});
+
+afterAll(async () => {
+  await db.delete(users).where(eq(users.id, sessionOrigin.userId));
+});
+
+afterAll(async () => {
+  await db.delete(users).where(eq(users.id, sessionOrigin.userId));
+  // La sesión global del resto de la suite vuelve a ser el suplente de tests/setup.ts.
+  vi.mocked(getSessionUser).mockResolvedValue({
+    id: "test-user",
+    username: "test",
+    name: "Test User",
+    role: "admin",
+    farmId: defaultFarmId,
+  });
+});
+
+beforeEach(() => {
+  vi.mocked(getSessionUser).mockResolvedValue(activeSession);
+  __setSettingsCacheForTests({});
+});
 
 afterEach(async () => {
   if (extraHealthIds.length) {
@@ -206,6 +260,19 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
     const eggId = crypto.randomUUID();
     const missingLocEggId = crypto.randomUUID();
     const feedMovId = crypto.randomUUID();
+    const eggPayload = {
+      date: today,
+      species: "gallina",
+      locationId: loc.id,
+      totalCollected: 12,
+      broken: 1,
+      forIncubation: 0,
+      overrideValidation: true,
+      sizes: [
+        { size: "Grande", quantity: 8 },
+        { size: "Mediano", quantity: 3 },
+      ],
+    };
 
     const batchRes = await syncBatchPOST(
       mockRequest("http://localhost/api/sync/batch", {
@@ -214,25 +281,15 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
           mutations: [
             {
               id: eggId,
+              ...sessionOrigin,
               entity: "huevos",
               endpoint: "/api/produccion/huevos",
               method: "POST",
-              payload: {
-                date: today,
-                species: "gallina",
-                locationId: loc.id,
-                totalCollected: 12,
-                broken: 1,
-                forIncubation: 0,
-                overrideValidation: true,
-                sizes: [
-                  { size: "Grande", quantity: 8 },
-                  { size: "Mediano", quantity: 3 },
-                ],
-              },
+              payload: eggPayload,
             },
             {
               id: missingLocEggId,
+              ...sessionOrigin,
               entity: "huevos",
               endpoint: "/api/produccion/huevos",
               method: "POST",
@@ -244,6 +301,7 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
             },
             {
               id: feedMovId,
+              ...sessionOrigin,
               entity: "alimentacion",
               endpoint: "/api/produccion/alimentacion/movimientos",
               method: "POST",
@@ -310,10 +368,11 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
           mutations: [
             {
               id: eggId,
+              ...sessionOrigin,
               entity: "huevos",
               endpoint: "/api/produccion/huevos",
               method: "POST",
-              payload: { date: today, locationId: loc.id, totalCollected: 12 },
+              payload: eggPayload,
             },
           ],
         },

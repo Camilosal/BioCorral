@@ -22,6 +22,7 @@ describe("Micro-Insights & Nudges Engine", () => {
       unitPrice: 600,
       activeLayingBirds: 110,
       previousDayCollected: 90,
+      quantityExcedente: 90,
       offline: false,
     });
 
@@ -66,7 +67,8 @@ describe("Micro-Insights & Nudges Engine", () => {
       buyer: "Tienda Veredal",
     });
     expect(lossSale.tone).toBe("critical");
-    expect(lossSale.nudgeTitle).toContain("Bajo Punto de Equilibrio");
+    // El título compara contra el costo usado: no afirma utilidad neta ni punto de equilibrio.
+    expect(lossSale.nudgeTitle).toBe("Precio inferior al costo usado");
 
     const profitSale = buildSaleMicroInsight({
       date: "2026-11-13",
@@ -94,7 +96,9 @@ describe("Micro-Insights & Nudges Engine", () => {
     });
     expect(meat.tone).toBe("positive");
     expect(meat.metrics[2]?.value).toBe("12 kg");
-    expect(meat.nudgeBody).toContain("carne");
+    // Sin costo informado el margen es paramétrico: el aviso lo declara y usa la unidad de la venta.
+    expect(meat.nudgeBody).toContain("costo de referencia estimado");
+    expect(meat.nudgeBody).toContain("/kg");
     expect(meat.normativeTag).toContain("Multilínea");
 
     const liveAnimals = buildSaleMicroInsight({
@@ -108,7 +112,7 @@ describe("Micro-Insights & Nudges Engine", () => {
       unitLabel: "animales",
     });
     expect(liveAnimals.metrics[2]?.label).toBe("Unidades Vendidas");
-    expect(liveAnimals.nudgeBody).toContain("animales en pie");
+    expect(liveAnimals.metrics[2]?.helper).toContain("vivas en pie");
 
     const manure = buildSaleMicroInsight({
       date: "2026-11-13",
@@ -120,7 +124,7 @@ describe("Micro-Insights & Nudges Engine", () => {
       unitLabel: "kg",
     });
     expect(manure.metrics[2]?.label).toBe("Subproducto / Abono");
-    expect(manure.nudgeBody).toContain("subproductos");
+    expect(manure.metrics[2]?.helper).toContain("stock de gallinaza");
 
     const other = buildSaleMicroInsight({
       date: "2026-11-13",
@@ -192,7 +196,8 @@ describe("Micro-Insights & Nudges Engine", () => {
       expectedHatchDate: "2026-12-11",
     });
     expect(inc.metrics[0]?.value).toBe("28 días");
-    expect(inc.nudgeTitle).toContain("día 25");
+    expect(inc.nudgeTitle).toBe("Detención del volteo programada");
+    expect(inc.nudgeBody).toContain("2026-12-08");
   });
 });
 

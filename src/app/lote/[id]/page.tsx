@@ -2,6 +2,9 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { LegalLinksBar } from "@/components/LegalLinksBar";
 import { db } from "@/db";
+import { runWithFarmContext } from "@/db/tenant-context";
+import { getSessionUser } from "@/lib/auth";
+import { canPerformAction } from "@/lib/rbac";
 import { broilerBatches, mortalityRecords } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -23,20 +26,24 @@ export default async function LoteTraceabilityPage({ params }: Props) {
   const { id } = await params;
   if (!isUuid(id)) notFound();
 
-  const [batch] = await db
-    .select()
-    .from(broilerBatches)
-    .where(eq(broilerBatches.id, id));
+  const actor = await getSessionUser();
+  if (!actor || !canPerformAction(actor.role, "animal_metrics:write")) notFound();
 
-  if (!batch) {
-    notFound();
-  }
+  const { batch, mortality } = await runWithFarmContext(actor.farmId, async () => {
+    const [batch] = await db
+      .select()
+      .from(broilerBatches)
+      .where(eq(broilerBatches.id, id));
+    if (!batch) notFound();
 
-  const mortality = await db
-    .select({ id: mortalityRecords.id, date: mortalityRecords.date, quantity: mortalityRecords.quantity, cause: mortalityRecords.cause })
-    .from(mortalityRecords)
-    .where(eq(mortalityRecords.batchId, id))
-    .orderBy(desc(mortalityRecords.date));
+    const mortality = await db
+      .select({ id: mortalityRecords.id, date: mortalityRecords.date, quantity: mortalityRecords.quantity, cause: mortalityRecords.cause })
+      .from(mortalityRecords)
+      .where(eq(mortalityRecords.batchId, batch.id))
+      .orderBy(desc(mortalityRecords.date));
+
+    return { batch, mortality };
+  });
 
   const totalMortality = mortality.reduce((sum, m) => sum + m.quantity, 0);
   const mortalityRate =

@@ -119,35 +119,55 @@ function extractMetricSnapshot(
       };
     }
     case "cost_per_egg": {
-      const val = laying.totalEggs > 0 && costPerUnit.perEgg > 0 ? costPerUnit.perEgg : null;
-      const target = targetOrDefault(catalog.defaultTarget);
+      const contract = costPerUnit.feedCostContract;
+      const val = laying.totalEggs > 0 && contract?.perEgg !== null && contract?.perEgg !== undefined
+        ? contract.perEgg : null;
+      const target = targetOrDefault(
+        benchmarks.referenceEggPrice ? Math.round(benchmarks.referenceEggPrice * 0.72) : catalog.defaultTarget
+      );
+      const quality = contract?.quality === "complete" ? "completo en movimientos registrados"
+        : contract?.quality === "partial" ? "parcial"
+        : contract?.quality === "estimated" ? "estimado" : "no disponible";
+      const source = contract?.source === "kardex" ? "kardex histórico"
+        : contract?.source === "kardex_y_precio_actual" ? "kardex + precio actual"
+        : contract?.source === "modelo" ? "modelo de referencia" : "sin fuente";
       return {
         rawValue: val,
-        formattedValue: val !== null ? formatCop(val) : "Sin costos/huevos",
+        formattedValue: val !== null ? formatCop(val) : "Sin costo atribuible",
         deltaPct: previousPeriod.deltas.cost_per_egg,
         benchmarkTarget: target,
-        warningThreshold: catalog.warningThreshold,
-        criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Cubeta x30: ${val !== null ? formatCop(costPerUnit.perTray30) : "—"} · Meta ≤ ${target ? formatCop(target) : "—"}`,
-        secondaryLine: `Costos registrados de postura: ${formatCop(costPerUnit.eggFeedCost)}`,
+        warningThreshold: target ? Math.round(target * 1.18) : catalog.warningThreshold,
+        criticalThreshold: target ? Math.round(target * 1.35) : catalog.criticalThreshold,
+        contextLine: (contract?.perEggUnit ?? "COP/huevo") + " · Cubeta x30: " + (val !== null ? formatCop(val * 30) : "—") + " · Meta ≤ " + (target ? formatCop(target) : "—"),
+        secondaryLine: contract
+          ? source + " · " + quality + " · " + contract.historicalPricedMovements + " hist., " + contract.currentPricedMovements + " actuales, " + contract.unpricedMovements + " sin precio" + (contract.unattributedMovements ? ", " + contract.unattributedMovements + " sin atribuir" : "") + (contract.reconciliation ? " · Cierres conciliados: " + contract.reconciliation.closedDaysWithSnapshot + "/" + contract.reconciliation.periodDays : "")
+          : "No hay contrato de cobertura de costos.",
         progressPct: val !== null && target && target > 0 ? Math.min(100, Math.round((target / val) * 100)) : null,
       };
     }
     case "egg_margin": {
-      const hasBoth = costPerUnit.perEgg > 0 && costPerUnit.avgSalePricePerEgg > 0;
-      const val = hasBoth ? Number((costPerUnit.avgSalePricePerEgg - costPerUnit.perEgg).toFixed(2)) : null;
-      const target = targetOrDefault(catalog.defaultTarget);
+      const economic = data.eggEconomic;
+      const val = economic?.partialFeedMargin ?? null;
+      const feed = economic?.feedCost;
+      const quality = feed?.quality === "complete" ? "movimientos registrados valorizados"
+        : feed?.quality === "partial" ? "costo parcial"
+        : feed?.quality === "estimated" ? "costo estimado" : "sin costo disponible";
+      const source = feed?.source === "kardex" ? "kardex histórico"
+        : feed?.source === "kardex_y_precio_actual" ? "kardex + precio actual"
+        : feed?.source === "modelo" ? "modelo de referencia" : "sin fuente";
       return {
         rawValue: val,
-        formattedValue: val !== null ? formatCop(val) : "Faltan ventas/costos",
+        formattedValue: val !== null ? formatCop(val) : "Sin datos comparables",
         deltaPct: previousPeriod.deltas.egg_margin,
-        benchmarkTarget: catalog.defaultTarget,
-        warningThreshold: catalog.warningThreshold,
-        criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Venta prom. ${formatCop(costPerUnit.avgSalePricePerEgg)} vs Costo ${formatCop(costPerUnit.perEgg)}`,
-        secondaryLine: costPerUnit.breakevenAlertEggs
-          ? "Alerta: venta por debajo del punto de equilibrio"
-          : `Meta margen: ≥ ${formatCop(target ?? 80)}/huevo`,
+        benchmarkTarget: null,
+        warningThreshold: null,
+        criticalThreshold: null,
+        contextLine: economic
+          ? "Venta ref.: " + (economic.values.saleable === null ? "sin precio" : formatCop(economic.values.saleable)) + " · Alimento: " + (feed?.amount === null || feed?.amount === undefined ? "sin costo" : formatCop(feed.amount))
+          : "Falta el contrato económico del período.",
+        secondaryLine: "Margen parcial del período · " + source + " · " + quality
+          + (feed?.reconciliation ? " · R4 " + feed.reconciliation.state + " " + feed.reconciliation.closedDaysWithSnapshot + "/" + feed.reconciliation.periodDays + " días" : "")
+          + "; no es utilidad neta ni punto de equilibrio.",
         progressPct: null,
       };
     }
@@ -175,7 +195,9 @@ function extractMetricSnapshot(
           ? "Basado en consumos registrados"
           : feedAutonomy.source === "estimated"
             ? "Estimado según población"
-            : "Sin consumo ni ración";
+            : feedAutonomy.unconvertedCount
+              ? "Hay unidades sin equivalencia a kg"
+              : "Sin consumo ni ración";
       return {
         rawValue: val,
         formattedValue: val !== null ? `${val.toFixed(1)} días` : "Sin cálculo",
@@ -183,8 +205,10 @@ function extractMetricSnapshot(
         benchmarkTarget: benchmarks.feedAutonomyMinDays,
         warningThreshold: catalog.warningThreshold,
         criticalThreshold: catalog.criticalThreshold,
-        contextLine: `Meta de reserva ${target === null ? "pendiente" : `≥ ${target} días`} · ${sourceText}`,
-        secondaryLine: `${feedAutonomy.currentStockKg} kg en bodega de la granja · ${feedAutonomy.dailyConsumptionKg} kg/día`,
+        contextLine: `Meta reserva ≥ ${target ?? 10} días · ${sourceText}`,
+        secondaryLine: feedAutonomy.currentStockKg === null || feedAutonomy.dailyConsumptionKg === null
+          ? "Stock/consumo: N/D por unidad sin equivalencia"
+          : feedAutonomy.currentStockKg + " kg en bodega · " + feedAutonomy.dailyConsumptionKg + " kg/día",
         progressPct: pct,
       };
     }
@@ -205,9 +229,9 @@ function extractMetricSnapshot(
         criticalThreshold: catalog.criticalThreshold,
         contextLine:
           finance.marginPct !== null
-            ? `Margen real de operación: ${finance.marginPct.toFixed(1)}%${cashNote}`
-            : `Gastos reales usados en el período${cashNote}`,
-        secondaryLine: `Ventas ${formatCop(finance.totalIncome)} · Gasto real ${formatCop(finance.totalExpenses)}`,
+            ? `Margen con costos disponibles: ${finance.marginPct.toFixed(1)}%${cashNote}`
+            : `Costos disponibles en el período${cashNote}`,
+        secondaryLine: `Ventas ${formatCop(finance.totalIncome)} · Costos disponibles ${formatCop(finance.totalExpenses)}`,
         progressPct: null,
       };
     }
@@ -702,7 +726,7 @@ export function KpiWidgetCard({
           <h3 className="text-base font-semibold text-slate-800">{catalog.title}</h3>
           <p className="text-xs text-slate-500">
             Ingresos: {formatCop(data.finance.totalIncome)} · Egresos:{" "}
-            {formatCop(data.finance.totalExpenses)} · Utilidad:{" "}
+            {formatCop(data.finance.totalExpenses)} · Resultado con costos disponibles:{" "}
             <strong className={data.finance.netProfit >= 0 ? "text-emerald-700" : "text-rose-700"}>
               {formatCop(data.finance.netProfit)}
             </strong>

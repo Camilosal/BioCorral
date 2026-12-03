@@ -58,7 +58,18 @@ export default async function ContactoPage({
             : "",
         ].filter(Boolean).join("\n"),
       }
-    : null;
+    : firstParam(params.request) === "organization"
+      ? {
+          farm: "",
+          message: [
+            "Quiero consultar el alcance de la licencia Organización.",
+            Number.isSafeInteger(beneficiaries) && beneficiaries >= 25
+              ? `Tamaño de cohorte solicitado: ${beneficiaries} beneficiarios.`
+              : "",
+            [3, 6, 12].includes(months) ? `Período solicitado: ${months} meses.` : "",
+          ].filter(Boolean).join("\n"),
+        }
+      : null;
 
   const email = LEGAL.email === PENDING ? "" : LEGAL.email;
   const whatsapp = LEGAL.whatsapp === PENDING ? "" : LEGAL.whatsapp;

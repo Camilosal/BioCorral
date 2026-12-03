@@ -2,6 +2,7 @@
 
 import { startOfColombiaYearIso, todayColombiaIso } from "@/lib/date-validation";
 
+import { readOfflineActor } from "@/lib/active-farm-client";
 import { apiFetch, getApiCacheKey } from "@/lib/fetch";
 import { getAllGuideAssetUrls, guides } from "@/lib/guide-data";
 import { getAllHeroAssetUrls } from "@/lib/hero-themes";
@@ -17,7 +18,7 @@ import { SYNC_COMPLETED_EVENT } from "./syncManager";
 
 export const OFFLINE_MIRROR_EVENT = "gallinero-offline-mirror";
 const MIRROR_META_KEY = "offline_mirror_v1";
-const SW_CACHE_VERSION = "v8";
+const SW_CACHE_VERSION = "v16";
 const DEFAULT_MIRROR_COOLDOWN_MS = 15 * 60 * 1000;
 const ASSET_REGEX = /\/_next\/static\/[^\s"'<>\\`)]+/g;
 
@@ -273,6 +274,7 @@ export function buildCoreApiEndpoints(now = new Date()): string[] {
     "/api/planeacion/calendario",
     "/api/pagos",
     "/api/soberania",
+    "/api/onboarding",
     "/api/analisis/resumen",
     "/api/analisis/kpis?period=30",
     "/api/analisis/pesos",
@@ -423,10 +425,7 @@ async function waitForServiceWorkerReady(): Promise<void> {
 export async function hydrateFromBootstrap(): Promise<boolean> {
   if (typeof window === "undefined") return false;
   try {
-    const res = await fetch("/api/sync/bootstrap", {
-      method: "GET",
-      credentials: "include",
-    });
+    const res = await apiFetch("/api/sync/bootstrap");
     if (!res.ok) return false;
     const data = (await res.json()) as Record<string, any>;
     await setCachedRecords(getApiCacheKey("/api/sync/bootstrap"), data);
@@ -458,12 +457,13 @@ export async function hydrateFromBootstrap(): Promise<boolean> {
 }
 
 /**
- * Descarga y replica localmente todas las rutas, chunks JS/CSS y datos de la granja
- * para que la app sea completamente navegable y operativa en modo sin conexión.
+ * Guarda datos de la granja y recursos estáticos. Los documentos con sesión requieren conexión.
  */
-export async function syncFullOfflineCopy(options?: { force?: boolean }): Promise<OfflineMirrorState> {
+export async function syncFullOfflineCopy(options?: { force?: boolean; includeStaticAssets?: boolean }): Promise<OfflineMirrorState> {
   if (typeof window === "undefined") return currentState;
   if (activeMirrorPromise) return activeMirrorPromise;
+  const actor = readOfflineActor();
+  if (!actor) return currentState;
   if (navigator.onLine === false) {
     emitState({ lastError: "Sin conexión a Internet para actualizar la copia offline" });
     return currentState;
@@ -481,9 +481,15 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
     }
   }
 
+  if (activeMirrorPromise) return activeMirrorPromise;
+  const includeStaticAssets = options?.includeStaticAssets ?? true;
+  const isCurrentActor = () => {
+    const current = readOfflineActor();
+    return current?.id === actor.id && current.farmId === actor.farmId && current.lifecycleEpoch === actor.lifecycleEpoch;
+  };
   activeMirrorPromise = (async () => {
     await waitForServiceWorkerReady();
-    const routes = buildStaticDashboardRoutes();
+    const routes = includeStaticAssets ? buildStaticDashboardRoutes() : [];
     const endpoints = buildCoreApiEndpoints();
     const discoveredAssets = new Set<string>();
     let routesCached = 0;
@@ -504,8 +510,8 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
         lastError: null,
       });
 
-      await runWithConcurrency(routes, 4, async (route) => {
-        if (unauthorized) return;
+      await runWithConcurrency(routes, 1, async (route) => {
+        if (unauthorized || !isCurrentActor()) return;
         const result = await warmRouteHtmlAndRsc(route, discoveredAssets);
         if (result.unauthorized) {
           unauthorized = true;
@@ -524,11 +530,13 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
         throw new Error("Inicia sesión primero para guardar una copia offline completa");
       }
 
-      for (const heroUrl of getAllHeroAssetUrls({ highDpi: true, includeFallbackJpg: true })) {
-        discoveredAssets.add(heroUrl);
-      }
-      for (const guideImgUrl of getAllGuideAssetUrls()) {
-        discoveredAssets.add(guideImgUrl);
+      if (includeStaticAssets) {
+        for (const heroUrl of getAllHeroAssetUrls({ highDpi: true, includeFallbackJpg: true })) {
+          discoveredAssets.add(heroUrl);
+        }
+        for (const guideImgUrl of getAllGuideAssetUrls()) {
+          discoveredAssets.add(guideImgUrl);
+        }
       }
 
       const assetList = Array.from(discoveredAssets);
@@ -549,7 +557,7 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
         currentLabel: "Sincronizando datos operativos de la granja...",
       });
 
-      await hydrateFromBootstrap();
+      if (isCurrentActor()) await hydrateFromBootstrap();
 
       let rawLocationsAll: unknown = null;
       let rawLocationsActive: unknown = null;
@@ -562,7 +570,8 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
       let rawFeeds: unknown = null;
       let rawFeedMovements: unknown = null;
 
-      await runWithConcurrency(endpoints, 4, async (endpoint) => {
+      await runWithConcurrency(endpoints, 1, async (endpoint) => {
+        if (!isCurrentActor()) return;
         const result = await fetchJsonEndpoint(endpoint);
         if (result.ok) {
           endpointsCached++;
@@ -584,6 +593,8 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
           currentLabel: `Datos: ${endpoint.replace("/api/", "")}`,
         });
       });
+
+      if (!isCurrentActor()) return currentState;
 
       // Hidratar stores de catálogos e inventario de alimento usados por hooks offline
       if (rawCatalogs) {
@@ -645,7 +656,8 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
         }
       }
 
-      const detailTotal = detailRoutes.length + detailUrls.length;
+      const routesToWarm = includeStaticAssets ? detailRoutes : [];
+      const detailTotal = routesToWarm.length + detailUrls.length;
       if (detailTotal > 0) {
         emitState({
           phase: "details",
@@ -653,14 +665,16 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
           currentLabel: "Guardando fichas de ubicaciones y aves...",
         });
 
-        await runWithConcurrency(detailRoutes, 4, async (route) => {
+        await runWithConcurrency(routesToWarm, 1, async (route) => {
+          if (!isCurrentActor()) return;
           const r = await warmRouteHtmlAndRsc(route, discoveredAssets);
           if (r.ok) routesCached++;
           completed++;
           emitState({ completed });
         });
 
-        await runWithConcurrency(detailUrls, 4, async (endpoint) => {
+        await runWithConcurrency(detailUrls, 1, async (endpoint) => {
+          if (!isCurrentActor()) return;
           const r = await fetchJsonEndpoint(endpoint);
           if (r.ok) endpointsCached++;
           completed++;
@@ -668,6 +682,7 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
         });
       }
 
+      if (!isCurrentActor()) return currentState;
       const meta: OfflineMirrorMeta = {
         lastSyncedAt: Date.now(),
         routesCached,
@@ -697,6 +712,7 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
       return currentState;
     } finally {
       activeMirrorPromise = null;
+      if (!isCurrentActor()) emitState(initialState);
     }
   })();
 
@@ -710,37 +726,20 @@ export async function syncFullOfflineCopy(options?: { force?: boolean }): Promis
 export function initOfflineMirrorAutoSync(): () => void {
   if (typeof window === "undefined") return () => { };
 
-  const hadController = typeof navigator !== "undefined" && "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller);
-
-  void loadSavedOfflineMirrorMeta().then(() => {
-    if (navigator.onLine !== false) {
-      void syncFullOfflineCopy({ force: false });
-    }
-  });
-
   if (autoSyncRegistered) return () => { };
   autoSyncRegistered = true;
+  const refreshData = () => {
+    void syncFullOfflineCopy({ includeStaticAssets: false });
+  };
+  const initialRefresh = window.setTimeout(refreshData, 10000);
 
-  const onOnline = () => {
-    void syncFullOfflineCopy({ force: false });
-  };
-  const onSyncCompleted = () => {
-    void syncFullOfflineCopy({ force: true });
-  };
-  const onControllerChange = () => {
-    if (hadController && navigator.onLine !== false) {
-      void syncFullOfflineCopy({ force: true });
-    }
-  };
-
-  window.addEventListener("online", onOnline);
-  window.addEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
-  navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
+  window.addEventListener("online", refreshData);
+  window.addEventListener(SYNC_COMPLETED_EVENT, refreshData);
 
   return () => {
     autoSyncRegistered = false;
-    window.removeEventListener("online", onOnline);
-    window.removeEventListener(SYNC_COMPLETED_EVENT, onSyncCompleted);
-    navigator.serviceWorker?.removeEventListener("controllerchange", onControllerChange);
+    window.clearTimeout(initialRefresh);
+    window.removeEventListener("online", refreshData);
+    window.removeEventListener(SYNC_COMPLETED_EVENT, refreshData);
   };
 }

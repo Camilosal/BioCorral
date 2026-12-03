@@ -147,6 +147,16 @@ export default function OpenSourcePage() {
           </div>
         </section>
 
+        <section aria-labelledby="os-licencia" className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-6">
+          <h2 id="os-licencia" className="text-lg font-bold">Licencia y alcance del núcleo</h2>
+          <p className="mt-2 text-sm leading-relaxed">
+            El código publicado de BioCorral se distribuye bajo GNU AGPLv3. Consulta la licencia para conocer las condiciones de uso y distribución del núcleo.
+          </p>
+          <a href="https://github.com/Camilosal/BioCorral/blob/main/LICENSE" className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold underline underline-offset-4">
+            Leer la licencia del núcleo en GitHub
+          </a>
+        </section>
+
         <section aria-labelledby="os-stack" className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-6">
           <h2 id="os-stack" className="text-lg font-bold text-[var(--iw-semantic-text-primary)]">
             Stack técnico y despliegue propio

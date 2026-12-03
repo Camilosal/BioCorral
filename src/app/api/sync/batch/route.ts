@@ -1,34 +1,32 @@
 import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
 import { getConfiguredNumbers } from "@/lib/settings";
 import { NextRequest, NextResponse } from "next/server";
+import { closeOperationalDay } from "@/lib/daily-closure";
+import { isFarmId } from "@/db/tenant-context";
+import { commitOfflineMutation } from "@/lib/offline/receipts";
+import { matchesOfflineOrigin } from "@/lib/offline/origin";
 import { db } from "@/db";
 import {
-  eggProduction,
   farmLocations,
   mortalityRecords,
   hens,
   roosters,
   broilerBatches,
   transactions,
-  offlineMutationReceipts,
   weightLogs,
   healthControl,
   reproductionEvents,
   biosecurityLogs,
-  dailyClosures,
-  eggSales,
-  chickenSales,
-  meatSales,
 } from "@/db/schema";
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import { ApiHttpError, withApiHandler, safeParseJson } from "@/lib/api-handler";
+import { ApiHttpError, operationalDayConflict, withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { HEN_PRESENT_STATUSES } from "@/lib/animal-status";
 import { addDaysIso, isDateOnly, todayColombiaIso } from "@/lib/date-validation";
 import { computeDailyGainG, computeUniformityStats, parseIndividualWeightsInput } from "@/lib/zootechnics";
 import { resolveDimensions } from "@/lib/analytics-dimensions";
 import { assertDateNotClosed } from "@/lib/sanitary-locks";
 import { getSessionUser } from "@/lib/auth";
-import { canPerformAction, type RbacPermission } from "@/lib/rbac";
+import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { registerEggProduction } from "@/lib/production/egg-production-service";
 import { registerFeedMovement } from "@/lib/feeding/feed-movement-service";
 import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
@@ -48,12 +46,26 @@ type BatchEntity =
 
 interface MutationItem {
   id: string;
+  farmId?: string;
+  userId?: string;
   endpoint: string;
   method: "POST" | "PUT" | "DELETE";
   entity: BatchEntity;
   payload: Record<string, any>;
   clientTimestamp: string;
+  lifecycleEpoch?: string;
 }
+
+const BATCH_PATHS: Partial<Record<BatchEntity, string>> = {
+  huevos: "/api/produccion/huevos",
+  mortalidad: "/api/produccion/mortalidad",
+  alimentacion: "/api/produccion/alimentacion/movimientos",
+  pesaje: "/api/produccion/peso",
+  sanidad: "/api/sanidad/control",
+  reproduccion: "/api/produccion/reproduccion",
+  bioseguridad: "/api/sanidad/bioseguridad",
+  cierre_diario: "/api/operaciones/cierre-diario",
+};
 
 export const POST = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
@@ -68,14 +80,15 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     status: "synced" | "error";
     resolution?: "confirmed" | "duplicate_confirmed" | "validation_error" | "business_conflict" | "permission_denied";
     error?: string;
+    code?: string;
     deduplicated?: boolean;
   }> = [];
 
   for (const item of mutations) {
     try {
-      if (!item.id || !item.entity) {
+      if (!item || typeof item.id !== "string" || !item.id.trim() || !item.entity) {
         results.push({
-          id: item.id || "unknown",
+          id: typeof item?.id === "string" ? item.id : "unknown",
           status: "error",
           resolution: "validation_error",
           error: "Datos de mutación incompletos",
@@ -83,18 +96,30 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         continue;
       }
 
-      const permissionByEntity: Partial<Record<BatchEntity, RbacPermission>> = {
-        huevos: "production:write",
-        mortalidad: "production:write",
-        alimentacion: "production:write",
-        reproduccion: "production:write",
-        pesaje: "animal_metrics:write",
-        sanidad: "sanitary:write",
-        bioseguridad: "biosecurity:write",
-        cierre_diario: "closure:close",
-      };
-      const requiredPermission = permissionByEntity[item.entity];
-      if (!requiredPermission || !canPerformAction(sessionUser?.role, requiredPermission)) {
+      if (!matchesOfflineOrigin(item, sessionUser)) {
+        results.push({
+          id: item.id,
+          status: "error",
+          resolution: "permission_denied",
+          error: "La captura pertenece a otra cuenta o granja, o no tiene un origen verificable",
+        });
+        continue;
+      }
+      if (!item.lifecycleEpoch && (sessionUser?.lifecycleGeneration || 0) > 0) {
+        results.push({ id: item.id, status: "error", resolution: "business_conflict", error: "La captura no tiene una versión de ciclo de vida verificable y requiere revisión.", code: "FARM_LIFECYCLE_EPOCH_REQUIRED" });
+        continue;
+      }
+      if (item.lifecycleEpoch && item.lifecycleEpoch !== sessionUser?.lifecycleEpoch) {
+        results.push({ id: item.id, status: "error", resolution: "business_conflict", error: "La captura se creó antes de un cambio en el ciclo de vida de la granja y requiere revisión.", code: "FARM_LIFECYCLE_EPOCH_STALE" });
+        continue;
+      }
+
+      const path = Object.hasOwn(BATCH_PATHS, item.entity) ? BATCH_PATHS[item.entity] : undefined;
+      if (!sessionUser || !path || item.method !== "POST" || item.endpoint !== path || item.id.length > 100) {
+        throw new ApiHttpError(400, "La captura no corresponde a una operación admitida en lote");
+      }
+
+      if (!hasApiPermission(sessionUser.role, getApiPermission(path, item.method, item.payload))) {
         results.push({
           id: item.id,
           status: "error",
@@ -104,73 +129,67 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         continue;
       }
 
-      const [receipt] = await db
-        .select({ mutationId: offlineMutationReceipts.mutationId, statusCode: offlineMutationReceipts.statusCode })
-        .from(offlineMutationReceipts)
-        .where(eq(offlineMutationReceipts.mutationId, item.id))
-        .limit(1);
+      const result = await commitOfflineMutation({
+        actorId: sessionUser.id,
+        farmId: sessionUser.farmId,
+        mutationId: item.id,
+        method: item.method,
+        path,
+        payload: { ...item.payload, id: item.id },
+      }, async () => {
+        let deduplicated = false;
+        if (item.entity === "huevos") {
+          const res = await registerEggProduction(item.payload || {}, {
+            id: item.id,
+            isUpdate: false,
+            sessionRole: sessionUser?.role,
+            isOfflineSync: true,
+          });
+          deduplicated = res.deduplicated;
+        } else if (item.entity === "mortalidad") {
+          await processMortalidadMutation(item);
+        } else if (item.entity === "alimentacion") {
+          const res = await registerFeedMovement(item.payload || {}, {
+            id: item.id,
+            isOfflineSync: true,
+          });
+          deduplicated = res.deduplicated;
+        } else if (item.entity === "pesaje") {
+          await processPesajeMutation(item);
+        } else if (item.entity === "sanidad") {
+          await processSanidadMutation(item);
+        } else if (item.entity === "reproduccion") {
+          await processReproduccionMutation(item);
+        } else if (item.entity === "bioseguridad") {
+          await processBioseguridadMutation(item);
+        } else if (item.entity === "cierre_diario") {
+          const closure = await closeOperationalDay({
+            date: isDateOnly(item.payload?.closureDate) ? item.payload.closureDate : todayColombiaIso(),
+            actorId: isFarmId(sessionUser.id) ? sessionUser.id : null,
+            id: item.id,
+            notes: typeof item.payload?.notes === "string" ? item.payload.notes.trim() : undefined,
+            acceptClosed: true,
+          });
+          return { statusCode: closure.status, responseBody: closure.row, deduplicated: closure.deduplicated };
+        }
 
-      if (receipt && receipt.statusCode >= 200 && receipt.statusCode < 300) {
-        results.push({ id: item.id, status: "synced", resolution: "duplicate_confirmed", deduplicated: true });
-        continue;
-      }
-
-      let deduplicated = false;
-      if (item.entity === "huevos") {
-        const res = await registerEggProduction(item.payload || {}, {
-          id: item.id,
-          isUpdate: false,
-          sessionRole: sessionUser?.role,
-          isOfflineSync: true,
-        });
-        deduplicated = res.deduplicated;
-      } else if (item.entity === "mortalidad") {
-        await processMortalidadMutation(item);
-      } else if (item.entity === "alimentacion") {
-        const res = await registerFeedMovement(item.payload || {}, {
-          id: item.id,
-          isOfflineSync: true,
-        });
-        deduplicated = res.deduplicated;
-      } else if (item.entity === "pesaje") {
-        await processPesajeMutation(item);
-      } else if (item.entity === "sanidad") {
-        await processSanidadMutation(item);
-      } else if (item.entity === "reproduccion") {
-        await processReproduccionMutation(item);
-      } else if (item.entity === "bioseguridad") {
-        await processBioseguridadMutation(item);
-      } else if (item.entity === "cierre_diario") {
-        await processCierreDiarioMutation(item);
-      } else {
-        results.push({
-          id: item.id,
-          status: "error",
-          resolution: "validation_error",
-          error: `Entidad no soportada para batch: ${item.entity}`,
-        });
-        continue;
-      }
-
-      await db
-        .insert(offlineMutationReceipts)
-        .values({
-          mutationId: item.id,
-          method: item.method || "POST",
-          path: item.endpoint || `/api/sync/batch:${item.entity}`,
+        return {
           statusCode: 201,
-          responseBody: { ok: true, entity: item.entity },
-        })
-        .onConflictDoNothing();
-
+          responseBody: { ok: true, id: item.id, entity: item.entity },
+          deduplicated,
+        };
+      });
+      const deduplicated = result.replayed || result.outcome?.deduplicated;
       results.push({
         id: item.id,
         status: "synced",
         resolution: deduplicated ? "duplicate_confirmed" : "confirmed",
         ...(deduplicated ? { deduplicated: true } : {}),
       });
-    } catch (err: any) {
-      console.error(`Error procesando mutación ${item.id} (${item.entity}):`, err);
+    } catch (error: any) {
+      const conflict = operationalDayConflict(error);
+      const err = conflict ?? error;
+      if (!conflict) console.error(`Error procesando mutación ${item.id} (${item.entity}):`, err);
       const statusCode =
         err instanceof ApiHttpError
           ? err.statusCode
@@ -194,7 +213,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
   // C1: disparo por evento (no polling). Si el lote aplicó mortalidad, evalúa
   // el umbral de anomalía y crea el briefing de anomalía del día si corresponde.
-  if (results.some((r) => r.status === "synced" && mutations.find((m) => m.id === r.id)?.entity === "mortalidad")) {
+  if (results.some((r) => r.status === "synced" && mutations.find((m) => m?.id === r.id)?.entity === "mortalidad")) {
     const { maybeTriggerMortalityAnomalyBriefing } = await import("@/lib/agent/proactive");
     void maybeTriggerMortalityAnomalyBriefing().catch((err) => {
       console.error("[agente-proactivo] No se pudo evaluar la anomalía de mortalidad:", err);
@@ -669,80 +688,5 @@ async function processBioseguridadMutation(item: MutationItem) {
       notes: body.notes || null,
       createdBy: user?.id && user.id !== "test-user" ? user.id : null,
     });
-  });
-}
-
-async function processCierreDiarioMutation(item: MutationItem) {
-  const { id, payload: body } = item;
-  const closureDate = isDateOnly(body?.closureDate) ? String(body.closureDate) : todayColombiaIso();
-  const [existingById] = await db
-    .select({ id: dailyClosures.id })
-    .from(dailyClosures)
-    .where(eq(dailyClosures.id, id))
-    .limit(1);
-  if (existingById) return;
-
-  const [existingByDate] = await db
-    .select()
-    .from(dailyClosures)
-    .where(eq(dailyClosures.closureDate, closureDate))
-    .limit(1);
-
-  if (existingByDate && existingByDate.status === "cerrado") {
-    // Ya cerrado para la fecha: idempotente para sincronización offline
-    return;
-  }
-
-  const [eggs, eSales, bSales, mSales, deaths, txs, health] = await Promise.all([
-    db.select({ count: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int` }).from(eggProduction).where(eq(eggProduction.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${eggSales.totalAmount}), 0)::text` }).from(eggSales).where(eq(eggSales.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${chickenSales.totalAmount}), 0)::text` }).from(chickenSales).where(eq(chickenSales.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${meatSales.totalAmount}), 0)::text` }).from(meatSales).where(eq(meatSales.date, closureDate)),
-    db.select({ total: sql<number>`coalesce(sum(${mortalityRecords.quantity}), 0)::int` }).from(mortalityRecords).where(eq(mortalityRecords.date, closureDate)),
-    db.select({
-      income: sql<string>`coalesce(sum(case when ${transactions.type} = 'ingreso' then ${transactions.amount} else 0 end), 0)::text`,
-      expense: sql<string>`coalesce(sum(case when ${transactions.type} = 'egreso' then ${transactions.amount} else 0 end), 0)::text`,
-    }).from(transactions).where(eq(transactions.date, closureDate)),
-    db.select({ count: sql<number>`count(*)::int` }).from(healthControl).where(eq(healthControl.date, closureDate)),
-  ]);
-
-  const snapshot = {
-    closureDate,
-    eggsCollected: eggs[0]?.total || 0,
-    eggRecords: eggs[0]?.count || 0,
-    mortalityUnits: deaths[0]?.total || 0,
-    sanitaryEvents: health[0]?.count || 0,
-    salesCount: (eSales[0]?.count || 0) + (bSales[0]?.count || 0) + (mSales[0]?.count || 0),
-    salesTotalCop: Math.round(Number(eSales[0]?.total || 0) + Number(bSales[0]?.total || 0) + Number(mSales[0]?.total || 0)),
-    incomeCop: Math.round(Number(txs[0]?.income || 0)),
-    expenseCop: Math.round(Number(txs[0]?.expense || 0)),
-    capturedAt: new Date().toISOString(),
-  };
-
-  const user = await getSessionUser();
-  const validUserId = user?.id && user.id !== "test-user" ? user.id : null;
-
-  if (existingByDate) {
-    await db
-      .update(dailyClosures)
-      .set({
-        status: "cerrado",
-        closedBy: validUserId,
-        closedAt: new Date(),
-        summarySnapshot: snapshot,
-        notes: typeof body?.notes === "string" && body.notes.trim() ? body.notes.trim() : existingByDate.notes,
-      })
-      .where(eq(dailyClosures.id, existingByDate.id));
-    return;
-  }
-
-  await db.insert(dailyClosures).values({
-    id,
-    closureDate,
-    status: "cerrado",
-    closedBy: validUserId,
-    closedAt: new Date(),
-    summarySnapshot: snapshot,
-    notes: typeof body?.notes === "string" && body.notes.trim() ? body.notes.trim() : null,
   });
 }

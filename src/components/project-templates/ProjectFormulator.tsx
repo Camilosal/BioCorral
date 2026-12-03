@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { apiFetch } from "@/lib/fetch";
 import Link from "next/link";
 import {
   ArrowDownToLine,
@@ -681,6 +682,15 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     contribution: "BioCorral puede apoyar registros de producción, insumos, mantenimiento y gallinaza cuando sean pertinentes. La selección de variables y la evaluación ambiental deben definirse con el proyecto y su asistencia técnica.",
   },
 };
+const MEASUREMENT_FIELDS = [
+  { key: "baseline", label: "Línea base" },
+  { key: "target", label: "Meta" },
+  { key: "evidence", label: "Medio de verificación" },
+  { key: "frequency", label: "Frecuencia" },
+  { key: "owner", label: "Responsable" },
+] as const;
+type MeasurementField = (typeof MEASUREMENT_FIELDS)[number]["key"];
+
 type ProjectDraft = {
   primaryPurpose: PurposeTemplateId;
   purposeTitle: string;
@@ -704,6 +714,7 @@ type ProjectDraft = {
   otherTools: string;
   phases: PlanPhase[];
   projectIndicators: string[];
+  measurements: Record<string, Partial<Record<MeasurementField, string>>>;
   projectAssumptions: string[];
   platformIndicators: string[];
   continuityActions: string[];
@@ -738,6 +749,7 @@ const INITIAL_DRAFT: ProjectDraft = {
   otherTools: "",
   phases: PURPOSE_TEMPLATES.P1.phases,
   projectIndicators: PURPOSE_TEMPLATES.P1.selectedIndicators,
+  measurements: {},
   projectAssumptions: PURPOSE_TEMPLATES.P1.selectedAssumptions,
   platformIndicators: ["active", "complete"],
   continuityActions: PURPOSE_TEMPLATES.P1.continuity,
@@ -903,6 +915,19 @@ function SectionTitle({ eyebrow, title, detail }: { eyebrow: string; title: stri
 
 export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "public" }) {
   const [step, setStep] = useState(0);
+  const [started, setStarted] = useState(false);
+  const [purposeChosen, setPurposeChosen] = useState(false);
+  const [planPart, setPlanPart] = useState(0);
+  const [farmCatalog, setFarmCatalog] = useState<Array<{ id: string; category: string; value: string; description?: string | null }>>([]);
+  useEffect(() => {
+    if (surface !== "app") return;
+    const controller = new AbortController();
+    apiFetch("/api/configuracion/catalogos", { signal: controller.signal })
+      .then(response => response.ok ? response.json() : [])
+      .then(data => { if (Array.isArray(data)) setFarmCatalog(data.filter(item => item.isActive)); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [surface]);
   const [draft, setDraft] = useState<ProjectDraft>(INITIAL_DRAFT);
   const [opportunityDocuments, setOpportunityDocuments] = useState<OpportunityDocument[]>([]);
   const [customOrganizationTypes, setCustomOrganizationTypes] = useState<string[]>([]);
@@ -934,7 +959,9 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
   const foodGapOptions = [...activeTemplate.breaches, ...customBreaches];
   const projectIndicatorOptions = [...activeTemplate.indicators, ...customProjectIndicators];
   const platformIndicatorOptions = [...PLATFORM_INDICATORS, ...customPlatformIndicators];
-  const projectAssumptionOptions = [...activeTemplate.assumptions, ...customAssumptions];
+  const projectAssumptionOptions = [...activeTemplate.assumptions, ...farmCatalog.filter(item => item.category === "supuesto_proyecto").map(item => ({ id: item.id, title: item.value, detail: item.description || "Condición definida en los catálogos de la granja." })), ...customAssumptions];
+  const farmActivities = farmCatalog.filter(item => item.category === "actividad_proyecto").map(item => item.value);
+  const farmContinuity = farmCatalog.filter(item => item.category === "continuidad_proyecto").map(item => item.value);
   const timingOptions = [...TIME_OPTIONS, ...customTimings];
 
   const patch = <K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => {
@@ -1018,6 +1045,10 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
     const detailedList = (items: CatalogOption[], empty = "Por definir") => items.length
       ? `<ul>${items.map((item) => `<li><strong>${esc(item.title)}</strong><span>${esc(item.detail)}</span></li>`).join("")}</ul>`
       : `<p class="empty">${esc(empty)}</p>`;
+    const measurementRows = [...projectIndicators, ...(draft.includeIwagrana ? platformIndicators : [])].map(({ id, title }) =>
+      `<tr><th scope="row">${esc(title)}</th>${MEASUREMENT_FIELDS.map(({ key }) =>
+        `<td>${esc(draft.measurements[id]?.[key]?.trim() || "Por definir")}</td>`).join("")}</tr>`,
+    ).join("");
     const phaseSections = draft.phases.map((phase, index) => {
       const duration = phase.timing === "Personalizado" ? (phase.customTiming || "Por definir") : (phase.timing || "Por definir");
       return `<article class="phase"><div class="phase-title"><span class="number">${index + 1}</span><h3>${esc(phase.title || "Fase por nombrar")}</h3></div><div class="phase-row"><h4>Actividades</h4>${list(phase.activities)}</div><div class="phase-row"><h4>Recursos o apoyos clave</h4>${list(phase.resources)}</div><div class="phase-row"><h4>Responsable</h4><p>${esc(phase.owner || "Por definir")}</p></div><div class="phase-row"><h4>Tiempo estimado</h4><p>${esc(duration)}</p></div></article>`;
@@ -1049,7 +1080,9 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
 <section class="section"><div class="section-heading"><span class="marker">05</span><div><p class="kicker">Intervención</p><h2>Componentes y apoyos</h2></div></div>${list(draft.components)}${draft.otherTools ? `<p><strong>Otros apoyos:</strong><br>${esc(draft.otherTools).replace(/\n/g, "<br>")}</p>` : ""}</section>
 <section class="section"><div class="section-heading"><span class="marker">06</span><div><p class="kicker">Herramienta digital posible</p><h2>Aporte de BioCorral</h2></div></div><p>${esc(draft.includeIwagrana ? draft.iwagranaContribution : "BioCorral no se contempla en esta versión de la propuesta.")}</p></section>
 <section class="section full"><div class="section-heading"><span class="marker">07</span><div><p class="kicker">Plan de implementación · base para adaptar</p><h2>Actividades, recursos y responsables</h2></div></div>${phaseSections || `<p class="empty">Fases por definir.</p>`}</section>
-<section class="section"><div class="section-heading"><span class="marker">08</span><div><p class="kicker">Resultados del proyecto</p><h2>Indicadores sugeridos</h2></div></div><p class="empty">El proyecto define línea base, meta, instrumento, método y periodicidad.</p>${detailedList(projectIndicators)}</section>
+<section class="section"><div class="section-heading"><span class="marker">08</span><div><p class="kicker">Resultados del proyecto</p><h2>Indicadores sugeridos</h2></div></div><p class="empty">El proyecto define línea base, meta, instrumento, método y periodicidad.</p>${detailedList(projectIndicators)}
+${measurementRows ? `<h3>Plan de medición</h3><table><thead><tr><th scope="col">Indicador</th>${MEASUREMENT_FIELDS.map(({ label }) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead><tbody>${measurementRows}</tbody></table>` : ""}
+</section>
 <section class="section"><div class="section-heading"><span class="marker">09</span><div><p class="kicker">Supuestos</p><h2>Condiciones por validar</h2></div></div>${detailedList(projectAssumptions, "No se seleccionaron supuestos.")}</section>
 <section class="section"><div class="section-heading"><span class="marker">10</span><div><p class="kicker">Medición separada</p><h2>Uso de BioCorral</h2></div></div>${draft.includeIwagrana ? list(platformIndicators.map((item) => item.title), "Indicadores de uso por definir.") : `<p class="empty">No se incluyen indicadores de uso porque la herramienta no está considerada en esta propuesta.</p>`}</section>
 <section class="section"><div class="section-heading"><span class="marker">11</span><div><p class="kicker">Después del proyecto</p><h2>Continuidad</h2></div></div>${list(draft.continuityActions, "Acciones por definir.")}<p>${esc(draft.continuityNotes || "Acuerdos, responsables y recursos pendientes de definir.")}</p></section>
@@ -1074,59 +1107,20 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
 
   return (
     <div className="space-y-6">
-      {surface === "app" && (
-        <PageHeader
-          title="Diseño de Proyectos Rurales con Producción Animal"
-          eyebrow="Herramienta BioCorral · Modelos según propósito"
-          description="Adapta uno de siete modelos que integran la producción animal de pequeña escala en proyectos de alimentación, medios de vida, capacidades productivas y desarrollo local."
-          icon="book-open"
-          actions={
-            <Link href="/planeacion" className="inline-flex items-center gap-2 rounded-lg border border-white/50 bg-white/90 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-white">
-              <ArrowLeft className="h-4 w-4" /> Volver a Planeación
-            </Link>
-          }
-        />
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-        <Link href={surface === "public" ? "/recursos" : "/planeacion"} className="hover:text-emerald-800 hover:underline">{surface === "public" ? "Recursos" : "Planeación"}</Link>
-        <ChevronRight className="h-3.5 w-3.5" />
-        <span>Diseño de proyectos rurales</span>
-        <ChevronRight className="h-3.5 w-3.5" />
-        <span className="font-semibold text-slate-700">{draft.primaryPurpose} · {purposeTitle}</span>
-        <span className="ml-auto rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-emerald-900">HERRAMIENTA OFICIAL</span>
-      </div>
-
-      <div className="mb-5 grid gap-3 lg:grid-cols-2 print:hidden">
-        <Card className="!p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Target className="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">Ficha en curso</h2>
-                <ul className="mt-2 space-y-1 text-xs leading-relaxed text-slate-600">
-                  <li><strong className="text-slate-800">Propósito:</strong> {draft.primaryPurpose} · {purposeTitle}</li>
-                  <li><strong className="text-slate-800">Territorio:</strong> {draft.territory || "Por definir"}</li>
-                  <li><strong className="text-slate-800">Población:</strong> {draft.populationGroups.length} grupos · {draft.households || "hogares por estimar"}</li>
-                  <li><strong className="text-slate-800">Plan:</strong> {draft.phases.length} fases · {draft.components.length} componentes</li>
-                </ul>
-              </div>
-            </div>
-            <button type="button" onClick={() => setStep(5)} className="shrink-0 text-xs font-semibold text-emerald-800 hover:underline">Ver ficha <ChevronRight className="inline h-3.5 w-3.5" /></button>
+      {!started ? (
+        <Card>
+          <SectionTitle eyebrow="Proyecto rural" title="¿Qué cambio buscas?" detail="Elige el propósito principal. Cargaremos una ficha con sugerencias para adaptarla a tu territorio." />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {purposeTemplates.map(template => (
+              <button key={template.id} type="button" aria-pressed={purposeChosen && draft.primaryPurpose === template.id} onClick={() => { selectPurposeTemplate(template.id); setPurposeChosen(true); }} className={`min-h-12 rounded-xl border p-3 text-left ${purposeChosen && draft.primaryPurpose === template.id ? "border-emerald-700 bg-emerald-50" : "border-slate-200"}`}>
+                <span className="block font-semibold">{template.title}</span><span className="mt-1 block text-sm text-slate-600">{template.objective}</span>
+              </button>
+            ))}
           </div>
+          <Button type="button" className="mt-4" disabled={!purposeChosen} onClick={() => { setStarted(true); setNotice(""); }}>Iniciar ficha <ArrowRight className="ml-1 inline h-4 w-4" /></Button>
         </Card>
-        <Card className="!p-4">
-          <div className="flex items-start gap-2.5">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Sobre esta herramienta</h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">Prellena propósito, brechas, actividades, recursos, indicadores, supuestos y continuidad. Puedes modificar cada opción. Los datos del formulario y los documentos relacionados permanecen en esta sesión; descarga la ficha para conservar una copia.</p>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+      ) : (
+      <div className="grid gap-5">
         <section className="order-last min-w-0 space-y-4 xl:order-first">
           <Card className="!p-4 sm:!p-5">
             <div className="flex items-center justify-between gap-3">
@@ -1407,9 +1401,14 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                 title="Trazar los primeros pasos"
                 detail="Cada fase presenta primero las actividades, después los recursos clave y luego el responsable y el tiempo. Ajusta el orden y el contenido a las condiciones de implementación."
               />
+              {surface === "app" && <Link href="/configuracion/catalogos?tab=proyectos" className="mb-3 inline-flex min-h-12 items-center text-sm font-semibold text-emerald-800 underline">Administrar bancos de actividades, supuestos y sostenibilidad</Link>}
+              <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Partes del plan">
+                {["Actividades", "Indicadores", "Supuestos", "Sostenibilidad"].map((label, index) => <button key={label} type="button" aria-pressed={planPart === index} onClick={() => setPlanPart(index)} className={`min-h-12 rounded-lg border px-3 text-sm font-semibold ${planPart === index ? "border-emerald-700 bg-emerald-50" : "border-slate-200"}`}>{label}</button>)}
+              </div>
+              <div hidden={planPart !== 0}>
               <div className="space-y-3">
                 {draft.phases.map((phase, index) => {
-                  const activityCatalog = PHASE_ACTIVITY_CATALOG[phase.id] ?? PHASE_ACTIVITY_CATALOG.custom;
+                  const activityCatalog = Array.from(new Set([...(PHASE_ACTIVITY_CATALOG[phase.id] ?? PHASE_ACTIVITY_CATALOG.custom), ...farmActivities]));
                   const resourceCatalog = PHASE_RESOURCE_CATALOG[phase.id] ?? PHASE_RESOURCE_CATALOG.custom;
                   return (
                     <div key={phase.id} className="rounded-xl border border-slate-200 p-4 sm:p-5">
@@ -1446,7 +1445,8 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
               </div>
               <Button type="button" variant="secondary" onClick={addPhase} className="mt-3 inline-flex items-center gap-2"><Plus className="h-4 w-4" /> Agregar fase al plan</Button>
 
-              <div className="mt-7 grid gap-5 lg:grid-cols-2">
+              </div>
+              <div hidden={planPart !== 1}><div className="mt-7 grid gap-5 lg:grid-cols-2">
                 <div>
                   <div className="mb-3 flex items-start gap-2">
                     <BarChart3 className="mt-0.5 h-4 w-4 text-emerald-800" />
@@ -1492,7 +1492,41 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                   }} />}
                 </div>
               </div>
-              <div className="mt-7">
+              <div className="mt-6 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">Plan de medición</h3>
+                <p className="text-xs text-slate-600">Completa los datos que ya conozcas. Se incluyen cuando exportes la ficha.</p>
+                {[
+                  ...projectIndicatorOptions.filter(({ id }) => draft.projectIndicators.includes(id)),
+                  ...(draft.includeIwagrana ? platformIndicatorOptions.filter(({ id }) => draft.platformIndicators.includes(id)) : []),
+                ].map(({ id, title }) => (
+                  <details key={id} className="rounded-lg border border-slate-200 p-3">
+                    <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold">{title}</summary>
+                    <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                      {MEASUREMENT_FIELDS.map(({ key, label }) => (
+                        <label key={key} className="grid gap-1 text-xs font-semibold text-slate-700">
+                          {label}
+                          <input
+                            value={draft.measurements[id]?.[key] ?? ""}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setDraft((previous) => ({
+                                ...previous,
+                                measurements: {
+                                  ...previous.measurements,
+                                  [id]: { ...previous.measurements[id], [key]: value },
+                                },
+                              }));
+                            }}
+                            className="min-h-12 w-full rounded-md border border-slate-300 px-3 text-sm font-normal"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                ))}
+              </div>
+              </div>
+              <div hidden={planPart !== 2} className="mt-7">
                 <SectionTitle eyebrow="Supuestos" title="¿Qué condiciones deben cumplirse?" detail="Los supuestos son condiciones externas o capacidades necesarias, no resultados garantizados. Selecciona los que el proyecto debe validar y monitorear." />
                 <div className="grid gap-2 lg:grid-cols-2">
                   {projectAssumptionOptions.map((item) => (
@@ -1506,9 +1540,9 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                   patch("projectAssumptions", [...draft.projectAssumptions, option.id]);
                 }} />
               </div>
-              <div className="mt-7 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5">
+              <div hidden={planPart !== 3} className="mt-7 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5">
                 <SectionTitle eyebrow="Continuidad después del proyecto" title="Preparar qué seguirá funcionando" detail="Selecciona acciones concretas para sostener capacidades y resultados cuando termine el financiamiento. Ajusta responsables y recursos antes de cerrar la propuesta." />
-                <CatalogItemPicker label="Acciones de continuidad · agrega una por una" catalog={CONTINUITY_ACTIONS} items={draft.continuityActions} customOptions={draft.customContinuityActions} onCustomOptionsChange={(items) => patch("customContinuityActions", items)} onChange={(items) => patch("continuityActions", items)} emptyLabel="Aún no hay acciones seleccionadas." />
+                <CatalogItemPicker label="Acciones de continuidad · agrega una por una" catalog={Array.from(new Set([...CONTINUITY_ACTIONS, ...farmContinuity]))} items={draft.continuityActions} customOptions={draft.customContinuityActions} onCustomOptionsChange={(items) => patch("customContinuityActions", items)} onChange={(items) => patch("continuityActions", items)} emptyLabel="Aún no hay acciones seleccionadas." />
                 <div className="mt-4">
                   <Textarea label="Acuerdos, responsables y recursos de continuidad" value={draft.continuityNotes} onChange={(event) => patch("continuityNotes", event.target.value)} rows={3} placeholder="¿Quién se compromete, con qué recursos y desde cuándo?" help="Aterriza las acciones elegidas con compromisos verificables de la organización y los participantes." />
                 </div>
@@ -1630,37 +1664,17 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-            <Button type="button" variant="secondary" disabled={step === 0} onClick={() => { setStep((current) => Math.max(0, current - 1)); setNotice(""); }} className="inline-flex items-center gap-2"><ArrowLeft className="h-4 w-4" /> Anterior</Button>
+            <Button type="button" variant="secondary" disabled={step === 0} onClick={() => { if (step === 4 && planPart > 0) setPlanPart(planPart - 1); else setStep((current) => Math.max(0, current - 1)); setNotice(""); }} className="inline-flex items-center gap-2"><ArrowLeft className="h-4 w-4" /> Anterior</Button>
             {step < STEPS.length - 1 ? (
-              <Button type="button" onClick={() => { setStep((current) => Math.min(STEPS.length - 1, current + 1)); setNotice(""); }} className="inline-flex items-center gap-2">Continuar <ArrowRight className="h-4 w-4" /></Button>
+              <Button type="button" onClick={() => { if (step === 4 && planPart < 3) setPlanPart(planPart + 1); else setStep((current) => Math.min(STEPS.length - 1, current + 1)); setNotice(""); }} className="inline-flex items-center gap-2">Continuar <ArrowRight className="h-4 w-4" /></Button>
             ) : (
               <Button type="button" variant="secondary" onClick={() => setStep(0)} className="inline-flex items-center gap-2"><FileText className="h-4 w-4" /> Editar desde el inicio</Button>
             )}
           </div>
         </section>
 
-        <aside className="order-first space-y-3 xl:sticky xl:top-4 xl:order-last xl:self-start print:hidden">
-          <Card className="!p-3 sm:!p-4">
-            <div className="mb-3 flex items-start gap-2">
-              <Target className="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
-              <div><h2 className="text-sm font-bold text-slate-900">Modelos por propósito</h2><p className="mt-0.5 text-[11px] leading-snug text-slate-500">Elige el cambio principal. Se cargará una base distinta para brechas, plan, medición y continuidad.</p></div>
-            </div>
-            <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-1">
-              {purposeTemplates.map((template) => {
-                const selected = template.id === draft.primaryPurpose;
-                return (
-                  <button key={template.id} type="button" aria-pressed={selected} onClick={() => selectPurposeTemplate(template.id)} className={`group w-full rounded-lg border px-2.5 py-2 text-left transition-all ${selected ? "border-emerald-600 bg-emerald-50 shadow-sm ring-1 ring-emerald-100" : "border-slate-200 bg-white hover:border-emerald-300 hover:bg-slate-50"}`}>
-                    <span className="flex items-center gap-2"><span className={`grid h-6 w-7 shrink-0 place-items-center rounded-md font-mono text-[10px] font-bold ${selected ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 group-hover:bg-emerald-100 group-hover:text-emerald-900"}`}>{template.id}</span><span className="text-[11px] font-semibold leading-tight text-slate-800">{template.title}</span>{selected && <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-emerald-700" />}</span>
-                    <span className="mt-1 block pl-9 text-[10px] leading-snug text-slate-500 line-clamp-2">{template.objective}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-3 border-t border-slate-100 pt-2 text-[10px] leading-relaxed text-slate-500">Al cambiar, el formulario conserva organización, población, territorio y convocatoria; reemplaza las selecciones del modelo y su plan inicial.</p>
-          </Card>
-          {notice && step !== 5 && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-900">{notice}</p>}
-        </aside>
       </div>
+      )}
 
       <style jsx global>{`
         @media print {

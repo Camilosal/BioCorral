@@ -1,5 +1,9 @@
-import { marketableCollectedEggs } from "@/lib/analytics/marketable-eggs";
 import { normalizeFeedQuantityToKg } from "@/lib/feeding/inventory";
+import {
+  buildEggPeriodContract,
+  buildFeedCostContract,
+  summarizeFeedReconciliation,
+} from "@/lib/economic-contract";
 import { summarizeLayingObservations } from "@/lib/analytics/laying-observations";
 import { calculateEpef, loadMeasuredGrowth } from "@/lib/analytics/measured-feed-conversion";
 import { db } from "@/db";
@@ -14,14 +18,14 @@ import {
   slaughter,
   catalogos,
   weightLogs,
-  feedMovements,
-  feedInventory,
   farmAssets,
   costAllocations,
+  dailyClosures,
 } from "@/db/schema";
-import { and, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
+import { loadFeedEconomicConsumptions } from "@/lib/analytics/feed-consumption";
 import { computeAnimalInventory } from "@/lib/animal-inventory";
 import { isHenPresent, isRoosterPresent } from "@/lib/animal-status";
 import { loadSpeciesMasterParams, type SpeciesDbParams } from "@/lib/species-db";
@@ -160,6 +164,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     periodEggSalesRows,
     allocationsInPeriod,
     activeAssets,
+    closureRows,
   ] = await Promise.all([
     db.select({ total: sql<number>`coalesce(sum(${mortalityRecords.quantity}), 0)::int` })
       .from(mortalityRecords).where(and(...mortConds)),
@@ -219,21 +224,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     loadSpeciesMasterParams(),
     weightLimit === null ? Promise.resolve([]) :
       db.select().from(weightLogs).where(and(...weightConditions)).orderBy(desc(weightLogs.date)).limit(weightLimit),
-    db.select({
-      batchId: feedMovements.batchId,
-      productionPurpose: feedMovements.productionPurpose,
-      species: feedMovements.species,
-      locationId: feedMovements.locationId,
-      quantity: feedMovements.quantity,
-      unitCost: feedMovements.unitCost,
-      unit: feedInventory.unit,
-    }).from(feedMovements)
-      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
-      .where(and(eq(feedMovements.isEntry, false), periodFilter(feedMovements.date),
-        inArray(feedMovements.movementType, ["consumo_manual", "consumo_programa"]))),
+    loadFeedEconomicConsumptions(cutoffStr, todayStr),
     db.select().from(eggSales).where(periodFilter(eggSales.date)),
     db.select().from(costAllocations).where(periodFilter(costAllocations.date)),
     db.select().from(farmAssets).where(ne(farmAssets.status, "retirado")),
+    db.select({ closureDate: dailyClosures.closureDate, status: dailyClosures.status, summarySnapshot: dailyClosures.summarySnapshot })
+      .from(dailyClosures).where(periodFilter(dailyClosures.closureDate)),
   ]);
 
   const scopedHens = currentHens.filter((h) =>
@@ -270,6 +266,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     return !!batch && batch.species === row.species;
   };
   const eligiblePeriodEggRows = periodEggRows.filter(isEligibleEggRecord);
+  const economicEggRows = periodEggRows;
+  const eligibleEconomicEggRows = eligiblePeriodEggRows;
+  const hasComparableEggScope = eligibleEconomicEggRows.length === economicEggRows.length;
+  const eligibleUsefulEggs = eligibleEconomicEggRows.reduce((sum, row) =>
+    sum + Math.max(0, Number(row.totalCollected) - Number(row.broken || 0)
+      - Number(row.discarded || 0) - Number(row.forIncubation || 0)), 0);
   const scopedPeakEggRows = ninetyDayEggRows.filter((row) =>
     (!speciesFilter || row.species === speciesFilter) && (!locationIdFilter || row.locationId === locationIdFilter),
   );
@@ -284,8 +286,48 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   );
   const recordedFeedCost = (purpose: string) => scopedFeed
     .filter((movement) => movement.productionPurpose === purpose)
-    .reduce((sum, movement) => sum + Number(movement.quantity) * Number(movement.unitCost ?? 0), 0);
-  const effectiveEggCostPool = recordedFeedCost("postura_huevo");
+    .reduce((sum, movement) => sum + Number(movement.quantity) * Number(movement.unitCost ?? movement.fallbackCost ?? 0), 0);
+
+  const potentiallyRelevantEggFeedMovements = periodFeedMovements.filter((movement) =>
+    (movement.productionPurpose === "postura_huevo"
+      || (!movement.productionPurpose && (!movement.species || ["gallina", "codorniz", "pato"].includes(movement.species))))
+    && (!speciesFilter || !movement.species || movement.species === speciesFilter)
+    && (!locationIdFilter || !movement.locationId || movement.locationId === locationIdFilter)
+    && (!batchIdFilter || !movement.batchId || movement.batchId === batchIdFilter),
+  );
+  const eggFeedMovements = potentiallyRelevantEggFeedMovements.filter((movement) =>
+    (!speciesFilter || movement.species === speciesFilter)
+    && (!locationIdFilter || movement.locationId === locationIdFilter)
+    && (!batchIdFilter || movement.batchId === batchIdFilter),
+  );
+  const unattributedEggFeedMovements = potentiallyRelevantEggFeedMovements.filter((movement) =>
+    (Boolean(speciesFilter) && !movement.species)
+    || (Boolean(locationIdFilter) && !movement.locationId)
+    || (Boolean(batchIdFilter) && !movement.batchId),
+  ).length;
+
+  const eligiblePopulationBySpecies = new Map<string, number>([["gallina", eligibleHens.length]]);
+  for (const batch of eligibleBatches) {
+    eligiblePopulationBySpecies.set(batch.species, (eligiblePopulationBySpecies.get(batch.species) || 0) + batch.currentQuantity);
+  }
+  let estimatedEggFeedCost = 0;
+  for (const [species, count] of eligiblePopulationBySpecies) {
+    const params = paramsForSpecies(speciesParams, species);
+    if (!params) continue;
+    estimatedEggFeedCost += count * params.dailyFeedGPerHead / 1000 * params.feedCostPerKgCOP * days;
+  }
+  const feedReconciliation = summarizeFeedReconciliation({
+    from: cutoffStr, through: todayStr, closures: closureRows,
+  });
+  const feedCostContract = buildFeedCostContract({
+    from: cutoffStr, through: todayStr, usefulEggs: eligibleUsefulEggs,
+    movements: eggFeedMovements, modelCost: estimatedEggFeedCost,
+    reconciliation: feedReconciliation,
+    unattributedMovements: unattributedEggFeedMovements,
+    unconvertedMovements: eggFeedMovements.filter((movement) =>
+      !normalizeFeedQuantityToKg(movement.quantity, movement.unit).isConvertible,
+    ).length,
+  });
 
   const eggRowsByWeek = new Map<string, typeof scopedPeakEggRows>();
   for (const row of scopedPeakEggRows) {
@@ -317,9 +359,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     ? scopedSlaughter.reduce((sum, record) => sum + Number(record.liveWeightKg), 0) : 0;
   const meatEstimatedCost = recordedFeedCost("engorde_carne");
   const totalExpenses = Number(expenseRows[0]?.total || 0);
-  const saleableEggs = periodEggRows.reduce((sum, record) => sum + marketableCollectedEggs(record), 0);
-  const perEgg = saleableEggs > 0 ? effectiveEggCostPool / saleableEggs : 0;
-  const perTray30 = perEgg * 30;
+  const perEgg = feedCostContract.perEgg;
+  const perTray30 = perEgg === null ? null : Number((perEgg * 30).toFixed(2));
   const perKgMeat = totalCarcassMeatKg > 0 ? meatEstimatedCost / totalCarcassMeatKg : 0;
   const perLiveKgMeat = totalLiveMeatKg > 0 ? meatEstimatedCost / totalLiveMeatKg : 0;
 
@@ -329,7 +370,6 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const totalEggsSold = filteredEggSales.reduce((s, r) => s + Number(r.quantity || 0), 0);
   const totalEggSalesRev = filteredEggSales.reduce((s, r) => s + Number(r.totalAmount || 0), 0);
   const avgSalePricePerEgg = totalEggsSold > 0 ? totalEggSalesRev / totalEggsSold : 0;
-  const breakevenAlertEggs = totalEggsSold > 0 && perEgg > 0 && avgSalePricePerEgg < perEgg;
 
   const totalDeaths = deathRows[0]?.total || 0;
   const scopedFlockCount = (speciesFilter || locationIdFilter)
@@ -431,15 +471,15 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     series: layingSeries,
   };
   const baseCostPerUnit = {
-    perEgg: Number(perEgg.toFixed(2)),
-    perTray30: Number(perTray30.toFixed(2)),
+    perEgg,
+    perTray30,
     avgSalePricePerEgg: Number(avgSalePricePerEgg.toFixed(2)),
-    breakevenAlertEggs,
     perKgMeat: Number(perKgMeat.toFixed(2)),
     perLiveKgMeat: Number(perLiveKgMeat.toFixed(2)),
     totalExpenses,
     proratedCostsInPeriod: Number(proratedSum.toFixed(2)),
-    eggFeedCost: Number(effectiveEggCostPool.toFixed(2)),
+    eggFeedCost: feedCostContract.amount,
+    feedCostContract,
     meatEstimatedCost: Number(meatEstimatedCost.toFixed(2)),
     saleableMeatKg: Number(saleableMeatKg.toFixed(2)),
     totalCarcassKg: Number(totalCarcassMeatKg.toFixed(2)),
@@ -508,7 +548,34 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const effectivePaybackMonths =
     totalCapex > 0 && accruedMonthlyProfit > 0 ? totalCapex / accruedMonthlyProfit : null;
 
+  const valuationCost = hasComparableEggScope
+    ? feedCostContract
+    : {
+      ...feedCostContract,
+      source: "sin_datos" as const,
+      amount: null,
+      perEgg: null,
+      quality: "unavailable" as const,
+      limitations: [...feedCostContract.limitations,
+        "La producción registrada no coincide con los animales elegibles del alcance; el alimento no puede atribuirse con certeza a esos huevos."],
+    };
+  const effectiveCostPerUnit = resolvedBatch ? {
+    ...resolvedBatch.costPerUnit,
+    eggFeedCost: valuationCost.amount,
+    feedCostContract: valuationCost,
+  } : baseCostPerUnit;
+  const effectiveAvgSalePricePerEgg = resolvedBatch
+    ? resolvedBatch.costPerUnit.avgSalePricePerEgg
+    : avgSalePricePerEgg;
+  const eggEconomic = buildEggPeriodContract({
+    from: cutoffStr, through: todayStr,
+    records: economicEggRows,
+    feedCost: valuationCost,
+  });
+  const finalValuationCost = eggEconomic.feedCost;
+
   return NextResponse.json({
+    eggEconomic,
     filters: {
       species: resolvedBatch ? resolvedBatch.species : speciesFilter,
       locationId: locationIdFilter,
@@ -516,7 +583,14 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     },
     mortality: resolvedBatch ? resolvedBatch.mortality : baseMortality,
     laying: resolvedBatch ? resolvedBatch.laying : baseLaying,
-    costPerUnit: resolvedBatch ? resolvedBatch.costPerUnit : baseCostPerUnit,
+    costPerUnit: {
+      ...effectiveCostPerUnit,
+      feedCostContract: finalValuationCost,
+      eggFeedCost: finalValuationCost.amount,
+      breakevenAlertEggs: finalValuationCost.perEgg !== null && finalValuationCost.perEgg > 0 && effectiveAvgSalePricePerEgg < finalValuationCost.perEgg,
+      perEgg: finalValuationCost.perEgg,
+      perTray30: finalValuationCost.perEgg === null ? null : Number((finalValuationCost.perEgg * 30).toFixed(2)),
+    },
     zootechnical: resolvedBatch ? resolvedBatch.zootechnical : baseZootechnical,
     capexRoi: {
       totalCapex: Number(totalCapex.toFixed(2)),

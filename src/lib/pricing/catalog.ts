@@ -147,11 +147,11 @@ export function buildPublicPricingCatalog(offer: PublicOfferData): PricingCatalo
       coverage: {
         free: { summary: "No incluido", limits: [], frequency: "No aplica" },
         producer: { summary: "No incluido", limits: [], frequency: "No aplica" },
-        aggregator: { summary: "Se define de acuerdo con las necesidades de cada proyecto", limits: ["El alcance se acuerda con la organización"], frequency: "Según el proyecto" },
+        aggregator: { summary: "Previsto en Organización para proyectos de seis meses o más", limits: ["Requiere proyecto contratado por seis meses o más"], frequency: "Durante la vigencia del proyecto, una vez habilitado" },
       },
       exclusions: ["No forma parte de la oferta estándar para una cuenta individual."],
       addOns: ["Diseño de reportes o integraciones institucionales a medida, sujeto a revisión."],
-      availability: availability("not_available", "No incluido en la oferta estándar", "El seguimiento institucional y los reportes para grupos se revisan con el equipo según las necesidades de cada proyecto.", []),
+      availability: availability("not_available", "Prestación prevista", "La Torre de Control y los reportes de cohorte están previstos en Organización para proyectos contratados por seis meses o más. Su activación está pendiente.", []),
     }),
     benefit({
       id: "gina-assistant",

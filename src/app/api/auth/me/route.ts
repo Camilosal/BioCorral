@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { farms } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { withErrorHandler } from "@/lib/api-handler";
@@ -17,9 +17,12 @@ export const GET = withErrorHandler(async () => {
   let farmName: string | null = null;
   let farmSlug: string | null = null;
   let farmCode: string | null = null;
+  let lifecycleState: string = user.lifecycleState || "active";
+  let lifecycleEpoch: string = user.lifecycleEpoch || "";
+  let lifecycleGeneration: number = user.lifecycleGeneration || 0;
   try {
-    const [farm] = await db
-      .select({ name: farms.name, slug: farms.slug, code: farms.code })
+    const [farm] = await getIdentityDb()
+      .select({ name: farms.name, slug: farms.slug, code: farms.code, lifecycleState: farms.lifecycleState, lifecycleEpoch: farms.lifecycleEpoch, lifecycleGeneration: farms.lifecycleGeneration })
       .from(farms)
       .where(eq(farms.id, user.farmId))
       .limit(1);
@@ -27,6 +30,9 @@ export const GET = withErrorHandler(async () => {
       farmName = farm.name;
       farmSlug = farm.slug;
       farmCode = farm.code;
+      lifecycleState = farm.lifecycleState;
+      lifecycleEpoch = farm.lifecycleEpoch;
+      lifecycleGeneration = farm.lifecycleGeneration;
     }
   } catch {
     // Non-fatal: still return session user even if farm metadata lookup fails
@@ -37,6 +43,9 @@ export const GET = withErrorHandler(async () => {
     farmName,
     farmSlug,
     farmCode,
+    lifecycleState,
+    lifecycleEpoch,
+    lifecycleGeneration,
     permissions: getPermissionsForRole(user.role),
   });
 });

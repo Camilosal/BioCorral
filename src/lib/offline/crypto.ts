@@ -155,10 +155,10 @@ export function clearOfflineCryptoKey(purgePersisted = false): void {
   cachedScope = "default";
 }
 
-export async function encryptJsonPayload<T>(value: T): Promise<EncryptedEnvelope | T> {
+export async function encryptJsonPayload<T>(value: T, scopedKey?: CryptoKey): Promise<EncryptedEnvelope | T> {
   if (value === undefined) return value;
   const subtle = getSubtle();
-  const key = await getOrCreateOfflineCryptoKey();
+  const key = scopedKey ?? await getOrCreateOfflineCryptoKey();
   if (!subtle || !key) return value;
 
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
@@ -177,12 +177,12 @@ export async function encryptJsonPayload<T>(value: T): Promise<EncryptedEnvelope
   };
 }
 
-export async function decryptJsonPayload<T>(stored: unknown): Promise<T> {
+export async function decryptJsonPayload<T>(stored: unknown, scopedKey?: CryptoKey): Promise<T> {
   if (!isEncryptedEnvelope(stored)) {
     return stored as T;
   }
   const subtle = getSubtle();
-  const key = await getOrCreateOfflineCryptoKey();
+  const key = scopedKey ?? await getOrCreateOfflineCryptoKey();
   if (!subtle || !key) {
     throw new Error("Web Crypto no está disponible para descifrar el almacén local");
   }
@@ -198,9 +198,9 @@ export async function decryptJsonPayload<T>(stored: unknown): Promise<T> {
   return JSON.parse(jsonText) as T;
 }
 
-export async function encryptBlobPayload(blob: Blob): Promise<EncryptedBlobEnvelope | Blob> {
+export async function encryptBlobPayload(blob: Blob, scopedKey?: CryptoKey): Promise<EncryptedBlobEnvelope | Blob> {
   const subtle = getSubtle();
-  const key = await getOrCreateOfflineCryptoKey();
+  const key = scopedKey ?? await getOrCreateOfflineCryptoKey();
   if (!subtle || !key) return blob;
 
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
@@ -220,13 +220,13 @@ export async function encryptBlobPayload(blob: Blob): Promise<EncryptedBlobEnvel
   };
 }
 
-export async function decryptBlobPayload(stored: unknown, fallbackMimeType = "audio/webm"): Promise<Blob> {
+export async function decryptBlobPayload(stored: unknown, fallbackMimeType = "audio/webm", scopedKey?: CryptoKey): Promise<Blob> {
   if (!isEncryptedBlobEnvelope(stored)) {
     if (stored instanceof Blob) return stored;
     throw new Error("Formato de audio local inválido");
   }
   const subtle = getSubtle();
-  const key = await getOrCreateOfflineCryptoKey();
+  const key = scopedKey ?? await getOrCreateOfflineCryptoKey();
   if (!subtle || !key) {
     throw new Error("Web Crypto no está disponible para descifrar audio offline");
   }

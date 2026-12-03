@@ -459,7 +459,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(reloaded.sanitaryStatus).toBe("CONDICIONAL");
     expect(reloaded.energyKcalKgDm).toBe("3660.00");
     // No altera existencias, costo, proveedor ni proteína personalizada
-    expect(reloaded.currentStock).toBe("82.50");
+    expect(Number(reloaded.currentStock)).toBe(82.5);
     expect(reloaded.costPerUnit).toBe("2450.00");
     expect(reloaded.supplier).toBe("Proveedor Histórico");
     expect(reloaded.crudeProteinPct).toBe("8.10");

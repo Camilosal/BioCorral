@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { getBitacoraArticleBySlug } from "@/lib/bitacora-content";
 import {
   EXTRA_LANDING_MODULES,
   SHOWCASE_GALLERY,
@@ -56,12 +57,22 @@ describe("NAV-01 y coherencia de producto", () => {
     }
   });
 
-  it("realidad-campo solo usa enlaces /guia#mod-* o /guia/<slug> válidos", () => {
+  it("realidad-campo enlaza sus 6 dolores a guías o artículos publicados", () => {
     const realidadSource = readRepoFile("src/app/realidad-campo/page.tsx");
-    const matches = [...realidadSource.matchAll(/moduleLink:\s*"([^"]+)"/g)];
+    // El dolor 01 (operación sin señal) se cuenta con la escena ilustrada, no con una ficha más.
+    const offlineStory = readRepoFile("src/components/landing/IllustratedFieldStory.tsx");
+    const matches = [
+      ...[...realidadSource.matchAll(/moduleLink:\s*"([^"]+)"/g)].map((m) => m[1]),
+      ...[...offlineStory.matchAll(/"(\/guia[^"]*)"/g)].map((m) => m[1]),
+    ];
     expect(matches.length).toBeGreaterThanOrEqual(6);
-    for (const match of matches) {
-      assertValidGuideHref(match[1], validAnchors, validSlugs);
+    for (const href of matches) {
+      if (href.startsWith("/bitacora/")) {
+        const slug = href.slice("/bitacora/".length);
+        expect(getBitacoraArticleBySlug(slug), `artículo inexistente ${href}`).toBeTruthy();
+        continue;
+      }
+      assertValidGuideHref(href, validAnchors, validSlugs);
     }
   });
 

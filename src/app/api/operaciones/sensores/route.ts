@@ -1,6 +1,7 @@
 import { getConfiguredNumbers } from "@/lib/settings";
 import crypto from "node:crypto";
 import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { farms, sensorReadings, farmLocations } from "@/db/schema";
 import { DEFAULT_FARM_ID, getCurrentFarmId, runWithFarmContext } from "@/db/tenant-context";
 import { and, desc, eq } from "drizzle-orm";
@@ -74,7 +75,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 
 // Soporta sesión autenticada o webhook IoT por granja (`x-farm-code` + `x-sensor-token`)
 // y mantiene compatibilidad con `SENSOR_WEBHOOK_TOKEN` global sobre la granja base.
-export const POST = withErrorHandler(async (req: NextRequest) => {
+async function ingestSensor(req: NextRequest) {
   const configuredGlobalToken = process.env.SENSOR_WEBHOOK_TOKEN?.trim();
   const headerToken = req.headers.get("x-sensor-token")?.trim();
   const body = await safeParseJson(req);
@@ -104,7 +105,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         );
       }
 
-      const [farm] = await db
+      const [farm] = await getIdentityDb()
         .select({
           id: farms.id,
           code: farms.code,
@@ -224,4 +225,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     },
     { status: 201 },
   );
-});
+}
+
+const receiveWebhook = withErrorHandler(ingestSensor);
+const receiveSessionReading = withApiHandler(ingestSensor);
+
+export function POST(req: NextRequest) {
+  return req.headers.get("x-sensor-token")?.trim() ? receiveWebhook(req) : receiveSessionReading(req);
+}

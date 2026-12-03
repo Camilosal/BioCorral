@@ -1,4 +1,4 @@
-import { db, pool } from "./index";
+import { db, pool } from "./maintenance";
 import { users } from "./schema";
 import { hashPassword } from "@/lib/auth";
 import { sql } from "drizzle-orm";

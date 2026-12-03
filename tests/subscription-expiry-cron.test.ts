@@ -6,7 +6,7 @@ const { selectMock, expireMock } = vi.hoisted(() => ({
   expireMock: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({ db: { select: selectMock } }));
+vi.mock("@/db/control", () => ({ controlDb: { select: selectMock } }));
 vi.mock("@/lib/subscription", () => ({ expirePaidSubscriptionForFarm: expireMock }));
 
 import { POST } from "@/app/api/cron/suscripciones-vencidas/route";

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ApiHttpError, safeParseJson, withErrorHandler } from "@/lib/api-handler";
-import { isRequestRateLimited } from "@/lib/rate-limit";
+import { rateLimitResponse } from "@/lib/rate-limit";
 import { PricingConfigurationError } from "@/lib/pricing/financial-policy";
 import { createPricingQuote } from "@/lib/pricing/quote";
 import { getSessionUser } from "@/lib/auth";
@@ -39,18 +39,13 @@ function quoteResponse(payload: unknown): NextResponse {
 // The calculator is public and may be used before registration. It returns
 // only the calculated plan cost; private pricing inputs remain server-side.
 export const POST = withErrorHandler(async (req: NextRequest) => {
-  if (
-    isRequestRateLimited(req, {
-      namespace: "public-pricing-quote",
-      windowMs: 15 * 60 * 1000,
-      maxAttempts: 120,
-    })
-  ) {
-    return NextResponse.json(
-      { error: "Se alcanzó el límite temporal de cálculos. Espera unos minutos e inténtalo de nuevo." },
-      { status: 429, headers: { "Cache-Control": "no-store" } },
-    );
-  }
+  const rateLimited = await rateLimitResponse(req, {
+    namespace: "public-pricing-quote",
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 120,
+    message: "Se alcanzó el límite temporal de cálculos. Espera unos minutos e inténtalo de nuevo.",
+  });
+  if (rateLimited) return rateLimited;
 
   const payload = await safeParseJson(req);
   if (!payload || typeof payload !== "object") {

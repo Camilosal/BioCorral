@@ -1,18 +1,9 @@
-const CACHE_VERSION = 'v14';
-const APP_CACHE = `gallinero-app-${CACHE_VERSION}`;
-const IS_DEVELOPMENT_ORIGIN =
-  self.location.hostname === 'localhost' ||
-  self.location.hostname === '127.0.0.1' ||
-  Boolean(self.location.port);
+const CACHE_VERSION = 'v18';
+const RECOVERY_PATH = '/sin-conexion';
+const build = new URL(self.location.href).searchParams.get('build') || '';
+const buildSuffix = /^[a-f0-9]{7,64}$/.test(build) ? '-' + build : '';
+const APP_CACHE = `gallinero-app-${CACHE_VERSION}${buildSuffix}`;
 const PRECACHE = [
-  '/',
-  '/login',
-  '/login/recuperar',
-  '/guia',
-  '/inicio',
-  '/escanear',
-  '/operaciones/cierre',
-  '/manual',
   '/manifest.json',
   '/logo-biocorral-horizontal.webp',
   '/logo-biocorral.webp',
@@ -21,43 +12,31 @@ const PRECACHE = [
   '/icon-512.png',
 ];
 
-function isRedirectedToLogin(requestUrl, response) {
-  if (!response || !response.url) return false;
-  try {
-    const finalUrl = new URL(response.url);
-    return !requestUrl.pathname.startsWith('/login') && finalUrl.pathname.startsWith('/login');
-  } catch {
-    return false;
+async function prepareRecoveryScreen(cache) {
+  const response = await fetch(RECOVERY_PATH, { credentials: 'omit', cache: 'reload', redirect: 'error' });
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+    throw new Error('La pantalla sin conexión no está disponible.');
   }
+  const markup = await response.clone().text();
+  const assets = [...new Set(Array.from(
+    markup.matchAll(/(?:src|href)="(\/_next\/static\/[^"<> ]+)"/g),
+    (match) => match[1].replaceAll('&amp;', '&'),
+  ))];
+  if (!assets.some((url) => url.includes('.js'))) throw new Error('Faltan recursos de la pantalla sin conexión.');
+  await cache.addAll(assets.map((url) => new Request(url, { credentials: 'omit', redirect: 'error' })));
+  await cache.put(RECOVERY_PATH, response);
 }
 
-function buildRscCacheKey(url, includeQuery) {
-  const canonical = new URL(url.origin + url.pathname);
-  if (includeQuery) {
-    url.searchParams.forEach((value, key) => {
-      if (key !== '_rsc') canonical.searchParams.append(key, value);
-    });
-  }
-  canonical.searchParams.set('__sw_rsc', '1');
-  return canonical.toString();
-}
-
-self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(APP_CACHE).then((cache) =>
-      Promise.allSettled(
-        PRECACHE.map((url) =>
-          fetch(url, { credentials: 'include' }).then((res) => {
-            const reqUrl = new URL(url, self.location.origin);
-            if (res.ok && !isRedirectedToLogin(reqUrl, res)) {
-              return cache.put(url, res);
-            }
-          })
-        )
-      )
-    )
-  );
-  self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(APP_CACHE);
+    await prepareRecoveryScreen(cache);
+    await Promise.allSettled(PRECACHE.map(async (url) => {
+      const response = await fetch(url, { credentials: 'omit' });
+      if (response.ok) await cache.put(url, response);
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -67,7 +46,7 @@ self.addEventListener('activate', (e) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('gallinero-') && k !== APP_CACHE)
+            .filter((k) => k.startsWith('gallinero-app-') && k !== APP_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -82,10 +61,6 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Turbopack reuses development chunk URLs while replacing their factories.
-  // Never serve or store those mutable assets through the offline cache.
-  if (IS_DEVELOPMENT_ORIGIN && url.pathname.startsWith('/_next/')) return;
-
   // Los datos de la API se gestionan de forma estructurada e idempotente en IndexedDB.
   if (url.pathname.startsWith('/api/')) return;
 
@@ -93,113 +68,41 @@ self.addEventListener('fetch', (e) => {
   const isRscRequest = url.searchParams.has('_rsc') || request.headers.get('rsc') === '1';
   const isHtmlRequest = request.mode === 'navigate' || (!isRscRequest && accept.includes('text/html'));
 
-  // 1. Payloads RSC de Next.js App Router (navegación SPA entre módulos)
-  if (isRscRequest) {
-    const specificRscKey = buildRscCacheKey(url, true);
-    const pathRscKey = buildRscCacheKey(url, false);
-
-    e.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok && !isRedirectedToLogin(url, res)) {
-            const clone = res.clone();
-            caches.open(APP_CACHE).then((c) => {
-              c.put(request, clone.clone());
-              c.put(specificRscKey, clone.clone());
-              if (pathRscKey !== specificRscKey) {
-                c.put(pathRscKey, clone.clone());
-              }
-            });
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cachedExact = await caches.match(request, { ignoreVary: true });
-          if (cachedExact) return cachedExact;
-
-          const cachedSpecific = await caches.match(specificRscKey, { ignoreVary: true });
-          if (cachedSpecific) return cachedSpecific;
-
-          const cachedPath = await caches.match(pathRscKey, { ignoreVary: true });
-          if (cachedPath) return cachedPath;
-
-          return new Response('', { status: 503 });
-        })
-    );
-    return;
-  }
-
-  // 2. Documentos HTML (navegaciones completas y espejo offline de páginas)
+  // Los documentos y payloads RSC pueden contener datos de la sesión.
+  if (isRscRequest) return;
   if (isHtmlRequest) {
-    const canonicalPageKey = url.origin + url.pathname;
-
-    e.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok && !isRedirectedToLogin(url, res)) {
-            const clone = res.clone();
-            caches.open(APP_CACHE).then((c) => {
-              c.put(request, clone.clone());
-              c.put(canonicalPageKey, clone.clone());
-            });
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cachedExact = await caches.match(request, { ignoreVary: true });
-          if (cachedExact) return cachedExact;
-
-          const cachedPage = await caches.match(canonicalPageKey, { ignoreVary: true });
-          if (cachedPage) return cachedPage;
-
-          if (
-            url.pathname === '/inicio' ||
-            url.pathname.startsWith('/inicio/') ||
-            url.pathname.startsWith('/almacen') ||
-            url.pathname.startsWith('/analisis') ||
-            url.pathname.startsWith('/animales') ||
-            url.pathname.startsWith('/configuracion') ||
-            url.pathname.startsWith('/contactos') ||
-            url.pathname.startsWith('/escanear') ||
-            url.pathname.startsWith('/exportar') ||
-            url.pathname.startsWith('/finanzas') ||
-            url.pathname.startsWith('/manual') ||
-            url.pathname.startsWith('/inventarios') ||
-            url.pathname.startsWith('/operaciones') ||
-            url.pathname.startsWith('/planeacion') ||
-            url.pathname.startsWith('/produccion') ||
-            url.pathname.startsWith('/sanidad') ||
-            url.pathname.startsWith('/soberania') ||
-            url.pathname.startsWith('/ubicaciones')
-          ) {
-            const cachedAppShell = await caches.match(url.origin + '/inicio', { ignoreVary: true });
-            if (cachedAppShell) return cachedAppShell;
-          }
-
-          const rootFallback = await caches.match(url.origin + '/', { ignoreVary: true });
-          if (rootFallback) return rootFallback;
-
-          return new Response(
-            'Sin conexión a Internet. Conéctate una vez y guarda la copia offline para usar este módulo sin señal.',
-            {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            }
-          );
-        })
+    const canRecover = ['/', '/inicio', '/sanidad', '/inventarios', '/finanzas', '/produccion'].some(
+      (path) => url.pathname === path || (path !== '/' && url.pathname.startsWith(path + '/')),
     );
+    e.respondWith((async () => {
+      if (url.pathname === RECOVERY_PATH || url.pathname === RECOVERY_PATH + '/') {
+        const cached = await (await caches.open(APP_CACHE)).match(RECOVERY_PATH);
+        if (cached) return cached;
+      }
+      try {
+        return await fetch(request);
+      } catch {
+        if (canRecover && await (await caches.open(APP_CACHE)).match(RECOVERY_PATH)) {
+          return Response.redirect(new URL(RECOVERY_PATH, self.location.origin), 302);
+        }
+        return new Response('Sin conexión. Vuelve a conectarte para abrir este módulo.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+    })());
     return;
   }
 
-  // 3. Assets estáticos (chunks JS/CSS de Next, imágenes, íconos, fuentes)
   const isImmutableNextStatic = url.pathname.startsWith('/_next/static/');
+  if (!isImmutableNextStatic && !PRECACHE.includes(url.pathname)) return;
   e.respondWith(
-    caches.match(request, { ignoreVary: true }).then((cached) => {
+    caches.open(APP_CACHE).then((cache) => cache.match(request)).then((cached) => {
       if (cached && isImmutableNextStatic) {
         return cached;
       }
 
-      const network = fetch(request)
+      const network = fetch(request, { credentials: 'omit' })
         .then((res) => {
           if (res.ok && res.type === 'basic') {
             const clone = res.clone();

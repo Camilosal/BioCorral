@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dispatchIwagranjaPracticeToFormacion } from "@/lib/formacion-practice-bridge";
+import { getSchoolCatalog } from "@/lib/school-catalog-repository";
 import { getSchoolMicroLessonById } from "@/lib/school-curriculum";
 
 export async function POST(req: NextRequest) {
@@ -38,8 +39,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (lessonId && !getSchoolMicroLessonById(lessonId)) {
-    return NextResponse.json({ ok: false, error: `Lección desconocida: ${lessonId}` }, { status: 400 });
+  if (lessonId) {
+    const catalog = await getSchoolCatalog();
+    if (!getSchoolMicroLessonById(lessonId, catalog.lessons)) {
+      return NextResponse.json({ ok: false, error: "Lección no encontrada en el catálogo." }, { status: 400 });
+    }
   }
 
   const eventId =

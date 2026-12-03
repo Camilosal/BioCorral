@@ -1,7 +1,6 @@
-// D1: soporte del canal externo (API v1 de herramientas del agente y MCP).
+// API v1 de herramientas del agente y MCP.
 //
-// - Rate limit por token: 60 solicitudes/minuto (mismo patrón en memoria del
-//   canal Telegram; suficiente para una sola instancia de despliegue).
+// - Rate limit compartido por token: 60 solicitudes/minuto, con Redis/Valkey.
 // - Auth de integración para confirmar/cancelar acciones pendientes: el token
 //   debe tener agent:write y usuario delegante vigente en su granja. La
 //   ejecución usa una sesión efímera de ESE usuario (nunca superusuario).
@@ -17,26 +16,23 @@ import {
   resolveExportToken,
 } from "@/lib/export/auth";
 import { withEphemeralSession } from "./ephemeral-session";
+import { rateLimitResponse, resetRateLimits } from "@/lib/rate-limit";
 
 export const EXTERNAL_RATE_LIMIT_PER_MINUTE = 60;
 
-const rateBuckets = new Map<string, { count: number; windowStart: number }>();
-
-/** true si la solicitud cabe en el cupo; false si excedió 60 req/min. */
-export function checkExternalRateLimit(bucketKey: string): boolean {
-  const now = Date.now();
-  const bucket = rateBuckets.get(bucketKey);
-  if (!bucket || now - bucket.windowStart >= 60_000) {
-    rateBuckets.set(bucketKey, { count: 1, windowStart: now });
-    return true;
-  }
-  if (bucket.count >= EXTERNAL_RATE_LIMIT_PER_MINUTE) return false;
-  bucket.count += 1;
-  return true;
+export function externalAgentRateLimitResponse(req: Request, tokenId: string): Promise<NextResponse | null> {
+  return rateLimitResponse(req, {
+    namespace: "external-agent-token",
+    key: tokenId,
+    windowMs: 60_000,
+    maxAttempts: EXTERNAL_RATE_LIMIT_PER_MINUTE,
+    enforceInTests: true,
+    message: "Límite de " + EXTERNAL_RATE_LIMIT_PER_MINUTE + " solicitudes por minuto excedido. Intenta en un minuto.",
+  });
 }
 
 export function __resetExternalRateLimitsForTests() {
-  rateBuckets.clear();
+  resetRateLimits("external-agent-token");
 }
 
 export interface ExternalDelegatingUser {
@@ -72,12 +68,8 @@ export async function withExternalAgentAuth(
       { status: 403 },
     );
   }
-  if (!checkExternalRateLimit(resolved.tokenId)) {
-    return NextResponse.json(
-      { error: `Límite de ${EXTERNAL_RATE_LIMIT_PER_MINUTE} solicitudes por minuto excedido. Intenta en un minuto.` },
-      { status: 429 },
-    );
-  }
+  const rateLimited = await externalAgentRateLimitResponse(req, resolved.tokenId);
+  if (rateLimited) return rateLimited;
   if (!resolved.userId) {
     return NextResponse.json(
       { error: "El token no tiene usuario delegante. Genera uno nuevo desde /exportar?tab=conectores." },

@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { agentMemories, users } from "@/db/schema";
+import { agentMemories, farms, users } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { getSessionUser } from "@/lib/auth";
-import { mockRequest, parseJson } from "./helpers";
+import { mockRequest, parseJson, purgeTestFarm } from "./helpers";
 import {
   getKnowledgeCorpus,
   getKnowledgeDigest,
@@ -205,7 +205,8 @@ describe("memoria episódica, destilación y compactación", () => {
     expect(refreshedAfterRecall.find((m) => m.id === saved.id)?.accessCount).toBeGreaterThanOrEqual(1);
 
     // API CRUD con sesión mockeada al usuario temporal (withApiHandler + handler consultan getSessionUser)
-    const sessionAdmin = { id: tempUserId, username: tempUsername, name: "Operador Memoria", role: "admin" };
+    // withApiHandler exige una sesión con granja válida antes de cualquier RBAC.
+    const sessionAdmin = { id: tempUserId, username: tempUsername, name: "Operador Memoria", role: "admin", farmId: DEFAULT_FARM_ID };
     vi.mocked(getSessionUser).mockResolvedValue(sessionAdmin as any);
     try {
       const postRes = await memoriaPOST(
@@ -248,6 +249,14 @@ describe("identidad de finca y memoria aislada por granja", () => {
   const otherFarmId = crypto.randomUUID();
 
   beforeAll(async () => {
+    // Las memorias se escriben bajo guard_farm_lifecycle_write: la finca debe existir.
+    await db.insert(farms).values({
+      id: otherFarmId,
+      slug: `mem-other-${otherFarmId.slice(0, 8)}`,
+      name: "Finca Segunda Memoria",
+      deploymentMode: "saas",
+      planCode: "FREEMIUM_SEMILLA",
+    });
     await db.insert(users).values({
       id: tempUserId,
       username: tempUsername,
@@ -261,6 +270,7 @@ describe("identidad de finca y memoria aislada por granja", () => {
   afterAll(async () => {
     await db.delete(agentMemories).where(eq(agentMemories.userId, tempUserId));
     await db.delete(users).where(eq(users.id, tempUserId));
+    await purgeTestFarm(otherFarmId);
   });
 
   it("inyecta la identidad de la finca activa en el prompt del asistente", async () => {

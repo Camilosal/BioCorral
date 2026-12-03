@@ -1,15 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { getCurrentFarmId, hasActiveFarmContext } from "./tenant-context";
-
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required");
-}
+import { runtimePool, usesDatabaseFixture } from "./runtime-pool";
 
 const TENANT_PATCHED = Symbol.for("gallinero.pool.tenantPatched");
 
@@ -24,7 +20,7 @@ function instrumentPoolForRls(targetPool: PatchedPool): PatchedPool {
 
   const applyTenantToClient = async (client: PoolClient, farmId: string) => {
     await client.query("SELECT set_config('app.current_farm_id', $1, false)", [farmId]);
-    await client.query("SET ROLE gallinero_tenant_role");
+    if (usesDatabaseFixture) await client.query("SET ROLE gallinero_tenant_role");
 
     const rawRelease = client.release.bind(client);
     let released = false;
@@ -43,10 +39,11 @@ function instrumentPoolForRls(targetPool: PatchedPool): PatchedPool {
   };
 
   const connectWithTenant = async (): Promise<PoolClient> => {
-    const client: PoolClient = await rawConnect();
-    if (!hasActiveFarmContext()) {
-      return client;
+    if (!hasActiveFarmContext() && !usesDatabaseFixture) {
+      throw new Error("La conexión de negocio requiere un contexto de granja");
     }
+    const client: PoolClient = await rawConnect();
+    if (!hasActiveFarmContext()) return client;
 
     const farmId = getCurrentFarmId();
     try {
@@ -59,15 +56,18 @@ function instrumentPoolForRls(targetPool: PatchedPool): PatchedPool {
   };
 
   targetPool.connect = ((cb?: any) => {
-    // Mantener firma callback usada internamente por pg.Pool.prototype.query
     if (typeof cb === "function") {
-      return rawConnect(cb);
+      void connectWithTenant().then(
+        (client) => cb(undefined, client, client.release),
+        (error) => cb(error),
+      );
+      return;
     }
     return connectWithTenant();
   }) as unknown as typeof targetPool.connect;
 
   targetPool.query = (async (...args: any[]) => {
-    if (!hasActiveFarmContext()) {
+    if (usesDatabaseFixture && !hasActiveFarmContext()) {
       return rawQuery(...args);
     }
     const client = await connectWithTenant();
@@ -87,13 +87,35 @@ const globalForDb = globalThis as typeof globalThis & {
 
 export const pool = instrumentPoolForRls(
   globalForDb.__arenaNextJsPostgresqlPool ??
-  (new Pool({
-    connectionString: databaseUrl,
-  }) as PatchedPool),
+  runtimePool("TENANT_DATABASE_URL", "gallinero_tenant_role", [
+    "gallinero_identity_role",
+    "gallinero_control_role",
+    "gallinero_farm_purger",
+  ]),
 );
 
 if (process.env.NODE_ENV !== "production") {
   globalForDb.__arenaNextJsPostgresqlPool = pool;
 }
 
-export const db = drizzle(pool);
+const rootDb = drizzle(pool);
+type BusinessTransaction = Parameters<Parameters<typeof rootDb.transaction>[0]>[0];
+const transactionScope = new AsyncLocalStorage<{ tx: BusinessTransaction; farmId: string | null }>();
+
+export const db = new Proxy(rootDb, {
+  get(target, property) {
+    const scoped = transactionScope.getStore();
+    const farmId = hasActiveFarmContext() ? getCurrentFarmId() : null;
+    if (scoped && scoped.farmId !== farmId) {
+      throw new Error("No se puede cambiar de granja dentro de una transacción de captura");
+    }
+    const client = scoped?.tx ?? target;
+    const value = Reflect.get(client, property, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});
+
+export function runInBusinessTransaction<T>(work: () => Promise<T>): Promise<T> {
+  const farmId = hasActiveFarmContext() ? getCurrentFarmId() : null;
+  return db.transaction((tx) => transactionScope.run({ tx, farmId }, work));
+}

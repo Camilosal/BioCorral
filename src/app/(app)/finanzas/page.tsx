@@ -47,9 +47,25 @@ export default function FinanzasPage() {
 
   useEffect(() => {
     apiFetch("/api/finanzas/resumen")
-      .then((r) => r.json())
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Error cargando resumen financiero (" + response.status + ")");
+        const data = await response.json();
+        if (
+          !data ||
+          typeof data.ingresosMes !== "number" ||
+          typeof data.egresosMes !== "number" ||
+          typeof data.balanceMes !== "number" ||
+          typeof data.totalTransacciones !== "number"
+        ) {
+          throw new Error("Respuesta inválida del resumen financiero");
+        }
+        return data as ResumenFinanzas;
+      })
       .then(setResumen)
-      .catch(console.error)
+      .catch((error) => {
+        console.error("Error cargando resumen financiero:", error);
+        setResumen(null);
+      })
       .finally(() => setLoading(false));
   }, []);
 

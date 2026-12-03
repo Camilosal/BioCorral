@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { eggProduction, hens, feedMovements, mortalityRecords } from "@/db/schema";
+import { eggProduction, hens, feedMovements, feedInventory, mortalityRecords } from "@/db/schema";
 import { sql, eq, and, gte, desc } from "drizzle-orm";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { computeAnimalInventory } from "@/lib/animal-inventory";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 
 export const GET = withApiHandler(async () => {
   try {
@@ -34,10 +35,16 @@ export const GET = withApiHandler(async () => {
       .from(mortalityRecords)
       .where(gte(mortalityRecords.date, hace7DiasStr));
 
-    const [consumoAlimentoSemanal] = await db
-      .select({ total: sql<number>`sum(${feedMovements.quantity})` })
+    const consumoAlimentoSemanalRows = await db
+      .select({ unit: feedInventory.unit, quantity: sql<string>`coalesce(sum(${feedMovements.quantity}::numeric), 0)::text`, movementCount: sql<number>`count(*)::int` })
       .from(feedMovements)
-      .where(gte(feedMovements.date, hace7DiasStr));
+      .innerJoin(feedInventory, eq(feedMovements.feedId, feedInventory.id))
+      .where(and(eq(feedMovements.isEntry, false), gte(feedMovements.date, hace7DiasStr)))
+      .groupBy(feedInventory.unit);
+    const consumoAlimentoSemanalMass = consumoAlimentoSemanalRows.map((row) => ({ ...normalizeFeedQuantityToKg(row.quantity, row.unit), movementCount: row.movementCount }));
+    const consumoAlimentoSemanalUnconvertedMovements = consumoAlimentoSemanalMass.filter((row) => !row.isConvertible).reduce((sum, row) => sum + row.movementCount, 0);
+    const consumoAlimentoSemanalKg = consumoAlimentoSemanalUnconvertedMovements > 0 ? null
+      : Number(consumoAlimentoSemanalMass.reduce((sum, row) => sum + (row.quantityKg ?? 0), 0).toFixed(3));
 
     const animals = await computeAnimalInventory();
 
@@ -49,7 +56,9 @@ export const GET = withApiHandler(async () => {
       totalBirds: animals.summary.totalBirds,
       species: animals.species,
       mortalidadSemana: Number(mortalidadSemana?.count || 0),
-      consumoAlimentoSemanal: Number(consumoAlimentoSemanal?.total || 0),
+      consumoAlimentoSemanal: consumoAlimentoSemanalKg,
+      consumoAlimentoSemanalKg: consumoAlimentoSemanalKg,
+      unconvertedFeedMovements: consumoAlimentoSemanalUnconvertedMovements,
     });
   } catch (error) {
     console.error("Error en resumen produccion:", error);

@@ -1,7 +1,5 @@
 # Plan monitoreable: migración del canal de pagos a Reservas
 
-> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
-
 **Iniciativa:** centralizar en Reservas la creación del checkout Wompi y la recepción de sus eventos para las suscripciones de BioCorral.
 **Versión:** 1.43
 **Actualizado:** 2026-11-24
@@ -347,7 +345,7 @@ Los responsables están asignados por sistema/función, no por persona. Fechas o
 - [ ] **REL-02 — Preparar corte de Producción.** Responsable: DevOps + Administración Wompi. Prioridad: P0. Depende de: REL-01, GOV-01, IWG-04.
   **Cierre:** respaldo de configuración, lista de referencias pendientes, ventana de cambio, responsables de guardia, URL central probada y reversión documentada. **Estado:** Pendiente. **Evidencia:** por agregar.
 - [ ] **REL-03 — Habilitar gradualmente Productor.** Responsable: Producto + DevOps. Prioridad: P0. Depende de: REL-02.
-  **Cierre:** bandera permite habilitar/deshabilitar nuevos intentos; primeras operaciones conciliadas contra Wompi, Reservas y BioCorral; no hay pagos huérfanos ni divergencias. **Estado:** Pendiente. **Evidencia:** por agregar.
+  **Cierre:** bandera permite habilitar/deshabilitar nuevos intentos; primeras operaciones conciliadas contra Wompi, Reservas e BioCorral; no hay pagos huérfanos ni divergencias. **Estado:** Pendiente. **Evidencia:** por agregar.
 - [ ] **REL-04 — Retirar checkout directo después del drenaje.** Responsable: DevOps + BioCorral. Prioridad: P1. Depende de: REL-03, DATA-01.
   **Cierre:** todos los pagos directos pendientes cerrados o encaminados; secretos Wompi retirados de BioCorral solo tras validar que no sirven a otro flujo; registros históricos siguen disponibles. **Estado:** Pendiente. **Evidencia:** por agregar.
 - [ ] **REL-05 — Confirmar esquema y configuración por ambiente.** Responsable: DevOps + Datos. Prioridad: P0. Depende de: REL-01, SEC-01.
@@ -382,7 +380,7 @@ Los responsables están asignados por sistema/función, no por persona. Fechas o
 
 ## Monitoreo después del corte
 
-Reservas y BioCorral deben poder consultar y alertar por:
+Reservas e BioCorral deben poder consultar y alertar por:
 
 - intentos creados, checkout emitido y pagos por estado, ambiente y aplicación;
 - eventos Wompi con firma inválida, referencia desconocida, monto/moneda discordantes o ambiente equivocado;
@@ -411,7 +409,7 @@ No cambiar la URL de eventos de Producción hasta que todas se cumplan:
 - [ ] Los pagos `IWG-` en curso tienen una ruta de finalización demostrada.
 - [ ] Existe reconciliación y se ha ensayado la reversión.
 - [ ] Equipo responsable y monitoreo están activos para la ventana de corte.
-- [ ] Primera transacción de Producción conciliada en Wompi, Reservas y BioCorral antes de ampliar la habilitación.
+- [ ] Primera transacción de Producción conciliada en Wompi, Reservas e BioCorral antes de ampliar la habilitación.
 
 ## Registro de decisiones
 

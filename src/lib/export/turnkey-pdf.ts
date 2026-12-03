@@ -120,14 +120,18 @@ export interface Week4HandoverActPdfData {
     proratedCost: number;
     totalCost: number;
     netProfit: number;
-    realCostPerEgg: number;
-    realCostPerTray30: number;
+    realCostPerEgg: number | null;
+    realCostPerTray30: number | null;
     avgSalePricePerEgg: number;
-    eggBreakevenAlert: boolean;
-    realCostPerLiveKg: number;
-    realCostPerCarcassKg: number;
+    eggCostQuality: "partial" | "estimated" | "unavailable";
+    eggCostSource: string;
+    eggPriceBelowAvailableCost: boolean | null;
+    eggDestinations: { useful: number; household: number; saleable: number; pending: number };
+    realCostPerLiveKg: number | null;
+    realCostPerCarcassKg: number | null;
     avgMeatSalePricePerKg: number;
-    meatBreakevenAlert: boolean;
+    meatCostQuality: "partial" | "unavailable";
+    meatPriceBelowAvailableCost: boolean | null;
   };
 }
 
@@ -221,8 +225,9 @@ function wrapText(text: string, maxChars: number): string[] {
   return lines;
 }
 
-function formatCop(amount: number): string {
-  const n = Number.isFinite(amount) ? Math.round(amount) : 0;
+function formatCop(amount: number | null): string {
+  if (amount === null || !Number.isFinite(amount)) return "Sin datos";
+  const n = Math.round(amount);
   const sign = n < 0 ? "-" : "";
   const abs = Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `${sign}$${abs}`;
@@ -917,21 +922,21 @@ export function buildWeek4HandoverActPdf(data: Week4HandoverActPdfData): Buffer 
   );
 
   doc.drawTable(
-    ["Unidad productiva", "Costo real unitario", "Equivalencia comercial", "Precio venta prom.", "Estado"],
+    ["Unidad productiva", "Costo registrado asignado", "Equivalencia", "Precio venta prom.", "Cobertura / comparación"],
     [
       [
         "Huevo (postura)",
         formatCop(data.unitEconomics.realCostPerEgg),
-        `Cubeta x30: ${formatCop(data.unitEconomics.realCostPerTray30)}`,
+        "Cubeta x30: " + formatCop(data.unitEconomics.realCostPerTray30),
         data.unitEconomics.avgSalePricePerEgg > 0 ? formatCop(data.unitEconomics.avgSalePricePerEgg) : "Sin ventas",
-        data.unitEconomics.eggBreakevenAlert ? "ALERTA BAJO COSTO" : "OK",
+        data.unitEconomics.eggCostQuality === "unavailable" ? "Sin costo comparable" : data.unitEconomics.eggPriceBelowAvailableCost === null ? (data.unitEconomics.eggCostQuality === "estimated" ? "Estimado; sin comparación" : "Parcial; sin comparación") : data.unitEconomics.eggPriceBelowAvailableCost ? (data.unitEconomics.eggCostQuality === "estimated" ? "Precio < costo estimado" : "Precio < costo parcial") : (data.unitEconomics.eggCostQuality === "estimated" ? "Comparación estimada" : "Comparación parcial"),
       ],
       [
         "Carne (kg en pie / canal)",
-        `Pie: ${formatCop(data.unitEconomics.realCostPerLiveKg)}`,
-        `Canal: ${formatCop(data.unitEconomics.realCostPerCarcassKg)}`,
+        "Pie: " + formatCop(data.unitEconomics.realCostPerLiveKg),
+        "Canal: " + formatCop(data.unitEconomics.realCostPerCarcassKg),
         data.unitEconomics.avgMeatSalePricePerKg > 0 ? formatCop(data.unitEconomics.avgMeatSalePricePerKg) : "Sin ventas",
-        data.unitEconomics.meatBreakevenAlert ? "ALERTA BAJO COSTO" : "OK",
+        data.unitEconomics.meatCostQuality === "unavailable" ? "Sin costo comparable" : data.unitEconomics.meatPriceBelowAvailableCost === null ? "Parcial; sin comparación" : data.unitEconomics.meatPriceBelowAvailableCost ? "Precio < costo parcial" : "Comparación parcial",
       ],
     ],
     [1.4, 1.3, 1.6, 1.3, 1.2],

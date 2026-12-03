@@ -61,7 +61,7 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
     });
   });
 
-  it("buildEggMicroInsight incluye 'Utilidad Neta Hoy' cuando recibe consumo de alimento y conserva metrics[0..2]", () => {
+  it("buildEggMicroInsight incluye el margen parcial cuando recibe consumo de alimento", () => {
     const insight = buildEggMicroInsight({
       date: "2026-11-13",
       species: "gallina",
@@ -69,6 +69,7 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
       totalCollected: 90,
       broken: 2,
       forIncubation: 0,
+      quantityExcedente: 88,
       unitPrice: 550,
       activeLayingBirds: 100,
       previousDayCollected: 84,
@@ -77,11 +78,12 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
     });
 
     expect(insight.metrics[0]?.label).toBe("Empaque NTC 1240");
-    expect(insight.metrics[1]?.label).toBe("Valor comercial hoy");
+    expect(insight.metrics[1]?.label).toBe("Valor comercializable de referencia");
     expect(insight.metrics[2]?.label).toBe("Postura Ave-Día (HD%)");
-    expect(insight.metrics[3]?.label).toBe("Utilidad Neta Hoy");
+    expect(insight.metrics[3]?.label).toBe("Margen parcial sobre alimento");
     expect(insight.metrics[3]?.value).toContain("+$20.400");
-    expect(insight.whatsappText).toContain("Utilidad Neta Hoy");
+    expect(insight.whatsappText).toContain("Margen parcial de referencia");
+    expect(insight.whatsappText).not.toContain("Utilidad Neta Hoy");
   });
 
   it("evaluateHarvestWindowWarning dispara alertas en ventanas óptimas multi-especie", () => {

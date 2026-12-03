@@ -15,6 +15,7 @@ import { getPlanEntitlements, resolveCommercialPlan } from "@/lib/pricing/entitl
 import * as authMod from "@/lib/auth";
 import { proxy } from "@/proxy";
 import { POST as registerFarm } from "@/app/api/auth/register/route";
+import { purgeTestFarm } from "./helpers";
 import {
   GET as listUsers,
   PATCH as patchUser,
@@ -43,7 +44,9 @@ describe("Day 0 Registration (/registro) & Farm User/Role Management", () => {
       await db.delete(sessions).where(eq(sessions.farmId, farmId));
       await db.delete(users).where(eq(users.farmId, farmId));
       await db.delete(farmSubscriptions).where(eq(farmSubscriptions.farmId, farmId));
-      await db.delete(farms).where(eq(farms.id, farmId));
+      // El registro crea recibos de semilla protegidos por el guard de ciclo de vida:
+      // la baja debe ir por el purge oficial, no por un DELETE directo de farms.
+      await purgeTestFarm(farmId);
     }
     createdFarmIds.length = 0;
   });

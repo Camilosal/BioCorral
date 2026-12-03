@@ -161,9 +161,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     id: "cost_per_egg",
     kind: "metric",
     category: "finanzas",
-    title: "Costo unitario por huevo",
-    shortTitle: "Costo / huevo",
-    description: "Costo asignado de alimento y operación prorrateada por huevo.",
+    title: "Costo de alimento por huevo",
+    shortTitle: "Alimento / huevo",
+    description: "Costo parcial de alimentación; puede ser estimado o carecer de movimientos valorizados.",
     unit: "COP",
     defaultSize: "compact",
     supportsCustomTarget: true,
@@ -179,9 +179,9 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     id: "egg_margin",
     kind: "metric",
     category: "finanzas",
-    title: "Margen por huevo",
-    shortTitle: "Margen / huevo",
-    description: "Diferencia entre precio promedio de venta y costo unitario del huevo.",
+    title: "Margen parcial del período",
+    shortTitle: "Margen parcial",
+    description: "Valor comercializable de referencia menos alimento del período; excluye autoconsumo y otros costos, no es utilidad neta.",
     unit: "COP",
     defaultSize: "compact",
     supportsCustomTarget: true,
@@ -191,7 +191,7 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     warningThreshold: null,
     criticalThreshold: null,
     drilldownHref: "/finanzas/ventas",
-    drilldownLabel: "Ver ventas y equilibrio",
+    drilldownLabel: "Ver ventas",
   },
   mortality_rate: {
     id: "mortality_rate",
@@ -233,8 +233,8 @@ export const KPI_WIDGET_CATALOG: Record<KpiWidgetId, KpiWidgetCatalogItem> = {
     id: "net_profit",
     kind: "metric",
     category: "finanzas",
-    title: "Utilidad neta del período",
-    shortTitle: "Utilidad neta",
+    title: "Resultado con costos disponibles",
+    shortTitle: "Resultado parcial",
     description: "Balance entre ingresos por ventas y egresos operativos registrados.",
     unit: "COP",
     defaultSize: "compact",
@@ -839,6 +839,7 @@ export interface PreviousPeriodComparison {
 }
 
 export interface KpiFinanceSummary {
+  feedCostContract?: import("./economic-contract").FeedCostContract;
   totalIncome: number;
   totalExpenses: number;
   netProfit: number;
@@ -857,9 +858,10 @@ export interface KpiFinanceSummary {
 
 export interface KpiFeedAutonomy {
   daysRemaining: number | null;
-  currentStockKg: number;
-  dailyConsumptionKg: number;
+  currentStockKg: number | null;
+  dailyConsumptionKg: number | null;
   source: "movements" | "estimated" | "no_data";
+  unconvertedCount?: number;
 }
 
 export interface KpiBenchmarks {
@@ -892,6 +894,7 @@ export interface KpiFarmContext {
 }
 
 export interface KpiDashboardData {
+  eggEconomic?: ReturnType<typeof import("./economic-contract").buildEggPeriodContract>;
   filters: {
     species: string | null;
     locationId: string | null;
@@ -913,15 +916,16 @@ export interface KpiDashboardData {
     series: Array<{ date: string; total: number; rate: number | null }>;
   };
   costPerUnit: {
-    perEgg: number;
-    perTray30: number;
+    feedCostContract?: import("./economic-contract").FeedCostContract;
+    perEgg: number | null;
+    perTray30: number | null;
     avgSalePricePerEgg: number;
     breakevenAlertEggs: boolean;
     perKgMeat: number;
     perLiveKgMeat: number;
     totalExpenses: number;
     proratedCostsInPeriod: number;
-    eggFeedCost: number;
+    eggFeedCost: number | null;
     meatEstimatedCost: number;
     saleableMeatKg: number;
     totalCarcassKg: number;

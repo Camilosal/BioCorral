@@ -28,6 +28,20 @@ services:
       app:
         condition: service_healthy
 
+  integration-feed-retention-scheduler:
+    image: iwagranja-staging:local
+    build: !reset null
+    depends_on:
+      app:
+        condition: service_healthy
+
+  farm-lifecycle-purge-scheduler:
+    image: iwagranja-staging:local
+    build: !reset null
+    depends_on:
+      app:
+        condition: service_healthy
+
   agent-proactivo-scheduler:
     image: iwagranja-staging:local
     build: !reset null

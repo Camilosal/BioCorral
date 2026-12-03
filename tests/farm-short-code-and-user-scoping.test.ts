@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, pool } from "@/db";
+import { getIdentityDb } from "@/db/identity";
+import { runPendingMigrations } from "@/db/migrate-prod";
 import {
   appSettings,
   catalogos,
@@ -16,6 +18,7 @@ import {
   users,
 } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
+import { purgeTestFarm } from "./helpers";
 import * as authMod from "@/lib/auth";
 import {
   computeFarmCodeCheckChar,
@@ -41,6 +44,10 @@ import { loadCompleteFarmBackup } from "@/lib/export/datasets";
 describe("Código Corto Alfanumérico de Granja (Mod-31), Usuarios Multi-Finca e IoT", () => {
   const createdFarmIds: string[] = [];
 
+  beforeAll(async () => {
+    await runPendingMigrations(pool);
+  });
+
   afterEach(async () => {
     vi.mocked(authMod.getSessionUser).mockResolvedValue({
       id: "test-user",
@@ -62,7 +69,7 @@ describe("Código Corto Alfanumérico de Granja (Mod-31), Usuarios Multi-Finca e
       await db.delete(sessions).where(eq(sessions.farmId, farmId));
       await db.delete(users).where(eq(users.farmId, farmId));
       await db.delete(farmSubscriptions).where(eq(farmSubscriptions.farmId, farmId));
-      await db.delete(farms).where(eq(farms.id, farmId));
+      await purgeTestFarm(farmId);
     }
   });
 
@@ -123,6 +130,14 @@ describe("Código Corto Alfanumérico de Granja (Mod-31), Usuarios Multi-Finca e
     expect(regARes.status).toBe(201);
     const bodyA = await regARes.json();
     createdFarmIds.push(bodyA.farmId);
+    expect(bodyA.recoveryCode).toBeUndefined();
+    const recoveryCodeA = "IWG-" + crypto.randomBytes(16).toString("hex").toUpperCase();
+    const recoveryIssuedAt = new Date();
+    await getIdentityDb().update(users).set({
+      recoveryCodeHash: crypto.createHash("sha256").update(recoveryCodeA).digest("hex"),
+      recoveryCodeIssuedAt: recoveryIssuedAt,
+      recoveryCodeExpiresAt: new Date(recoveryIssuedAt.getTime() + 15 * 60 * 1000),
+    }).where(eq(users.id, bodyA.user.id));
 
     const regBRes = await registerFarm(
       new NextRequest("http://localhost:3000/api/auth/register", {
@@ -312,7 +327,7 @@ describe("Código Corto Alfanumérico de Granja (Mod-31), Usuarios Multi-Finca e
         },
         body: JSON.stringify({
           username: sharedUsername,
-          recoveryCode: bodyA.recoveryCode,
+          recoveryCode: recoveryCodeA,
           newPassword: "NuevaClaveA_2026!",
         }),
       }),
@@ -330,7 +345,7 @@ describe("Código Corto Alfanumérico de Granja (Mod-31), Usuarios Multi-Finca e
         body: JSON.stringify({
           farmCode: bodyA.farmCode,
           username: sharedUsername,
-          recoveryCode: bodyA.recoveryCode,
+          recoveryCode: recoveryCodeA,
           newPassword: "NuevaClaveA_2026!",
         }),
       }),

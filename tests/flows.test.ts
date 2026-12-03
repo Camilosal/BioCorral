@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { eq, and, sql, inArray, isNull } from "drizzle-orm";
 import { db, pool, mockRequest, parseJson, createCleanup, cleanup,
   createTestFeed, getSeedFeed, getSeedStage, purgeManureData,
   createTestFarmLocation,
   type TestCleanup,
 } from "./helpers";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
-import { transactions, eggSales, eggSalesItems, feedInventory, feedMovements, eggProduction, eggProductionDetails, hens, roosters, broilerBatches, birdAcquisitions, manureSales, manureAdjustments, manureProduction } from "@/db/schema";
+import { __setSettingsCacheForTests } from "@/lib/settings";
+import { transactions, eggSales, eggSalesItems, feedInventory, feedMovements, eggProduction, eggProductionDetails, hens, roosters, broilerBatches, birdAcquisitions, catalogos, manureSales, manureAdjustments, manureProduction } from "@/db/schema";
 import { requiredRoosters, assignMales, batchReadiness, flockBalance } from "@/lib/flock";
 import { isAvailableForExit } from "@/lib/lifecycle";
 
@@ -25,6 +26,7 @@ import { POST as sacrificioPOST, DELETE as sacrificioDELETE } from "@/app/api/pr
 import { GET as gallinazaGET, POST as gallinazaPOST, DELETE as gallinazaDELETE } from "@/app/api/operaciones/gallinaza/route";
 
 let cleanupData: TestCleanup & { productionDetailIds?: string[] };
+let confirmedBroilerMasterIds: string[] = [];
 
 async function ensureTestLocation() {
   if (cleanupData.locationIds.length) return cleanupData.locationIds[0];
@@ -33,9 +35,9 @@ async function ensureTestLocation() {
   return location.id;
 }
 
-/** Call a GET route handler that does not need request parameters */
-function callGET(handler: (...a: any[]) => any) {
-  return handler(mockRequest("http://localhost/api", { method: "GET" }));
+/** Call a GET route handler using the public path that authorizes the endpoint. */
+function callGET(handler: (...a: any[]) => any, path: string) {
+  return handler(mockRequest(`http://localhost${path}`, { method: "GET" }));
 }
 
 async function acquireTestAnimal(input: {
@@ -67,7 +69,7 @@ async function acquireTestAnimal(input: {
 
   if (input.birdType === "gallina") {
     cleanupData.henIds.push(id);
-    const hensData = await parseJson(await callGET(gallinasGET));
+    const hensData = await parseJson(await callGET(gallinasGET, "/api/produccion/gallinas"));
     const hen = hensData.find((item: { id: string }) => item.id === id);
     if (!hen) throw new Error("No se encontró la gallina creada por la adquisición de prueba");
     return hen;
@@ -83,6 +85,19 @@ async function createTestLayingHen() {
 }
 
 beforeAll(async () => {
+  // The seeded normative values remain unconfirmed in the database. These flow
+  // tests exercise operational mutations, so inject an already-confirmed profile.
+  __setSettingsCacheForTests({});
+  const pendingMasters = await db.select({ id: catalogos.id }).from(catalogos).where(and(
+    eq(catalogos.category, "params_especie"),
+    eq(catalogos.tipo, "pollo"),
+    eq(catalogos.isActive, true),
+    isNull(catalogos.confirmedAt),
+  ));
+  confirmedBroilerMasterIds = pendingMasters.map((row) => row.id);
+  if (confirmedBroilerMasterIds.length) {
+    await db.update(catalogos).set({ confirmedAt: new Date() }).where(inArray(catalogos.id, confirmedBroilerMasterIds));
+  }
   // Ensure DB connection is alive
   await db.select().from(eggProduction).limit(1);
 
@@ -122,6 +137,10 @@ function daysAgoStr(d: number): string {
 }
 
 afterAll(async () => {
+  if (confirmedBroilerMasterIds.length) {
+    await db.update(catalogos).set({ confirmedAt: null }).where(inArray(catalogos.id, confirmedBroilerMasterIds));
+  }
+  __setSettingsCacheForTests(null);
   await pool.end();
 });
 
@@ -145,7 +164,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
       productionId: grandeProd.id, size: "Grande", quantity: 24,
     });
 
-    const res = await ventasPOST(mockRequest("http://localhost/api/ventas", {
+    const res = await ventasPOST(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "POST",
       body: {
         date: today,
@@ -189,7 +208,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
     const today = new Date().toISOString().split("T")[0];
 
     // Try to sell more eggs than produced (no production records for a fictional size)
-    const res = await ventasPOST(mockRequest("http://localhost/api/ventas", {
+    const res = await ventasPOST(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "POST",
       body: {
         date: today,
@@ -226,7 +245,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
     });
 
     // Create initial sale: 1 docena (12 eggs) at $7,200/docena
-    const createRes = await ventasPOST(mockRequest("http://localhost/api/ventas", {
+    const createRes = await ventasPOST(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "POST",
       body: { date: today, items: [{ size: "Mediano", quantity: 12, presentations: 1, pricePerUnit: 7200, presentation: "Docena" }] },
     }));
@@ -234,7 +253,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
     cleanupData.saleIds.push(sale.id);
 
     // Update the sale: 2 docenas (24 eggs) at $7,200/docena
-    const updateRes = await ventasPUT(mockRequest("http://localhost/api/ventas", {
+    const updateRes = await ventasPUT(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "PUT",
       body: { id: sale.id, date: today, items: [{ size: "Mediano", quantity: 24, presentations: 2, pricePerUnit: 7200, presentation: "Docena" }] },
     }));
@@ -264,7 +283,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
     });
 
     // Create a sale
-    const createRes = await ventasPOST(mockRequest("http://localhost/api/ventas", {
+    const createRes = await ventasPOST(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "POST",
       body: { date: today, items: [{ size: "Pequeño", quantity: 10, pricePerUnit: 400 }] },
     }));
@@ -273,7 +292,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
     cleanupData.saleIds.push(sale.id);
 
     // Delete it
-    const deleteRes = await ventasDELETE(mockRequest(`http://localhost/api/ventas?id=${sale.id}`, {
+    const deleteRes = await ventasDELETE(mockRequest(`http://localhost/api/finanzas/finanzas/finanzas/ventas?id=${sale.id}`, {
       method: "DELETE",
     }));
     expect(deleteRes.status).toBe(200);
@@ -303,7 +322,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
       { productionId: testProduction.id, size: "Mediano", quantity: 24 },
     ]);
 
-    const res = await ventasPOST(mockRequest("http://localhost/api/ventas", {
+    const res = await ventasPOST(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "POST",
       body: {
         date: today,
@@ -358,7 +377,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     const today = new Date().toISOString().split("T")[0];
 
     // Register a feed entry (purchase)
-    const res = await movimientosPOST(mockRequest("http://localhost/api/alimentacion/movimientos", {
+    const res = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: {
         feedId: feed.id,
@@ -395,7 +414,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     cleanupData.feedIds.push(feed.id);
     const today = new Date().toISOString().split("T")[0];
 
-    const res = await movimientosPOST(mockRequest("http://localhost/api/alimentacion/movimientos", {
+    const res = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: { feedId: feed.id, quantity: "30", isEntry: false, date: today, locationId },
     }));
@@ -416,7 +435,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     cleanupData.feedIds.push(feed.id);
     const today = new Date().toISOString().split("T")[0];
 
-    const res = await movimientosPOST(mockRequest("http://localhost/api/alimentacion/movimientos", {
+    const res = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: { feedId: feed.id, quantity: "50", isEntry: false, date: today, locationId },
     }));
@@ -434,7 +453,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     const today = new Date().toISOString().split("T")[0];
 
     // Create a consumption movement
-    const createRes = await movimientosPOST(mockRequest("http://localhost/api/alimentacion/movimientos", {
+    const createRes = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: { feedId: feed.id, quantity: "40", isEntry: false, date: today, locationId },
     }));
@@ -446,7 +465,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     expect(Number(f.currentStock)).toBe(60);
 
     // Delete the movement → stock should revert to 100
-    const deleteRes = await movimientosDELETE(mockRequest(`http://localhost/api/alimentacion/movimientos?id=${mov.id}`, {
+    const deleteRes = await movimientosDELETE(mockRequest(`http://localhost/api/produccion/alimentacion/movimientos?id=${mov.id}`, {
       method: "DELETE",
     }));
     expect(deleteRes.status).toBe(200);
@@ -465,7 +484,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     cleanupData.feedIds.push(feed.id);
     const today = new Date().toISOString().split("T")[0];
 
-    const res = await movimientosPOST(mockRequest("http://localhost/api/alimentacion/movimientos", {
+    const res = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: { feedId: feed.id, quantity: "20", isEntry: true, date: today },
     }));
@@ -491,7 +510,7 @@ describe("Production Flow (Huevos)", () => {
     const layingHen = await createTestLayingHen();
     const locationId = layingHen.locationId;
 
-    const res = await huevosPOST(mockRequest("http://localhost/api/huevos", {
+    const res = await huevosPOST(mockRequest("http://localhost/api/produccion/huevos", {
       method: "POST",
       body: {
         date: today,
@@ -533,7 +552,7 @@ describe("Production Flow (Huevos)", () => {
     const locationId = layingHen.locationId;
 
     // Create initial record
-    const createRes = await huevosPOST(mockRequest("http://localhost/api/huevos", {
+    const createRes = await huevosPOST(mockRequest("http://localhost/api/produccion/huevos", {
       method: "POST",
       body: {
         date: today,
@@ -549,7 +568,7 @@ describe("Production Flow (Huevos)", () => {
     cleanupData.productionIds.push(created.id);
 
     // Update with different sizes
-    const updateRes = await huevosPUT(mockRequest("http://localhost/api/huevos", {
+    const updateRes = await huevosPUT(mockRequest("http://localhost/api/produccion/huevos", {
       method: "PUT",
       body: {
         id: created.id,
@@ -587,7 +606,7 @@ describe("Production Flow (Huevos)", () => {
     const layingHen = await createTestLayingHen();
     const locationId = layingHen.locationId;
 
-    const createRes = await huevosPOST(mockRequest("http://localhost/api/huevos", {
+    const createRes = await huevosPOST(mockRequest("http://localhost/api/produccion/huevos", {
       method: "POST",
       body: {
         date: today,
@@ -602,7 +621,7 @@ describe("Production Flow (Huevos)", () => {
     const created = await parseJson(createRes);
 
     // Delete it
-    const deleteRes = await huevosDELETE(mockRequest(`http://localhost/api/huevos?id=${created.id}`, {
+    const deleteRes = await huevosDELETE(mockRequest(`http://localhost/api/produccion/huevos?id=${created.id}`, {
       method: "DELETE",
     }));
     expect(deleteRes.status).toBe(200);
@@ -624,7 +643,7 @@ describe("Production Flow (Huevos)", () => {
     const locationId = layingHen.locationId;
 
     // Create a production record
-    const createResponse = await huevosPOST(mockRequest("http://localhost/api/huevos", {
+    const createResponse = await huevosPOST(mockRequest("http://localhost/api/produccion/huevos", {
       method: "POST",
       body: {
         date: today,
@@ -639,7 +658,7 @@ describe("Production Flow (Huevos)", () => {
     const created = await parseJson(createResponse);
     cleanupData.productionIds.push(created.id);
 
-    const res = await callGET(huevosGET);
+    const res = await callGET(huevosGET, "/api/produccion/huevos");
     const records = await parseJson(res);
 
     // The record we just created should be in the list
@@ -655,7 +674,7 @@ describe("Production Flow (Huevos)", () => {
     const locationId = layingHen.locationId;
 
     // Try to register an absurdly high production (no override)
-    const res = await huevosPOST(mockRequest("http://localhost/api/huevos", {
+    const res = await huevosPOST(mockRequest("http://localhost/api/produccion/huevos", {
       method: "POST",
       body: {
         date: today,
@@ -688,7 +707,7 @@ describe("Cross-Module Correlations", () => {
   it("Dashboard includes stage distribution and stock projection", async () => {
     cleanupData = createCleanup();
 
-    const res = await callGET(dashboardGET);
+    const res = await callGET(dashboardGET, "/api/dashboard");
     expect(res.status).toBe(200);
     const data = await parseJson(res);
 
@@ -721,7 +740,7 @@ describe("Cross-Module Correlations", () => {
   it("Etapas resumen computes stock projection and consumption correlation", async () => {
     cleanupData = createCleanup();
 
-    const res = await callGET(resumenGET);
+    const res = await callGET(resumenGET, "/api/produccion/etapas/resumen");
     expect(res.status).toBe(200);
     const data = await parseJson(res);
 
@@ -763,7 +782,7 @@ describe("Cross-Module Correlations", () => {
     });
     cleanupData.feedIds.push(feed.id);
 
-    const movRes = await movimientosPOST(mockRequest("http://localhost/api/alimentacion/movimientos", {
+    const movRes = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: { feedId: feed.id, quantity: "50", isEntry: true, date: today },
     }));
@@ -786,7 +805,7 @@ describe("Cross-Module Correlations", () => {
     });
 
     // 2. Create a sale (income) - 1 docena (12 eggs) at $7,200
-    const saleRes = await ventasPOST(mockRequest("http://localhost/api/ventas", {
+    const saleRes = await ventasPOST(mockRequest("http://localhost/api/finanzas/finanzas/finanzas/ventas", {
       method: "POST",
       body: { date: today, buyer: "Test Client", items: [{ size: "Grande", quantity: 12, presentations: 1, pricePerUnit: 7200, presentation: "Docena" }] },
     }));
@@ -830,7 +849,7 @@ describe("Expense Presentations (Finanzas)", () => {
     const today = new Date().toISOString().split("T")[0];
 
     // Buy 2 bultos de 25kg at $95,000/bulto = $190,000 total, 50 kg
-    const res = await finanzasPOST(mockRequest("http://localhost/api/finanzas", {
+    const res = await finanzasPOST(mockRequest("http://localhost/api/finanzas/finanzas", {
       method: "POST",
       body: {
         type: "egreso",
@@ -880,7 +899,7 @@ describe("Expense Presentations (Finanzas)", () => {
     const today = new Date().toISOString().split("T")[0];
 
     // Buy 1 unidad at $80,000 for "Control sanitario"
-    const res = await finanzasPOST(mockRequest("http://localhost/api/finanzas", {
+    const res = await finanzasPOST(mockRequest("http://localhost/api/finanzas/finanzas", {
       method: "POST",
       body: {
         type: "egreso",
@@ -909,7 +928,7 @@ describe("Expense Presentations (Finanzas)", () => {
     cleanupData = createCleanup();
     const today = new Date().toISOString().split("T")[0];
 
-    const res = await finanzasPOST(mockRequest("http://localhost/api/finanzas", {
+    const res = await finanzasPOST(mockRequest("http://localhost/api/finanzas/finanzas", {
       method: "POST",
       body: {
         type: "egreso",
@@ -940,7 +959,7 @@ describe("Expense Presentations (Finanzas)", () => {
     const today = new Date().toISOString().split("T")[0];
 
     // Create a feed purchase: 1 bulto 50kg at $100,000 = 50 kg
-    const createRes = await finanzasPOST(mockRequest("http://localhost/api/finanzas", {
+    const createRes = await finanzasPOST(mockRequest("http://localhost/api/finanzas/finanzas", {
       method: "POST",
       body: {
         type: "egreso",
@@ -962,7 +981,7 @@ describe("Expense Presentations (Finanzas)", () => {
     expect(Number(f.currentStock)).toBe(150);
 
     // Delete the transaction
-    const deleteRes = await finanzasDELETE(mockRequest(`http://localhost/api/finanzas?id=${tx.id}`, {
+    const deleteRes = await finanzasDELETE(mockRequest(`http://localhost/api/finanzas/finanzas?id=${tx.id}`, {
       method: "DELETE",
     }));
     expect(deleteRes.status).toBe(200);
@@ -1000,7 +1019,7 @@ describe("Hen Lifecycle (Estados automáticos)", () => {
       method: "PUT",
       body: { id: hen.id, code: hen.code, breed: hen.breed, birthDate: hen.birthDate, status: "activa", weight: "2.9", notes: hen.notes, isBroody: hen.isBroody, clutchSize: hen.clutchSize },
     }));
-    const updated = (await parseJson(await callGET(gallinasGET))).find((item: { id: string }) => item.id === hen.id);
+    const updated = (await parseJson(await callGET(gallinasGET, "/api/produccion/gallinas"))).find((item: { id: string }) => item.id === hen.id);
 
     expect(updated.status).toBe("recomendada_sacrificio");
     expect(updated.lifecycleReasons.some((r: string) => r.includes("Peso"))).toBe(true);
@@ -1014,7 +1033,7 @@ describe("Hen Lifecycle (Estados automáticos)", () => {
     expect(hen.lifecycleReasons).toHaveLength(0);
 
     // Marcar como vendida (estado terminal de salida del sistema)
-    const updRes = await gallinasPUT(mockRequest("http://localhost/api/gallinas", {
+    const updRes = await gallinasPUT(mockRequest("http://localhost/api/produccion/gallinas", {
       method: "PUT",
       body: { id: hen.id, code: hen.code, breed: hen.breed, birthDate: hen.birthDate, status: "vendida", weight: hen.weight, notes: hen.notes, isBroody: hen.isBroody, clutchSize: hen.clutchSize },
     }));
@@ -1022,7 +1041,7 @@ describe("Hen Lifecycle (Estados automáticos)", () => {
     expect(updated.status).toBe("vendida");
 
     // El GET (sincronización automática) no debe revertir el estado terminal
-    const list = await parseJson(await callGET(gallinasGET));
+    const list = await parseJson(await callGET(gallinasGET, "/api/produccion/gallinas"));
     const found = list.find((h: { id: string }) => h.id === hen.id);
     expect(found.status).toBe("vendida");
   });
@@ -1117,7 +1136,7 @@ describe("Incubación (asignación automática de machos)", () => {
     });
 
     // Iniciar incubación con ambos progenitores registrados
-    const incRes = await incubacionPOST(mockRequest("http://localhost/api/incubacion", {
+    const incRes = await incubacionPOST(mockRequest("http://localhost/api/produccion/incubacion", {
       method: "POST",
       body: { henId: motherHenId, roosterId: fatherRoosterId, startDate: new Date(Date.now() - 21 * 86400000).toISOString().split("T")[0], eggsSet: 10 },
     }));
@@ -1126,7 +1145,7 @@ describe("Incubación (asignación automática de machos)", () => {
     cleanupData.incubationIds.push(inc.id);
 
     // Completar con 2 hembras y 4 machos
-    const putRes = await incubacionPUT(mockRequest("http://localhost/api/incubacion", {
+    const putRes = await incubacionPUT(mockRequest("http://localhost/api/produccion/incubacion", {
       method: "PUT",
       body: { id: inc.id, eggsHatched: 6, femalesHatched: 2, malesHatched: 4, isComplete: true, notes: inc.notes },
     }));
@@ -1182,26 +1201,26 @@ describe("Lotes de engorde (readiness y sacrificio)", () => {
     const batch = await acquireTestAnimal({ birdType: "lote_pollos", quantity: 5, breed: "Cobb 500", birthDate: sixtyDaysAgo });
 
     // GET debe persistir el estado listo_sacrificio (lazy-sync)
-    const list = await parseJson(await callGET(lotesGET));
+    const list = await parseJson(await callGET(lotesGET, "/api/produccion/pollos"));
     const found = list.find((b: { id: string }) => b.id === batch.id);
     expect(found.status).toBe("listo_sacrificio");
     expect(found.readinessReasons.some((r: string) => r.includes("Edad"))).toBe(true);
 
     // Sacrificio total del lote
-    const sacRes = await sacrificioPOST(mockRequest("http://localhost/api/sacrificio", {
+    const sacRes = await sacrificioPOST(mockRequest("http://localhost/api/produccion/sacrificio", {
       method: "POST",
       body: { date: new Date().toISOString().split("T")[0], birdType: "pollo", quantity: 5, weightKg: 10, destination: "consumo_propio", batchId: batch.id, locationId: batch.locationId },
     }));
     expect(sacRes.status).toBe(201);
     const sac = await parseJson(sacRes);
 
-    const afterSac = (await parseJson(await callGET(lotesGET))).find((b: { id: string }) => b.id === batch.id);
+    const afterSac = (await parseJson(await callGET(lotesGET, "/api/produccion/pollos"))).find((b: { id: string }) => b.id === batch.id);
     expect(afterSac.currentQuantity).toBe(0);
     expect(afterSac.status).toBe("faena");
 
     // DELETE del sacrificio revierte el lote
-    await sacrificioDELETE(mockRequest(`http://localhost/api/sacrificio?id=${sac.id}`, { method: "DELETE" }));
-    const afterDel = (await parseJson(await callGET(lotesGET))).find((b: { id: string }) => b.id === batch.id);
+    await sacrificioDELETE(mockRequest(`http://localhost/api/produccion/sacrificio?id=${sac.id}`, { method: "DELETE" }));
+    const afterDel = (await parseJson(await callGET(lotesGET, "/api/produccion/pollos"))).find((b: { id: string }) => b.id === batch.id);
     expect(afterDel.currentQuantity).toBe(5);
     expect(afterDel.status).not.toBe("faena");
   });
@@ -1210,7 +1229,7 @@ describe("Lotes de engorde (readiness y sacrificio)", () => {
     cleanupData = createCleanup();
     const batch = await acquireTestAnimal({ birdType: "lote_pollos", quantity: 3, breed: "Cobb 500", birthDate: new Date().toISOString().split("T")[0] });
 
-    const sacRes = await sacrificioPOST(mockRequest("http://localhost/api/sacrificio", {
+    const sacRes = await sacrificioPOST(mockRequest("http://localhost/api/produccion/sacrificio", {
       method: "POST",
       body: { date: new Date().toISOString().split("T")[0], birdType: "pollo", quantity: 5, weightKg: 10, destination: "consumo_propio", batchId: batch.id, locationId: batch.locationId },
     }));
@@ -1225,7 +1244,7 @@ describe("MANURE FLOW: Gallinaza", () => {
   const today = () => new Date().toISOString().split("T")[0];
 
   it("GET /api/gallinaza devuelve estimación e inventario", async () => {
-    const res = await callGET(gallinazaGET);
+    const res = await callGET(gallinazaGET, "/api/operaciones/gallinaza");
     expect(res.status).toBe(200);
     const data = await parseJson(res);
     expect(Array.isArray(data.estimation.groups)).toBe(true);
@@ -1239,21 +1258,21 @@ describe("MANURE FLOW: Gallinaza", () => {
   });
 
   it("Ajuste manual suma al stock y su DELETE lo revierte", async () => {
-    const before = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
+    const before = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
 
-    const adjRes = await gallinazaPOST(mockRequest("http://localhost/api/gallinaza", {
+    const adjRes = await gallinazaPOST(mockRequest("http://localhost/api/operaciones/gallinaza", {
       method: "POST",
       body: { action: "adjust", date: today(), deltaKg: 10, reason: "Test ajuste positivo" },
     }));
     expect(adjRes.status).toBe(201);
     const adj = await parseJson(adjRes);
 
-    const afterAdd = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
+    const afterAdd = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
     expect(Math.round((afterAdd - before) * 100) / 100).toBe(10);
 
-    const delRes = await gallinazaDELETE(mockRequest(`http://localhost/api/gallinaza?adjustId=${adj.id}`, { method: "DELETE" }));
+    const delRes = await gallinazaDELETE(mockRequest(`http://localhost/api/operaciones/gallinaza?adjustId=${adj.id}`, { method: "DELETE" }));
     expect(delRes.status).toBe(200);
-    const afterDel = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
+    const afterDel = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
     expect(Math.round((afterDel - before) * 100) / 100).toBe(0);
   });
 
@@ -1261,14 +1280,14 @@ describe("MANURE FLOW: Gallinaza", () => {
     cleanupData = createCleanup();
 
     // Garantizar stock disponible sin depender del seed
-    const seedAdj = await parseJson(await gallinazaPOST(mockRequest("http://localhost/api/gallinaza", {
+    const seedAdj = await parseJson(await gallinazaPOST(mockRequest("http://localhost/api/operaciones/gallinaza", {
       method: "POST",
       body: { action: "adjust", date: today(), deltaKg: 2, reason: "Test stock inicial" },
     })));
 
-    const before = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
+    const before = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
 
-    const saleRes = await gallinazaPOST(mockRequest("http://localhost/api/gallinaza", {
+    const saleRes = await gallinazaPOST(mockRequest("http://localhost/api/operaciones/gallinaza", {
       method: "POST",
       body: { action: "sale", date: today(), quantityKg: 1, pricePerKg: 800, presentation: "Granel", buyer: "Test Buyer" },
     }));
@@ -1276,7 +1295,7 @@ describe("MANURE FLOW: Gallinaza", () => {
     const sale = await parseJson(saleRes);
     expect(Number(sale.totalAmount)).toBe(800);
 
-    const afterSale = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
+    const afterSale = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
     expect(Math.round((before - afterSale) * 100) / 100).toBe(1);
 
     // La transacción de ingreso quedó vinculada
@@ -1288,21 +1307,21 @@ describe("MANURE FLOW: Gallinaza", () => {
     cleanupData.transactionIds.push(linkedTx.id);
 
     // DELETE revierte stock y elimina la transacción
-    const delRes = await gallinazaDELETE(mockRequest(`http://localhost/api/gallinaza?saleId=${sale.id}`, { method: "DELETE" }));
+    const delRes = await gallinazaDELETE(mockRequest(`http://localhost/api/operaciones/gallinaza?saleId=${sale.id}`, { method: "DELETE" }));
     expect(delRes.status).toBe(200);
-    const afterDel = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
+    const afterDel = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
     expect(Math.round((afterDel - before) * 100) / 100).toBe(0);
     const [goneTx] = await db.select().from(transactions).where(eq(transactions.id, linkedTx.id));
     expect(goneTx).toBeUndefined();
     cleanupData.transactionIds = [];
 
     // Limpiar el ajuste de garantía
-    await gallinazaDELETE(mockRequest(`http://localhost/api/gallinaza?adjustId=${seedAdj.id}`, { method: "DELETE" }));
+    await gallinazaDELETE(mockRequest(`http://localhost/api/operaciones/gallinaza?adjustId=${seedAdj.id}`, { method: "DELETE" }));
   });
 
   it("Venta con cantidad mayor al stock es rechazada", async () => {
-    const stock = (await parseJson(await callGET(gallinazaGET))).inventory.currentStockKg;
-    const res = await gallinazaPOST(mockRequest("http://localhost/api/gallinaza", {
+    const stock = (await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"))).inventory.currentStockKg;
+    const res = await gallinazaPOST(mockRequest("http://localhost/api/operaciones/gallinaza", {
       method: "POST",
       body: { action: "sale", date: today(), quantityKg: stock + 1000, pricePerKg: 800 },
     }));
@@ -1314,24 +1333,24 @@ describe("MANURE FLOW: Gallinaza", () => {
   it("Factor de producción editable cambia la estimación", async () => {
     cleanupData = createCleanup();
     await createTestLayingHen();
-    const data = await parseJson(await callGET(gallinazaGET));
+    const data = await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"));
     const group = data.estimation.groups.find((g: { factorId: string | null; count: number }) => g.factorId && g.count > 0);
     expect(group).toBeDefined();
     const original = group.kgPerBirdPerDay;
 
-    const updRes = await gallinazaPOST(mockRequest("http://localhost/api/gallinaza", {
+    const updRes = await gallinazaPOST(mockRequest("http://localhost/api/operaciones/gallinaza", {
       method: "POST",
       body: { action: "factor", id: group.factorId, kgPerBirdPerDay: 0.2 },
     }));
     expect(updRes.status).toBe(200);
 
-    const afterData = await parseJson(await callGET(gallinazaGET));
+    const afterData = await parseJson(await callGET(gallinazaGET, "/api/operaciones/gallinaza"));
     const afterGroup = afterData.estimation.groups.find((g: { factorId: string }) => g.factorId === group.factorId);
     expect(afterGroup.kgPerBirdPerDay).toBe(0.2);
     expect(afterGroup.kgPerDay).toBe(Math.round(group.count * 0.2 * 100) / 100);
 
     // Restaurar el valor original
-    await gallinazaPOST(mockRequest("http://localhost/api/gallinaza", {
+    await gallinazaPOST(mockRequest("http://localhost/api/operaciones/gallinaza", {
       method: "POST",
       body: { action: "factor", id: group.factorId, kgPerBirdPerDay: original },
     }));

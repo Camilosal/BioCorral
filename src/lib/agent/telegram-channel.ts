@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { aiActions, appSettings, telegramChats, users } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { todayColombiaIso } from "@/lib/date-validation";
@@ -22,6 +23,7 @@ import { formatSituationalBrief, getLiveSituationalSnapshot } from "./situationa
 import { buildDailyBriefing, listBriefings } from "./proactive";
 import { transcribeAudioBlob } from "./stt";
 import { withEphemeralSession } from "./ephemeral-session";
+import { consumeRateLimitForIdentity, resetRateLimits } from "@/lib/rate-limit";
 
 /**
  * C3: Telegram como canal de entrada bidireccional al agente.
@@ -64,22 +66,13 @@ const CONVERSATIONS_KEY = "telegram.conversations.v1";
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_MESSAGES = 20;
 
-const rateLimitBuckets = new Map<number, number[]>();
-
 export function __resetTelegramRateLimitsForTests() {
-  rateLimitBuckets.clear();
+  resetRateLimits("telegram-chat");
 }
 
-function checkRateLimit(chatId: number): boolean {
-  const now = Date.now();
-  const bucket = (rateLimitBuckets.get(chatId) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-  if (bucket.length >= RATE_LIMIT_MAX_MESSAGES) {
-    rateLimitBuckets.set(chatId, bucket);
-    return false;
-  }
-  bucket.push(now);
-  rateLimitBuckets.set(chatId, bucket);
-  return true;
+async function checkRateLimit(chatId: number): Promise<boolean> {
+  const result = await consumeRateLimitForIdentity("telegram-chat", String(chatId), RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX_MESSAGES);
+  return !result.limited;
 }
 
 // ─── Pairing ───
@@ -118,9 +111,8 @@ export async function consumePairingCode(
   const code = String(rawCode || "").trim().toUpperCase();
   if (!code) return { ok: false, reason: "codigo_invalido" };
 
-  // Sin contexto de granja: el código puede venir de cualquier granja y el
-  // webhook aún no sabe a cuál pertenece (consulta como superusuario).
-  const [row] = await db
+  // El código permite resolver la granja antes de entrar en el contexto.
+  const [row] = await controlDb
     .select()
     .from(appSettings)
     .where(eq(appSettings.key, `${PAIRING_PREFIX}${code}`))
@@ -138,23 +130,24 @@ export async function consumePairingCode(
     return { ok: false, reason: "codigo_expirado" };
   }
 
-  // Marcado de un solo uso atómico: si otro webhook lo consumió primero, falla.
-  const [claimed] = await db
-    .update(appSettings)
-    .set({ value: JSON.stringify({ ...parsed, usedAt: new Date().toISOString() }), updatedAt: new Date() })
-    .where(and(eq(appSettings.id, row.id), sql`(${appSettings.value}::jsonb ->> 'usedAt') IS NULL`))
-    .returning();
-  if (!claimed) return { ok: false, reason: "codigo_usado" };
+  if (parsed.farmId !== row.farmId) return { ok: false, reason: "codigo_invalido" };
+  return controlDb.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(appSettings)
+      .set({ value: JSON.stringify({ ...parsed, usedAt: new Date().toISOString() }), updatedAt: new Date() })
+      .where(and(eq(appSettings.id, row.id), sql`(${appSettings.value}::jsonb ->> 'usedAt') IS NULL`))
+      .returning({ id: appSettings.id });
+    if (!claimed) return { ok: false, reason: "codigo_usado" } as const;
 
-  await db
-    .insert(telegramChats)
-    .values({ farmId: parsed.farmId, chatId, userId: parsed.userId, status: "activo" })
-    .onConflictDoUpdate({
-      target: telegramChats.chatId,
-      set: { farmId: parsed.farmId, userId: parsed.userId, status: "activo", linkedAt: new Date(), lastSeenAt: new Date() },
-    });
-
-  return { ok: true, userId: parsed.userId, farmId: parsed.farmId };
+    await tx
+      .insert(telegramChats)
+      .values({ farmId: row.farmId, chatId, userId: parsed.userId, status: "activo" })
+      .onConflictDoUpdate({
+        target: telegramChats.chatId,
+        set: { farmId: row.farmId, userId: parsed.userId, status: "activo", linkedAt: new Date(), lastSeenAt: new Date() },
+      });
+    return { ok: true, userId: parsed.userId, farmId: row.farmId } as const;
+  });
 }
 
 // ─── Estado del vínculo ───
@@ -173,7 +166,7 @@ function finishTelegramGinaUsage(chat: LinkedChat, eventId: string, consumed: bo
 }
 
 async function findChat(chatId: number): Promise<LinkedChat | null> {
-  const [row] = await db.select().from(telegramChats).where(eq(telegramChats.chatId, chatId)).limit(1);
+  const [row] = await controlDb.select().from(telegramChats).where(eq(telegramChats.chatId, chatId)).limit(1);
   return row || null;
 }
 
@@ -396,27 +389,16 @@ async function handleCallbackQuery(update: TelegramUpdate): Promise<ChannelResul
       await answerCallbackQuery(cq.id, "No autorizado: esta acción no pertenece al usuario de este chat.", true);
       return { status: 403, handled: true, action: "callback_no_autorizado" };
     }
-    if (action.status !== "pending") {
-      await answerCallbackQuery(cq.id, "La acción ya fue procesada.");
-      if (cq.message) await editMessageReplyMarkup(chatId, cq.message.message_id, { inline_keyboard: [] });
-      return { status: 200, handled: true, action: "ya_procesada" };
-    }
-
-    // C3 paso 8: toda acción resuelta por el teclado inline de Telegram queda
-    // auditada con el chat que la confirmó/canceló. confirmAction fija origin
-    // "telegram"; aquí se estampa chat_id (la ruta de texto libre lo hace aparte).
-    await db.update(aiActions).set({ chatId: chat.chatId }).where(eq(aiActions.id, actionId));
-
     const user = await getLinkedUser(chat.userId);
-    if (verb === "cancel") {
-      await cancelAction({ userId: chat.userId, actionId, reason: "Cancelada desde Telegram" });
-      await answerCallbackQuery(cq.id, "Acción cancelada");
-      if (cq.message) await editMessageReplyMarkup(chatId, cq.message.message_id, { inline_keyboard: [] });
-      await sendTelegramMessage(chatId, `❌ Cancelada: ${escapeTelegramHtml(action.summary)}`);
-      return { status: 200, handled: true, action: "cancelada" };
-    }
-
     try {
+      if (verb === "cancel") {
+        await cancelAction({ userId: chat.userId, actionId, reason: "Cancelada desde Telegram", chatId: chat.chatId });
+        await answerCallbackQuery(cq.id, "Acción cancelada");
+        if (cq.message) await editMessageReplyMarkup(chatId, cq.message.message_id, { inline_keyboard: [] });
+        await sendTelegramMessage(chatId, `❌ Cancelada: ${escapeTelegramHtml(action.summary)}`);
+        return { status: 200, handled: true, action: "cancelada" };
+      }
+
       const execution = await withEphemeralSession(chat.userId, chat.farmId, (cookie) =>
         confirmAction({
           userId: chat.userId,
@@ -425,6 +407,7 @@ async function handleCallbackQuery(update: TelegramUpdate): Promise<ChannelResul
           cookie,
           requestOrigin: process.env.APP_URL || undefined,
           origin: "telegram",
+          chatId: chat.chatId,
         }),
       );
       await answerCallbackQuery(cq.id, "Acción confirmada");
@@ -433,9 +416,9 @@ async function handleCallbackQuery(update: TelegramUpdate): Promise<ChannelResul
       return { status: 200, handled: true, action: "confirmada" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "error desconocido";
-      await answerCallbackQuery(cq.id, "No se pudo ejecutar la acción", true);
+      await answerCallbackQuery(cq.id, verb === "cancel" ? "No se pudo cancelar la acción" : "No se pudo ejecutar la acción", true);
       await sendTelegramMessage(chatId, `⚠️ ${escapeTelegramHtml(message)}`);
-      return { status: 200, handled: true, action: "error_confirmacion", error: message };
+      return { status: 200, handled: true, action: verb === "cancel" ? "error_cancelacion" : "error_confirmacion", error: message };
     }
   });
 }
@@ -536,9 +519,13 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<Cha
   if (!message?.chat?.id) return { status: 200, handled: false, action: "update_no_soportado" };
   const chatId = message.chat.id;
 
-  if (!checkRateLimit(chatId)) {
-    await sendTelegramMessage(chatId, "⏳ Demasiados mensajes seguidos. Espera un minuto y sigo atendiéndote.");
-    return { status: 200, handled: true, action: "rate_limit" };
+  try {
+    if (!(await checkRateLimit(chatId))) {
+      await sendTelegramMessage(chatId, "⏳ Demasiados mensajes seguidos. Espera un minuto y sigo atendiéndote.");
+      return { status: 200, handled: true, action: "rate_limit" };
+    }
+  } catch {
+    return { status: 503, handled: false, action: "rate_limit_unavailable", error: "Rate limit store unavailable" };
   }
 
   const text = (message.text || "").trim();
@@ -579,10 +566,14 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<Cha
     return { status: 200, handled: true, action: chat ? "chat_revocado" : "no_vinculado" };
   }
 
-  await db.update(telegramChats).set({ lastSeenAt: new Date() }).where(eq(telegramChats.id, chat.id));
+  await runWithFarmContext(chat.farmId, () =>
+      db.update(telegramChats).set({ lastSeenAt: new Date() }).where(eq(telegramChats.id, chat.id)),
+    );
 
   if (/^\/desvincular(@\w+)?\s*$/i.test(text)) {
-    await db.update(telegramChats).set({ status: "revocado" }).where(eq(telegramChats.id, chat.id));
+    await runWithFarmContext(chat.farmId, () =>
+      db.update(telegramChats).set({ status: "revocado" }).where(eq(telegramChats.id, chat.id)),
+    );
     await sendTelegramMessage(chatId, "🔒 Vínculo revocado. Este chat ya no puede operar en la granja. Genera un nuevo código cuando quieras volver.");
     return { status: 200, handled: true, action: "desvinculado" };
   }

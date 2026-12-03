@@ -3,7 +3,7 @@
 // /api/export lo serializa a CSV o XLSX reutilizando src/lib/export/xlsx.ts.
 // Todas las consultas corren dentro del contexto de granja (RLS por farm_id).
 
-import { and, asc, desc, eq, getTableColumns, getTableName, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, getTableName, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import * as farmSchema from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
@@ -1487,10 +1487,18 @@ export async function loadExportPackage(range: ExportRange): Promise<ExportSheet
 }
 
 const BACKUP_EXCLUDED_TABLES = [
+  "auth_session_receipts",
+  "farm_integration_changes",
+  "farm_integration_cursors",
+  "farm_lifecycle_events",
+  "farm_lifecycle_tombstones",
+  "farm_lifecycle_purge_items",
   "billing_payments",
   "export_tokens",
   "farm_subscriptions",
   "offline_mutation_receipts",
+  "registration_receipts",
+  "registration_seed_receipts",
   "sessions",
   "users",
 ] as const;
@@ -1504,6 +1512,7 @@ const BACKUP_EXCLUDED_FIELDS = [
 ] as const;
 
 const BACKUP_PAGE_SIZE = 2_000;
+type BackupTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type BackupTableScope = "farm" | "shared_reference";
 
@@ -1565,14 +1574,23 @@ function getBackupExportTable(datasetId: string): BackupTableDefinition | null {
   return backupExportTableDefinitions().find((table) => table.name === tableName) ?? null;
 }
 
-async function readAllTableRows(table: Parameters<typeof getTableColumns>[0]) {
+function farmScopePredicate(table: Parameters<typeof getTableColumns>[0], farmId: string): SQL {
+  const farmIdColumn = (getTableColumns(table) as Record<string, unknown>).farmId;
+  if (!farmIdColumn) {
+    throw new Error(`La tabla ${getTableName(table)} declara scope de granja sin columna farm_id.`);
+  }
+  return sql`${farmIdColumn as never} = ${farmId}::uuid`;
+}
+
+async function readAllTableRows(tx: Pick<BackupTransaction, "select">, table: Parameters<typeof getTableColumns>[0], farmId: string | null) {
   const rows: Record<string, unknown>[] = [];
   let offset = 0;
   const dynamicTable = table as unknown as Record<string, never>;
+  const farmPredicate = farmId ? farmScopePredicate(table, farmId) : undefined;
   while (true) {
-    const page = await db
-      .select()
-      .from(table as never)
+    let query = tx.select().from(table as never);
+    if (farmPredicate) query = query.where(farmPredicate) as typeof query;
+    const page = await query
       .orderBy(asc(dynamicTable.id))
       .limit(BACKUP_PAGE_SIZE)
       .offset(offset);
@@ -1596,73 +1614,76 @@ function redactSecretSettings(tableName: string, row: Record<string, unknown>) {
  */
 export async function loadCompleteFarmBackup() {
   const farmId = getCurrentFarmId();
-  const [farmRows, userRows] = await Promise.all([
-    db
-      .select({
-        id: farmSchema.farms.id,
-        code: farmSchema.farms.code,
-        slug: farmSchema.farms.slug,
-        name: farmSchema.farms.name,
-        deploymentMode: farmSchema.farms.deploymentMode,
-        ownerUserId: farmSchema.farms.ownerUserId,
-        qrSource: farmSchema.farms.qrSource,
-        allyCode: farmSchema.farms.allyCode,
-        planCode: farmSchema.farms.planCode,
-        trialEndsAt: farmSchema.farms.trialEndsAt,
-        createdAt: farmSchema.farms.createdAt,
-        updatedAt: farmSchema.farms.updatedAt,
-      })
-      .from(farmSchema.farms)
-      .where(eq(farmSchema.farms.id, farmId))
-      .limit(1),
-    db
-      .select({
-        id: farmSchema.users.id,
-        username: farmSchema.users.username,
-        name: farmSchema.users.name,
-        role: farmSchema.users.role,
-        createdAt: farmSchema.users.createdAt,
-      })
-      .from(farmSchema.users)
-      .where(eq(farmSchema.users.farmId, farmId)),
-  ]);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`);
+    const [farmRows, userRows] = await Promise.all([
+      tx
+        .select({
+          id: farmSchema.farms.id,
+          code: farmSchema.farms.code,
+          slug: farmSchema.farms.slug,
+          name: farmSchema.farms.name,
+          deploymentMode: farmSchema.farms.deploymentMode,
+          ownerUserId: farmSchema.farms.ownerUserId,
+          qrSource: farmSchema.farms.qrSource,
+          allyCode: farmSchema.farms.allyCode,
+          planCode: farmSchema.farms.planCode,
+          trialEndsAt: farmSchema.farms.trialEndsAt,
+          createdAt: farmSchema.farms.createdAt,
+          updatedAt: farmSchema.farms.updatedAt,
+        })
+        .from(farmSchema.farms)
+        .where(eq(farmSchema.farms.id, farmId))
+        .limit(1),
+      tx
+        .select({
+          id: farmSchema.users.id,
+          username: farmSchema.users.username,
+          name: farmSchema.users.name,
+          role: farmSchema.users.role,
+          createdAt: farmSchema.users.createdAt,
+        })
+        .from(farmSchema.users)
+        .where(eq(farmSchema.users.farmId, farmId)),
+    ]);
 
-  const tableData: Record<string, {
-    scope: "farm" | "shared_reference";
-    columns: string[];
-    recordCount: number;
-    records: Record<string, unknown>[];
-  }> = {};
-  for (const table of backupExportTableDefinitions()) {
-    const rawRows = await readAllTableRows(table.table);
-    const records = rawRows.map((row) => redactSecretSettings(table.name, row));
-    tableData[table.name] = {
-      scope: table.scope,
-      columns: table.columns,
-      recordCount: records.length,
-      records,
+    const tableData: Record<string, {
+      scope: "farm" | "shared_reference";
+      columns: string[];
+      recordCount: number;
+      records: Record<string, unknown>[];
+    }> = {};
+    for (const table of backupExportTableDefinitions()) {
+      const rawRows = await readAllTableRows(tx, table.table, table.scope === "farm" ? farmId : null);
+      const records = rawRows.map((row) => redactSecretSettings(table.name, row));
+      tableData[table.name] = {
+        scope: table.scope,
+        columns: table.columns,
+        recordCount: records.length,
+        records,
+      };
+    }
+
+    return {
+      object: "iwagranja_farm_backup",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      farmId,
+      farm: farmRows[0] ?? null,
+      farmUsers: userRows,
+      tables: tableData,
+      includedTables: Object.entries(tableData).map(([name, data]) => ({
+        name,
+        scope: data.scope,
+        recordCount: data.recordCount,
+        columns: data.columns,
+      })),
+      excludedTables: [...BACKUP_EXCLUDED_TABLES],
+      excludedFields: [...BACKUP_EXCLUDED_FIELDS],
+      sanitizedUserFields: ["id", "username", "name", "role", "createdAt"],
+      redactedSettingValues: "app_settings.value is replaced with [REDACTED] when the key suggests a secret or credential.",
     };
-  }
-
-  return {
-    object: "iwagranja_farm_backup",
-    version: 1,
-    generatedAt: new Date().toISOString(),
-    farmId,
-    farm: farmRows[0] ?? null,
-    farmUsers: userRows,
-    tables: tableData,
-    includedTables: Object.entries(tableData).map(([name, data]) => ({
-      name,
-      scope: data.scope,
-      recordCount: data.recordCount,
-      columns: data.columns,
-    })),
-    excludedTables: [...BACKUP_EXCLUDED_TABLES],
-    excludedFields: [...BACKUP_EXCLUDED_FIELDS],
-    sanitizedUserFields: ["id", "username", "name", "role", "createdAt"],
-    redactedSettingValues: "app_settings.value is replaced with [REDACTED] when the key suggests a secret or credential.",
-  };
+  });
 }
 
 export async function loadBackupTableExport(
@@ -1676,10 +1697,15 @@ export async function loadBackupTableExport(
   }
 
   const table = tableDefinition.table as unknown as Record<string, never>;
-  let query = db.select().from(tableDefinition.table as never);
-  if (options.updatedSince && tableDefinition.updatedSinceColumn) {
-    query = query.where(gte(table[tableDefinition.updatedSinceColumn], options.updatedSince)) as typeof query;
+  const conditions: SQL[] = [];
+  if (tableDefinition.scope === "farm") {
+    conditions.push(farmScopePredicate(tableDefinition.table, getCurrentFarmId()));
   }
+  if (options.updatedSince && tableDefinition.updatedSinceColumn) {
+    conditions.push(gte(table[tableDefinition.updatedSinceColumn], options.updatedSince));
+  }
+  let query = db.select().from(tableDefinition.table as never);
+  if (conditions.length > 0) query = query.where(and(...conditions)) as typeof query;
   const page = await query
     .orderBy(asc(table.id))
     .limit(options.limit + 1)

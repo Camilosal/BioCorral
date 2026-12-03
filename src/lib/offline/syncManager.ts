@@ -1,3 +1,4 @@
+import { getRecoveryIdentity, isRecoveryPage, revokeRecovery, verifyRecoverySession } from "./recovery-scope";
 /**
  * Gestor de Sincronización Offline-First
  * Maneja eventos de conectividad, reintentos automáticos,
@@ -11,12 +12,24 @@ import {
   removeOutboxMutation,
   getPendingCount,
   addOutboxMutation,
+  deletePrivateEncryptedRecord,
   mutationMatchesFarm,
+  setCachedRecords,
 } from "./db";
 import { v4 as uuidv4 } from "uuid";
 import { applyOptimisticMutationToCache } from "./optimisticCache";
 import { flushAdoptionTelemetry } from "./telemetry";
-import { readCachedActiveFarmMeta } from "../active-farm-client";
+import { readCachedActiveFarmMeta, readOfflineActor } from "../active-farm-client";
+import { recordDailyHabitStep, type DailyHabitStep } from "../micro-insights";
+import {
+  ONBOARDING_DRAFT_RECORD_KEY,
+  ONBOARDING_SYNC_ACKNOWLEDGED_EVENT,
+  ONBOARDING_SYNC_REJECTED_EVENT,
+} from "../onboarding";
+
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER, TAB_FARM_HEADER, TAB_USER_HEADER } from "./origin";
+
+const ONBOARDING_SYNC_CHANNEL = "iwagranja-onboarding-sync";
 
 const BATCHABLE_ENTITIES = new Set<OutboxMutation["entity"]>([
   "huevos",
@@ -30,6 +43,57 @@ const BATCHABLE_ENTITIES = new Set<OutboxMutation["entity"]>([
 ]);
 
 export const SYNC_COMPLETED_EVENT = "gallinero-sync-completed";
+
+const HABIT_STEP_BY_ENTITY: Partial<Record<OutboxMutation["entity"], DailyHabitStep>> = {
+  huevos: "huevos",
+  alimentacion: "alimentacion",
+  mortalidad: "mortalidad",
+  sanidad: "sanidad",
+  reproduccion: "reproduccion",
+};
+
+function recordAcknowledgedHabit(mutation: OutboxMutation) {
+  const step = HABIT_STEP_BY_ENTITY[mutation.entity];
+  if (!step || !mutation.userId || !mutation.farmId) return;
+  recordDailyHabitStep(step, undefined, {
+    farmId: mutation.farmId,
+    userId: mutation.userId,
+    confirmedOperationId: mutation.id,
+  });
+}
+
+function persistedRecordId(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const record = data as Record<string, any>;
+  const candidates = [
+    record.id,
+    record.record?.id,
+    record.production?.id,
+    record.movement?.id,
+    record.result?.id,
+    record.data?.id,
+    record.created?.id,
+  ];
+  return candidates.find((value): value is string =>
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  ) ?? null;
+}
+
+function recordOnlineHabit(
+  entity: OutboxMutation["entity"],
+  data: unknown,
+  actor: { id: string; farmId: string },
+) {
+  const step = HABIT_STEP_BY_ENTITY[entity];
+  const operationId = persistedRecordId(data);
+  if (!step || !operationId) return;
+  recordDailyHabitStep(step, undefined, {
+    farmId: actor.farmId,
+    userId: actor.id,
+    confirmedOperationId: operationId,
+  });
+}
 
 export function partitionPendingMutations(pending: OutboxMutation[]): {
   batchable: OutboxMutation[];
@@ -54,6 +118,9 @@ export function buildIndividualSyncRequestInit(mutation: OutboxMutation): Reques
   const headers: Record<string, string> = {
     "X-Client-Mutation-Id": mutation.id,
     "X-Client-Timestamp": mutation.clientTimestamp,
+    [OFFLINE_ORIGIN_FARM_HEADER]: mutation.farmId ?? "",
+    [OFFLINE_ORIGIN_USER_HEADER]: mutation.userId ?? "",
+    "X-Farm-Lifecycle-Epoch": mutation.lifecycleEpoch ?? "",
   };
 
   if (!omitBody) {
@@ -122,15 +189,40 @@ export interface SyncStatusEventDetail {
 
 class SyncManager {
   private isSyncing = false;
+  private isCancellingMutation = false;
   private lastSyncTime: number | null = null;
   private syncError: string | null = null;
   private listeners: Set<(detail: SyncStatusEventDetail) => void> = new Set();
   private autoSyncInterval: any = null;
+  private onboardingChannel: BroadcastChannel | null = null;
 
   constructor() {
     if (typeof window !== "undefined") {
       this.initEventListeners();
+      if ("BroadcastChannel" in window) {
+        this.onboardingChannel = new BroadcastChannel(ONBOARDING_SYNC_CHANNEL);
+        this.onboardingChannel.onmessage = ({ data }) => {
+          if (data?.type !== ONBOARDING_SYNC_ACKNOWLEDGED_EVENT && data?.type !== ONBOARDING_SYNC_REJECTED_EVENT) return;
+          const actor = readOfflineActor();
+          if (!actor || actor.id !== data.detail?.userId || actor.farmId !== data.detail?.farmId ||
+              actor.lifecycleEpoch !== data.detail?.lifecycleEpoch) return;
+          window.dispatchEvent(new CustomEvent(data.type, { detail: { ...data.detail, fromOtherTab: true } }));
+          void this.notifyListeners();
+        };
+      }
     }
+  }
+
+  private notifyOnboardingResult(type: string, mutation: OutboxMutation, result: Record<string, unknown>) {
+    const detail = {
+      ...result,
+      mutationId: mutation.id,
+      farmId: mutation.farmId,
+      userId: mutation.userId,
+      lifecycleEpoch: mutation.lifecycleEpoch,
+    };
+    window.dispatchEvent(new CustomEvent(type, { detail }));
+    this.onboardingChannel?.postMessage({ type, detail });
   }
 
   private initEventListeners() {
@@ -138,7 +230,7 @@ class SyncManager {
       this.notifyListeners();
       // Auto sincronizar cuando regresa la conexión
       void this.syncPending();
-      void flushAdoptionTelemetry();
+      if (!isRecoveryPage()) void flushAdoptionTelemetry();
     });
 
     window.addEventListener("offline", () => {
@@ -204,7 +296,18 @@ class SyncManager {
    * Si falla, reintenta secuencialmente endpoint por endpoint con idempotencia.
    */
   public async syncPending(): Promise<{ success: boolean; synced: number; failed: number }> {
-    if (this.isSyncing) {
+    const actor = readOfflineActor();
+    if (actor && typeof navigator !== "undefined" && navigator.locks) {
+      const lock = `iwagranja-sync:${actor.id}:${actor.farmId}`;
+      return navigator.locks.request(lock, { ifAvailable: true }, (granted) => granted
+        ? this.syncPendingInTab()
+        : { success: false, synced: 0, failed: 0 });
+    }
+    return this.syncPendingInTab();
+  }
+
+  private async syncPendingInTab(): Promise<{ success: boolean; synced: number; failed: number }> {
+    if (this.isSyncing || this.isCancellingMutation) {
       return { success: false, synced: 0, failed: 0 };
     }
 
@@ -213,24 +316,26 @@ class SyncManager {
       return { success: false, synced: 0, failed: 0 };
     }
 
-    const activeFarmId = readCachedActiveFarmMeta()?.id ?? null;
-    const allPending = await getPendingMutations(activeFarmId);
-    const pending = allPending.filter((m) => mutationMatchesFarm(m, activeFarmId));
-    if (pending.length === 0) {
-      this.isSyncing = false;
-      this.syncError = null;
-      await this.notifyListeners();
-      return { success: true, synced: 0, failed: 0 };
-    }
-
     this.isSyncing = true;
     this.syncError = null;
-    await this.notifyListeners();
-
     let syncedCount = 0;
     let failedCount = 0;
 
     try {
+      const activeFarmId = readCachedActiveFarmMeta()?.id ?? null;
+      const allPending = await getPendingMutations(activeFarmId);
+      const pending = allPending.filter((m) => mutationMatchesFarm(m, activeFarmId));
+      if (isRecoveryPage()) {
+        const grant = getRecoveryIdentity();
+        const verification = grant ? await verifyRecoverySession(grant) : "unavailable";
+        if (verification === "denied" && getRecoveryIdentity() === grant) revokeRecovery();
+        if (verification !== "valid" || !readOfflineActor() || getRecoveryIdentity() !== grant) {
+          this.syncError = "Verifica la cuenta y la granja en línea antes de enviar los registros pendientes.";
+          return { success: false, synced: 0, failed: pending.length };
+        }
+      }
+      if (pending.length === 0) return { success: true, synced: 0, failed: 0 };
+      await this.notifyListeners();
       const { batchable, individual } = partitionPendingMutations(pending);
       const fallbackIndividual = [...individual];
 
@@ -252,7 +357,7 @@ class SyncManager {
         failedCount += individualResult.failed;
       }
 
-      this.lastSyncTime = Date.now();
+      if (syncedCount > 0) this.lastSyncTime = Date.now();
       if (failedCount > 0) {
         this.syncError = `${failedCount} registro(s) no pudieron sincronizarse. Revisa los detalles.`;
       } else {
@@ -269,11 +374,12 @@ class SyncManager {
     } catch (err: any) {
       console.error("Error en sincronización", err);
       this.syncError = err.message || "Error al sincronizar con el servidor";
+      return { success: false, synced: syncedCount, failed: failedCount };
     } finally {
       this.isSyncing = false;
       await this.notifyListeners();
       // Vaciar también la telemetría de adopción capturada offline
-      void flushAdoptionTelemetry();
+      if (!isRecoveryPage() || syncedCount > 0) void flushAdoptionTelemetry();
     }
 
     return {
@@ -309,8 +415,12 @@ class SyncManager {
       let synced = 0;
       let failed = 0;
 
+      const pendingIds = new Set(mutations.map(mutation => mutation.id));
       for (const item of results) {
+        if (!pendingIds.delete(item.id)) continue;
         if (item.status === "synced") {
+          const acknowledged = mutations.find((mutation) => mutation.id === item.id);
+          if (acknowledged) recordAcknowledgedHabit(acknowledged);
           await removeOutboxMutation(item.id);
           synced++;
         } else {
@@ -323,9 +433,32 @@ class SyncManager {
         }
       }
 
-      return { handled: true, synced, failed };
+      return { handled: true, synced, failed: failed + pendingIds.size };
     } catch {
       return { handled: false, synced: 0, failed: 0 };
+    }
+  }
+
+  private async refreshRecoveryLocations(): Promise<void> {
+    const actor = readOfflineActor();
+    if (!actor) return;
+    const endpoint = "/api/ubicaciones?active=true";
+    try {
+      const response = await fetch(endpoint, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { [TAB_FARM_HEADER]: actor.farmId, [TAB_USER_HEADER]: actor.id },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) return;
+      const locations = await response.json();
+      const current = readOfflineActor();
+      if (Array.isArray(locations) && current?.id === actor.id && current.farmId === actor.farmId &&
+          current.lifecycleEpoch === actor.lifecycleEpoch) {
+        await setCachedRecords(`api:${actor.farmId}:${endpoint}`, locations, actor.farmId);
+      }
+    } catch {
+      // La copia previa sigue disponible y el recibo ya fue confirmado.
     }
   }
 
@@ -336,15 +469,47 @@ class SyncManager {
     let failed = 0;
 
     for (const mutation of mutations) {
+      const isOnboardingMutation =
+        mutation.endpoint === "/api/onboarding" && mutation.method === "POST";
       try {
         await updateOutboxMutation(mutation.id, { status: "syncing" });
 
         const res = await fetch(mutation.endpoint, buildIndividualSyncRequestInit(mutation));
         const resData = await res.clone().json().catch(() => ({}));
-        const resolution = classifySyncHttpResponse(res.status, res.headers, resData);
+        const resolution = isOnboardingMutation && res.ok &&
+          (res.headers.get("X-Mutation-Receipt") !== "1" || !resData.created || resData.state?.config?.onboardingCompleted !== true)
+          ? "retryable_error"
+          : classifySyncHttpResponse(res.status, res.headers, resData);
 
         if (resolution === "confirmed" || resolution === "duplicate_confirmed") {
+          recordAcknowledgedHabit(mutation);
           await removeOutboxMutation(mutation.id);
+          if (isOnboardingMutation && typeof window !== "undefined") {
+            let draftCleared = false;
+            const activeActor = readCachedActiveFarmMeta();
+            if (
+              mutation.farmId &&
+              mutation.userId &&
+              activeActor?.id === mutation.farmId &&
+              activeActor.userId === mutation.userId
+            ) {
+              try {
+                await deletePrivateEncryptedRecord(ONBOARDING_DRAFT_RECORD_KEY, {
+                  farmId: mutation.farmId,
+                  userId: mutation.userId,
+                });
+                draftCleared = true;
+              } catch {
+                // The server ACK remains valid even if local cleanup is unavailable.
+              }
+            }
+            if (isRecoveryPage()) await this.refreshRecoveryLocations();
+            this.notifyOnboardingResult(ONBOARDING_SYNC_ACKNOWLEDGED_EVENT, mutation, {
+              responseBody: resData,
+              draftCleared,
+              replayed: resolution === "duplicate_confirmed",
+            });
+          }
           synced++;
         } else {
           const fallbackMsg =
@@ -354,19 +519,42 @@ class SyncManager {
                 ? `Conflicto pendiente de revisión (HTTP ${res.status})`
                 : `HTTP ${res.status}`;
           const errMsg = resData?.error || fallbackMsg;
-          await updateOutboxMutation(mutation.id, {
-            status: "failed",
-            error: errMsg,
-            retries: mutation.retries + 1,
-          });
+          const permanentOnboardingConflict =
+            isOnboardingMutation && resolution === "business_conflict";
+          if (permanentOnboardingConflict) {
+            await removeOutboxMutation(mutation.id);
+          } else {
+            await updateOutboxMutation(mutation.id, {
+              status: "failed",
+              error: errMsg,
+              retries: mutation.retries + 1,
+            });
+          }
+          if (isOnboardingMutation && typeof window !== "undefined") {
+            this.notifyOnboardingResult(ONBOARDING_SYNC_REJECTED_EVENT, mutation, {
+              error: errMsg,
+              code: typeof resData?.code === "string" ? resData.code : null,
+              resolution,
+              queued: !permanentOnboardingConflict,
+            });
+          }
           failed++;
         }
       } catch (err: any) {
+        const error = err instanceof Error ? err.message : "Error de red";
         await updateOutboxMutation(mutation.id, {
           status: "failed",
-          error: err.message || "Error de red",
+          error,
           retries: mutation.retries + 1,
         });
+        if (isOnboardingMutation && typeof window !== "undefined") {
+          this.notifyOnboardingResult(ONBOARDING_SYNC_REJECTED_EVENT, mutation, {
+            error,
+            code: null,
+            resolution: "retryable_error",
+            queued: true,
+          });
+        }
         failed++;
       }
     }
@@ -381,6 +569,7 @@ class SyncManager {
   public async enqueueOfflineMutation(params: {
     id?: string;
     farmId?: string | null;
+    userId?: string;
     endpoint: string;
     method: "POST" | "PUT" | "DELETE";
     description: string;
@@ -400,6 +589,7 @@ class SyncManager {
     const stored = await addOutboxMutation({
       id,
       farmId: activeFarmId,
+      userId: params.userId,
       endpoint: params.endpoint,
       method: params.method,
       entity: params.entity ?? "general",
@@ -410,6 +600,34 @@ class SyncManager {
     await applyOptimisticMutationToCache(params.endpoint, params.method, payload, id);
     await this.notifyListeners();
     return stored;
+  }
+
+  public async cancelOnboardingMutation(mutationId: string): Promise<boolean> {
+    if (this.isSyncing || this.isCancellingMutation || !mutationId) return false;
+    const actor = readCachedActiveFarmMeta();
+    if (!actor?.id || !actor.userId) return false;
+
+    // Lock out a new sync while the pending row is checked and removed.
+    this.isCancellingMutation = true;
+    try {
+      const pending = await getPendingMutations(actor.id);
+      const mutation = pending.find((item) => item.id === mutationId);
+      if (
+        !mutation ||
+        mutation.endpoint !== "/api/onboarding" ||
+        mutation.method !== "POST" ||
+        mutation.farmId !== actor.id ||
+        mutation.userId !== actor.userId ||
+        mutation.status === "syncing"
+      ) {
+        return false;
+      }
+      await removeOutboxMutation(mutationId);
+      await this.notifyListeners();
+      return true;
+    } finally {
+      this.isCancellingMutation = false;
+    }
   }
 
   /**
@@ -432,16 +650,22 @@ class SyncManager {
       params.farmId !== undefined ? params.farmId : readCachedActiveFarmMeta()?.id ?? null;
     const clientTimestamp = new Date().toISOString();
 
+    const actor = readOfflineActor();
+    if (!actor || actor.farmId !== activeFarmId) {
+      return { ok: false, offline: false, mutationId: id, error: "La cuenta o granja de esta pestaña cambió. Vuelve a abrir la sesión." };
+    }
+
     const mutationPayload = {
       ...params.payload,
       id,
     };
 
-    // Si no hay red, guardar directo en outbox
-    if (!this.isOnline()) {
+    // El espacio de recuperación escribe primero en la cola local.
+    if (!this.isOnline() || isRecoveryPage()) {
       const stored = await addOutboxMutation({
         id,
         farmId: activeFarmId,
+        userId: actor.id,
         endpoint: params.endpoint,
         method,
         entity: params.entity,
@@ -472,12 +696,16 @@ class SyncManager {
           "Content-Type": "application/json",
           "X-Client-Mutation-Id": id,
           "X-Client-Timestamp": clientTimestamp,
+          [OFFLINE_ORIGIN_FARM_HEADER]: actor.farmId,
+          [OFFLINE_ORIGIN_USER_HEADER]: actor.id,
+          "X-Farm-Lifecycle-Epoch": actor.lifecycleEpoch,
         },
         body: JSON.stringify(mutationPayload),
       });
 
       if (response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (response.status !== 202) recordOnlineHabit(params.entity, data, actor);
         return {
           ok: true,
           status: response.status,
@@ -492,6 +720,7 @@ class SyncManager {
         const stored = await addOutboxMutation({
           id,
           farmId: activeFarmId,
+          userId: actor.id,
           endpoint: params.endpoint,
           method,
           entity: params.entity,
@@ -526,6 +755,7 @@ class SyncManager {
       const stored = await addOutboxMutation({
         id,
         farmId: activeFarmId,
+        userId: actor.id,
         endpoint: params.endpoint,
         method,
         entity: params.entity,

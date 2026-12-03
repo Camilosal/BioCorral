@@ -1,8 +1,10 @@
 import { getBatchProductionTargets, loadSpeciesMasterParams } from "@/lib/species-db";
+import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { db } from "@/db";
 import {
   animalLocationMovements,
   appSettings,
+  onboardingPurposeProfiles,
   birdAcquisitions,
   broilerBatches,
   farmLocations,
@@ -11,7 +13,8 @@ import {
   hens,
   roosters,
 } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { computeAnimalInventory } from "@/lib/animal-inventory";
 import { getSettings, invalidateSettingsCache } from "@/lib/settings";
 import { speciesLabel } from "@/lib/species-db";
@@ -33,6 +36,7 @@ import {
   normalizeDay1LocationType,
   normalizeDay1Species,
   sanitizeProgressiveConfig,
+  normalizeFarmPurposeKey,
   normalizeFarmPurposes,
   VALID_FARM_PURPOSES,
   type ActivationHistoryEntry,
@@ -50,6 +54,7 @@ import {
 
 export interface OnboardingStatePayload {
   config: ProgressiveConfig;
+  purposeVersion: number;
   flags: Record<FeatureFlagKey, boolean>;
   metrics: LiveFarmMetrics;
   evaluation: AutoTriggerEvaluation;
@@ -93,6 +98,7 @@ export interface Day1SetupPayload {
   nombreAlimentoInicial?: string;
   purposes?: FarmPurposeKey[];
   primaryPurpose?: FarmPurposeKey | null;
+  expectedPurposeVersion?: number;
 }
 
 const MAX_HISTORY_ITEMS = 120;
@@ -100,6 +106,114 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function safeUuid(value?: string | null): string | null {
   return value && UUID_RE.test(value) ? value : null;
+}
+
+function stripPersonalPurposeFields(config: ProgressiveConfig): ProgressiveConfig {
+  return {
+    ...config,
+    purposes: [],
+    primaryPurpose: null,
+    projectPurposes: [],
+    acceptedSharedPurposes: [],
+  };
+}
+
+export class PurposeVersionConflictError extends Error {
+  constructor(public readonly currentVersion: number) {
+    super("El propósito cambió en otra sesión. Actualiza el estado y vuelve a guardar.");
+    this.name = "PurposeVersionConflictError";
+  }
+}
+
+export async function updatePersonalPurposeProfile(
+  patch: {
+    purposes?: FarmPurposeKey[];
+    primaryPurpose?: FarmPurposeKey | null;
+    expectedPurposeVersion: number;
+  },
+  userId?: string | null,
+  executor: any = db,
+): Promise<{ purposes: FarmPurposeKey[]; primaryPurpose: FarmPurposeKey | null; version: number }> {
+  const actorId = safeUuid(userId);
+  if (!actorId) throw new Error("Se requiere una sesión autenticada para guardar un propósito personal.");
+  if (!Number.isInteger(patch.expectedPurposeVersion) || patch.expectedPurposeVersion < 0) {
+    throw new Error("expectedPurposeVersion debe ser un entero no negativo.");
+  }
+
+  const farmId = getCurrentFarmId();
+  const [existing] = await executor
+    .select()
+    .from(onboardingPurposeProfiles)
+    .where(and(
+      eq(onboardingPurposeProfiles.farmId, farmId),
+      eq(onboardingPurposeProfiles.userId, actorId),
+    ))
+    .limit(1);
+
+  const expectedVersion = patch.expectedPurposeVersion;
+  if ((existing?.version ?? 0) !== expectedVersion) {
+    throw new PurposeVersionConflictError(existing?.version ?? 0);
+  }
+
+  const currentPurposes = Array.isArray(existing?.purposes)
+    ? normalizeFarmPurposes(existing.purposes)
+    : [];
+  const purposes = patch.purposes === undefined
+    ? currentPurposes
+    : normalizeFarmPurposes(patch.purposes);
+  const requestedPrimary = patch.primaryPurpose === undefined
+    ? normalizeFarmPurposeKey(existing?.primaryPurpose)
+    : normalizeFarmPurposeKey(patch.primaryPurpose);
+  const primaryPurpose = requestedPrimary &&
+      (VALID_FARM_PURPOSES as readonly string[]).includes(requestedPrimary) &&
+      purposes.includes(requestedPrimary)
+    ? requestedPrimary
+    : purposes[0] ?? null;
+  const updatedAt = new Date();
+
+  if (expectedVersion === 0) {
+    const inserted = await executor
+      .insert(onboardingPurposeProfiles)
+      .values({ farmId, userId: actorId, purposes, primaryPurpose, version: 1, updatedAt })
+      .onConflictDoNothing({
+        target: [onboardingPurposeProfiles.farmId, onboardingPurposeProfiles.userId],
+      })
+      .returning({ version: onboardingPurposeProfiles.version });
+    if (inserted.length === 0) {
+      const [latest] = await executor
+        .select({ version: onboardingPurposeProfiles.version })
+        .from(onboardingPurposeProfiles)
+        .where(and(
+          eq(onboardingPurposeProfiles.farmId, farmId),
+          eq(onboardingPurposeProfiles.userId, actorId),
+        ))
+        .limit(1);
+      throw new PurposeVersionConflictError(latest?.version ?? 0);
+    }
+    return { purposes, primaryPurpose, version: inserted[0].version };
+  }
+
+  const updated = await executor
+    .update(onboardingPurposeProfiles)
+    .set({ purposes, primaryPurpose, version: expectedVersion + 1, updatedAt })
+    .where(and(
+      eq(onboardingPurposeProfiles.farmId, farmId),
+      eq(onboardingPurposeProfiles.userId, actorId),
+      eq(onboardingPurposeProfiles.version, expectedVersion),
+    ))
+    .returning({ version: onboardingPurposeProfiles.version });
+  if (updated.length === 0) {
+    const [latest] = await executor
+      .select({ version: onboardingPurposeProfiles.version })
+      .from(onboardingPurposeProfiles)
+      .where(and(
+        eq(onboardingPurposeProfiles.farmId, farmId),
+        eq(onboardingPurposeProfiles.userId, actorId),
+      ))
+      .limit(1);
+    throw new PurposeVersionConflictError(latest?.version ?? 0);
+  }
+  return { purposes, primaryPurpose, version: updated[0].version };
 }
 
 async function upsertRawAppSetting(
@@ -162,12 +276,7 @@ function subtractDaysIso(baseIso: string, days: number): string {
 }
 
 function feedStockToKg(unit: string, rawStock: string | number): number {
-  const qty = Number(rawStock || 0);
-  if (!Number.isFinite(qty) || qty <= 0) return 0;
-  const normalized = unit.trim().toLowerCase();
-  if (normalized.includes("bulto")) return qty * 40;
-  if (normalized === "lb" || normalized === "libras") return qty * 0.453592;
-  return qty;
+  return normalizeFeedQuantityToKg(rawStock, unit).quantityKg ?? 0;
 }
 
 export async function computeLiveFarmMetrics(): Promise<LiveFarmMetrics> {
@@ -217,11 +326,20 @@ export async function getProgressiveOnboardingState(options?: {
   userId?: string | null;
 }): Promise<OnboardingStatePayload> {
   const evaluateTriggers = options?.evaluateTriggers !== false;
-  const [settingsRows, globalSettings, metrics] = await Promise.all([
+  const actorId = safeUuid(options?.userId);
+  const farmId = getCurrentFarmId();
+  const [settingsRows, globalSettings, metrics, purposeRows] = await Promise.all([
     db.select().from(appSettings),
     getSettings(),
     computeLiveFarmMetrics(),
+    actorId
+      ? db.select().from(onboardingPurposeProfiles).where(and(
+          eq(onboardingPurposeProfiles.farmId, farmId),
+          eq(onboardingPurposeProfiles.userId, actorId),
+        )).limit(1)
+      : Promise.resolve([]),
   ]);
+  const purposeProfile = purposeRows[0];
 
   const rawByKey = new Map(settingsRows.map((row) => [row.key, row.value]));
   const rawConfigText = rawByKey.get(PROGRESSIVE_CONFIG_SETTING_KEY);
@@ -233,6 +351,7 @@ export async function getProgressiveOnboardingState(options?: {
     config = metrics.hasExistingOperation
       ? inferLegacyFarmConfig(metrics)
       : createDefaultProgressiveConfig("PEQUENO");
+    config = stripPersonalPurposeFields(config);
     const initialFlags = getEffectiveFlags(config);
     for (const key of PROGRESSIVE_UNLOCKABLE_KEYS) {
       if (initialFlags[key]) {
@@ -253,9 +372,9 @@ export async function getProgressiveOnboardingState(options?: {
     dirty = true;
   } else {
     try {
-      config = sanitizeProgressiveConfig(JSON.parse(rawConfigText));
+      config = stripPersonalPurposeFields(sanitizeProgressiveConfig(JSON.parse(rawConfigText)));
     } catch {
-      config = createDefaultProgressiveConfig("PEQUENO");
+      config = stripPersonalPurposeFields(createDefaultProgressiveConfig("PEQUENO"));
       dirty = true;
     }
   }
@@ -296,8 +415,17 @@ export async function getProgressiveOnboardingState(options?: {
     history = trimmedHistory;
   }
 
+  const actorConfig: ProgressiveConfig = {
+    ...config,
+    purposes: purposeProfile ? normalizeFarmPurposes(purposeProfile.purposes) : [],
+    primaryPurpose: normalizeFarmPurposeKey(purposeProfile?.primaryPurpose),
+    projectPurposes: [],
+    acceptedSharedPurposes: [],
+  };
+
   return {
-    config,
+    config: actorConfig,
+    purposeVersion: purposeProfile?.version ?? 0,
     flags: getEffectiveFlags(config),
     metrics,
     evaluation,
@@ -322,10 +450,6 @@ export async function updateProgressiveOnboardingState(
     onboardingCompleted?: boolean;
     wizardDismissed?: boolean;
     selectedSpecies?: string[];
-    purposes?: FarmPurposeKey[];
-    primaryPurpose?: FarmPurposeKey | null;
-    projectPurposes?: FarmPurposeKey[];
-    acceptedSharedPurposes?: FarmPurposeKey[];
   },
   userId?: string | null,
 ): Promise<OnboardingStatePayload> {
@@ -401,31 +525,6 @@ export async function updateProgressiveOnboardingState(
       .map((s) => normalizeDay1Species(String(s)))
       .filter(Boolean);
   }
-  if (patch.purposes !== undefined) {
-    const cleaned = normalizeFarmPurposes(patch.purposes);
-    nextConfig.purposes = cleaned;
-    if (patch.primaryPurpose === undefined) {
-      nextConfig.primaryPurpose =
-        nextConfig.primaryPurpose && cleaned.includes(nextConfig.primaryPurpose)
-          ? nextConfig.primaryPurpose
-          : cleaned[0] ?? null;
-    }
-  }
-  if (patch.primaryPurpose !== undefined) {
-    const currentPurposes = normalizeFarmPurposes(nextConfig.purposes);
-    nextConfig.primaryPurpose =
-      patch.primaryPurpose &&
-      (VALID_FARM_PURPOSES as readonly string[]).includes(patch.primaryPurpose) &&
-      currentPurposes.includes(patch.primaryPurpose)
-        ? patch.primaryPurpose
-        : currentPurposes[0] ?? null;
-  }
-  if (patch.projectPurposes !== undefined) {
-    nextConfig.projectPurposes = normalizeFarmPurposes(patch.projectPurposes);
-  }
-  if (patch.acceptedSharedPurposes !== undefined) {
-    nextConfig.acceptedSharedPurposes = normalizeFarmPurposes(patch.acceptedSharedPurposes);
-  }
 
   // Si el usuario eligió explícitamente Modo Pequeño, bloquear que los disparadores
   // ya cumplidos en la granja (p. ej. 2+ especies o lote previo) reactiven de inmediato
@@ -460,7 +559,7 @@ export async function updateProgressiveOnboardingState(
   const trimmedHistory = nextHistory.slice(0, MAX_HISTORY_ITEMS);
 
   await Promise.all([
-    upsertRawAppSetting(db, PROGRESSIVE_CONFIG_SETTING_KEY, JSON.stringify(nextConfig), userId),
+    upsertRawAppSetting(db, PROGRESSIVE_CONFIG_SETTING_KEY, JSON.stringify(stripPersonalPurposeFields(nextConfig)), userId),
     upsertRawAppSetting(db, ACTIVATION_HISTORY_SETTING_KEY, JSON.stringify(trimmedHistory), userId),
   ]);
 
@@ -599,6 +698,12 @@ export async function executeDay1Setup(
   }
 
   const currentOnboarding = await getProgressiveOnboardingState({ evaluateTriggers: false, userId });
+  if (
+    payload.purposes !== undefined &&
+    (!Number.isInteger(payload.expectedPurposeVersion) || payload.expectedPurposeVersion! < 0)
+  ) {
+    throw new Error("expectedPurposeVersion es obligatorio al guardar propósitos en Día 1.");
+  }
   const existingLocations = await db.select().from(farmLocations);
   const locationByName = new Map(existingLocations.map((loc) => [loc.name.trim().toLowerCase(), loc]));
 
@@ -814,10 +919,11 @@ export async function executeDay1Setup(
     const bultosGlobal = Math.max(0, Number(payload.bultosConcentrado40kg || 0));
     const kgExtra = Math.max(0, Number(payload.kgConcentradoAdicional || 0));
     const effectiveBultos = bultosGlobal > 0 ? bultosGlobal : bultosFromUnits;
-    totalFeedKg = Math.round((effectiveBultos * 40 + kgExtra) * 100) / 100;
+    const bag40Kg = normalizeFeedQuantityToKg(1, "bulto_40kg").quantityKg ?? 40;
+    totalFeedKg = Math.round(((normalizeFeedQuantityToKg(effectiveBultos, "bulto_40kg").quantityKg ?? 0) + kgExtra) * 100) / 100;
     const rawBagCost = Number(payload.costoPorBulto40kg ?? 0);
     const validBagCost = Number.isFinite(rawBagCost) && rawBagCost > 0 ? rawBagCost : 0;
-    const costPerKg = (validBagCost / 40).toFixed(2);
+    const costPerKg = (validBagCost / bag40Kg).toFixed(2);
 
     if (totalFeedKg > 0) {
       const speciesList = Array.from(speciesSet);
@@ -833,7 +939,7 @@ export async function executeDay1Setup(
           category: "Concentrado",
           feedType: feedTypeForSpecies(speciesList),
           unit: "kg",
-          currentStock: totalFeedKg.toFixed(2),
+          currentStock: totalFeedKg.toFixed(5),
           minStock: Math.max(40, Math.round(totalFeedKg * 0.25)).toFixed(2),
           costPerUnit: costPerKg,
           supplier: "Inventario inicial en bodega",
@@ -856,7 +962,7 @@ export async function executeDay1Setup(
         .returning();
       await tx.insert(feedMovements).values({
         feedId: createdFeed.id,
-        quantity: totalFeedKg.toFixed(2),
+        quantity: totalFeedKg.toFixed(5),
         isEntry: true,
         movementType: "ajuste",
         autoGenerated: false,
@@ -872,27 +978,24 @@ export async function executeDay1Setup(
     milestonesCreated = bioPreload.milestonesCreated;
     sanitaryEventsCreated = bioPreload.sanitaryEventsCreated;
 
-    const nextPurposes =
-      payload.purposes !== undefined
-        ? normalizeFarmPurposes(payload.purposes)
-        : normalizeFarmPurposes(currentOnboarding.config.purposes);
-    const nextPrimaryPurpose =
-      payload.primaryPurpose !== undefined
-        ? payload.primaryPurpose && nextPurposes.includes(payload.primaryPurpose)
-          ? payload.primaryPurpose
-          : nextPurposes[0] ?? null
-        : currentOnboarding.config.primaryPurpose && nextPurposes.includes(currentOnboarding.config.primaryPurpose)
-          ? currentOnboarding.config.primaryPurpose
-          : nextPurposes[0] ?? null;
+    if (payload.purposes !== undefined) {
+      await updatePersonalPurposeProfile({
+        purposes: normalizeFarmPurposes(payload.purposes),
+        primaryPurpose: payload.primaryPurpose,
+        expectedPurposeVersion: payload.expectedPurposeVersion!,
+      }, userId, tx);
+    }
 
     const baseScaled = applyScalePreset(
       {
-        ...currentOnboarding.config,
+        ...stripPersonalPurposeFields(currentOnboarding.config),
         operationStartDate,
         selectedSpecies: Array.from(speciesSet),
         solicitaReporteFormal: Boolean(payload.solicitaReporteFormal ?? escala === "MEDIANO"),
-        purposes: nextPurposes,
-        primaryPurpose: nextPrimaryPurpose,
+        purposes: [],
+        primaryPurpose: null,
+        projectPurposes: [],
+        acceptedSharedPurposes: [],
         onboardingCompleted: true,
         wizardDismissed: true,
       },
@@ -906,7 +1009,7 @@ export async function executeDay1Setup(
     ].slice(0, MAX_HISTORY_ITEMS);
 
     await Promise.all([
-      upsertRawAppSetting(tx, PROGRESSIVE_CONFIG_SETTING_KEY, JSON.stringify(baseScaled.config), userId),
+      upsertRawAppSetting(tx, PROGRESSIVE_CONFIG_SETTING_KEY, JSON.stringify(stripPersonalPurposeFields(baseScaled.config)), userId),
       upsertRawAppSetting(tx, ACTIVATION_HISTORY_SETTING_KEY, JSON.stringify(nextHistory), userId),
     ]);
   });

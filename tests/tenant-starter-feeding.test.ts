@@ -5,15 +5,10 @@ import { NextRequest } from "next/server";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import {
-  appSettings,
-  billingPayments,
   catalogos,
-  farmSubscriptions,
   farms,
   feedInventory,
   feedPrograms,
-  sessions,
-  users,
 } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { FEEDING_SPECIES } from "@/lib/species";
@@ -23,6 +18,7 @@ import {
   STARTER_STAGE_PROGRAMS,
   seedStarterFeedsAndPrograms,
 } from "@/lib/feeding/default-tenant-seed";
+import { purgeTestFarm } from "./helpers";
 
 const mockedSessionUser = vi.hoisted(() => ({
   current: {
@@ -57,17 +53,9 @@ import { GET as getTareasPendientes } from "@/app/api/dashboard/tareas-pendiente
 import { POST as postEtapa } from "@/app/api/produccion/etapas/route";
 
 async function cleanupFarm(farmId: string) {
-  await runWithFarmContext(farmId, async () => {
-    await db.delete(feedPrograms).where(eq(feedPrograms.farmId, farmId));
-    await db.delete(feedInventory).where(eq(feedInventory.farmId, farmId));
-    await db.delete(catalogos).where(eq(catalogos.farmId, farmId));
-    await db.delete(appSettings).where(eq(appSettings.farmId, farmId));
-  });
-  await db.delete(billingPayments).where(eq(billingPayments.farmId, farmId));
-  await db.delete(farmSubscriptions).where(eq(farmSubscriptions.farmId, farmId));
-  await db.delete(sessions).where(eq(sessions.farmId, farmId));
-  await db.delete(users).where(eq(users.farmId, farmId));
-  await db.delete(farms).where(eq(farms.id, farmId));
+  // El registro del tenant deja recibos de semilla protegidos por el guard de ciclo de vida:
+  // la baja tiene que ir por el purge oficial, no por un DELETE directo de farms.
+  await purgeTestFarm(farmId);
 }
 
 describe("Bloque A: Precarga de alimentos (sin proveedor), planes mixtos multiespecie y validación inicial", () => {

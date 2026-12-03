@@ -1,7 +1,5 @@
 # Plan de ejecución en Reservas para los pagos de BioCorral
 
-> **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
-
 **Instrucción para la instancia de Reservas.** Implementa los pasos R1 a R6 en un checkout editable de Reservas. Trabaja en desarrollo, prepara los cambios para revisión y devuelve la evidencia indicada al final. La primera salida cubre suscripciones prepago de Productor. El corte en producción requiere autorización explícita.
 
 **Contrato entre sistemas.** BioCorral calcula el importe, valida la aceptación y decide la activación, los permisos y la vigencia. Reservas crea o recupera el intento, abre el checkout Wompi, verifica el resultado del procesador y lo entrega a BioCorral. Mantén la referencia `IWG-` desde el intento hasta la conciliación. Incluye las órdenes `ORD-` y reservas `RSV-` en la regresión porque comparten el registro de pagos y el webhook.
@@ -49,7 +47,7 @@
 
 **Cierre.** Un operador puede seguir, recuperar o escalar un evento desde Reservas. Un fallo temporal se recupera sin duplicar el cobro lógico ni extender dos veces la vigencia.
 
-## R5 · Habilitar conciliación entre Reservas y BioCorral
+## R5 · Habilitar conciliación entre Reservas e BioCorral
 
 - [ ] Acordar con la instancia de BioCorral una consulta interna de solo lectura o un exporte operativo, con acceso restringido y alcance `iwagranja/subscription`. Incluir referencia, ambiente, importe en centavos, moneda, estado financiero, ID Wompi, resultado de entrega, última fecha y estado de revisión. Usar paginación estable y filtros para investigación, sin incluir secretos, datos de tarjeta ni cuerpos completos de webhooks.
 - [ ] Comparar contra los intentos y eventos de activación de BioCorral y, cuando corresponda, contra la transacción canónica de Wompi. Registrar los casos que solo existan en uno de los sistemas, las referencias que compitan por una transacción y los pagos aprobados sin activación. Documentar quién atiende cada caso, cómo se registra la resolución y cuándo procede volver a entregar el evento.
@@ -187,7 +185,7 @@ Se sembraron datos completamente sintéticos en las dos bases de prueba: un pago
 
 Gallinero persistió el pago como aprobado por **56.715 COP**, ambiente `test`, con el ID de transacción sintético correspondiente. La base contiene exactamente un evento `subscription_activated` aplicado y la suscripción quedó activa en el plan `PRODUCTOR`.
 
-Para R5, el helper real `fetchIwaGranjaReconciliation` firmó una consulta HTTP al endpoint HMAC de Next. El reporte administrativo de Strapi aportó el evento persistido de Reservas. Ambos lados devolvieron una fila para la referencia sintética, con importe, ambiente, moneda y transacción coincidentes; la comparación produjo `both_current_pages` y `findings=[]`. Las dos páginas indicaron que estaban completas para el filtro de esa referencia.
+Para R5, el helper real `fetchBioCorralReconciliation` firmó una consulta HTTP al endpoint HMAC de Next. El reporte administrativo de Strapi aportó el evento persistido de Reservas. Ambos lados devolvieron una fila para la referencia sintética, con importe, ambiente, moneda y transacción coincidentes; la comparación produjo `both_current_pages` y `findings=[]`. Las dos páginas indicaron que estaban completas para el filtro de esa referencia.
 
 Esta prueba cierra el cruce local persistido y el ciclo worker→receptor para un evento sintético, pero no sustituye el procesamiento del webhook firmado ni una transacción Wompi. Tampoco ensaya en este evento la caída del receptor tras persistir, la pérdida del acuse, dos workers compitiendo por una cola no vacía, las alertas de guardia, la regresión persistida `ORD-`/`RSV-` ni el histórico autorizado. R4 y R5 avanzan y permanecen **En curso**; R1 y R6 siguen pendientes por el histórico autorizado y el destino de eventos Sandbox, respectivamente.
 

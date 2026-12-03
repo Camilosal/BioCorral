@@ -51,7 +51,9 @@ interface ResumenProduccion {
   totalBirds: number;
   species?: { species: string; label: string; count: number }[];
   mortalidadSemana: number;
-  consumoAlimentoSemanal: number;
+  consumoAlimentoSemanal: number | null;
+  consumoAlimentoSemanalKg?: number | null;
+  unconvertedFeedMovements?: number;
 }
 
 function TabFallback() {

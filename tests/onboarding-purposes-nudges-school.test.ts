@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, farms, users } from "@/db/schema";
+import { appSettings, birdAcquisitions, farms, users } from "@/db/schema";
+import { POST as adoptionPOST, GET as adoptionGET } from "@/app/api/analisis/kpis-adopcion/route";
 import { runWithFarmContext } from "@/db/tenant-context";
 import * as authMod from "@/lib/auth";
 import { invalidateSettingsCache } from "@/lib/settings";
@@ -56,6 +57,7 @@ function createMemoryStorage(): Pick<Storage, "getItem" | "setItem"> {
 describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contrato Escuela", () => {
   const testFarmId = crypto.randomUUID();
   const tempUserId = crypto.randomUUID();
+  const secondUserId = crypto.randomUUID();
   const suffix = testFarmId.slice(0, 8);
 
   beforeAll(async () => {
@@ -65,14 +67,24 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       name: `Granja Test Propósitos ${suffix}`,
     });
 
-    await db.insert(users).values({
-      id: tempUserId,
-      username: `purp_admin_${suffix}`,
-      passwordHash: "hash-not-used",
-      name: "Admin Test Propósitos",
-      role: "admin",
-      farmId: testFarmId,
-    });
+    await db.insert(users).values([
+      {
+        id: tempUserId,
+        username: `purp_actor_one_${suffix}`,
+        passwordHash: "hash-not-used",
+        name: "Operario Test Propósitos Uno",
+        role: "operario",
+        farmId: testFarmId,
+      },
+      {
+        id: secondUserId,
+        username: `purp_actor_two_${suffix}`,
+        passwordHash: "hash-not-used",
+        name: "Operario Test Propósitos Dos",
+        role: "operario",
+        farmId: testFarmId,
+      },
+    ]);
   });
 
   afterAll(async () => {
@@ -86,6 +98,7 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
 
     await runWithFarmContext(testFarmId, async () => {
       invalidateSettingsCache();
+      await db.delete(birdAcquisitions).where(eq(birdAcquisitions.farmId, testFarmId));
       await db.delete(appSettings).where(eq(appSettings.farmId, testFarmId));
     });
     await db.delete(users).where(eq(users.farmId, testFarmId));
@@ -93,12 +106,19 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
   });
 
   it("normaliza propósitos combinables, resuelve el modo de perfil y sanea la configuración progresiva", () => {
-    expect(FARM_PURPOSE_CATALOG).toHaveLength(6);
-    expect(VALID_FARM_PURPOSES).toHaveLength(6);
+    expect(FARM_PURPOSE_CATALOG).toHaveLength(7);
+    expect(VALID_FARM_PURPOSES).toHaveLength(7);
 
     expect(
-      normalizeFarmPurposes(["hogar", "invalido", "ingresos", "hogar", "proyecto", 123]),
-    ).toEqual(["hogar", "ingresos", "proyecto"]);
+      normalizeFarmPurposes(["hogar", "invalido", "ingresos", "hogar", "reproduccion", "proyecto", 123]),
+    ).toEqual(["hogar", "ingresos", "sanidad_bienestar", "proyecto"]);
+
+    const INTERNAL_CODE_RE = /\b(RM\d{2}|P[1-7]|esc-[a-z0-9-]+)\b/;
+    for (const def of FARM_PURPOSE_CATALOG) {
+      expect(def.label).not.toMatch(INTERNAL_CODE_RE);
+      expect(def.shortLabel).not.toMatch(INTERNAL_CODE_RE);
+      expect(def.description).not.toMatch(INTERNAL_CODE_RE);
+    }
 
     expect(resolvePurposeProfileMode([])).toBe("neutral");
     expect(resolvePurposeProfileMode(["hogar"])).toBe("hogar");
@@ -123,53 +143,215 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
     expect(sanitized.acceptedSharedPurposes).toEqual(["aprendizaje"]);
   });
 
-  it("persiste propósitos combinables y prioridad vía PATCH y GET /api/onboarding en el_gallinero_test", async () => {
+  it("aísla propósitos por actor y rechaza sobrescrituras obsoletas y consentimiento sin fuente", async () => {
     vi.mocked(authMod.getSessionUser).mockResolvedValue({
       id: tempUserId,
-      username: `purp_admin_${suffix}`,
-      name: "Admin Test Propósitos",
-      role: "admin",
+      username: `purp_actor_one_${suffix}`,
+      name: "Operario Test Propósitos Uno",
+      role: "operario",
       farmId: testFarmId,
     });
 
-    const patchRes = await onboardingPATCH(
+    const firstWrite = await onboardingPATCH(
       mockRequest("http://localhost/api/onboarding", {
         method: "PATCH",
         body: {
           purposes: ["ingresos", "hogar", "no_valido", "hogar"],
           primaryPurpose: "ingresos",
-          projectPurposes: ["proyecto", "sostenibilidad", "invalido"],
+          expectedPurposeVersion: 0,
+        },
+      }),
+    );
+    expect(firstWrite.status).toBe(200);
+    const firstBody = (await parseJson(firstWrite)) as any;
+    expect(firstBody.config.purposes).toEqual(["ingresos", "hogar"]);
+    expect(firstBody.config.primaryPurpose).toBe("ingresos");
+    expect(firstBody.purposeVersion).toBe(1);
+
+    const staleWrite = await onboardingPATCH(
+      mockRequest("http://localhost/api/onboarding", {
+        method: "PATCH",
+        body: { purposes: ["sostenibilidad"], expectedPurposeVersion: 0 },
+      }),
+    );
+    expect(staleWrite.status).toBe(409);
+    expect((await parseJson(staleWrite) as any).code).toBe("PURPOSE_VERSION_CONFLICT");
+
+    const noVersionWrite = await onboardingPATCH(
+      mockRequest("http://localhost/api/onboarding", {
+        method: "PATCH",
+        body: { purposes: ["hogar"] },
+      }),
+    );
+    expect(noVersionWrite.status).toBe(400);
+
+    const unsupportedConsent = await onboardingPATCH(
+      mockRequest("http://localhost/api/onboarding", {
+        method: "PATCH",
+        body: {
+          projectPurposes: ["proyecto"],
           acceptedSharedPurposes: ["aprendizaje"],
         },
       }),
     );
+    expect(unsupportedConsent.status).toBe(409);
+    expect((await parseJson(unsupportedConsent) as any).code).toBe("PROJECT_CONSENT_SOURCE_UNAVAILABLE");
 
-    expect(patchRes.status).toBe(200);
-    const patchBody = (await parseJson(patchRes)) as any;
-    expect(patchBody.config.purposes).toEqual(["ingresos", "hogar"]);
-    expect(patchBody.config.primaryPurpose).toBe("ingresos");
-    expect(patchBody.config.projectPurposes).toEqual(["proyecto", "sostenibilidad"]);
-    expect(patchBody.config.acceptedSharedPurposes).toEqual(["aprendizaje"]);
-
-    // Cambiar prioridad a "proyecto" (ausente en purposes -> hace fallback seguro a "hogar")
-    const fallbackPatchRes = await onboardingPATCH(
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: secondUserId,
+      username: `purp_actor_two_${suffix}`,
+      name: "Operario Test Propósitos Dos",
+      role: "operario",
+      farmId: testFarmId,
+    });
+    const secondWrite = await onboardingPATCH(
       mockRequest("http://localhost/api/onboarding", {
         method: "PATCH",
         body: {
           purposes: ["hogar"],
-          primaryPurpose: "proyecto",
+          primaryPurpose: "hogar",
+          expectedPurposeVersion: 0,
         },
       }),
     );
-    expect(fallbackPatchRes.status).toBe(200);
+    expect(secondWrite.status).toBe(200);
+    expect((await parseJson(secondWrite) as any).purposeVersion).toBe(1);
 
-    const getRes = await onboardingGET(mockRequest("http://localhost/api/onboarding"));
-    expect(getRes.status).toBe(200);
-    const getBody = (await parseJson(getRes)) as any;
-    expect(getBody.config.purposes).toEqual(["hogar"]);
-    expect(getBody.config.primaryPurpose).toBe("hogar");
-    expect(getBody.config.projectPurposes).toEqual(["proyecto", "sostenibilidad"]);
-    expect(getBody.config.acceptedSharedPurposes).toEqual(["aprendizaje"]);
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: tempUserId,
+      username: `purp_actor_one_${suffix}`,
+      name: "Operario Test Propósitos Uno",
+      role: "operario",
+      farmId: testFarmId,
+    });
+    const firstActorGet = await onboardingGET(mockRequest("http://localhost/api/onboarding"));
+    const firstActorState = (await parseJson(firstActorGet)) as any;
+    expect(firstActorState.config.purposes).toEqual(["ingresos", "hogar"]);
+    expect(firstActorState.config.projectPurposes).toEqual([]);
+    expect(firstActorState.config.acceptedSharedPurposes).toEqual([]);
+    expect(firstActorState.purposeVersion).toBe(1);
+
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: secondUserId,
+      username: `purp_actor_two_${suffix}`,
+      name: "Operario Test Propósitos Dos",
+      role: "operario",
+      farmId: testFarmId,
+    });
+    const secondActorGet = await onboardingGET(mockRequest("http://localhost/api/onboarding"));
+    const secondActorState = (await parseJson(secondActorGet)) as any;
+    expect(secondActorState.config.purposes).toEqual(["hogar"]);
+    expect(secondActorState.purposeVersion).toBe(1);
+
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: tempUserId,
+      username: `purp_actor_one_${suffix}`,
+      name: "Operario Test Propósitos Uno",
+      role: "operario",
+      farmId: testFarmId,
+    });
+    const concurrentWrites = await Promise.all([
+      onboardingPATCH(mockRequest("http://localhost/api/onboarding", {
+        method: "PATCH",
+        body: { purposes: ["aprendizaje"], expectedPurposeVersion: 1 },
+      })),
+      onboardingPATCH(mockRequest("http://localhost/api/onboarding", {
+        method: "PATCH",
+        body: { purposes: ["sostenibilidad"], expectedPurposeVersion: 1 },
+      })),
+    ]);
+    expect(concurrentWrites.map((response) => response.status).sort()).toEqual([200, 409]);
+  });
+
+  it("mantiene la primera utilidad falsa ante telemetría y solo la confirma con una operación persistida", async () => {
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: tempUserId,
+      username: `purp_actor_one_${suffix}`,
+      name: "Operario Test Propósitos Uno",
+      role: "admin",
+      farmId: testFarmId,
+    });
+
+    const telemetryRes = await adoptionPOST(
+      mockRequest("http://localhost/api/analisis/kpis-adopcion", {
+        method: "POST",
+        body: {
+          type: "capture",
+          mode: "huevos",
+          durationSec: 12,
+          recordedAt: new Date().toISOString(),
+        },
+      }),
+    );
+    expect(telemetryRes.status).toBe(201);
+
+    const telemetryOnlyKpis = await adoptionGET(mockRequest("http://localhost/api/analisis/kpis-adopcion"));
+    const telemetryOnlyBody = (await parseJson(telemetryOnlyKpis)) as any;
+    expect(telemetryOnlyBody.captureSamplesCount).toBe(1);
+    expect(telemetryOnlyBody.firstValueAchieved).toBe(false);
+    expect(telemetryOnlyBody.timeToFirstValueMinutes).toBeNull();
+
+    await runWithFarmContext(testFarmId, async () => {
+      await db.insert(birdAcquisitions).values({
+        farmId: testFarmId,
+        date: new Date().toISOString().slice(0, 10),
+        acquisitionType: "cria_propia",
+        birdType: "gallina",
+        quantity: 1,
+      });
+      const [persistedAcquisition] = await db
+        .select({ createdAt: sql<Date | string | null>`min(${birdAcquisitions.createdAt})` })
+        .from(birdAcquisitions)
+        .where(eq(birdAcquisitions.farmId, testFarmId));
+      expect(persistedAcquisition.createdAt, "persisted acquisition timestamp").toBeTruthy();
+    });
+
+    const persistedOperationKpis = await adoptionGET(mockRequest("http://localhost/api/analisis/kpis-adopcion"));
+    const persistedOperationBody = (await parseJson(persistedOperationKpis)) as any;
+    expect(persistedOperationBody.firstValueAchieved, JSON.stringify(persistedOperationBody)).toBe(true);
+    expect(persistedOperationBody.timeToFirstValueMinutes).toBeGreaterThanOrEqual(0);
+  });
+
+  it("no registra hábitos al construir una tarjeta y exige actor y ACK al registrar progreso", async () => {
+    const storage = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+      clear: () => storage.clear(),
+    };
+    vi.stubGlobal("window", { localStorage });
+    try {
+      localStorage.setItem("galli-active-farm-meta", JSON.stringify({ id: testFarmId, userId: tempUserId }));
+      buildEggMicroInsight({
+        date: "2026-11-27",
+        species: "gallina",
+        totalCollected: 30,
+        broken: 0,
+        unitPrice: 500,
+      });
+      const habitKey = `gallinero_daily_habit_v2:${testFarmId}:${tempUserId}`;
+      expect(storage.has(habitKey)).toBe(false);
+
+      const { recordDailyHabitStep, getDailyHabitProgress } = await import("@/lib/micro-insights");
+      recordDailyHabitStep("huevos", "2026-11-27", { farmId: testFarmId, userId: tempUserId });
+      expect(storage.has(habitKey)).toBe(false);
+
+      recordDailyHabitStep("huevos", "2026-11-27", {
+        farmId: testFarmId,
+        userId: tempUserId,
+        confirmedOperationId: crypto.randomUUID(),
+      });
+      expect(storage.has(habitKey)).toBe(true);
+      expect(getDailyHabitProgress("2026-11-27", undefined, { farmId: testFarmId, userId: tempUserId }).completedSteps)
+        .toContain("huevos");
+
+      localStorage.setItem("galli-active-farm-meta", JSON.stringify({ id: testFarmId, userId: secondUserId }));
+      expect(getDailyHabitProgress("2026-11-27", undefined, { farmId: testFarmId, userId: secondUserId }).completedSteps)
+        .toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("audita los 17 grupos / 69 nudges, preserva secuencia base 0->1 y prioriza según propósito y especie", () => {
@@ -269,21 +451,24 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       offline: false,
     });
 
-    // Preserva las métricas existentes (incluyendo Utilidad Neta Hoy)
-    expect(insight.metrics[3]?.label).toBe("Utilidad Neta Hoy");
+    // Conserva el rotulo parcial validado por R5; no afirma utilidad neta.
+    expect(insight.metrics[3]?.label).toBe("Margen parcial sobre alimento");
     expect(insight.valueKind).toBe("estimate");
-    // 120 - 6 - 10 = 104 huevos útiles; 24 hogar + 80 comercial === 104 (sin doble conteo)
+    // 104 eggs; 24 for home use and 80 without verified destination.
     expect(insight.destinationBreakdown).toEqual({
       total: 104,
       hogar: 24,
-      comercial: 80,
+      comercial: 0,
+      pending: 80,
       unit: "huevos",
       hogarValuationCOP: 14400,
-      comercialValueCOP: 48000,
+      comercialValueCOP: 0,
     });
-    expect(insight.destinationBreakdown!.hogar + insight.destinationBreakdown!.comercial).toBe(
-      insight.destinationBreakdown!.total,
-    );
+    expect(
+      insight.destinationBreakdown!.hogar +
+        insight.destinationBreakdown!.comercial +
+        insight.destinationBreakdown!.pending!,
+    ).toBe(insight.destinationBreakdown!.total);
 
     // Hábitos esenciales sin huevo para especies no ponedoras y sin venta diaria en perfil 100% hogar
     const nonLayingSteps = resolveEssentialHabitSteps({
@@ -333,14 +518,15 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       unitPrice: 600,
       quantityAutoconsumo: 10,
     });
-    expect(calculatedInsight.valueKind).toBe("calculated");
+    expect(calculatedInsight.valueKind).toBe("estimate");
     expect(calculatedInsight.destinationBreakdown).toEqual({
       total: 30,
       hogar: 10,
-      comercial: 20,
+      comercial: 0,
+      pending: 20,
       unit: "huevos",
       hogarValuationCOP: 6000,
-      comercialValueCOP: 12000,
+      comercialValueCOP: 0,
     });
 
     // Inferencia automática de familia y recálculo de hábito/nextAction sin insightFamily explícito
@@ -369,7 +555,7 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
     });
     expect(cuyAdaptedFeed.learningAction?.routeId).toBe("nutricion_bodega");
     expect(cuyAdaptedFeed.habit?.essentialTotal).toBe(2);
-    expect(cuyAdaptedFeed.nextAction?.mode).toBe("venta");
+    expect(cuyAdaptedFeed.nextAction?.mode).toBe("alimentacion");
 
     const homeAdaptedEggs = adaptMicroInsightForPurpose(insight, {
       species: "gallina",
@@ -378,21 +564,26 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
     });
     expect(homeAdaptedEggs.learningAction?.routeId).toBe("produccion_calidad");
     expect(homeAdaptedEggs.habit?.essentialTotal).toBe(2);
-    expect(homeAdaptedEggs.nextAction?.mode).toBe("alimentacion");
+    expect(homeAdaptedEggs.nextAction?.mode).toBe("huevos");
   });
 
-  it("mantiene el contrato de la Escuela (8 rutas x plantilla de 10 bloques) montado en /escuela y separado de /guia sin enlaces rotos", () => {
+  it("mantiene el contrato de la Escuela (5 tramos · 14 módulos · plantilla de 10 bloques) montado en /escuela y separado de /guia sin códigos visibles", () => {
     expect(SCHOOL_MODULE_MOUNTED).toBe(true);
     expect(SCHOOL_BASE_ROUTE).toBe("/escuela");
-    expect(SCHOOL_CURRICULUM_ROUTES).toHaveLength(8);
-    expect(SCHOOL_MICROLESSONS).toHaveLength(8);
+    expect(SCHOOL_CURRICULUM_ROUTES).toHaveLength(14);
+    expect(SCHOOL_MICROLESSONS.length).toBeGreaterThanOrEqual(19);
 
-    const lessonIds = new Set(SCHOOL_MICROLESSONS.map((l) => l.id));
+    const INTERNAL_CODE_RE = /\b(RM\d{2}|P[1-7]|esc-[a-z0-9-]+)\b/;
+    const lessonIds = new Set(SCHOOL_MICROLESSONS.map((l) => l.canonicalKey));
     for (const route of SCHOOL_CURRICULUM_ROUTES) {
       expect(lessonIds.has(route.inauguralLessonId)).toBe(true);
+      expect(route.title).not.toMatch(INTERNAL_CODE_RE);
+      expect(route.objective).not.toMatch(INTERNAL_CODE_RE);
     }
 
     for (const lesson of SCHOOL_MICROLESSONS) {
+      expect(lesson.title).not.toMatch(INTERNAL_CODE_RE);
+      expect(lesson.block1FieldQuestion).not.toMatch(INTERNAL_CODE_RE);
       expect(lesson.block1FieldQuestion.trim().length).toBeGreaterThan(10);
       expect(lesson.block2LearningBenefit.trim().length).toBeGreaterThan(10);
       expect(lesson.block3PlainExplanation.trim().length).toBeGreaterThan(15);
@@ -419,6 +610,9 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       "sanidad",
       "reproduccion",
       "incubacion",
+      "soberania",
+      "compostaje",
+      "registro",
     ];
     for (const family of families) {
       const bridge = resolveSchoolLearningBridge({
@@ -427,7 +621,7 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
         species: "gallina",
       });
       expect(bridge.isSchoolModuleMounted).toBe(true);
-      expect(bridge.targetHref).toBe(`/escuela/${bridge.route.id}/${bridge.lesson.id}`);
+      expect(bridge.targetHref).toBe(`/escuela/${bridge.route.id}/${bridge.lesson.canonicalKey}`);
       expect(bridge.fallbackAppGuideHref.startsWith("/guia/")).toBe(true);
       expect(bridge.practiceHref.startsWith("/")).toBe(true);
     }

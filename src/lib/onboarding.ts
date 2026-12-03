@@ -3,6 +3,9 @@ export const FEEDING_PROGRAMS_REVIEW_KEY = "onboarding.feeding_programs_reviewed
 export const PROGRESSIVE_CONFIG_SETTING_KEY = "onboarding.progressive_config.v1";
 export const ACTIVATION_HISTORY_SETTING_KEY = "onboarding.activation_history.v1";
 export const ONBOARDING_UPDATED_EVENT = "gallinero:onboarding-updated";
+export const ONBOARDING_SYNC_ACKNOWLEDGED_EVENT = "gallinero:onboarding-sync-acknowledged";
+export const ONBOARDING_SYNC_REJECTED_EVENT = "gallinero:onboarding-sync-rejected";
+export const ONBOARDING_DRAFT_RECORD_KEY = "onboarding-wizard-draft-v2";
 
 export type ProducerScale = "PEQUENO" | "MEDIANO";
 
@@ -28,11 +31,12 @@ export type ActivationOrigin =
 
 export type FarmPurposeKey =
   | "hogar"
+  | "diversificacion"
   | "ingresos"
+  | "sanidad_bienestar"
   | "aprendizaje"
-  | "reproduccion"
-  | "sostenibilidad"
-  | "proyecto";
+  | "proyecto"
+  | "sostenibilidad";
 
 export interface FarmPurposeDefinition {
   key: FarmPurposeKey;
@@ -45,51 +49,71 @@ export const FARM_PURPOSE_CATALOG: readonly FarmPurposeDefinition[] = [
   {
     key: "hogar",
     label: "Alimentar a mi familia",
-    shortLabel: "Hogar / Autoconsumo",
-    description: "Registrar qué parte de la producción llega al hogar y cuidar la continuidad alimentaria.",
+    shortLabel: "Hogar y autoconsumo",
+    description: "Asegurar producto para el hogar y cuidar la disponibilidad familiar.",
+  },
+  {
+    key: "diversificacion",
+    label: "Emprender una nueva línea",
+    shortLabel: "Nueva línea productiva",
+    description: "Probar una nueva especie o actividad productiva con bajo riesgo.",
   },
   {
     key: "ingresos",
-    label: "Vender y generar ingresos",
-    shortLabel: "Ventas / Negocio",
-    description: "Conocer lo producido, disponible para venta, vendido y gastado sin confundir caja con ganancia.",
+    label: "Mejorar mis ingresos y costos",
+    shortLabel: "Ingresos y costos",
+    description: "Conocer costos reales, margen y ventas de lo que ya produzco.",
+  },
+  {
+    key: "sanidad_bienestar",
+    label: "Cuidar salud, bienestar y cría",
+    shortLabel: "Salud, bienestar y cría",
+    description: "Prevenir enfermedades, bioseguridad y renovación ordenada de lotes.",
   },
   {
     key: "aprendizaje",
-    label: "Aprender y mejorar mi manejo",
-    shortLabel: "Aprender manejo",
-    description: "Aplicar guías breves, listas de chequeo y microlecciones prácticas por especie y etapa.",
-  },
-  {
-    key: "reproduccion",
-    label: "Reproducir, conservar o mejorar animales",
-    shortLabel: "Cría y reproducción",
-    description: "Seguir eventos reproductivos, incubación, linaje e hitos de levante.",
-  },
-  {
-    key: "sostenibilidad",
-    label: "Reducir desperdicios y mejorar sostenibilidad",
-    shortLabel: "Sostenibilidad",
-    description: "Controlar merma de alimento, compostaje térmico de gallinaza y aprovechamiento circular.",
+    label: "Aprender o acompañar en campo",
+    shortLabel: "Aprender o acompañar",
+    description: "Aplicar guías prácticas paso a paso o acompañar a otros productores.",
   },
   {
     key: "proyecto",
-    label: "Organizar el trabajo o un proyecto colectivo",
-    shortLabel: "Equipo / Proyecto",
-    description: "Coordinar roles, tareas diarias y metas compartidas con consentimiento.",
+    label: "Trabajar en grupo o asociación",
+    shortLabel: "Trabajo colectivo",
+    description: "Organizar compras, entregas o proyectos colectivos con reglas claras.",
+  },
+  {
+    key: "sostenibilidad",
+    label: "Aprovechar recursos y reducir pérdidas",
+    shortLabel: "Circularidad y ahorro",
+    description: "Reducir desperdicios de alimento/agua y aprovechar residuos de forma segura.",
   },
 ] as const;
 
 export const VALID_FARM_PURPOSES: readonly FarmPurposeKey[] = FARM_PURPOSE_CATALOG.map((p) => p.key);
 
+const LEGACY_PURPOSE_ALIASES: Record<string, FarmPurposeKey> = {
+  reproduccion: "sanidad_bienestar",
+};
+
 export type FarmPurposeProfileMode = "neutral" | "hogar" | "ingresos" | "mixto";
+
+export function normalizeFarmPurposeKey(raw: unknown): FarmPurposeKey | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().toLowerCase();
+  if ((VALID_FARM_PURPOSES as readonly string[]).includes(clean)) {
+    return clean as FarmPurposeKey;
+  }
+  return LEGACY_PURPOSE_ALIASES[clean] ?? null;
+}
 
 export function normalizeFarmPurposes(raw: unknown): FarmPurposeKey[] {
   if (!Array.isArray(raw)) return [];
   const valid = new Set<FarmPurposeKey>();
   for (const item of raw) {
-    if (typeof item === "string" && (VALID_FARM_PURPOSES as readonly string[]).includes(item)) {
-      valid.add(item as FarmPurposeKey);
+    const normalized = normalizeFarmPurposeKey(item);
+    if (normalized) {
+      valid.add(normalized);
     }
   }
   return Array.from(valid);
@@ -424,9 +448,7 @@ export function sanitizeProgressiveConfig(raw: unknown): ProgressiveConfig {
   const purposes = normalizeFarmPurposes(obj.purposes);
   const projectPurposes = normalizeFarmPurposes(obj.projectPurposes);
   const acceptedSharedPurposes = normalizeFarmPurposes(obj.acceptedSharedPurposes);
-  const rawPrimary = typeof obj.primaryPurpose === "string" && (VALID_FARM_PURPOSES as readonly string[]).includes(obj.primaryPurpose)
-    ? (obj.primaryPurpose as FarmPurposeKey)
-    : null;
+  const rawPrimary = normalizeFarmPurposeKey(obj.primaryPurpose);
   const primaryPurpose = rawPrimary && purposes.includes(rawPrimary)
     ? rawPrimary
     : purposes[0] ?? null;

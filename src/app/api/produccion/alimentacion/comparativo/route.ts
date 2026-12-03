@@ -49,7 +49,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     .from(feedPrograms)
     .leftJoin(feedInventory, eq(feedPrograms.feedId, feedInventory.id));
 
-  const plannedByFeed: Record<string, { feedName: string; dailyKg: number; costPerUnit: number; currentStock: string | null; unit: string | null }> = {};
+  const plannedByFeed: Record<string, { feedName: string; feedUnit: string; dailyKg: number; costPerUnit: number; currentStock: string | null; unit: string | null }> = {};
   for (const p of programs) {
     if (!p.feedId) continue;
     const animalCount = stageAnimalCounts[p.stageCatalogoId] || 0;
@@ -59,6 +59,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     if (!plannedByFeed[p.feedId]) {
       plannedByFeed[p.feedId] = {
         feedName: p.feedName || "",
+        feedUnit: p.feedUnit || "kg",
         dailyKg: 0,
         costPerUnit: Number(p.costPerUnit),
         currentStock: p.currentStock,

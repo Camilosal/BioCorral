@@ -1,15 +1,14 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { authIntentKey, clearAuthIntent } from "@/lib/auth-intent-client";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowRight,
   Check,
   CheckCircle2,
   Copy,
-  KeyRound,
   Leaf,
   ShieldCheck,
 } from "lucide-react";
@@ -18,7 +17,7 @@ import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { LegalLinksBar } from "@/components/LegalLinksBar";
 import { PublicNavigation } from "@/components/PublicNavigation";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
-import { writeCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import { writeCachedActiveFarmMeta, resetOfflineActor } from "@/lib/active-farm-client";
 
 function fallbackCopyText(text: string): boolean {
   const field = Object.assign(document.createElement("textarea"), { value: text });
@@ -63,13 +62,12 @@ function RegistroQueryReader({
 }
 
 export default function RegistroPage() {
-  const router = useRouter();
-  const codeId = useId();
   const trackingParamsRef = useRef({ qrSource: "", allyCode: "" });
 
   const [farmName, setFarmName] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [username, setUsername] = useState("");
+  const intentRef = useRef<string | undefined>(undefined);
   const [password, setPassword] = useState("");
   const [acceptLegal, setAcceptLegal] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -77,54 +75,14 @@ export default function RegistroPage() {
   const [createdAccount, setCreatedAccount] = useState<{
     farmName: string;
     farmCode: string | null;
-    username: string;
-    recoveryCode: string;
     redirectTo: string;
   } | null>(null);
   const [farmCodeCopied, setFarmCodeCopied] = useState(false);
 
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const [copyLiveMessage, setCopyLiveMessage] = useState("");
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastAnnouncementRef = useRef("");
 
   const handleReadParams = useCallback((params: { qrSource: string; allyCode: string }) => {
     trackingParamsRef.current = params;
   }, []);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
-
-  async function handleCopyRecoveryCode() {
-    if (!createdAccount?.recoveryCode) return;
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-
-    let succeeded = false;
-    try {
-      await navigator.clipboard.writeText(createdAccount.recoveryCode);
-      succeeded = true;
-    } catch {
-      succeeded = fallbackCopyText(createdAccount.recoveryCode);
-    }
-
-    let msg = succeeded ? "Copiado" : "No se pudo copiar";
-    if (msg === lastAnnouncementRef.current) {
-      msg += "\u00A0";
-    }
-    lastAnnouncementRef.current = msg;
-
-    setCopyState(succeeded ? "copied" : "failed");
-    setCopyLiveMessage("");
-    requestAnimationFrame(() => setCopyLiveMessage(msg));
-
-    copyTimerRef.current = setTimeout(() => {
-      setCopyState("idle");
-      setCopyLiveMessage("");
-    }, 2000);
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -132,9 +90,10 @@ export default function RegistroPage() {
     setLoading(true);
     try {
       const { qrSource, allyCode } = trackingParamsRef.current;
+      intentRef.current = authIntentKey("register", intentRef.current);
       const res = await fetch("/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intentRef.current },
         body: JSON.stringify({
           farmName,
           ownerName,
@@ -146,6 +105,10 @@ export default function RegistroPage() {
         }),
       });
       const data = await res.json();
+      if (res.ok || (res.status < 500 && res.status !== 429 && res.status !== 409)) {
+        clearAuthIntent("register");
+        intentRef.current = undefined;
+      }
       if (!res.ok) {
         setError(data.error || "No se pudo completar el registro");
         setLoading(false);
@@ -158,26 +121,24 @@ export default function RegistroPage() {
           ? data.farm.code
           : null;
       if (data.farmId) {
+        resetOfflineActor();
         writeCachedActiveFarmMeta({
           id: String(data.farmId),
+          userId: typeof data.user?.id === "string" ? data.user?.id : null,
           code: assignedFarmCode,
           name: data.farm?.name || farmName.trim(),
           slug: data.farm?.slug || null,
+          lifecycleState: data.farm?.lifecycleState || "active",
+          lifecycleEpoch: typeof data.farm?.lifecycleEpoch === "string" ? data.farm.lifecycleEpoch : null,
+          lifecycleGeneration: typeof data.farm?.lifecycleGeneration === "number" ? data.farm.lifecycleGeneration : 0,
         });
       }
-      if (data.recoveryCode) {
-        setCreatedAccount({
-          farmName: data.farm?.name || farmName,
-          farmCode: assignedFarmCode,
-          username: data.user?.username || username,
-          recoveryCode: String(data.recoveryCode),
-          redirectTo: data.redirectTo || "/inicio?wizard=1",
-        });
-        setLoading(false);
-        return;
-      }
-      router.push(data.redirectTo || "/inicio?wizard=1");
-      router.refresh();
+      setCreatedAccount({
+        farmName: data.farm?.name || farmName,
+        farmCode: assignedFarmCode,
+        redirectTo: data.redirectTo || "/inicio?wizard=1",
+      });
+      setLoading(false);
     } catch {
       setError("Error de conexión. Revisa tu señal e intenta de nuevo.");
       setLoading(false);
@@ -205,7 +166,7 @@ export default function RegistroPage() {
           </h1>
           <p className="text-sm text-[var(--iw-semantic-text-secondary)] mt-1">
             {createdAccount
-              ? "Guarda tu código de recuperación antes de continuar al asistente Día 1"
+              ? "Tu cuenta está lista. Ya puedes continuar al asistente Día 1"
               : "Sin tarjeta de crédito · Funciona sin señal en el galpón"}
           </p>
         </div>
@@ -251,66 +212,14 @@ export default function RegistroPage() {
               </div>
             )}
 
-            <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-status-warning)]/45 bg-[var(--iw-semantic-bg-subtle)] p-4 text-sm text-[var(--iw-semantic-text-primary)] space-y-3">
-              <div className="flex items-start gap-2">
-                <KeyRound className="w-5 h-5 text-[var(--iw-semantic-status-warning)] shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <p className="font-bold">Código de recuperación de cuenta</p>
-                  <p className="text-xs text-[var(--iw-semantic-text-secondary)] mt-0.5 leading-relaxed">
-                    Si algún día olvidas tu contraseña, este código de un solo uso te permitirá recuperarla sin perder acceso a{" "}
-                    <strong>{createdAccount.farmName}</strong>. Anótalo o guárdalo por WhatsApp.
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase text-[var(--iw-semantic-text-secondary)]">
-                    Usuario: {createdAccount.username}
-                  </p>
-                  <pre className="mt-0.5 text-base font-bold tracking-wider text-[var(--iw-semantic-text-primary)]">
-                    <code id={codeId}>{createdAccount.recoveryCode}</code>
-                  </pre>
-                </div>
-
-                <div className="relative inline-flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyRecoveryCode()}
-                    aria-label="Copiar código de recuperación"
-                    data-copied={copyState === "copied" ? "" : undefined}
-                    data-failed={copyState === "failed" ? "" : undefined}
-                    className="inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-xs font-bold text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-page)]"
-                  >
-                    {copyState === "copied" ? (
-                      <Check className="w-4 h-4 text-[var(--iw-semantic-status-success)]" aria-hidden="true" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-[var(--iw-semantic-text-secondary)]" aria-hidden="true" />
-                    )}
-                    <span>{copyState === "copied" ? "Listo" : "Copiar"}</span>
-                  </button>
-                  <span
-                    role="status"
-                    className={`text-xs font-semibold transition-opacity ${
-                      copyLiveMessage ? "opacity-100 text-[var(--iw-semantic-status-success)]" : "opacity-0 pointer-events-none"
-                    }`}
-                  >
-                    {copyLiveMessage}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2 text-xs text-[var(--iw-semantic-text-secondary)] px-1">
-              <AlertTriangle className="w-4 h-4 text-[var(--iw-semantic-status-warning)] shrink-0 mt-0.5" aria-hidden="true" />
-              <span>Por seguridad, este código se muestra solo una vez al crear la cuenta.</span>
+            <div role="status" className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4 text-sm text-[var(--iw-semantic-text-secondary)]">
+              Si tu usuario es un correo, podrás pedir un código temporal desde “Recuperar acceso”. Si usas celular o nombre de usuario, contacta a soporte para verificar tu identidad y emitir uno temporal.
             </div>
 
             <button
               type="button"
               onClick={() => {
-                router.push(createdAccount.redirectTo);
-                router.refresh();
+                window.location.replace(createdAccount.redirectTo);
               }}
               className="w-full min-h-[48px] px-5 py-3 bg-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-action-primary-hover)] text-[var(--iw-semantic-action-primary-text)] font-bold text-base rounded-[var(--iw-radius-control)] shadow-sm transition flex items-center justify-center gap-2"
             >

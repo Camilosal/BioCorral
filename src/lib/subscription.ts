@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, desc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { billingPayments, broilerBatches, farmLocations, farmSubscriptionEvents, farmSubscriptions, farms } from "@/db/schema";
 import { DEFAULT_FARM_ID, getCurrentFarmId, runWithFarmContext } from "@/db/tenant-context";
 import { notifyPaymentApproved } from "@/lib/notifications";
@@ -620,7 +621,7 @@ export async function processReservationsPaymentResult(event: Record<string, unk
     const reference = typeof event.reference === "string" ? event.reference.trim() : "";
     const providerTxId = typeof event.providerTransactionId === "string" ? event.providerTransactionId.trim() : "";
     if (reference && providerTxId && providerTxId.length <= 120) {
-      const [payment] = await db
+      const [payment] = await controlDb
         .select()
         .from(billingPayments)
         .where(eq(billingPayments.externalReference, reference))
@@ -739,7 +740,7 @@ async function processVerifiedWompiPaymentPayload(payload: Record<string, unknow
     return { ok: false as const, status: 400, error: "Identificador de transacción ausente." };
   }
 
-  const [payment] = await db
+  const [payment] = await controlDb
     .select()
     .from(billingPayments)
     .where(eq(billingPayments.externalReference, reference))

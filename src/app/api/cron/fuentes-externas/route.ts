@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { controlDb as db } from "@/db/control";
 import { farms } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { withErrorHandler } from "@/lib/api-handler";
@@ -37,7 +37,14 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     errors: string[];
   }>();
   for (const farmId of farmIds) {
-    const result = await runWithFarmContext(farmId, () => syncExternalSourcesDue());
+    let result: Awaited<ReturnType<typeof syncExternalSourcesDue>>;
+    try {
+      result = await runWithFarmContext(farmId, () => syncExternalSourcesDue());
+    } catch (error) {
+      failed += 1;
+      console.error("[cron/fuentes-externas] No se pudo sincronizar una granja:", error);
+      continue;
+    }
     checked += result.checked.length;
     failed += result.failed.length;
     for (const source of result.results) {

@@ -1,5 +1,6 @@
 import {
   pgTable,
+  primaryKey,
   uuid,
   varchar,
   text,
@@ -10,6 +11,7 @@ import {
   timestamp,
   boolean,
   pgEnum,
+  foreignKey,
   index,
   uniqueIndex,
   jsonb,
@@ -128,6 +130,13 @@ export const farms = pgTable("farms", {
   qrSource: varchar("qr_source", { length: 120 }),
   allyCode: varchar("ally_code", { length: 120 }),
   planCode: varchar("plan_code", { length: 40 }).default("FREEMIUM_SEMILLA").notNull(),
+  lifecycleState: varchar("lifecycle_state", { length: 24 }).default("active").notNull(),
+  lifecycleEpoch: uuid("lifecycle_epoch").defaultRandom().notNull(),
+  lifecycleGeneration: integer("lifecycle_generation").default(0).notNull(),
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+  purgeAfter: timestamp("purge_after", { withTimezone: true }),
+  purgeStartedAt: timestamp("purge_started_at", { withTimezone: true }),
+  purgedAt: timestamp("purged_at", { withTimezone: true }),
   trialEndsAt: timestamp("trial_ends_at"),
   sensorTokenHash: varchar("sensor_token_hash", { length: 64 }),
   sensorTokenPrefix: varchar("sensor_token_prefix", { length: 20 }),
@@ -136,6 +145,57 @@ export const farms = pgTable("farms", {
 }, (t) => [
   uniqueIndex("farms_code_unique_idx").on(t.code),
   check("farms_code_valid_check", sql`public.is_valid_farm_code_mod31(${t.code})`),
+  check("farms_lifecycle_state_check", sql`${t.lifecycleState} IN ('active', 'deletion_pending', 'purging', 'purged')`),
+]);
+
+export const farmLifecycleEvents = pgTable("farm_lifecycle_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").notNull(),
+  actorUserId: uuid("actor_user_id"),
+  eventType: varchar("event_type", { length: 32 }).notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(),
+  details: jsonb("details").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+}, (t) => [index("farm_lifecycle_events_farm_time_idx").on(t.farmId, t.occurredAt.desc())]);
+
+export const farmLifecycleTombstones = pgTable("farm_lifecycle_tombstones", {
+  farmId: uuid("farm_id").primaryKey(),
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }).notNull(),
+  purgeAfter: timestamp("purge_after", { withTimezone: true }).notNull(),
+  purgeStartedAt: timestamp("purge_started_at", { withTimezone: true }),
+  purgedAt: timestamp("purged_at", { withTimezone: true }),
+  retainBackupUntil: timestamp("retain_backup_until", { withTimezone: true }),
+  manifest: jsonb("manifest").$type<Array<Record<string, unknown>>>().default(sql`'[]'::jsonb`).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const farmLifecyclePurgeItems = pgTable("farm_lifecycle_purge_items", {
+  farmId: uuid("farm_id").notNull(),
+  tableName: text("table_name").notNull(),
+  ordinal: integer("ordinal").notNull().default(0),
+  plannedRows: bigint("planned_rows", { mode: "bigint" }).notNull().default(BigInt(0)),
+  deletedRows: bigint("deleted_rows", { mode: "bigint" }).notNull().default(BigInt(0)),
+  status: varchar("status", { length: 16 }).default("pending").notNull(),
+  lastErrorCode: varchar("last_error_code", { length: 64 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.farmId, t.tableName] })]);
+
+export const farmIntegrationCursors = pgTable("farm_integration_cursors", {
+  farmId: uuid("farm_id").primaryKey(),
+  revision: bigint("revision", { mode: "bigint" }).notNull().default(BigInt(0)),
+  prunedThroughRevision: bigint("pruned_through_revision", { mode: "bigint" }).notNull().default(BigInt(0)),
+});
+
+export const farmIntegrationChanges = pgTable("farm_integration_changes", {
+  farmId: uuid("farm_id").notNull(),
+  revision: bigint("revision", { mode: "bigint" }).notNull(),
+  transactionId: uuid("transaction_id").notNull(),
+  operation: varchar("operation", { length: 12 }).notNull(),
+  beforePayload: jsonb("before_payload").$type<Record<string, unknown> | null>(),
+  afterPayload: jsonb("after_payload").$type<Record<string, unknown> | null>(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.farmId, t.revision], name: "farm_integration_changes_pk" }),
+  index("farm_integration_changes_retention_idx").on(t.farmId, t.changedAt, t.revision),
 ]);
 
 export const farmSubscriptions = pgTable("farm_subscriptions", {
@@ -315,7 +375,7 @@ export const feedInventory = pgTable("feed_inventory", {
   category: feedCategoryEnum("category").notNull(),
   feedType: feedTypeEnum("feed_type").notNull(),
   unit: varchar("unit", { length: 30 }).notNull(), // kg, lb, litros
-  currentStock: decimal("current_stock", { precision: 10, scale: 2 }).default("0").notNull(),
+  currentStock: decimal("current_stock", { precision: 13, scale: 5 }).default("0").notNull(),
   minStock: decimal("min_stock", { precision: 10, scale: 2 }).default("0").notNull(),
   costPerUnit: decimal("cost_per_unit", { precision: 10, scale: 2 }).default("0").notNull(),
   supplier: varchar("supplier", { length: 200 }),
@@ -407,7 +467,7 @@ export const feedMovements = pgTable("feed_movements", {
   farmId: farmIdCol(),
   id: uuid("id").defaultRandom().primaryKey(),
   feedId: uuid("feed_id").references(() => feedInventory.id).notNull(),
-  quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
+  quantity: decimal("quantity", { precision: 13, scale: 5 }).notNull(),
   isEntry: boolean("is_entry").notNull(), // true = entrada, false = consumo
   movementType: feedMovementTypeEnum("movement_type").default("otro").notNull(), // motivo clasificado (compra, donación, consumo, merma…)
   autoGenerated: boolean("auto_generated").default(false).notNull(), // true = generado por programa alimenticio
@@ -698,11 +758,13 @@ export const users = pgTable("users", {
   passwordHash: varchar("password_hash", { length: 255 }).notNull(),
   recoveryCodeHash: varchar("recovery_code_hash", { length: 64 }),
   recoveryCodeIssuedAt: timestamp("recovery_code_issued_at"),
+  recoveryCodeExpiresAt: timestamp("recovery_code_expires_at"),
   name: varchar("name", { length: 200 }).notNull(),
   role: varchar("role", { length: 50 }).default("operario").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("users_farm_username_unique_idx").on(t.farmId, sql`lower(${t.username})`),
+  uniqueIndex("users_farm_id_id_unique_idx").on(t.farmId, t.id),
 ]);
 
 // ─── Sesiones ───
@@ -712,7 +774,28 @@ export const sessions = pgTable("sessions", {
   userId: uuid("user_id").references(() => users.id).notNull(),
   tokenHash: varchar("token_hash", { length: 64 }).notNull(),
   expiresAt: timestamp("expires_at").notNull(),
+  ephemeral: boolean("ephemeral").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const registrationReceipts = pgTable("registration_receipts", {
+  intentKeyHash: varchar("intent_key_hash", { length: 64 }).primaryKey(),
+  intentHash: varchar("intent_hash", { length: 64 }).notNull(),
+  farmId: uuid("farm_id").notNull().references(() => farms.id, { onDelete: "cascade" }),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  completedAt: timestamp("completed_at"),
+});
+
+export const registrationSeedReceipts = pgTable("registration_seed_receipts", {
+  farmId: uuid("farm_id").primaryKey().references(() => farms.id, { onDelete: "cascade" }),
+});
+
+export const authSessionReceipts = pgTable("auth_session_receipts", {
+  intentKeyHash: varchar("intent_key_hash", { length: 64 }).primaryKey(),
+  intentHash: varchar("intent_hash", { length: 64 }).notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  farmId: uuid("farm_id").notNull().references(() => farms.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
 });
 
 // ─── Catálogos / Datos maestros ───
@@ -1198,6 +1281,33 @@ export const appSettings = pgTable("app_settings", {
   uniqueIndex("app_settings_farm_key_unique_idx").on(t.farmId, t.key),
 ]);
 
+// Personal onboarding purposes are scoped to one actor inside one farm.
+export const onboardingPurposeProfiles = pgTable("onboarding_purpose_profiles", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").notNull().references(() => farms.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull(),
+  purposes: jsonb("purposes").$type<string[]>().notNull(),
+  primaryPurpose: varchar("primary_purpose", { length: 40 }),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("onboarding_purpose_profiles_farm_user_unique_idx").on(t.farmId, t.userId),
+  foreignKey({
+    name: "onboarding_purpose_profiles_actor_farm_fk",
+    columns: [t.farmId, t.userId],
+    foreignColumns: [users.farmId, users.id],
+  }).onDelete("cascade"),
+  check(
+    "onboarding_purpose_profiles_purposes_valid",
+    sql`public.onboarding_purpose_values_valid(${t.purposes})`,
+  ),
+  check("onboarding_purpose_profiles_version_positive", sql`${t.version} > 0`),
+  check(
+    "onboarding_purpose_profiles_primary_in_purposes",
+    sql`${t.primaryPurpose} IS NULL OR ${t.purposes} @> jsonb_build_array(${t.primaryPurpose})`,
+  ),
+]);
+
 // ─── Plantillas de vacunación / plan sanitario por especie o raza ───
 export const vaccinationTemplates = pgTable("vaccination_templates", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -1253,6 +1363,12 @@ export const aiActions = pgTable("ai_actions", {
   origin: varchar("origin", { length: 30 }).default("assistant").notNull(), // assistant | delegated_auto | telegram | external_agent | human_confirmed
   chatId: bigint("chat_id", { mode: "number" }),
   tokenId: uuid("token_id"), // token de integración que originó la acción (API v1 / MCP)
+  confirmationVersion: integer("confirmation_version"),
+  confirmationRequest: jsonb("confirmation_request").$type<{
+    method: "POST" | "PUT";
+    path: string;
+    body: string;
+  }>(),
   result: jsonb("result"),
   error: text("error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -1279,13 +1395,15 @@ export const purchaseProducts = pgTable("purchase_products", {
 // ─── Idempotencia para mutaciones offline generales (X-Client-Mutation-Id) ───
 export const offlineMutationReceipts = pgTable("offline_mutation_receipts", {
   farmId: farmIdCol(),
-  mutationId: varchar("mutation_id", { length: 100 }).primaryKey(),
+  mutationId: varchar("mutation_id", { length: 100 }).notNull(),
+  actorId: uuid("actor_id"),
+  intentHash: varchar("intent_hash", { length: 64 }),
   method: varchar("method", { length: 10 }).notNull(),
   path: varchar("path", { length: 255 }).notNull(),
   statusCode: integer("status_code").notNull(),
   responseBody: jsonb("response_body"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [primaryKey({ columns: [t.farmId, t.mutationId] })]);
 
 // ─── Consumo mensual idempotente de Gina por persona y granja ───
 export const ginaUsageEvents = pgTable("gina_usage_events", {
@@ -1658,4 +1776,57 @@ export const telegramChats = pgTable("telegram_chats", {
   lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
 }, (t) => [
   index("telegram_chats_farm_status_idx").on(t.farmId, t.status),
+]);
+
+// ─── Colección gestionable de módulos y microlecciones sincronizada con Formación ───
+export const schoolModules = pgTable("school_modules", {
+  moduleKey: varchar("module_key", { length: 16 }).primaryKey(),
+  routeId: varchar("route_id", { length: 64 }).notNull().unique(),
+  stageKey: varchar("stage_key", { length: 32 }).notNull(),
+  title: text("title").notNull(),
+  objective: text("objective").notNull(),
+  couplingMode: varchar("coupling_mode", { length: 24 }).default("app_native").notNull(),
+  connectedRoutesJson: jsonb("connected_routes_json").$type<string[]>().default([]).notNull(),
+  purposeKeysJson: jsonb("purpose_keys_json").$type<string[]>().default([]).notNull(),
+  formacionRouteSlug: text("formacion_route_slug"),
+  defaultLevel: varchar("default_level", { length: 32 }).default("L2_intro_gratis").notNull(),
+  inauguralLessonKey: varchar("inaugural_lesson_key", { length: 24 }).notNull(),
+  sortOrder: integer("sort_order").default(1).notNull(),
+  status: varchar("status", { length: 24 }).default("published").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("school_modules_stage_order_idx").on(t.stageKey, t.sortOrder),
+]);
+
+export const schoolMicrolessons = pgTable("school_microlessons", {
+  canonicalKey: varchar("canonical_key", { length: 24 }).primaryKey(),
+  legacyKey: varchar("legacy_key", { length: 80 }).unique(),
+  moduleKey: varchar("module_key", { length: 16 })
+    .notNull()
+    .references(() => schoolModules.moduleKey, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  durationMinutes: integer("duration_minutes").default(4).notNull(),
+  accessLevel: varchar("access_level", { length: 32 }).default("L2_intro_gratis").notNull(),
+  purposeKeysJson: jsonb("purpose_keys_json").$type<string[]>().default([]).notNull(),
+  speciesJson: jsonb("species_json").$type<string[]>().default([]).notNull(),
+  fieldQuestion: text("field_question").notNull(),
+  learningBenefit: text("learning_benefit").notNull(),
+  plainExplanation: text("plain_explanation").notNull(),
+  speciesStageExample: text("species_stage_example").default("").notNull(),
+  checklistJson: jsonb("checklist_json").$type<string[]>().default([]).notNull(),
+  practiceTask: text("practice_task").notNull(),
+  practiceModuleHref: text("practice_module_href").notNull(),
+  insightFamily: varchar("insight_family", { length: 32 }).notNull(),
+  networkCategory: varchar("network_category", { length: 32 }).default("tecnicos").notNull(),
+  appGuideSlug: text("app_guide_slug").default("").notNull(),
+  formacionLessonSlug: text("formacion_lesson_slug"),
+  formacionProgramSlug: text("formacion_program_slug").default("escuela-operacion-iwagranja").notNull(),
+  editorialMetaJson: jsonb("editorial_meta_json").$type<Record<string, unknown>>().default({}).notNull(),
+  editorialVersion: varchar("editorial_version", { length: 32 }).default("1.0.0").notNull(),
+  status: varchar("status", { length: 24 }).default("published").notNull(),
+  sortOrder: integer("sort_order").default(1).notNull(),
+  syncedAt: timestamp("synced_at"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("school_microlessons_module_order_idx").on(t.moduleKey, t.sortOrder),
 ]);

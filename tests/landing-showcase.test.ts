@@ -69,52 +69,55 @@ describe("página de presentación — pantallazos y adopción", () => {
     }
   });
 
-  it("usa el visor en sección aparte, numeración correlativa 1-5, carrusel rotativo y footer único", () => {
+  it("la landing narra el recorrido por secciones y mueve la vitrina a /funcionalidades", () => {
     const page = fs.readFileSync(path.join(process.cwd(), "src/app/page.tsx"), "utf8");
+    const funcionalidades = fs.readFileSync(
+      path.join(process.cwd(), "src/app/funcionalidades/page.tsx"),
+      "utf8",
+    );
     const showcase = fs.readFileSync(
       path.join(process.cwd(), "src/components/LandingShowcase.tsx"),
       "utf8",
     );
 
-    expect(page).toContain("<LandingShowcase />");
-    expect(page).toContain("<LandingFooter />");
+    // La vitrina de pantallazos ya no interrumpe la narrativa de la home.
+    expect(page).not.toContain("<LandingShowcase");
+    expect(funcionalidades).toContain("<LandingShowcase />");
+
+    expect(page).toContain("<LandingJourneys />");
+    expect(page).toContain("<FarmScene />");
+    expect(page).toContain("<FieldActions />");
+    expect(page).toContain("<GinaFieldStory />");
+    expect(page).toContain("<AdoptionStory />");
+
+    // Footer único y sin jerga técnica ni notas de diseño en el copy público.
+    expect(page).toContain("<LandingFooter");
     expect(page).not.toContain("<LegalFooter />");
     expect(page).not.toContain("ADOPTION_KEYS");
     expect(page).not.toContain("≥ 48 px");
     expect(page).not.toContain("multi-tenant");
+    expect(page.toLowerCase()).not.toContain("iwagranja");
+    expect(page).toContain("BioCorral");
 
-    // Claridad de plataforma + herramienta informativa + pequeños y medianos productores
-    expect(page.toLowerCase()).toContain("herramienta informativa");
-    expect(page.toLowerCase()).toContain("plataforma");
-    expect(page.toLowerCase()).toContain("pequeños y medianos productores");
+    // Área táctil mínima de 48 px en los enlaces y botones de la home.
+    expect(page).toContain("min-h-12");
 
-    // Tarjetas acopladas en la base del hero e imagen de módulos lado a lado
-    expect(page).toContain("land-hero-dock");
-    expect(page).toContain("land-animated-card");
-    expect(page).toContain("land-card-icon-badge");
+    // Anclas reales: la navegación pública y los saltos internos del hero existen.
+    const sections = [
+      page,
+      fs.readFileSync(path.join(process.cwd(), "src/components/landing/LandingJourneys.tsx"), "utf8"),
+      fs.readFileSync(path.join(process.cwd(), "src/components/landing/GinaFieldStory.tsx"), "utf8"),
+      fs.readFileSync(path.join(process.cwd(), "src/components/landing/FarmScene.tsx"), "utf8"),
+    ].join("\n");
+    for (const anchor of ["como-funciona", "confianza", "modulos", "preguntas-frecuentes", "planes", "gina", "granja-3d"]) {
+      expect(sections, `falta el ancla #${anchor}`).toContain(`id="${anchor}"`);
+    }
 
-    // Numeración única correlativa 1..5 sin repetir el 1
-    expect(showcase).toContain("1 · Así se ve por dentro");
-    expect(page).not.toContain("1 · ");
-    expect(page).toContain("2 · Fácil de adoptar");
-    expect(page).toContain("3 · Qué incluye el sistema");
-    expect(page).toContain("4 · Planes y suscripciones");
-    expect(page).toContain("5 · Comienza hoy");
-
-    // Galería rotativa accesible y encabezado horizontal completo en vitrina
+    // Galería rotativa accesible y encabezado horizontal completo en vitrina.
     expect(showcase).toContain('aria-roledescription="carousel"');
     expect(showcase).toContain("land-carousel-track");
+    expect(showcase).toContain('aria-roledescription="slide"');
     expect(showcase).toContain("lg:col-span-12");
-
-    expect(page).toContain("<ModulesAccordionShowcase");
-    expect(page).toContain("<LandingSubscriptionPlans");
-    expect(page).toContain('href="/bitacora/normas-y-guias-granja-mixta"');
-    expect(page).not.toContain("<SectorStandardsCarousel");
-    expect(page).toContain('href="/guia"');
-    expect(page).toContain('href="/open-source"');
-    expect(
-      fs.existsSync(path.join(process.cwd(), "src/app/open-source/page.tsx")),
-    ).toBe(true);
 
     const footer = fs.readFileSync(
       path.join(process.cwd(), "src/components/LandingFooter.tsx"),
@@ -123,11 +126,12 @@ describe("página de presentación — pantallazos y adopción", () => {
     expect(footer).toContain("APP_DEVELOPER");
     expect(footer).toContain("LEGAL_LINKS");
     expect(footer).not.toContain("SIC_URL");
-    expect(page).toContain('id="preguntas-frecuentes"');
-    expect(page).toContain('href="/realidad-campo"');
-    expect(page).toContain("hero-illustration.webp");
+
     expect(
       fs.existsSync(path.join(process.cwd(), "src/app/realidad-campo/page.tsx")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(process.cwd(), "src/app/open-source/page.tsx")),
     ).toBe(true);
     expect(
       fs.existsSync(path.join(process.cwd(), "src/app/planes/[slug]/page.tsx")),

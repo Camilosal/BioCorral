@@ -1,7 +1,7 @@
 "use client";
 
+import { authIntentKey, clearAuthIntent } from "@/lib/auth-intent-client";
 import { useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff, KeyRound, Leaf } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -11,7 +11,7 @@ import { LegalLinksBar } from "@/components/LegalLinksBar";
 import {
   LAST_FARM_CODE_STORAGE_KEY,
   readCachedActiveFarmMeta,
-  writeCachedActiveFarmMeta,
+  writeCachedActiveFarmMeta, resetOfflineActor,
 } from "@/lib/active-farm-client";
 import { clearOfflineCryptoKey } from "@/lib/offline/crypto";
 import {
@@ -22,7 +22,6 @@ import {
 import { HERO_THEMES } from "@/lib/hero-themes";
 
 export default function LoginPage() {
-  const router = useRouter();
   const farmCodeErrorId = useId();
   const farmCodeInputRef = useRef<HTMLInputElement>(null);
 
@@ -31,6 +30,7 @@ export default function LoginPage() {
   const [farmCodeTouched, setFarmCodeTouched] = useState(false);
   const [farmCodeRequired, setFarmCodeRequired] = useState(false);
   const [username, setUsername] = useState("");
+  const intentRef = useRef<string | undefined>(undefined);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -94,16 +94,21 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
+      intentRef.current = authIntentKey("login", intentRef.current);
       const res = await fetch("/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intentRef.current },
         body: JSON.stringify({
           username,
           password,
           ...(normalizedFarmCode ? { farmCode: normalizedFarmCode } : {}),
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json();
+      if (res.ok || (res.status < 500 && res.status !== 429)) {
+        clearAuthIntent("login");
+        intentRef.current = undefined;
+      }
       if (!res.ok) {
         if (res.status === 409 && data.code === "FARM_CODE_REQUIRED") {
           setFarmCodeRequired(true);
@@ -124,11 +129,16 @@ export default function LoginPage() {
         if (previousFarm?.id && previousFarm.id !== String(data.farmId)) {
           clearOfflineCryptoKey(true);
         }
+        resetOfflineActor();
         writeCachedActiveFarmMeta({
           id: String(data.farmId),
+          userId: typeof data.id === "string" ? data.id : null,
           code: typeof data.farmCode === "string" ? data.farmCode : normalizedFarmCode || null,
           name: typeof data.farmName === "string" ? data.farmName : null,
           slug: null,
+          lifecycleState: data.lifecycleState,
+          lifecycleEpoch: typeof data.lifecycleEpoch === "string" ? data.lifecycleEpoch : null,
+          lifecycleGeneration: typeof data.lifecycleGeneration === "number" ? data.lifecycleGeneration : 0,
         });
       }
 
@@ -137,8 +147,7 @@ export default function LoginPage() {
         requestedPath?.startsWith("/") && !requestedPath.startsWith("//")
           ? requestedPath
           : "/inicio";
-      router.push(nextPath);
-      router.refresh();
+      window.location.replace(nextPath);
     } catch {
       setError("Error de conexión");
     } finally {

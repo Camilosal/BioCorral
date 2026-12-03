@@ -20,6 +20,7 @@ import {
 } from "@/lib/feeding/standard-feed-catalog";
 import { FEED_CATALOG_GROUPS, feedCategoryLabel, feedTypeLabel } from "@/lib/feed-classification";
 import { matchesTextQuery } from "@/lib/text";
+import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
 
 export interface FeedFichaRecord {
   id?: string;
@@ -305,7 +306,7 @@ export function FeedFichaModal({
             <div className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3">
               <p className="text-[11px] font-semibold text-[var(--iw-semantic-text-secondary)]">Stock actual</p>
               <p className="mt-0.5 text-base font-bold text-[var(--iw-semantic-text-primary)] tabular-nums">
-                {Number(feed.currentStock).toFixed(1)} {feed.unit || "kg"}
+                {formatFeedQuantity(feed.currentStock)} {feed.unit || "kg"}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3">
@@ -640,7 +641,7 @@ export function FeedCatalogExplorerModal({
                       <div className="flex items-center justify-between gap-2 border-t border-[var(--iw-semantic-border-default)] pt-2">
                         <span className="text-xs font-semibold text-[var(--iw-semantic-text-primary)] tabular-nums">
                           {feed.currentStock !== undefined && feed.currentStock !== null
-                            ? `${Number(feed.currentStock).toFixed(1)} ${feed.unit || "kg"}`
+                            ? `${formatFeedQuantity(feed.currentStock)} ${feed.unit || "kg"}`
                             : feed.unit || "kg"}
                         </span>
                         <Button

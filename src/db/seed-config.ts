@@ -2,7 +2,9 @@ import { HEN_STATUSES, MASTER_CATALOG_DEFS } from "@/lib/configuration/list-refe
 import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
 import path from "node:path";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
-import { db, pool } from "@/db";
+import { db, pool } from "./index";
+import { controlDb, controlPool } from "./control";
+import { pool as maintenancePool } from "./maintenance";
 import {
   appSettings,
   breedWeightStandards,
@@ -42,7 +44,7 @@ const BREED_SPECIES: Record<string, string> = {
 };
 
 async function ensureDefaultFarmAndSubscription(): Promise<void> {
-  await db
+  await controlDb
     .insert(farms)
     .values({
       id: DEFAULT_FARM_ID,
@@ -53,7 +55,7 @@ async function ensureDefaultFarmAndSubscription(): Promise<void> {
     })
     .onConflictDoNothing();
 
-  await db
+  await controlDb
     .insert(farmSubscriptions)
     .values({
       farmId: DEFAULT_FARM_ID,
@@ -403,6 +405,6 @@ if (isSeedCli) {
       process.exitCode = 1;
     })
     .finally(async () => {
-      await pool.end();
+      await Promise.all([pool.end(), controlPool.end(), maintenancePool.end()]);
     });
 }

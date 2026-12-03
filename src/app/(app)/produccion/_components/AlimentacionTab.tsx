@@ -185,15 +185,6 @@ const movementTypeLabels: Record<string, string> = {
 const entryMovementTypes = ["compra", "donacion", "traslado", "produccion_propia", "ajuste", "otro"];
 const exitMovementTypes = ["consumo_manual", "venta", "uso_interno", "merma", "traslado", "ajuste", "otro"];
 
-function sumRecordedMass(values: (number | null)[]) {
-  const recorded = values.filter((value): value is number => value !== null);
-  return recorded.length > 0 ? Number(recorded.reduce((sum, value) => sum + value, 0).toFixed(2)) : null;
-}
-
-function showKg(value: number | null) {
-  return value === null ? "Sin dato" : `${value} kg`;
-}
-
 interface ComparativoItem {
   feedId: string;
   feedName: string;
@@ -201,10 +192,13 @@ interface ComparativoItem {
   plannedTotal: number;
   actualTotal: number | null;
   entryTotal: number | null;
+  unit: string;
+  unconvertedMovements: number;
   variance: number | null;
   variancePercent: number | null;
-  currentStock: number | null;
-  costPerUnit: number | null;
+  currentStockKg: number | null;
+  unitConversionVerified: boolean;
+  costPerKg: number | null;
 }
 
 interface DailyData {
@@ -218,6 +212,7 @@ interface DietPerformanceItem {
   activeAnimals: number;
   dailyFeedPerAnimalKg: number | null;
   feedCostPerKg: number | null;
+  feedCostQuality: "estimated" | "unavailable";
   totalWeightGainKg: number;
   measuredFeedKg: number | null;
   measuredBatches?: number;
@@ -229,16 +224,18 @@ interface PredictionItem {
   feedId: string;
   feedName: string;
   feedUnit: string;
-  currentStockKg: number;
+  currentStockKg: number | null;
+  unitConversionVerified: boolean;
   dailyNeedKg: number;
-  minStockKg: number;
+  minStockKg: number | null;
   costPerUnit: number;
+  costPerKg: number | null;
   daysRemaining: number | null;
   outOfStockDate: string | null;
   reorderDate: string | null;
-  alertLevel: "ok" | "bajo" | "critico" | "agotado" | "sin_programa";
+  alertLevel: "ok" | "bajo" | "critico" | "agotado" | "sin_programa" | "unidad_sin_equivalencia";
   expected7d: number;
-  actual7d: number;
+  actual7d: number | null;
   suggestedOrderQty: number;
 }
 
@@ -249,7 +246,8 @@ interface PredictionData {
   minimumStockUpdatedCount?: number;
   summary: {
     totalFeeds: number;
-    totalCurrentStockKg: number;
+    totalCurrentStockKg: number | null;
+    unconvertedFeedCount?: number;
     totalDailyNeedKg: number;
     criticalCount: number;
     lowCount: number;
@@ -264,6 +262,7 @@ const alertLabels: Record<string, string> = {
   critico: "Crítico",
   agotado: "Agotado",
   sin_programa: "—",
+  unidad_sin_equivalencia: "Unidad sin equivalencia",
 };
 
 const categoryLabels: Record<string, string> = {
@@ -729,6 +728,13 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   const saveFeed = async () => {
     const method = editing ? "PUT" : "POST";
     const { regionalNamesText, ...restForm } = form;
+    if (/^bulto /i.test(form.unit)) {
+      const match = /^bulto ([0-9]+(?:\.[0-9]+)?) kg$/i.exec(form.unit);
+      if (!match || Number(match[1]) <= 0 || Number(match[1]) > 100000 || form.unit.length > 30) {
+        setFeedError("Indica un peso válido en kg para cada bulto.");
+        return;
+      }
+    }
     const payload = {
       ...restForm,
       currentStock: catalogView === "feeds" ? undefined : restForm.currentStock,
@@ -1193,8 +1199,8 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         item.entryTotal,
         item.variance,
         item.variancePercent,
-        item.currentStock,
-        item.costPerUnit,
+        item.currentStockKg,
+        item.costPerKg,
       ]),
     );
   }, [comparativo, comparativoSearch]);
@@ -1225,7 +1231,9 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
           Math.round(
             Object.values(day.planned).reduce((sum, value) => sum + value, 0) * 100,
           ) / 100,
-        medido: sumRecordedMass(Object.values(day.actual)),
+        medido: Object.values(day.actual).some((value) => value === null)
+          ? null
+          : Math.round(Object.values(day.actual).reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100) / 100,
       })),
     [dailyData],
   );
@@ -1251,7 +1259,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         theme="alimentacion"
         title="Gestión de Alimentación"
         description="Alimentos, movimientos, programas por etapa y predicción de consumo"
-        help="Gestiona los alimentos de tus animales y su consumo.\n\n• Inventario: registra los alimentos que tienes (de granja o comprados), su stock y costo.\n• Movimientos: registra entradas (compras, donaciones) y salidas manuales. El consumo diario por programa se calcula automáticamente.\n• Etapas y Programas: define qué come cada grupo de animales según su etapa de crecimiento. El sistema calcula el consumo automático diario.\n• Planificado vs Real: compara lo que debieron comer vs lo que realmente consumieron.\n• Predicción de Stock: proyecta cuándo se agotará cada alimento según el consumo actual.\n\nLa proyección de stock y la comparación con lo esperado viven solo en sus pestañas, para no duplicar información."
+        help="Gestiona los alimentos de tus animales y su consumo.\n\n• Inventario: registra los alimentos que tienes (de granja o comprados), su stock y costo.\n• Movimientos: registra entradas (compras, donaciones) y salidas manuales. Para materializar el consumo, usa «Aplicar consumos del programa» en Inventario de Alimentación.\n• Etapas y Programas: define qué come cada grupo de animales según su etapa de crecimiento. La proyección muestra el consumo esperado; el kardex cambia cuando aplicas el programa.\n• Planificado vs Real: compara lo que debieron comer vs lo que realmente consumieron.\n• Predicción de Stock: proyecta cuándo se agotará cada alimento según el consumo actual.\n\nLa proyección de stock y la comparación con lo esperado viven solo en sus pestañas, para no duplicar información."
         actions={
           <div className="flex flex-wrap gap-2">
             <HeroActionButton tone="glass" onClick={() => openMovement(true)}>
@@ -1904,11 +1912,11 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                           <td className="px-4 py-2 font-medium">{item.feedName}</td>
                           <td className="px-4 py-2">{item.plannedDaily} kg</td>
                           <td className="px-4 py-2">{item.plannedTotal} kg</td>
-                          <td className="px-4 py-2 font-semibold">{showKg(item.actualTotal)}</td>
-                          <td className="px-4 py-2 text-green-600">{showKg(item.entryTotal)}</td>
+                          <td className="px-4 py-2 font-semibold">{item.actualTotal === null ? "Sin equivalencia (" + item.unit + ")" : item.actualTotal + " kg"}</td>
+                          <td className="px-4 py-2 text-green-600">{item.entryTotal === null ? "Sin equivalencia (" + item.unit + ")" : item.entryTotal + " kg"}</td>
                           <td className="px-4 py-2">
                             <span className={`font-bold ${isUnder ? "text-orange-600" : isOver ? "text-blue-600" : "text-slate-500"}`}>
-                              {isOver ? "+" : ""}{showKg(item.variance)}
+                              {item.variance === null ? "No comparable" : (item.variance > 0 ? "+" : "") + item.variance + " kg"}
                             </span>
                           </td>
                           <td className="px-4 py-2">
@@ -1916,8 +1924,8 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                               {item.variancePercent === null ? "—" : `${item.variancePercent > 0 ? "+" : ""}${item.variancePercent}%`}
                             </span>
                           </td>
-                          <td className="px-4 py-2">{showKg(item.currentStock)}</td>
-                          <td className="px-4 py-2">{item.costPerUnit === null ? "—" : `$${item.costPerUnit.toLocaleString("es-CO")}`}</td>
+                          <td className="px-4 py-2">{item.currentStockKg === null ? "N/D" : item.currentStockKg + " kg"}</td>
+                          <td className="px-4 py-2">{item.costPerKg === null ? "N/D" : "$" + item.costPerKg.toLocaleString("es-CO")}</td>
                         </tr>
                       );
                     })}
@@ -1959,12 +1967,12 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                 <p className="text-2xl font-bold text-blue-600">{comparativo.reduce((s, c) => s + c.plannedTotal, 0).toFixed(1)} kg</p>
               </Card>
               <Card>
-                <p className="text-sm text-slate-500">Total medido</p>
-                <p className="text-2xl font-bold text-green-600">{showKg(sumRecordedMass(comparativo.map((item) => item.actualTotal)))}</p>
+                <p className="text-sm text-slate-500">Total Consumido</p>
+                <p className="text-2xl font-bold text-green-600">{comparativo.some((c) => c.actualTotal === null) ? "N/D por unidad sin equivalencia" : comparativo.reduce((s, c) => s + (c.actualTotal ?? 0), 0).toFixed(1) + " kg"}</p>
               </Card>
               <Card>
-                <p className="text-sm text-slate-500">Total de entradas</p>
-                <p className="text-2xl font-bold text-purple-600">{showKg(sumRecordedMass(comparativo.map((item) => item.entryTotal)))}</p>
+                <p className="text-sm text-slate-500">Total Entradas (Compras)</p>
+                <p className="text-2xl font-bold text-purple-600">{comparativo.some((c) => c.entryTotal === null) ? "N/D por unidad sin equivalencia" : comparativo.reduce((s, c) => s + (c.entryTotal ?? 0), 0).toFixed(1) + " kg"}</p>
               </Card>
             </div>
           )}
@@ -1984,14 +1992,14 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                     <td className="px-4 py-2 font-semibold capitalize">{speciesPresentation[row.species as FeedingSpecies]?.plural || row.species}</td>
                     <td className="px-4 py-2">{row.activeAnimals}</td>
                     <td className="px-4 py-2">{row.dailyFeedPerAnimalKg != null ? `${(row.dailyFeedPerAnimalKg * 1000).toFixed(0)} g` : "—"}</td>
-                    <td className="px-4 py-2">{row.feedCostPerKg != null ? `$${row.feedCostPerKg.toLocaleString()}` : "—"}</td>
+                    <td className="px-4 py-2">{row.feedCostPerKg != null ? "$" + row.feedCostPerKg.toLocaleString() + " (estimado)" : "N/D por costo o unidad incompletos"}</td>
                     <td className="px-4 py-2">{row.totalWeightGainKg} kg</td>
                     <td className="px-4 py-2">{row.measuredFeedKg === null ? "Sin dato" : `${row.measuredFeedKg} kg`}</td>
                     <td className="px-4 py-2 font-bold">
                       {row.fcr != null ? <Badge color={row.fcr <= 2.2 ? "green" : row.fcr <= 3.2 ? "blue" : "orange"}>{row.fcr}:1</Badge> : "—"}
                     </td>
                     <td className="px-4 py-2 font-semibold text-emerald-700">
-                      {row.costPerKgGain != null ? `$${row.costPerKgGain.toLocaleString()}` : "—"}
+                      {row.costPerKgGain != null ? "$" + row.costPerKgGain.toLocaleString() + " (estimado)" : "N/D"}
                     </td>
                   </tr>
                 ))}
@@ -2034,7 +2042,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
                   <Card>
                     <p className="text-sm text-slate-500">Stock Total</p>
-                    <p className="text-2xl font-bold text-blue-600">{prediccion.summary.totalCurrentStockKg} kg</p>
+                    <p className="text-2xl font-bold text-blue-600">{prediccion.summary.totalCurrentStockKg === null ? "N/D" : prediccion.summary.totalCurrentStockKg + " kg"}</p>
                   </Card>
                   <Card>
                     <p className="text-sm text-slate-500">Consumo Diario</p>
@@ -2072,11 +2080,11 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                     {filteredPredictions.map((item) => (
                       <tr key={item.feedId} className={item.alertLevel === "critico" ? "bg-red-50" : item.alertLevel === "bajo" ? "bg-yellow-50" : "hover:bg-slate-50"}>
                         <td className="px-4 py-2 font-medium">{item.feedName}</td>
-                        <td className="px-4 py-2">{item.currentStockKg} kg</td>
+                        <td className="px-4 py-2">{item.currentStockKg === null ? item.feedUnit + " sin equivalencia" : item.currentStockKg + " kg"}</td>
                         <td className="px-4 py-2">{item.dailyNeedKg} kg/día</td>
                         <td className="px-4 py-2">
                           <span className={`font-bold ${item.alertLevel === "critico" ? "text-red-600" : item.alertLevel === "bajo" ? "text-yellow-700" : "text-slate-700"}`}>
-                            {item.daysRemaining !== null ? `${item.daysRemaining} días` : "—"}
+                            {!item.unitConversionVerified ? "Unidad sin equivalencia" : item.daysRemaining !== null ? item.daysRemaining + " días" : "—"}
                           </span>
                           {item.outOfStockDate && <span className="block text-xs text-slate-500">{item.outOfStockDate}</span>}
                         </td>
@@ -2087,7 +2095,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 font-semibold">{item.suggestedOrderQty} kg</td>
+                        <td className="px-4 py-2 font-semibold">{item.unitConversionVerified ? item.suggestedOrderQty + " kg" : "N/D hasta configurar una unidad másica"}</td>
                         <td className="px-4 py-2">
                           <Badge color={item.alertLevel === "ok" ? "green" : item.alertLevel === "bajo" ? "yellow" : item.alertLevel === "critico" ? "red" : "gray"}>
                             {alertLabels[item.alertLevel] || item.alertLevel}
@@ -2479,11 +2487,15 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             {feedTypeSelectOptions.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </Select>
           <div className="grid grid-cols-2 gap-3">
-            <Select label="Unidad de medida" disabled={catalogView === "feeds" && Boolean(editing)} help="Unidad en que se mide este alimento (kg, libras, litros, etc.)." value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
+            <Select label="Unidad de medida" help="Unidad en que se mide este alimento (kg, libras, litros, etc.)." value={/^bulto /i.test(form.unit) ? "__bulto__" : form.unit} disabled={Boolean(editing && /^bulto /i.test(editing.unit))} onChange={(e) => setForm({ ...form, unit: e.target.value === "__bulto__" ? "Bulto 40 kg" : e.target.value })}>
               {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
+              {(!editing || /^bulto /i.test(form.unit)) && <option value="__bulto__">Bulto con peso definido</option>}
             </Select>
-            {catalogView !== "feeds" && <Input label="Stock actual" help="Cantidad actual disponible de este alimento." type="number" step="0.01" value={form.currentStock} onChange={(e) => setForm({ ...form, currentStock: e.target.value })} />}
+            {catalogView !== "feeds" && <Input label="Stock actual" help="Cantidad actual disponible de este alimento." type="number" step="0.00001" value={form.currentStock} onChange={(e) => setForm({ ...form, currentStock: e.target.value })} />}
           </div>
+          {/^bulto /i.test(form.unit) && (
+            <Input label="Peso de cada bulto (kg)" type="number" min="0.001" max="100000" step="0.001" disabled={Boolean(editing)} value={form.unit.slice(6, -3)} onChange={(e) => setForm({ ...form, unit: `Bulto ${e.target.value} kg` })} />
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Input label="Stock mínimo" help="Se actualiza automáticamente en la predicción según el consumo estimado y el horizonte elegido. Mientras no haya consumo programado, puedes definirlo manualmente." type="number" step="0.01" value={form.minStock} onChange={(e) => setForm({ ...form, minStock: e.target.value })} />
             <Input label="Costo por unidad ($)" help="Costo de cada unidad de este alimento. Se usa para calcular gastos." type="number" step="0.01" value={form.costPerUnit} onChange={(e) => setForm({ ...form, costPerUnit: e.target.value })} />
@@ -2573,7 +2585,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
               <option key={mt} value={mt}>{movementTypeLabels[mt] || mt}</option>
             ))}
           </Select>
-          <Input label="Cantidad" help="Cantidad de alimento que entra o sale, en la unidad del alimento." type="number" step="0.01" value={movForm.quantity} onChange={(e) => setMovForm({ ...movForm, quantity: e.target.value })} placeholder="Ej: 5.5" />
+          <Input label="Cantidad" help="Cantidad de alimento que entra o sale, en la unidad del alimento." type="number" step="0.00001" value={movForm.quantity} onChange={(e) => setMovForm({ ...movForm, quantity: e.target.value })} placeholder="Ej: 5.5" />
           <Input label="Fecha" help="Fecha del movimiento." type="date" value={movForm.date} onChange={(e) => setMovForm({ ...movForm, date: e.target.value })} />
           <FarmLocationSelect value={movForm.locationId} onChange={(locationId) => setMovForm({ ...movForm, locationId, batchId: "" })} allowUnassigned={movForm.isEntry} label={movForm.isEntry ? "Lugar (opcional para una entrada)" : "Lugar donde se suministró *"} help={movForm.isEntry ? "Las compras pueden quedar en el inventario general." : "El consumo queda asociado a este lugar para comparar alimento por espacio."} />
           {!movForm.isEntry && movForm.movementType === "consumo_manual" && (

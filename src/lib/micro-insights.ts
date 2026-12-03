@@ -1,3 +1,6 @@
+import { formatFeedQuantity } from "./feeding/format-feed-quantity";
+import { normalizeFeedQuantityToKg } from "./feeding/units";
+import { buildEggEconomicContract, buildSaleEconomicContract, type EggEconomicContract, type FeedCostContract, type SaleEconomicContract } from "./economic-contract";
 import { resolvePurposeProfileMode, type FarmPurposeKey, type FarmPurposeProfileMode } from "./onboarding";
 import { resolveSchoolLearningBridge, type SchoolInsightFamily } from "./school-curriculum";
 
@@ -9,6 +12,7 @@ export interface MicroInsightDestinationBreakdown {
   total: number;
   hogar: number;
   comercial: number;
+  pending?: number;
   unit: string;
   hogarValuationCOP?: number;
   comercialValueCOP?: number;
@@ -21,11 +25,14 @@ export interface MicroInsightEconomicContract {
     | "venta_efectiva"
     | "margen_parcial_alimento"
     | "margen_estimado_parametrico"
-    | "margen_costo_trazable";
-  costSource: "trazable" | "parametrico" | "parcial_alimento" | "sin_costo";
+    | "margen_costo_informado";
+  costSource: "informado" | "parametrico" | "parcial_alimento" | "sin_costo";
   saleableValueCOP?: number;
   householdSubstitutionCOP?: number;
   partialFeedMarginCOP?: number;
+  feedCostDetails?: FeedCostContract;
+  eggDetails?: EggEconomicContract;
+  saleDetails?: SaleEconomicContract;
 }
 
 export interface MicroInsightLearningAction {
@@ -97,7 +104,7 @@ export interface MicroInsightPayload {
   reasonCode?: string;
 }
 
-const HABIT_STORAGE_KEY = "gallinero_daily_habit_v1";
+const HABIT_STORAGE_KEY = "gallinero_daily_habit_v2";
 
 const ESSENTIAL_DAILY_STEPS: {
   step: DailyHabitStep;
@@ -129,9 +136,40 @@ function shiftIsoDate(dateIso: string, deltaDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function resolveHabitStorageKey(farmId?: string | null): string {
-  const clean = typeof farmId === "string" ? farmId.trim() : "";
-  return clean ? `${HABIT_STORAGE_KEY}:${clean}` : HABIT_STORAGE_KEY;
+interface HabitActor {
+  farmId: string;
+  userId: string;
+}
+
+interface HabitOptions {
+  farmId?: string | null;
+  userId?: string | null;
+  species?: readonly string[];
+  purposes?: readonly FarmPurposeKey[];
+  confirmedOperationId?: string | null;
+}
+
+function readHabitActor(): HabitActor | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("galli-active-farm-meta");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { id?: unknown; farmId?: unknown; userId?: unknown };
+    const farmId = typeof parsed.id === "string" ? parsed.id : parsed.farmId;
+    if (typeof farmId !== "string" || typeof parsed.userId !== "string") return null;
+    return { farmId, userId: parsed.userId };
+  } catch {
+    return null;
+  }
+}
+
+function resolveHabitStorageKey(options?: Pick<HabitOptions, "farmId" | "userId">): string | null {
+  const actor = readHabitActor();
+  const farmId = options?.farmId ?? actor?.farmId;
+  const userId = options?.userId ?? actor?.userId;
+  if (!farmId || !userId) return null;
+  if (actor && (actor.farmId !== farmId || actor.userId !== userId)) return null;
+  return `${HABIT_STORAGE_KEY}:${farmId}:${userId}`;
 }
 
 export function resolveEssentialHabitSteps(options?: {
@@ -154,10 +192,12 @@ export function resolveEssentialHabitSteps(options?: {
   });
 }
 
-function readHabitState(farmId?: string | null): StoredHabitState {
+function readHabitState(options?: Pick<HabitOptions, "farmId" | "userId">): StoredHabitState {
   if (typeof window === "undefined") return { byDate: {} };
+  const key = resolveHabitStorageKey(options);
+  if (!key) return { byDate: {} };
   try {
-    const raw = window.localStorage.getItem(resolveHabitStorageKey(farmId));
+    const raw = window.localStorage.getItem(key);
     if (!raw) return { byDate: {} };
     const parsed = JSON.parse(raw) as StoredHabitState;
     if (!parsed || typeof parsed.byDate !== "object") return { byDate: {} };
@@ -167,8 +207,13 @@ function readHabitState(farmId?: string | null): StoredHabitState {
   }
 }
 
-function writeHabitState(state: StoredHabitState, farmId?: string | null): void {
+function writeHabitState(
+  state: StoredHabitState,
+  options?: Pick<HabitOptions, "farmId" | "userId">,
+): void {
   if (typeof window === "undefined") return;
+  const key = resolveHabitStorageKey(options);
+  if (!key) return;
   try {
     // Keep only last 45 days to stay lightweight
     const dates = Object.keys(state.byDate).sort().slice(-45);
@@ -176,7 +221,7 @@ function writeHabitState(state: StoredHabitState, farmId?: string | null): void 
     for (const dt of dates) {
       trimmed[dt] = state.byDate[dt];
     }
-    window.localStorage.setItem(resolveHabitStorageKey(farmId), JSON.stringify({ byDate: trimmed }));
+    window.localStorage.setItem(key, JSON.stringify({ byDate: trimmed }));
   } catch {
     // Ignore storage quota errors
   }
@@ -185,25 +230,35 @@ function writeHabitState(state: StoredHabitState, farmId?: string | null): void 
 export function recordDailyHabitStep(
   step: DailyHabitStep,
   dateIso?: string,
-  options?: { farmId?: string | null; species?: readonly string[]; purposes?: readonly FarmPurposeKey[] },
+  options?: HabitOptions,
 ): DailyHabitProgress {
   const targetDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : getTodayIsoLocal();
-  const state = readHabitState(options?.farmId);
+  const actor = readHabitActor();
+  const confirmedId = options?.confirmedOperationId;
+  if (
+    !confirmedId ||
+    !actor ||
+    actor.farmId !== options?.farmId ||
+    actor.userId !== options?.userId
+  ) {
+    return getDailyHabitProgress(targetDate, undefined, options);
+  }
+  const state = readHabitState({ farmId: actor.farmId, userId: actor.userId });
   const existing = state.byDate[targetDate] || [];
   const updated = existing.includes(step) ? existing : [...existing, step];
   state.byDate[targetDate] = updated;
-  writeHabitState(state, options?.farmId);
+  writeHabitState(state, { farmId: actor.farmId, userId: actor.userId });
   return getDailyHabitProgress(targetDate, state, options);
 }
 
 export function getDailyHabitProgress(
   dateIso?: string,
   preloadedState?: StoredHabitState,
-  options?: { farmId?: string | null; species?: readonly string[]; purposes?: readonly FarmPurposeKey[] },
+  options?: HabitOptions,
 ): DailyHabitProgress {
   const essentialList = options ? resolveEssentialHabitSteps(options) : ESSENTIAL_DAILY_STEPS;
   const targetDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : getTodayIsoLocal();
-  const state = preloadedState || readHabitState(options?.farmId);
+  const state = preloadedState || readHabitState(options);
   const completedSteps = state.byDate[targetDate] || [];
 
   const essentialDone = essentialList.filter((item) =>
@@ -301,10 +356,12 @@ export function buildEggMicroInsight(input: {
   previousDayCollected?: number | null;
   todayFeedKg?: number | null;
   todayFeedCostCOP?: number | null;
+  todayFeedCostContract?: FeedCostContract;
   quantityAutoconsumo?: number;
+  quantityExcedente?: number;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("huevos", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const discarded = input.discarded || 0;
   const forIncubation = input.forIncubation || 0;
   const commercialEggs = Math.max(
@@ -318,7 +375,27 @@ export function buildEggMicroInsight(input: {
     input.totalCollected > 0
       ? Math.round((brokenAndDiscarded / input.totalCollected) * 1000) / 10
       : 0;
-  const estimatedValue = Math.round(commercialEggs * input.unitPrice);
+  const suppliedFeedCost = input.todayFeedCostContract !== undefined
+    ? input.todayFeedCostContract.amount : input.todayFeedCostCOP;
+  const feedCostToday =
+    typeof suppliedFeedCost === "number" && Number.isFinite(suppliedFeedCost) && suppliedFeedCost >= 0
+      ? Math.round(suppliedFeedCost)
+      : null;
+  const feedCostQuality = input.todayFeedCostContract?.quality ?? "partial";
+  const feedCostSource = input.todayFeedCostContract?.source ?? "kardex";
+  const eggEconomic = buildEggEconomicContract({
+    date: input.date, useful: commercialEggs,
+    household: input.quantityAutoconsumo ?? 0,
+    saleable: input.quantityExcedente ?? 0,
+    referencePrice: input.unitPrice,
+    feedCost: feedCostToday,
+    feedCostQuality,
+    feedCostSource,
+  });
+  const { household: hogarCount, saleable: comercialCount, pending: pendingCount } = eggEconomic.destinations;
+  const hogarValuationCOP = eggEconomic.values.householdSubstitution;
+  const comercialValueCOP = eggEconomic.values.saleable;
+  const netProfitToday = eggEconomic.partialFeedMargin;
 
   const hdPct =
     input.activeLayingBirds && input.activeLayingBirds > 0
@@ -340,13 +417,13 @@ export function buildEggMicroInsight(input: {
     {
       label: "Empaque NTC 1240",
       value: trays > 0 ? `${trays} cub. + ${loose} u.` : `${commercialEggs} huevos`,
-      helper: `${commercialEggs} aptos para venta`,
+      helper: `${commercialEggs} útiles · ${pendingCount} sin destino`,
       highlight: "good",
     },
     {
-      label: "Valor comercial hoy",
-      value: `$${estimatedValue.toLocaleString("es-CO")}`,
-      helper: `~$${Math.round(input.unitPrice).toLocaleString("es-CO")}/unidad`,
+      label: "Valor comercializable de referencia",
+      value: comercialValueCOP === null ? "Sin precio" : `$${comercialValueCOP.toLocaleString("es-CO")}`,
+      helper: `${comercialCount} para venta · ${pendingCount} sin destino; precio de referencia`,
       highlight: "good",
     },
     hdPct !== null
@@ -370,20 +447,18 @@ export function buildEggMicroInsight(input: {
       },
   ];
 
-  const feedCostToday =
-    typeof input.todayFeedCostCOP === "number" && Number.isFinite(input.todayFeedCostCOP) && input.todayFeedCostCOP > 0
-      ? Math.round(input.todayFeedCostCOP)
-      : null;
-  const netProfitToday = feedCostToday !== null ? estimatedValue - feedCostToday : null;
-
   if (netProfitToday !== null && feedCostToday !== null) {
+    const qualityText = feedCostQuality === "complete" ? "completo en movimientos registrados"
+      : feedCostQuality === "estimated" ? "estimado" : "parcial";
+    const originText = feedCostSource === "kardex" ? "kardex histórico"
+      : feedCostSource === "kardex_y_precio_actual" ? "kardex + precio actual"
+      : feedCostSource === "modelo" ? "modelo de referencia" : "sin fuente";
+    const feedLimitations = input.todayFeedCostContract?.limitations ?? [];
     metrics.push({
-      label: "Utilidad Neta Hoy",
-      value: `${netProfitToday >= 0 ? "+" : ""}$${netProfitToday.toLocaleString("es-CO")}`,
-      helper:
-        input.todayFeedKg && input.todayFeedKg > 0
-          ? `Ración: ${input.todayFeedKg.toFixed(1)} kg ($${feedCostToday.toLocaleString("es-CO")})`
-          : `Descontando alimento: $${feedCostToday.toLocaleString("es-CO")}`,
+      label: "Margen parcial sobre alimento",
+      value: (netProfitToday >= 0 ? "+" : "") + "$" + netProfitToday.toLocaleString("es-CO"),
+      helper: "Alimento " + qualityText + " · " + originText + " · $" + feedCostToday.toLocaleString("es-CO")
+        + (feedLimitations.length ? " · " + feedLimitations.join(" ") : ""),
       highlight: netProfitToday > 0 ? "good" : "bad",
     });
   }
@@ -401,51 +476,58 @@ export function buildEggMicroInsight(input: {
       : `Hoy la merma fue de ${mermaPct}% (${brokenAndDiscarded} huevos). Recolectar 2 veces en la mañana y revisar calcio/cama en nidos puede recuperar hasta ~$${monthlySavedIfLowBreakage.toLocaleString("es-CO")}/mes.`;
 
   const locLabel = input.locationName || "la granja";
+  const qualityText = feedCostQuality === "complete" ? "completo en movimientos registrados"
+    : feedCostQuality === "estimated" ? "estimado" : "parcial";
+  const originText = feedCostSource === "kardex" ? "kardex histórico"
+    : feedCostSource === "kardex_y_precio_actual" ? "kardex + precio actual"
+    : feedCostSource === "modelo" ? "modelo de referencia" : "sin fuente";
+  const feedCoverageText = input.todayFeedCostContract
+    ? " · " + input.todayFeedCostContract.recordedMovements + " movimientos consultados"
+      + " · " + input.todayFeedCostContract.historicalPricedMovements + " con costo histórico"
+      + " · " + input.todayFeedCostContract.currentPricedMovements + " con precio actual"
+      + " · " + input.todayFeedCostContract.unpricedMovements + " sin precio"
+      + " · " + input.todayFeedCostContract.unattributedMovements + " sin atribuir"
+      + " · " + input.todayFeedCostContract.unconvertedMovements + " unidades no convertibles a kg"
+      + " · conciliación R4 " + input.todayFeedCostContract.reconciliation.state
+      + " (" + input.todayFeedCostContract.reconciliation.closedDaysWithSnapshot + "/" + input.todayFeedCostContract.reconciliation.periodDays + " días)"
+      + (input.todayFeedCostContract.coverageLimited ? " · consulta limitada" : "")
+    : "";
   const whatsappText =
-    `🥚 *Parte de Postura (${input.date})*\n` +
-    `📍 Ubicación: ${locLabel} (${input.species})\n` +
-    `✅ Total recolectado: *${input.totalCollected} huevos* (${trays} cubetas + ${loose} sueltos útiles)\n` +
-    (hdPct !== null ? `📈 Postura Ave-Día (HD%): *${hdPct}%*\n` : "") +
-    `📉 Merma/Rotos: ${brokenAndDiscarded} (${mermaPct}%)\n` +
-    `💰 Valor comercial: *$${estimatedValue.toLocaleString("es-CO")}*` +
+    "🥚 *Parte de Postura (" + input.date + ")*\n" +
+    "📍 Ubicación: " + locLabel + " (" + input.species + ")\n" +
+    "✅ Total recolectado: *" + input.totalCollected + " huevos* (" + trays + " cubetas + " + loose + " sueltos útiles)\n" +
+    (hdPct !== null ? "📈 Postura Ave-Día (HD%): *" + hdPct + "%*\n" : "") +
+    "📉 Merma/Rotos: " + brokenAndDiscarded + " (" + mermaPct + "%)\n" +
+    "💰 Valor comercializable de referencia: *" + (comercialValueCOP === null ? "sin precio" : "$" + comercialValueCOP.toLocaleString("es-CO")) + "* (" + comercialCount + " huevos)\n" +
+    "🏠 Sustitución en hogar: " + (hogarValuationCOP === null ? "sin precio" : "$" + hogarValuationCOP.toLocaleString("es-CO")) + " (" + hogarCount + " huevos); pendientes: " + pendingCount +
     (netProfitToday !== null && feedCostToday !== null
-      ? `\n📊 Utilidad Neta Hoy (Ingreso − Alimento): *${netProfitToday >= 0 ? "+" : ""}$${netProfitToday.toLocaleString("es-CO")}*`
+      ? "\n📊 Margen parcial de referencia (valor comercializable − alimento): *" + (netProfitToday >= 0 ? "+" : "") + "$" + netProfitToday.toLocaleString("es-CO") + "* · alimento " + qualityText + " (" + originText + ")" + feedCoverageText
       : "");
-
-  const rawAuto = Math.max(0, Math.round(Number(input.quantityAutoconsumo || 0)));
-  const hogarCount = Math.min(commercialEggs, rawAuto);
-  const comercialCount = Math.max(0, commercialEggs - hogarCount);
-  const hogarValuationCOP = Math.round(hogarCount * input.unitPrice);
-  const comercialValueCOP = Math.round(comercialCount * input.unitPrice);
-
-  if (hogarCount > 0 && metrics[1]) {
-    metrics[1] = {
-      ...metrics[1],
-      helper: `Venta: $${comercialValueCOP.toLocaleString("es-CO")} · Hogar (sustitución): $${hogarValuationCOP.toLocaleString("es-CO")}`,
-    };
-  }
-
   const destinationBreakdown: MicroInsightDestinationBreakdown | undefined =
-    hogarCount > 0
+    hogarCount > 0 || pendingCount > 0
       ? {
           total: commercialEggs,
           hogar: hogarCount,
           comercial: comercialCount,
+          pending: pendingCount,
           unit: "huevos",
-          hogarValuationCOP,
-          comercialValueCOP,
+          hogarValuationCOP: hogarValuationCOP ?? undefined,
+          comercialValueCOP: comercialValueCOP ?? undefined,
         }
       : undefined;
 
   const assumptions: string[] = [];
-  if (hogarCount > 0) {
+  if (hogarCount > 0 || pendingCount > 0) {
     assumptions.push(
-      `Valorización mixta: $${comercialValueCOP.toLocaleString("es-CO")} disponibles para venta (${comercialCount} u.) y $${hogarValuationCOP.toLocaleString("es-CO")} de sustitución bruta al hogar (${hogarCount} u., no ingreso de caja).`,
+      `Destino: ${comercialCount} para venta, ${hogarCount} para hogar y ${pendingCount} pendientes. Los valores usan precio de referencia; la sustitución familiar no es ingreso de caja.`,
     );
+  }
+  if (input.todayFeedCostContract) {
+    assumptions.push(...input.todayFeedCostContract.limitations);
   }
   if (netProfitToday !== null && feedCostToday !== null) {
     assumptions.push(
-      "Margen parcial estimado sobre alimento: descuenta únicamente el alimento registrado hoy; no incluye sanidad, empaque, mano de obra ni depreciación.",
+      "El margen parcial usa solo movimientos atribuibles y valorizados del alcance consultado; no incluye otros costos ni representa utilidad neta o punto de equilibrio.",
     );
   }
   if (monthlySavedIfLowBreakage === 0) {
@@ -460,9 +542,11 @@ export function buildEggMicroInsight(input: {
           ? "valor_referencia"
           : "produccion_registrada",
     costSource: feedCostToday !== null ? "parcial_alimento" : "sin_costo",
-    saleableValueCOP: comercialValueCOP,
-    householdSubstitutionCOP: hogarValuationCOP,
-    partialFeedMarginCOP: feedCostToday !== null ? comercialValueCOP - feedCostToday : undefined,
+    saleableValueCOP: comercialValueCOP ?? undefined,
+    householdSubstitutionCOP: hogarValuationCOP ?? undefined,
+    partialFeedMarginCOP: netProfitToday ?? undefined,
+    feedCostDetails: input.todayFeedCostContract,
+    eggDetails: eggEconomic,
   };
 
   return {
@@ -481,7 +565,7 @@ export function buildEggMicroInsight(input: {
     whatsappText,
     offline: input.offline,
     syncStatus: input.offline ? "queued" : "confirmed",
-    valueKind: feedCostToday !== null ? "estimate" : "calculated",
+    valueKind: comercialValueCOP !== null ? "estimate" : "calculated",
     assumptions: assumptions.length > 0 ? assumptions : undefined,
     destinationBreakdown,
     economicContract,
@@ -508,19 +592,15 @@ export function buildFeedMicroInsight(input: {
   batch?: Parameters<typeof evaluateHarvestWindowWarning>[0] | null;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("alimentacion", input.date);
-  const unitNorm = (input.unit || "kg").toLowerCase();
-  const isKg = unitNorm === "kg" || unitNorm === "kilogramos";
-  const qtyKg = isKg ? input.quantity : unitNorm === "lb" ? input.quantity * 0.5 : input.quantity;
-  const bultos40Eq = Math.round((qtyKg / 40) * 100) / 100;
-
-  const remainingKg =
-    typeof input.remainingStockAfter === "number"
-      ? Math.max(0, input.remainingStockAfter)
-      : null;
+  const habit = getDailyHabitProgress(input.date);
+  const qtyKg = normalizeFeedQuantityToKg(input.quantity, input.unit).quantityKg;
+  const bultos40Eq = qtyKg === null ? null : Math.round((qtyKg / 40) * 100) / 100;
+  const remainingKg = typeof input.remainingStockAfter === "number"
+    ? normalizeFeedQuantityToKg(Math.max(0, input.remainingStockAfter), input.unit).quantityKg
+    : null;
 
   const dailyConsumptionEstimate =
-    !input.isEntry && qtyKg > 0
+    !input.isEntry && qtyKg !== null && qtyKg > 0
       ? qtyKg
       : input.activeAnimalsCount && input.activeAnimalsCount > 0
         ? input.activeAnimalsCount * 0.115
@@ -532,7 +612,7 @@ export function buildFeedMicroInsight(input: {
       : null;
 
   const gramsPerBird =
-    !input.isEntry && input.activeAnimalsCount && input.activeAnimalsCount > 0 && qtyKg > 0
+    !input.isEntry && input.activeAnimalsCount && input.activeAnimalsCount > 0 && qtyKg !== null && qtyKg > 0
       ? Math.round((qtyKg * 1000) / input.activeAnimalsCount)
       : null;
 
@@ -549,7 +629,7 @@ export function buildFeedMicroInsight(input: {
     {
       label: input.isEntry ? "Ingreso a Bodega" : "Ración Servida",
       value: `${input.quantity} ${input.unit}`,
-      helper: isKg ? `Equivale a ${bultos40Eq} bultos (40 kg)` : input.feedName,
+      helper: bultos40Eq === null ? "Unidad sin equivalencia de masa verificada" : `Equivale a ${bultos40Eq} bultos (40 kg)`,
       highlight: "good",
     },
     coverageDays !== null
@@ -561,13 +641,13 @@ export function buildFeedMicroInsight(input: {
             ? "🚨 Crítico (< 4 d): pedir hoy"
             : coverageDays < 8
               ? "⚠️ Programar pedido semanal"
-              : `Saldo: ${remainingKg?.toFixed(1)} kg`,
+              : `Saldo: ${formatFeedQuantity(remainingKg)} kg`,
         highlight: coverageDays < 4 ? "bad" : coverageDays < 8 ? "warn" : "good",
       }
       : {
         label: "Equivalencia Comercial",
-        value: `${bultos40Eq} bultos`,
-        helper: "Estándar 1 bulto = 40 kg",
+        value: bultos40Eq === null ? "No convertible" : `${bultos40Eq} bultos`,
+        helper: bultos40Eq === null ? "No hay equivalencia a kg para esta unidad" : "Estándar 1 bulto = 40 kg",
         highlight: "neutral",
       },
     gramsPerBird !== null
@@ -601,7 +681,7 @@ export function buildFeedMicroInsight(input: {
   const baseFeedNudge =
     coverageDays !== null && coverageDays < 4
       ? `Con el consumo actual te quedan ${coverageDays} días de ${input.feedName} en bodega. Pedir hoy evita cambios bruscos de dieta que pueden tumbar la postura un 15% en 48 horas.`
-      : `Registrar cada entrega de alimento descuenta automáticamente tu bodega (bultos de 40 kg), recalcula la conversión alimenticia (FCR) y evita desperdicio invisible en comedero.`;
+      : `Registrar cada entrega de alimento mantiene actualizado el inventario.`;
 
   const nudgeBody = harvestAlert ? `${harvestAlert.message} ${baseFeedNudge}` : baseFeedNudge;
 
@@ -609,7 +689,7 @@ export function buildFeedMicroInsight(input: {
   const whatsappText =
     `🌾 *Reporte de Alimentación (${input.date})*\n` +
     `📍 Destino: ${locLabel}\n` +
-    `📦 ${input.isEntry ? "Entrada" : "Consumo"}: *${input.quantity} ${input.unit}* de ${input.feedName} (${bultos40Eq} bultos de 40kg)\n` +
+    `📦 ${input.isEntry ? "Entrada" : "Consumo"}: *${input.quantity} ${input.unit}* de ${input.feedName}${bultos40Eq === null ? " (unidad sin equivalencia a kg)" : ` (${bultos40Eq} bultos de 40 kg)`}\n` +
     (coverageDays !== null ? `⏳ Cobertura en bodega: *${coverageDays} días*\n` : "") +
     (gramsPerBird !== null ? `🐦 Ración promedio: *${gramsPerBird} g/animal*` : "");
 
@@ -649,7 +729,7 @@ export function buildMortalityMicroInsight(input: {
   notes?: string | null;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("mortalidad", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const initialOrPrior =
     typeof input.remainingPopulation === "number" && input.remainingPopulation >= 0
       ? input.remainingPopulation + input.quantity
@@ -761,7 +841,7 @@ export function buildSaleMicroInsight(input: {
   unitLabel?: string;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("finanzas", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const effectiveKind =
     input.saleKind ?? (input.isBirdSale ? "animales" : "huevos");
   const isEggSale = effectiveKind === "huevos";
@@ -771,33 +851,32 @@ export function buildSaleMicroInsight(input: {
       : effectiveKind === "otros"
         ? 0.65
         : 0.72;
-  const hasTraceableCost = Boolean(
+  const hasProvidedCost = Boolean(
     typeof input.referenceUnitCost === "number" &&
       Number.isFinite(input.referenceUnitCost) &&
       input.referenceUnitCost > 0,
   );
-  const estUnitCost = hasTraceableCost
+  const estUnitCost = hasProvidedCost
     ? input.referenceUnitCost!
     : isEggSale
       ? 420 // Costo base referencia por huevo en COP
       : input.unitPrice * defaultMarginRatio;
 
-  const unitMargin = Math.round(input.unitPrice - estUnitCost);
-  const totalMargin = Math.round(unitMargin * input.totalUnits);
-  const marginPct =
-    input.unitPrice > 0 ? Math.round((unitMargin / input.unitPrice) * 100) : 0;
-
-  const isBelowBreakEven = unitMargin < 0;
-  const tone: MicroInsightTone = isBelowBreakEven
-    ? "critical"
-    : marginPct < 15
-      ? "warning"
-      : "positive";
-
-  const traysEq = isEggSale ? Math.round((input.totalUnits / 30) * 10) / 10 : null;
   const unitSuffix =
     input.unitLabel ||
     (effectiveKind === "carne" || effectiveKind === "gallinaza" ? "kg" : "u.");
+  const saleDetails = buildSaleEconomicContract({
+    date: input.date, quantity: input.totalUnits, quantityUnit: unitSuffix, revenue: input.totalAmount,
+    providedUnitCost: hasProvidedCost ? input.referenceUnitCost : undefined,
+    defaultUnitCost: estUnitCost,
+  });
+  const unitMargin = saleDetails.unitMargin;
+  const totalMargin = saleDetails.totalMargin;
+  const marginPct = input.totalAmount > 0 ? Math.round((totalMargin / input.totalAmount) * 100) : 0;
+  const isBelowBreakEven = unitMargin < 0;
+  const tone: MicroInsightTone = isBelowBreakEven
+    ? "critical" : marginPct < 15 ? "warning" : "positive";
+  const traysEq = isEggSale ? Math.round((input.totalUnits / 30) * 10) / 10 : null;
 
   const thirdMetric = (() => {
     switch (effectiveKind) {
@@ -846,9 +925,9 @@ export function buildSaleMicroInsight(input: {
       highlight: "good",
     },
     {
-      label: isBelowBreakEven ? "Pérdida vs. Costo" : hasTraceableCost ? "Margen s/ Costo Trazable" : "Utilidad Estimada",
+      label: hasProvidedCost ? "Margen sobre costo informado" : "Margen de referencia estimado",
       value: `${totalMargin >= 0 ? "+" : ""}$${totalMargin.toLocaleString("es-CO")}`,
-      helper: `Margen ~${marginPct}% ($${unitMargin.toLocaleString("es-CO")}/${unitSuffix})${hasTraceableCost ? " · costo trazable" : " · est. paramétrica"}`,
+      helper: `Margen ~${marginPct}% ($${unitMargin.toLocaleString("es-CO")}/${unitSuffix})${hasProvidedCost ? " · costo informado" : " · est. paramétrica"}`,
       highlight: isBelowBreakEven ? "bad" : marginPct >= 15 ? "good" : "warn",
     },
     {
@@ -860,37 +939,18 @@ export function buildSaleMicroInsight(input: {
   ];
 
   const nudgeTitle = isBelowBreakEven
-    ? "⚠️ Alerta de Venta Bajo Punto de Equilibrio"
-    : "¡Venta por encima del punto de equilibrio confirmada!";
-
-  const nudgeBody = (() => {
-    if (isBelowBreakEven) {
-      if (isEggSale) {
-        return `El precio unitario ($${Math.round(input.unitPrice).toLocaleString("es-CO")}) está por debajo del costo acumulado estimado ($${Math.round(estUnitCost).toLocaleString("es-CO")}). Revisa el precio por calibre NTC 1240 para no descapitalizar el lote.`;
-      }
-      return `El precio unitario ($${Math.round(input.unitPrice).toLocaleString("es-CO")}/${unitSuffix}) está por debajo del costo acumulado estimado ($${Math.round(estUnitCost).toLocaleString("es-CO")}). Ajusta tarifa o presentación para proteger el margen de la especie.`;
-    }
-    if (effectiveKind === "gallinaza") {
-      return `Monetizar abono y subproductos suma ~$${totalMargin.toLocaleString("es-CO")} extra y mejora la rentabilidad global por lote sin subsidiar otras líneas.`;
-    }
-    if (effectiveKind === "otros") {
-      return `Venta diversa contabilizada con trazabilidad financiera (~$${totalMargin.toLocaleString("es-CO")} de contribución neta estimada) en tu flujo de caja.`;
-    }
-    if (effectiveKind === "carne") {
-      return `Venta de carne en canal/despiece registrada (~$${totalMargin.toLocaleString("es-CO")} libres estimados). El inventario de faena queda actualizado automáticamente.`;
-    }
-    if (effectiveKind === "animales") {
-      return `Venta de animales en pie registrada (~$${totalMargin.toLocaleString("es-CO")} libres estimados) y reflejada en el inventario activo del plantel.`;
-    }
-    return `Gracias a que registras tus compras de alimento y recolección, sabes que esta venta deja ~$${totalMargin.toLocaleString("es-CO")} libres después de cubrir el costo productivo y descuenta primero el inventario más antiguo (PEPS).`;
-  })();
+    ? "Precio inferior al costo usado"
+    : "Comparación con el costo usado";
+  const nudgeBody = hasProvidedCost
+    ? `El cálculo compara la venta con el costo unitario informado ($${Math.round(estUnitCost).toLocaleString("es-CO")}/${unitSuffix}). Puede excluir otros costos; no confirma utilidad neta ni punto de equilibrio.`
+    : `El cálculo usa un costo de referencia estimado ($${Math.round(estUnitCost).toLocaleString("es-CO")}/${unitSuffix}). Registra los costos completos antes de evaluar el resultado del negocio.`;
 
   const normativeTag =
     effectiveKind === "huevos"
       ? "Contabilidad Anti-Subsidio · PEPS"
       : "Contabilidad Anti-Subsidio · Multilínea";
 
-  const saleAssumptions = !hasTraceableCost
+  const saleAssumptions = !hasProvidedCost
     ? [
         isEggSale
           ? "Margen estimado con costo paramétrico de referencia ($420 COP/huevo) por ausencia de costo contable trazable del lote."
@@ -899,19 +959,24 @@ export function buildSaleMicroInsight(input: {
     : undefined;
 
   const saleEconomicContract: MicroInsightEconomicContract = {
-    resultKind: hasTraceableCost ? "margen_costo_trazable" : "margen_estimado_parametrico",
-    costSource: hasTraceableCost ? "trazable" : "parametrico",
+    resultKind: hasProvidedCost ? "margen_costo_informado" : "margen_estimado_parametrico",
+    costSource: saleDetails.costSource === "informado" || saleDetails.costSource === "registrado_asignado"
+      ? "informado"
+      : saleDetails.costSource === "parametrico" || saleDetails.costSource === "estimado_asignado"
+        ? "parametrico" : "sin_costo",
+    saleDetails,
   };
 
   const whatsappText =
     `💵 *Comprobante Rápido de Venta (${input.date})*\n` +
     `👤 Cliente: ${input.buyer || "Venta de contado"}\n` +
     `📦 Detalle: *${input.itemSummary}*\n` +
-    `💰 Total venta: *$${Math.round(input.totalAmount).toLocaleString("es-CO")}*`;
+    `💰 Total venta: *$${saleDetails.revenue.toLocaleString("es-CO")}*\n` +
+    `📊 Margen ${saleDetails.quality === "estimated" ? "estimado de referencia" : "parcial con costo informado"}: *${totalMargin >= 0 ? "+" : ""}$${totalMargin.toLocaleString("es-CO")}* (costo $${Math.round(saleDetails.unitCost).toLocaleString("es-CO")}/${unitSuffix}; no incluye necesariamente todos los costos)`;
 
   return {
     id: `sale-${Date.now()}`,
-    categoryLabel: "Micro-Reporte Financiero · Punto de Equilibrio",
+    categoryLabel: "Micro-Reporte Financiero · Venta",
     tone,
     title: `Venta registrada: $${Math.round(input.totalAmount).toLocaleString("es-CO")}`,
     subtitle: `${input.itemSummary}${input.buyer ? ` · Cliente: ${input.buyer}` : ""}`,
@@ -921,7 +986,7 @@ export function buildSaleMicroInsight(input: {
     normativeTag,
     whatsappText,
     offline: input.offline,
-    valueKind: hasTraceableCost ? "calculated" : "estimate",
+    valueKind: hasProvidedCost ? "calculated" : "estimate",
     assumptions: saleAssumptions,
     economicContract: saleEconomicContract,
     habit,
@@ -940,7 +1005,7 @@ export function buildExpenseMicroInsight(input: {
   factor?: number | null;
   offline?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("finanzas", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const totalKg =
     input.presentations && input.factor && input.presentations > 0 && input.factor > 0
       ? input.presentations * input.factor
@@ -1033,7 +1098,7 @@ export function buildHealthMicroInsight(input: {
   nextScheduled?: string | null;
   locationName?: string | null;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("sanidad", input.date);
+  const habit = getDailyHabitProgress(input.date);
   const tempNum =
     input.coldChainTempC !== undefined && input.coldChainTempC !== null && input.coldChainTempC !== ""
       ? Number(input.coldChainTempC)
@@ -1130,7 +1195,7 @@ export function buildReproductionMicroInsight(input: {
   litterDailyGainG?: string | number | null;
   weanedBatchCode?: string | null;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("reproduccion", input.eventDate);
+  const habit = getDailyHabitProgress(input.eventDate);
   const dailyGain =
     input.litterDailyGainG !== undefined && input.litterDailyGainG !== null
       ? Number(input.litterDailyGainG)
@@ -1254,7 +1319,7 @@ export function buildIncubationMicroInsight(input: {
   batchCode?: string;
   isCompletion?: boolean;
 }): MicroInsightPayload {
-  const habit = recordDailyHabitStep("reproduccion", input.startDate);
+  const habit = getDailyHabitProgress(input.startDate);
   const sp = (input.species || "gallina").toLowerCase();
   const start = Date.parse(input.startDate);
   const expectedHatch = Date.parse(input.expectedHatchDate || "");
@@ -1357,6 +1422,9 @@ const FAMILY_TO_HABIT_STEP: Record<SchoolInsightFamily, DailyHabitStep> = {
   sanidad: "sanidad",
   reproduccion: "reproduccion",
   incubacion: "reproduccion",
+  soberania: "huevos",
+  compostaje: "mortalidad",
+  registro: "huevos",
 };
 
 export function inferInsightFamily(
@@ -1397,7 +1465,7 @@ export function adaptMicroInsightForPurpose(
     species?: string | null;
     activeSpecies?: readonly string[] | null;
     farmId?: string | null;
-    persistHabit?: boolean;
+    userId?: string | null;
     quantityAutoconsumo?: number;
     syncStatus?: MicroInsightSyncStatus;
   },
@@ -1456,27 +1524,11 @@ export function adaptMicroInsightForPurpose(
   let adaptedHabit = insight.habit;
   let adaptedNextAction = insight.nextAction;
   if (insight.habit && (purposes.length > 0 || speciesList.length > 0 || Boolean(context?.farmId))) {
-    const habitStep = FAMILY_TO_HABIT_STEP[resolvedFamily];
     const targetDate = insight.habit.date;
-    const baseState = readHabitState(context?.farmId);
-    const mergedSteps = Array.from(
-      new Set<DailyHabitStep>([
-        ...(baseState.byDate[targetDate] || []),
-        ...(insight.habit.completedSteps || []),
-        habitStep,
-      ]),
-    );
-    const mergedState: StoredHabitState = {
-      byDate: {
-        ...baseState.byDate,
-        [targetDate]: mergedSteps,
-      },
-    };
-    if (context?.persistHabit) {
-      writeHabitState(mergedState, context?.farmId);
-    }
-    adaptedHabit = getDailyHabitProgress(targetDate, mergedState, {
+    const baseState = readHabitState({ farmId: context?.farmId, userId: context?.userId });
+    adaptedHabit = getDailyHabitProgress(targetDate, baseState, {
       farmId: context?.farmId,
+      userId: context?.userId,
       species: speciesList,
       purposes,
     });

@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like, or } from "drizzle-orm";
 import { db } from "@/db";
+import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import {
+  appSettings,
   externalDataSnapshots,
   farmLocations,
   healthControl,
@@ -9,7 +11,7 @@ import {
   users,
 } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
-import { getSettings, updateSettings } from "@/lib/settings";
+import { getSettings, invalidateSettingsCache, updateSettings } from "@/lib/settings";
 import {
   GET as fuentesGET,
   POST as fuentesPOST,
@@ -67,6 +69,47 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
   const createdSensorIds: string[] = [];
   const createdLocationIds: string[] = [];
   let savedSettingsSnapshot: Record<string, string> = {};
+  const externalConfirmationSnapshot = new Map<string, Date | null>();
+
+  // Las fuentes externas leen parámetros maestros (TTL, UVT, IBR, días de cosecha) y el
+  // contrato estricto responde 428 mientras el productor no los confirme en Catálogos. Aquí se
+  // confirma lo que el seed deja como valor de muestra y se devuelve al estado original al terminar.
+  const MASTER_PARAM_PATTERNS = ["external.%", "harvest.%", "tax.%"];
+
+  async function confirmExternalMasterParams() {
+    const rows = await db
+      .select({ key: appSettings.key, confirmedAt: appSettings.confirmedAt })
+      .from(appSettings)
+      .where(
+        and(
+          eq(appSettings.farmId, DEFAULT_FARM_ID),
+          or(...MASTER_PARAM_PATTERNS.map((pattern) => like(appSettings.key, pattern))),
+        ),
+      );
+    for (const row of rows) externalConfirmationSnapshot.set(row.key, row.confirmedAt);
+    if (rows.length === 0) return;
+    await db
+      .update(appSettings)
+      .set({ confirmedAt: new Date() })
+      .where(
+        and(
+          eq(appSettings.farmId, DEFAULT_FARM_ID),
+          or(...MASTER_PARAM_PATTERNS.map((pattern) => like(appSettings.key, pattern))),
+        ),
+      );
+    invalidateSettingsCache();
+  }
+
+  async function restoreExternalMasterParams() {
+    for (const [key, confirmedAt] of externalConfirmationSnapshot) {
+      await db
+        .update(appSettings)
+        .set({ confirmedAt })
+        .where(and(eq(appSettings.farmId, DEFAULT_FARM_ID), eq(appSettings.key, key)));
+    }
+    externalConfirmationSnapshot.clear();
+    invalidateSettingsCache();
+  }
 
   beforeAll(async () => {
     // El contrato de estas pruebas es el comportamiento con fuentes no disponibles.
@@ -77,6 +120,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     if (!admin) throw new Error("La base aislada debe tener un administrador para confirmar datos maestros.");
     DEFAULT_ADMIN_USER.id = admin.id;
     vi.mocked(getSessionUser).mockResolvedValue(DEFAULT_ADMIN_USER as never);
+    await confirmExternalMasterParams();
     const current = await getSettings();
     await updateSettings([{ key: "external.sync_enabled", value: "false" }], DEFAULT_ADMIN_USER.id);
     savedSettingsSnapshot = {
@@ -106,6 +150,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       Object.entries(savedSettingsSnapshot).map(([key, value]) => ({ key, value })),
       DEFAULT_ADMIN_USER.id,
     );
+    await restoreExternalMasterParams();
   });
 
   it("API /api/configuracion/fuentes-externas inicializa fuentes conectadas y soporta ?section=vademecum", async () => {

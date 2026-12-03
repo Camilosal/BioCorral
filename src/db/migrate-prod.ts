@@ -40,6 +40,10 @@ export const TENANT_OWNED_CATALOGS_MIGRATION_FILE = "drizzle/0040_tenant_owned_c
 export const MEASURED_PRODUCTION_INPUTS_MIGRATION_FILE = "drizzle/0041_measured_production_inputs.sql";
 export const CATALOG_CUSTOM_LABELS_MIGRATION_FILE = "drizzle/0042_catalog_custom_labels.sql";
 export const DAILY_LAYING_POPULATION_MIGRATION_FILE = "drizzle/0043_daily_laying_population.sql";
+export const LIFECYCLE_GUARD_SECURITY_MIGRATION_FILE = "drizzle/0044_lifecycle_guard_security_definer.sql";
+export const LIFECYCLE_PURGE_MOVEMENT_CHECKS_MIGRATION_FILE = "drizzle/0045_lifecycle_purge_movement_checks.sql";
+export const SCHOOL_MICROLESSONS_COLLECTION_MIGRATION_FILE = "drizzle/0046_school_microlessons_collection.sql";
+export const LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE = "drizzle/0047_lifecycle_purge_subscription_events.sql";
 
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
@@ -65,6 +69,20 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FARM_SHORT_CODE_MIGRATION_FILE,
   FEED_SPECIES_IMAGE_DESCRIPTION_MIGRATION_FILE,
   FEED_SPECIES_ALIGNMENT_BACKFILL_MIGRATION_FILE,
+  "drizzle/0023_require_tenant_context.sql",
+  "drizzle/0024_identity_role.sql",
+  "drizzle/0025_control_role_and_tenant_grants.sql",
+  "drizzle/0026_atomic_offline_receipts.sql",
+  "drizzle/0027_auth_operation_receipts.sql",
+  "drizzle/0028_gina_confirmation_recovery.sql",
+  "drizzle/0029_ephemeral_session_scope.sql",
+  "drizzle/0030_operational_day_boundary.sql",
+  "drizzle/0031_feed_movement_precision.sql",
+  "drizzle/0032_onboarding_purpose_profiles.sql",
+  "drizzle/0033_recovery_code_expiry.sql",
+  "drizzle/0034_integration_transaction_change_feed.sql",
+  "drizzle/0035_integration_feed_retention_90d.sql",
+  "drizzle/0036_farm_lifecycle.sql",
   MASTER_CATALOG_CONFIRMATION_MIGRATION_FILE,
   BATCH_PRODUCTION_TARGETS_MIGRATION_FILE,
   MASTER_SETTING_CONFIRMATION_MIGRATION_FILE,
@@ -72,6 +90,10 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   MEASURED_PRODUCTION_INPUTS_MIGRATION_FILE,
   CATALOG_CUSTOM_LABELS_MIGRATION_FILE,
   DAILY_LAYING_POPULATION_MIGRATION_FILE,
+  LIFECYCLE_GUARD_SECURITY_MIGRATION_FILE,
+  LIFECYCLE_PURGE_MOVEMENT_CHECKS_MIGRATION_FILE,
+  SCHOOL_MICROLESSONS_COLLECTION_MIGRATION_FILE,
+  LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

@@ -24,6 +24,7 @@ import MicroInsightCard from "@/components/MicroInsightCard";
 import FeatureGateBanner from "@/components/FeatureGateBanner";
 import { useOnboardingState } from "@/lib/useOnboardingState";
 import { buildEggMicroInsight, type MicroInsightPayload } from "@/lib/micro-insights";
+import { buildEggEconomicContract } from "@/lib/economic-contract";
 import { canPerformAction } from "@/lib/rbac";
 import { useAppRole } from "@/lib/useAppRole";
 
@@ -333,7 +334,7 @@ export default function HuevosPage() {
     r.details.forEach((d) => { sizes[d.size] = d.quantity; });
     const discQty = r.discarded || 0;
     const autoQty = r.quantityAutoconsumo || 0;
-    const excQty = r.quantityExcedente || Math.max(0, r.totalCollected - r.broken - discQty - r.forIncubation - autoQty);
+    const excQty = r.quantityExcedente ?? 0;
 
     setForm({
       date: r.date,
@@ -508,10 +509,11 @@ export default function HuevosPage() {
           broken: payload.broken,
           discarded: payload.discarded,
           forIncubation: payload.forIncubation,
-          unitPrice: Number(payload.referenceUnitPrice || priceEgg(payload.species)),
+          unitPrice: Number(payload.referenceUnitPrice || 0),
           activeLayingBirds: activeLayingBirds > 0 ? activeLayingBirds : undefined,
           previousDayCollected: prevRecord?.totalCollected ?? null,
           quantityAutoconsumo: Number(payload.quantityAutoconsumo || 0),
+          quantityExcedente: Number(payload.quantityExcedente || 0),
           offline: true,
         }),
       );
@@ -544,10 +546,11 @@ export default function HuevosPage() {
         broken: payload.broken,
         discarded: payload.discarded,
         forIncubation: payload.forIncubation,
-        unitPrice: Number(payload.referenceUnitPrice || priceEgg(payload.species)),
+        unitPrice: Number(payload.referenceUnitPrice || 0),
         activeLayingBirds: activeLayingBirds > 0 ? activeLayingBirds : undefined,
         previousDayCollected: prevRecord?.totalCollected ?? null,
         quantityAutoconsumo: Number(payload.quantityAutoconsumo || 0),
+          quantityExcedente: Number(payload.quantityExcedente || 0),
         offline: false,
       }),
     );
@@ -613,6 +616,8 @@ export default function HuevosPage() {
   const totalAutoconsumo = filteredRecords.reduce((s, r) => s + (r.quantityAutoconsumo || 0), 0);
   const totalExcedente = filteredRecords.reduce((s, r) => s + (r.quantityExcedente || 0), 0);
   const totalSavings = filteredRecords.reduce((s, r) => s + ((r.quantityAutoconsumo || 0) * Number(r.referenceUnitPrice || 0)), 0);
+  const unpricedHousehold = filteredRecords.reduce((s, r) =>
+    s + (Number(r.referenceUnitPrice) > 0 ? 0 : (r.quantityAutoconsumo || 0)), 0);
   const { avgPerObservedDay: avgDaily } = computeDailyEggAverage(filteredRecords);
 
   // Gráfico de evolución
@@ -660,7 +665,7 @@ export default function HuevosPage() {
         <StatCard icon="egg" label="Total Huevos" value={totalAll} color="yellow" />
         <StatCard icon="bar-chart" label="Promedio/día" value={avgDaily} color="blue" />
         <StatCard icon="home" label="Para el Hogar" value={`${totalAutoconsumo} uds`} color="green" />
-        <StatCard icon="banknote" label="Sustitución Hogar (est.)" value={`$${Math.round(totalSavings).toLocaleString("es-CO")}`} color="purple" />
+        <StatCard icon="banknote" label="Sustitución hogar (referencia)" value={unpricedHousehold > 0 ? `Sin precio: ${unpricedHousehold} uds` : `$${Math.round(totalSavings).toLocaleString("es-CO")}`} color="purple" />
         <StatCard icon="money" label="Excedentes Venta" value={`${totalExcedente} uds`} color="blue" />
         <StatCard icon="heart-crack" label="Rotos / Descarte" value={totalBroken} color="red" />
       </div>
@@ -763,13 +768,21 @@ export default function HuevosPage() {
             }
           />
         ) : (
-          <Table headers={[ntc1240Enabled ? "Fecha / Lote PEPS" : "Fecha", "Especie", "Lugar", "Total Recogido", "Para el Hogar", "Para Venta", "Ahorro ($)", "Mermas / Inc.", ""]}>
+          <Table headers={[ntc1240Enabled ? "Fecha / Lote PEPS" : "Fecha", "Especie", "Lugar", "Total Recogido", "Para el Hogar", "Para Venta", "Sin destino", "Sustitución ref. ($)", "Mermas / Inc.", ""]}>
             {filteredRecords.map((r) => {
               const sp = r.species || "gallina";
               const icon = SPECIES_ICON[sp] || "egg";
-              const autoUnits = r.quantityAutoconsumo || 0;
-              const excUnits = r.quantityExcedente || Math.max(0, r.totalCollected - r.broken - r.forIncubation - autoUnits);
-              const savings = autoUnits * Number(r.referenceUnitPrice ?? 0);
+              const eggContract = buildEggEconomicContract({
+                date: r.date,
+                useful: Math.max(0, r.totalCollected - r.broken - (r.discarded || 0) - r.forIncubation),
+                household: r.quantityAutoconsumo ?? 0,
+                saleable: r.quantityExcedente ?? 0,
+                referencePrice: r.referenceUnitPrice == null ? null : Number(r.referenceUnitPrice),
+                feedCost: null,
+              });
+              const autoUnits = eggContract.destinations.household;
+              const excUnits = eggContract.destinations.saleable;
+              const savings = eggContract.values.householdSubstitution;
 
               return (
                 <tr key={r.id} className="hover:bg-slate-50">
@@ -806,8 +819,9 @@ export default function HuevosPage() {
                       </span>
                     ) : "—"}
                   </td>
+                  <td className="px-4 py-3 text-sm text-amber-700">{eggContract.destinations.pending || "—"}</td>
                   <td className="px-4 py-3 text-sm font-semibold text-emerald-800">
-                    {savings > 0 ? `+$${Math.round(savings).toLocaleString("es-CO")}` : "—"}
+                    {savings === null && autoUnits > 0 ? "Sin precio" : savings && savings > 0 ? `$${savings.toLocaleString("es-CO")}` : "—"}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-500">
                     <div className="flex items-center gap-2">
@@ -1142,7 +1156,7 @@ export default function HuevosPage() {
               />
               <Input
                 label="Precio ref. ($/ud COP)"
-                help={canSetReferencePrice ? undefined : "Se usa el precio vigente de Catálogos; solo perfiles con permiso comercial pueden ajustarlo."}
+                help={canSetReferencePrice ? undefined : "Solo perfiles con permiso comercial pueden ajustar el precio de referencia."}
                 type="number"
                 value={form.referenceUnitPrice}
                 onChange={(e) => setForm({ ...form, referenceUnitPrice: e.target.value })}

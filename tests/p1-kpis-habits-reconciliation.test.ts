@@ -35,7 +35,7 @@ import { GET as kpisGET, POST as kpisPOST } from "@/app/api/analisis/kpis-adopci
 import { GET as comparativoGET } from "@/app/api/presupuestos/comparativo/route";
 import { GET as alimentacionGET } from "@/app/api/produccion/alimentacion/route";
 import { todayColombiaIso } from "@/lib/date-validation";
-import { mockRequest, parseJson } from "./helpers";
+import { mockRequest, parseJson, purgeTestFarm } from "./helpers";
 
 describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliación", () => {
   const farmId = randomUUID();
@@ -128,7 +128,7 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
     });
   });
 
-  it("KPI-01 / KPI-02 / KPI-03: separa valorización hogar vs comercial y distingue costo trazable vs paramétrico", () => {
+  it("KPI-01 / KPI-02 / KPI-03: separa valorización hogar vs comercial y distingue costo informado vs paramétrico", () => {
     const eggInsight = buildEggMicroInsight({
       date: "2026-11-22",
       species: "gallina",
@@ -136,6 +136,7 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
       totalCollected: 30,
       broken: 0,
       quantityAutoconsumo: 12,
+      quantityExcedente: 18,
       unitPrice: 600,
       todayFeedCostCOP: 8000,
     });
@@ -144,18 +145,28 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
       total: 30,
       hogar: 12,
       comercial: 18,
+      pending: 0,
       unit: "huevos",
       hogarValuationCOP: 7200,
       comercialValueCOP: 10800,
     });
-    expect(eggInsight.metrics[1]?.helper).toContain("Venta: $10.800");
-    expect(eggInsight.metrics[1]?.helper).toContain("Hogar (sustitución): $7.200");
-    expect(eggInsight.economicContract).toEqual({
+    expect(eggInsight.metrics[1]?.value).toBe("$10.800");
+    expect(eggInsight.metrics[1]?.helper).toContain("18 para venta");
+    expect(eggInsight.metrics[1]?.helper).toContain("0 sin destino");
+    expect(eggInsight.economicContract).toMatchObject({
       resultKind: "margen_parcial_alimento",
       costSource: "parcial_alimento",
       saleableValueCOP: 10800,
       householdSubstitutionCOP: 7200,
       partialFeedMarginCOP: 2800,
+    });
+    // Cada peso valorizado queda trazado: destino, precio de referencia y costo de alimento.
+    expect(eggInsight.economicContract?.eggDetails).toMatchObject({
+      productionUnit: "huevos",
+      destinations: { useful: 30, household: 12, saleable: 18, pending: 0 },
+      price: { amount: 600, source: "referencia" },
+      feedCost: { amount: 8000, quality: "partial" },
+      partialFeedMargin: 2800,
     });
 
     const parametricSale = buildSaleMicroInsight({
@@ -179,8 +190,9 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
       referenceUnitCost: 390,
     });
     expect(traceableSale.valueKind).toBe("calculated");
-    expect(traceableSale.economicContract?.costSource).toBe("trazable");
-    expect(traceableSale.metrics[1]?.helper).toContain("costo trazable");
+    expect(traceableSale.economicContract?.costSource).toBe("informado");
+    expect(traceableSale.economicContract?.resultKind).toBe("margen_costo_informado");
+    expect(traceableSale.metrics[1]?.helper).toContain("costo informado");
     expect(traceableSale.assumptions).toBeUndefined();
   });
 
@@ -193,36 +205,96 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
     expect(evaluateKpiQuality({ hasConfirmedRecords: true, usesFallbackPriceOrCost: true })).toBe("estimado");
     expect(evaluateKpiQuality({ hasConfirmedRecords: true })).toBe("confirmado");
 
-    // 1. Solo completó onboarding, sin capturas ni registros operativos todavía
-    const onbRes = await kpisPOST(
-      mockRequest("http://localhost/api/analisis/kpis-adopcion", {
-        method: "POST",
-        body: { type: "onboarding", durationSec: 180 },
-      }),
-    );
-    expect(onbRes.status).toBe(201);
+    // El KPI-08 se prueba en una granja propia: su registro operativo contaminaría
+    // los totales de la granja que usa la conciliación de DAT-03.
+    const valueFarmId = randomUUID();
+    const valueUserId = randomUUID();
+    await db.insert(farms).values({
+      id: valueFarmId,
+      slug: `test-ttf-${valueFarmId.slice(0, 8)}`,
+      name: "Granja Primer Valor",
+      deploymentMode: "saas",
+      planCode: "FREEMIUM_SEMILLA",
+    });
+    await runWithFarmContext(valueFarmId, async () => {
+      await db.insert(users).values({
+        id: valueUserId,
+        farmId: valueFarmId,
+        username: `ttf_${valueUserId.slice(0, 8)}`,
+        passwordHash: "hash",
+        name: "Productor Primer Valor",
+        role: "propietario",
+      });
+    });
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: valueUserId,
+      farmId: valueFarmId,
+      username: `ttf_${valueUserId.slice(0, 8)}`,
+      name: "Productor Primer Valor",
+      role: "propietario",
+    });
 
-    const kpisBeforeCapture = await parseJson(
-      await kpisGET(mockRequest("http://localhost/api/analisis/kpis-adopcion", { method: "GET" })),
-    );
-    expect(kpisBeforeCapture.timeToValueMinutes).toBe(3);
-    expect(kpisBeforeCapture.firstValueAchieved).toBe(false);
-    expect(kpisBeforeCapture.timeToFirstValueMinutes).toBeNull();
+    try {
+      // 1. Solo completó onboarding, sin capturas ni registros operativos todavía
+      const onbRes = await kpisPOST(
+        mockRequest("http://localhost/api/analisis/kpis-adopcion", {
+          method: "POST",
+          body: { type: "onboarding", durationSec: 180 },
+        }),
+      );
+      expect(onbRes.status).toBe(201);
 
-    // 2. Registra primera captura operativa -> Time to First Value se vuelve positivo
-    const capRes = await kpisPOST(
-      mockRequest("http://localhost/api/analisis/kpis-adopcion", {
-        method: "POST",
-        body: { type: "capture", mode: "huevos", durationSec: 30 },
-      }),
-    );
-    expect(capRes.status).toBe(201);
+      const kpisBeforeCapture = await parseJson(
+        await kpisGET(mockRequest("http://localhost/api/analisis/kpis-adopcion", { method: "GET" })),
+      );
+      expect(kpisBeforeCapture.timeToValueMinutes).toBe(3);
+      expect(kpisBeforeCapture.firstValueAchieved).toBe(false);
+      expect(kpisBeforeCapture.timeToFirstValueMinutes).toBeNull();
 
-    const kpisAfterCapture = await parseJson(
-      await kpisGET(mockRequest("http://localhost/api/analisis/kpis-adopcion", { method: "GET" })),
-    );
-    expect(kpisAfterCapture.firstValueAchieved).toBe(true);
-    expect(kpisAfterCapture.timeToFirstValueMinutes).toBe(3.5);
+      // 2. La telemetría del cliente no prueba valor: sin registros persistidos sigue sin primer valor
+      const capRes = await kpisPOST(
+        mockRequest("http://localhost/api/analisis/kpis-adopcion", {
+          method: "POST",
+          body: { type: "capture", mode: "huevos", durationSec: 30 },
+        }),
+      );
+      expect(capRes.status).toBe(201);
+
+      const kpisAfterTelemetry = await parseJson(
+        await kpisGET(mockRequest("http://localhost/api/analisis/kpis-adopcion", { method: "GET" })),
+      );
+      expect(kpisAfterTelemetry.firstValueAchieved).toBe(false);
+
+      // 3. El primer registro operativo real activa el KPI-08
+      await runWithFarmContext(valueFarmId, async () => {
+        await db.insert(eggProduction).values({
+          farmId: valueFarmId,
+          date: todayColombiaIso(),
+          species: "gallina",
+          totalCollected: 12,
+          broken: 0,
+          discarded: 0,
+          forIncubation: 0,
+          quantityAutoconsumo: 0,
+          quantityExcedente: 12,
+        });
+      });
+
+      const kpisAfterCapture = await parseJson(
+        await kpisGET(mockRequest("http://localhost/api/analisis/kpis-adopcion", { method: "GET" })),
+      );
+      expect(kpisAfterCapture.firstValueAchieved).toBe(true);
+      expect(kpisAfterCapture.timeToFirstValueMinutes).toBeGreaterThanOrEqual(0);
+    } finally {
+      vi.mocked(authMod.getSessionUser).mockResolvedValue({
+        id: userId,
+        farmId,
+        username: `p1_${userId.slice(0, 8)}`,
+        name: "Productor P1",
+        role: "propietario",
+      });
+      await purgeTestFarm(valueFarmId);
+    }
   });
 
   it("DAT-03 + DAT-05: distingue destino pendiente vs excedente comercial y ejecuta conciliación transversal S0", async () => {
@@ -392,24 +464,35 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
       conversionFactor: 1,
       canonicalUnit: "kg",
       isConvertible: true,
+      source: "unit",
     });
     expect(normalizeFeedQuantityToKg(4, "lb")).toEqual({
       quantityKg: 2,
       conversionFactor: 0.5,
       canonicalUnit: "kg",
       isConvertible: true,
+      source: "unit",
     });
     expect(normalizeFeedQuantityToKg(2, "bultos")).toEqual({
       quantityKg: 80,
       conversionFactor: 40,
       canonicalUnit: "kg",
       isConvertible: true,
+      source: "legacy_presentation",
+    });
+    expect(normalizeFeedQuantityToKg(2, "bulto_50kg")).toEqual({
+      quantityKg: 100,
+      conversionFactor: 50,
+      canonicalUnit: "kg",
+      isConvertible: true,
+      source: "configured_presentation",
     });
     expect(normalizeFeedQuantityToKg(5, "litros")).toEqual({
       quantityKg: null,
       conversionFactor: null,
       canonicalUnit: "kg",
       isConvertible: false,
+      source: "unavailable",
     });
 
     await runWithFarmContext(farmId, async () => {

@@ -4,6 +4,7 @@ import { calculateEpef, loadMeasuredGrowth } from "@/lib/analytics/measured-feed
 import { normalizeFeedQuantityToKg } from "@/lib/feeding/inventory";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { getConfiguredNumbers } from "@/lib/settings";
+import { buildFeedCostContract } from "@/lib/economic-contract";
 import { db } from "@/db";
 import {
   appSettings,
@@ -95,9 +96,10 @@ export interface PreviousPeriodComparison {
 
 export interface KpiFeedAutonomy {
   daysRemaining: number | null;
-  currentStockKg: number;
-  dailyConsumptionKg: number;
+  currentStockKg: number | null;
+  dailyConsumptionKg: number | null;
   source: "movements" | "estimated" | "no_data";
+  unconvertedCount?: number;
 }
 
 export interface KpiBenchmarks {
@@ -151,7 +153,6 @@ export interface BatchScopedKpiOverride {
     perEgg: number;
     perTray30: number;
     avgSalePricePerEgg: number;
-    breakevenAlertEggs: boolean;
     perKgMeat: number;
     perLiveKgMeat: number;
     totalExpenses: number;
@@ -442,6 +443,7 @@ export async function computeFinanceSummary(params: {
   ];
   if (params.speciesFilter) feedConds.push(eq(feedMovements.species, params.speciesFilter));
   if (params.locationIdFilter) feedConds.push(eq(feedMovements.locationId, params.locationIdFilter));
+  if (params.batchIdFilter) feedConds.push(eq(feedMovements.batchId, params.batchIdFilter));
 
   const [txRows, feedMovRows, bioCtx, payrollSuppliesCtx] = await Promise.all([
     db
@@ -486,10 +488,11 @@ export async function computeFinanceSummary(params: {
   ]);
 
   const { computeSupplyWarehouseValuation } = await import("@/lib/analytics/payroll-tax-supplies");
-  const accruedFeedConsumedCostCop = feedMovRows.reduce(
-    (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
-    0,
-  );
+  const financeFeedCost = buildFeedCostContract({
+    from: params.startDate, through: params.endDate, usefulEggs: 0,
+    movements: feedMovRows, modelCost: null,
+  });
+  const accruedFeedConsumedCostCop = financeFeedCost.amount ?? 0;
   const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
     operationalSettings: bioCtx.operationalSettings,
     fromDate: params.startDate,
@@ -531,6 +534,7 @@ export async function computeFinanceSummary(params: {
     totalIncome > 0 ? Number(((netProfit / totalIncome) * 100).toFixed(1)) : null;
 
   return {
+    feedCostContract: financeFeedCost,
     totalIncome: Number(totalIncome.toFixed(2)),
     totalExpenses: Number(totalExpenses.toFixed(2)),
     netProfit: Number(netProfit.toFixed(2)),
@@ -670,8 +674,6 @@ export async function computeBatchScopedOverride(params: {
   const saleableEggs = eggRecords.reduce((sum, record) => sum + marketableCollectedEggs(record), 0);
   const perEgg = saleableEggs > 0 ? totalExpenses / saleableEggs : 0;
   const perTray30 = perEgg * 30;
-  const breakevenAlertEggs =
-    perEgg > 0 && avgSalePricePerEgg > 0 && avgSalePricePerEgg < perEgg;
 
   const totalCarcassKg = Number(slaughterRows[0]?.carcassKg || 0);
   const totalLiveKg = Number(slaughterRows[0]?.liveKg || 0);
@@ -770,7 +772,6 @@ export async function computeBatchScopedOverride(params: {
         perEgg: Number(perEgg.toFixed(2)),
         perTray30: Number(perTray30.toFixed(2)),
         avgSalePricePerEgg: Number(avgSalePricePerEgg.toFixed(2)),
-        breakevenAlertEggs,
         perKgMeat: Number(perKgMeat.toFixed(2)),
         perLiveKgMeat: Number(perLiveKgMeat.toFixed(2)),
         totalExpenses: Number(totalExpenses.toFixed(2)),
@@ -907,7 +908,7 @@ export async function computePreviousPeriodComparison(params: {
     mortalityRate: number;
     layingRate: number | null;
     layingHaaRate: number | null;
-    costPerEgg: number;
+    costPerEgg: number | null;
     eggMargin: number;
     costPerKgMeat: number;
     netProfit: number;
@@ -918,7 +919,7 @@ export async function computePreviousPeriodComparison(params: {
   };
 }): Promise<PreviousPeriodComparison> {
   const endDate = shiftIsoDate(params.currentCutoffStr, -1);
-  const startDate = shiftIsoDate(endDate, -params.days);
+  const startDate = shiftIsoDate(endDate, -(params.days - 1));
 
   const eggProdConds: SQL[] = [
     eq(eggProduction.farmId, params.farmId),
@@ -1094,7 +1095,7 @@ export async function buildKpiEnrichment(params: {
     mortalityRate: number;
     layingRate: number | null;
     layingHaaRate: number | null;
-    costPerEgg: number;
+    costPerEgg: number | null;
     avgSalePricePerEgg: number;
     costPerKgMeat: number;
     totalEggs: number;
@@ -1294,7 +1295,7 @@ export async function buildKpiEnrichment(params: {
   });
 
   const currentEggMargin =
-    effectiveSalePricePerEgg > 0 && effectiveCostPerEgg > 0
+    effectiveSalePricePerEgg > 0 && effectiveCostPerEgg !== null && effectiveCostPerEgg > 0
       ? Number((effectiveSalePricePerEgg - effectiveCostPerEgg).toFixed(2))
       : 0;
 

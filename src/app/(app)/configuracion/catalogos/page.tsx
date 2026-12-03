@@ -88,7 +88,9 @@ const CATEGORIES: CatalogCategoryDef[] = [
   { key: "alcance_proyecto", label: "Alcances del proyecto", icon: "boxes", group: "proyectos" },
   { key: "componente_gallinero", label: "Componentes de BioCorral", icon: "folder", group: "proyectos" },
   { key: "medicion_proyecto", label: "Medición del proyecto", icon: "chart", group: "proyectos" },
-  { key: "continuidad_proyecto", label: "Continuidad y sostenibilidad", icon: "refresh", group: "proyectos" },
+  { key: "actividad_proyecto", label: "Actividades para proyectos", icon: "clipboard", group: "proyectos" },
+  { key: "supuesto_proyecto", label: "Supuestos de proyectos", icon: "target", group: "proyectos" },
+  { key: "continuidad_proyecto", label: "Acciones de continuidad y sostenibilidad", icon: "refresh", group: "proyectos" },
 ];
 
 const CATEGORIES_WITH_TIPO_TEXT = new Set([
@@ -626,7 +628,7 @@ export default function CatalogosPage() {
     <div className="space-y-6">
       <PageHeader
         title="Catálogos y Datos Maestros"
-        description="Completa los datos de tu granja y ajusta sus referencias de cálculo."
+        description="Gestione los datos maestros de la granja y organice variables para proyectos y alianzas que integren BioCorral."
         help="Usa el filtro Por diligenciar para encontrar campos sin valor. Confirma las referencias revisadas para que se apliquen a los cálculos."
         actions={
           <HeroActionLink href="/configuracion" tone="glass">

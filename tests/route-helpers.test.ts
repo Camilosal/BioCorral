@@ -42,7 +42,9 @@ describe("Lógica compartida por rutas API", () => {
     expect(canManagePlatformTenants(null)).toBe(false);
     expect(canManagePlatformTenants({ role: "admin", farmId: "farm-client" })).toBe(false);
     expect(canManagePlatformTenants({ role: "admin", farmId: DEFAULT_FARM_ID })).toBe(true);
-    expect(canManagePlatformTenants({ role: "propietario", farmId: DEFAULT_FARM_ID })).toBe(true);
+    expect(canManagePlatformTenants({ role: "superadmin", farmId: DEFAULT_FARM_ID })).toBe(true);
+    expect(canManagePlatformTenants({ role: "propietario", farmId: DEFAULT_FARM_ID })).toBe(false);
+    expect(canManagePlatformTenants({ role: "propietario", username: "admin", farmId: DEFAULT_FARM_ID })).toBe(false);
   });
 
   it("conserva la fórmula ITH y sus alertas", () => {

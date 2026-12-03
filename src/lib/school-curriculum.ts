@@ -1,16 +1,16 @@
-import type { FarmPurposeKey } from "./onboarding";
+import { normalizeFarmPurposeKey, type FarmPurposeKey } from "./onboarding";
 
 /**
- * Contrato modular de la Escuela BioCorral (Cap. XVII · Secciones 75, 76, 79 y 80).
+ * Contrato modular unificado de la Escuela BioCorral <-> Iwagé Formación.
  *
  * Distinción de producto (no negociable):
  * - `/guia` (`src/lib/guide-data.ts`): manual operativo sobre CÓMO USAR la app (pantallas y flujos del software).
- * - Escuela (`src/lib/school-curriculum.ts`): formación aplicada sobre CÓMO OPERAR una granja apoyándose en la app
- *   (manejo animal, nutrición, sanidad, economía rural, comercialización y sostenibilidad).
+ * - Escuela (`src/lib/school-curriculum.ts` + colección `school_modules`/`school_microlessons`):
+ *   formación aplicada sobre CÓMO OPERAR una granja apoyándose en la app, estructurada en:
+ *   5 Tramos agregadores · 14 Módulos · 7 Propósitos unificados.
  *
- * Mientras el módulo dedicado de Escuela (`/escuela`) termina su construcción paralela, este contrato define
- * las 8 rutas curriculares, sus microlecciones con plantilla de 10 bloques y el conector seguro
- * `resolveSchoolLearningBridge`, que apunta a rutas reales activas sin exponer enlaces rotos.
+ * Higiene de UI: `moduleKey`, `canonicalKey`, `legacyKey` y códigos `P1..P7` son llaves internas de
+ * sincronización y nunca se muestran al productor/estudiante en la interfaz final.
  */
 
 export const SCHOOL_MODULE_MOUNTED = true;
@@ -25,15 +25,30 @@ export type SchoolAccessLevel =
   | "L4_ruta"
   | "L5_cohorte";
 
+export type SchoolStageKey =
+  | "tramo_inicio"
+  | "tramo_operacion"
+  | "tramo_decisiones"
+  | "tramo_colectivo"
+  | "tramo_continuidad";
+
+export type SchoolCouplingMode = "app_native" | "hybrid" | "formacion_hub";
+
 export type SchoolCurriculumRouteId =
+  | "diagnostico_mejora"
+  | "tecnologia_campo"
   | "manejo_bienestar"
   | "nutricion_bodega"
   | "sanidad_bioseguridad"
   | "produccion_calidad"
+  | "reproduccion_reemplazo"
+  | "autoconsumo_familiar"
   | "gestion_economica"
   | "comercializacion_red"
-  | "tecnologia_campo"
-  | "sostenibilidad_mejora";
+  | "sostenibilidad_mejora"
+  | "organizacion_colectiva"
+  | "acompanamiento_extension"
+  | "evaluacion_continuidad";
 
 export type SchoolInsightFamily =
   | "huevos"
@@ -43,7 +58,10 @@ export type SchoolInsightFamily =
   | "gasto"
   | "sanidad"
   | "reproduccion"
-  | "incubacion";
+  | "incubacion"
+  | "soberania"
+  | "compostaje"
+  | "registro";
 
 export type SchoolNetworkCategory =
   | "proveedores"
@@ -51,11 +69,41 @@ export type SchoolNetworkCategory =
   | "tecnicos"
   | "financiacion"
   | "formacion"
-  | "programas";
+  | "programas"
+  | "comunidad_aprendices";
+
+export interface SchoolStage {
+  key: SchoolStageKey;
+  order: number;
+  title: string;
+  description: string;
+}
+
+export interface SchoolCurriculumRoute {
+  id: SchoolCurriculumRouteId;
+  moduleKey: string;
+  stageKey: SchoolStageKey;
+  order: number;
+  couplingMode: SchoolCouplingMode;
+  title: string;
+  objective: string;
+  connectedModules: readonly string[];
+  purposes: readonly FarmPurposeKey[];
+  defaultLevel: SchoolAccessLevel;
+  inauguralLessonId: string;
+  legacyRouteSlug: string;
+  formacionProgramSlug?: string;
+}
 
 export interface SchoolMicroLesson {
+  /** Llave canónica (ej. RM03.L01). */
   id: string;
+  canonicalKey: string;
+  legacyKey?: string | null;
+  moduleKey: string;
   routeId: SchoolCurriculumRouteId;
+  stageKey: SchoolStageKey;
+  order: number;
   title: string;
   level: SchoolAccessLevel;
   durationMinutes: number;
@@ -88,345 +136,1020 @@ export interface SchoolMicroLesson {
     normCode?: string;
     appGuideSlug: string;
   };
+  formacionLessonSlug?: string | null;
+  formacionProgramSlug?: string;
 }
 
-export interface SchoolCurriculumRoute {
-  id: SchoolCurriculumRouteId;
-  title: string;
-  objective: string;
-  connectedModules: readonly string[];
-  purposes: readonly FarmPurposeKey[];
-  defaultLevel: SchoolAccessLevel;
-  inauguralLessonId: string;
-}
+export const SCHOOL_STAGES: readonly SchoolStage[] = [
+  {
+    key: "tramo_inicio",
+    order: 1,
+    title: "Punto de partida",
+    description: "Acordar qué se quiere mejorar primero y asegurar un registro claro incluso sin señal.",
+  },
+  {
+    key: "tramo_operacion",
+    order: 2,
+    title: "Operación diaria de la granja",
+    description: "Cuidar instalaciones, alimentación, agua, sanidad, calidad y renovación de lotes.",
+  },
+  {
+    key: "tramo_decisiones",
+    order: 3,
+    title: "Decisiones con datos",
+    description: "Equilibrar autoconsumo familiar, costos, ventas y aprovechamiento de recursos.",
+  },
+  {
+    key: "tramo_colectivo",
+    order: 4,
+    title: "Trabajo colectivo y acompañamiento",
+    description: "Coordinar operaciones en grupo o acompañar prácticas en territorio sin hacerlas por otros.",
+  },
+  {
+    key: "tramo_continuidad",
+    order: 5,
+    title: "Evaluación y continuidad",
+    description: "Verificar si la práctica se sostiene en la operación real y acordar el seguimiento.",
+  },
+] as const;
 
 export const SCHOOL_CURRICULUM_ROUTES: readonly SchoolCurriculumRoute[] = [
   {
-    id: "manejo_bienestar",
-    title: "Manejo animal y bienestar",
-    objective: "Evaluar espacio, agua, ventilación y comodidad de cada alojamiento para prevenir estrés y pérdidas.",
-    connectedModules: ["/animales", "/ubicaciones", "/escanear"],
-    purposes: ["hogar", "aprendizaje", "reproduccion"],
+    id: "diagnostico_mejora",
+    moduleKey: "RM01",
+    stageKey: "tramo_inicio",
+    order: 1,
+    couplingMode: "hybrid",
+    title: "Diagnóstico y plan de mejora",
+    objective: "Acordar un cambio concreto a partir de lo que ya pasa en la unidad, sin imponer el mismo curso a todos.",
+    connectedModules: ["/inicio", "/planeacion/proyectos/p1"],
+    purposes: ["hogar", "diversificacion", "ingresos", "sanidad_bienestar", "aprendizaje", "proyecto", "sostenibilidad"],
     defaultLevel: "L2_intro_gratis",
-    inauguralLessonId: "esc-manejo-espacio-v1",
-  },
-  {
-    id: "nutricion_bodega",
-    title: "Nutrición y bodega",
-    objective: "Reducir desperdicio en comederos, conservar el concentrado/forraje y calcular cobertura real de bodega.",
-    connectedModules: ["/produccion?tab=alimentacion", "/inventarios/alimentacion"],
-    purposes: ["hogar", "ingresos", "sostenibilidad"],
-    defaultLevel: "L2_intro_gratis",
-    inauguralLessonId: "esc-nutricion-comederos-v1",
-  },
-  {
-    id: "sanidad_bioseguridad",
-    title: "Sanidad y bioseguridad",
-    objective: "Reconocer señales tempranas de alerta, respetar tiempos de retiro y documentar bioseguridad sin improvisar.",
-    connectedModules: ["/sanidad/bioseguridad", "/sanidad/alertas", "/produccion/mortalidad"],
-    purposes: ["hogar", "ingresos", "aprendizaje", "proyecto"],
-    defaultLevel: "L0_esencial",
-    inauguralLessonId: "esc-sanidad-observacion-v1",
-  },
-  {
-    id: "produccion_calidad",
-    title: "Producción y calidad",
-    objective: "Interpretar variación de postura NTC 1240 o ganancia de peso contra la curva calibrada de la propia finca.",
-    connectedModules: ["/produccion?tab=huevos", "/produccion/peso", "/analisis/razas"],
-    purposes: ["hogar", "ingresos", "reproduccion"],
-    defaultLevel: "L3_microleccion",
-    inauguralLessonId: "esc-produccion-lectura-v1",
-  },
-  {
-    id: "gestion_economica",
-    title: "Gestión económica",
-    objective: "Distinguir flujo de caja, costo directo por lote, margen parcial y rentabilidad neta real.",
-    connectedModules: ["/finanzas", "/finanzas/egresos", "/analisis/reportes"],
-    purposes: ["ingresos", "aprendizaje", "proyecto"],
-    defaultLevel: "L3_microleccion",
-    inauguralLessonId: "esc-economia-margen-v1",
-  },
-  {
-    id: "comercializacion_red",
-    title: "Comercialización y red",
-    objective: "Fijar precios con respaldo de costos reales, controlar entregas fiadas y preparar oferta comercial.",
-    connectedModules: ["/finanzas/ventas", "/finanzas/cuentas", "/contactos"],
-    purposes: ["ingresos", "proyecto"],
-    defaultLevel: "L3_microleccion",
-    inauguralLessonId: "esc-comercio-oferta-v1",
+    inauguralLessonId: "RM01.L01",
+    legacyRouteSlug: "iwg-ruta-diagnostico-plan",
   },
   {
     id: "tecnologia_campo",
-    title: "Tecnología de campo",
-    objective: "Operar sin señal con PWA preparada, leer códigos QR/IwaTags en ronda de campo y verificar sincronización.",
-    connectedModules: ["/escanear", "/configuracion/kit-campo", "/inicio"],
-    purposes: ["aprendizaje", "proyecto"],
+    moduleKey: "RM02",
+    stageKey: "tramo_inicio",
+    order: 2,
+    couplingMode: "app_native",
+    title: "Registro, identidad y trabajo sin señal",
+    objective: "Dejar un registro operativo claro que otra persona pueda entender, incluso cuando el predio no tiene conexión estable.",
+    connectedModules: ["/ubicaciones", "/animales", "/escanear", "/configuracion/kit-campo"],
+    purposes: ["aprendizaje", "proyecto", "hogar", "ingresos"],
     defaultLevel: "L2_intro_gratis",
-    inauguralLessonId: "esc-tech-offline-qr-v1",
+    inauguralLessonId: "RM02.L03",
+    legacyRouteSlug: "iwg-ruta-tecnologia-campo",
+  },
+  {
+    id: "manejo_bienestar",
+    moduleKey: "RM03",
+    stageKey: "tramo_operacion",
+    order: 3,
+    couplingMode: "hybrid",
+    title: "Instalaciones, equipos y bienestar",
+    objective: "Detectar una condición mejorable en el espacio de los animales, hacer un ajuste seguro y observar si cambia la operación.",
+    connectedModules: ["/ubicaciones", "/operaciones/activos", "/operaciones/mantenimiento"],
+    purposes: ["hogar", "diversificacion", "sanidad_bienestar", "aprendizaje"],
+    defaultLevel: "L2_intro_gratis",
+    inauguralLessonId: "RM03.L01",
+    legacyRouteSlug: "iwg-ruta-manejo-bienestar",
+  },
+  {
+    id: "nutricion_bodega",
+    moduleKey: "RM04",
+    stageKey: "tramo_operacion",
+    order: 4,
+    couplingMode: "app_native",
+    title: "Alimentación, agua y bodega",
+    objective: "Conciliar insumos, anticipar una falta y verificar el agua antes de quedar sin stock.",
+    connectedModules: ["/produccion/alimentacion", "/inventarios/alimentacion", "/inventarios/insumos", "/almacen"],
+    purposes: ["hogar", "diversificacion", "ingresos", "sostenibilidad"],
+    defaultLevel: "L2_intro_gratis",
+    inauguralLessonId: "RM04.L02",
+    legacyRouteSlug: "iwg-ruta-nutricion-bodega",
+  },
+  {
+    id: "sanidad_bioseguridad",
+    moduleKey: "RM05",
+    stageKey: "tramo_operacion",
+    order: 5,
+    couplingMode: "app_native",
+    title: "Sanidad y bioseguridad",
+    objective: "Reconocer señales tempranas, comunicarlas con información útil y cuidar la rutina preventiva sin improvisar.",
+    connectedModules: ["/sanidad/bioseguridad", "/sanidad/alertas", "/sanidad/calendario", "/produccion/mortalidad"],
+    purposes: ["hogar", "ingresos", "sanidad_bienestar", "aprendizaje", "proyecto"],
+    defaultLevel: "L0_esencial",
+    inauguralLessonId: "RM05.L01",
+    legacyRouteSlug: "iwg-ruta-sanidad-bioseguridad",
+  },
+  {
+    id: "produccion_calidad",
+    moduleKey: "RM06",
+    stageKey: "tramo_operacion",
+    order: 6,
+    couplingMode: "app_native",
+    title: "Producción, calidad y trazabilidad",
+    objective: "Explicar de dónde salió un producto y qué pasó con él mediante un registro que cuadre sin doble conteo.",
+    connectedModules: ["/produccion/huevos", "/produccion/peso", "/inventarios/huevos", "/inventarios/balance"],
+    purposes: ["hogar", "ingresos", "proyecto"],
+    defaultLevel: "L3_microleccion",
+    inauguralLessonId: "RM06.L01",
+    legacyRouteSlug: "iwg-ruta-produccion-calidad",
+  },
+  {
+    id: "reproduccion_reemplazo",
+    moduleKey: "RM07",
+    stageKey: "tramo_operacion",
+    order: 7,
+    couplingMode: "app_native",
+    title: "Reproducción, incubación y reemplazo",
+    objective: "Planear la renovación y seguir una cohorte o lote acorde con la especie, capacidad instalada y escala.",
+    connectedModules: ["/produccion/incubacion", "/produccion/plan-parvada", "/produccion/adquisiciones", "/planeacion/calendario"],
+    purposes: ["diversificacion", "sanidad_bienestar"],
+    defaultLevel: "L3_microleccion",
+    inauguralLessonId: "RM07.L03",
+    legacyRouteSlug: "iwg-ruta-reproduccion-reemplazo",
+  },
+  {
+    id: "autoconsumo_familiar",
+    moduleKey: "RM08",
+    stageKey: "tramo_decisiones",
+    order: 8,
+    couplingMode: "hybrid",
+    title: "Autoconsumo y disponibilidad familiar",
+    objective: "Tomar una decisión informada sobre qué parte del producto queda en casa y comprobar si el acuerdo es sostenible para el hogar.",
+    connectedModules: ["/soberania", "/inventarios/balance"],
+    purposes: ["hogar"],
+    defaultLevel: "L2_intro_gratis",
+    inauguralLessonId: "RM08.L01",
+    legacyRouteSlug: "iwg-ruta-autoconsumo-familiar",
+  },
+  {
+    id: "gestion_economica",
+    moduleKey: "RM09",
+    stageKey: "tramo_decisiones",
+    order: 9,
+    couplingMode: "app_native",
+    title: "Costos y decisiones económicas",
+    objective: "Explicar cuánto cuesta producir una unidad y qué cambia según el costo, sin confundir caja, valor familiar y margen.",
+    connectedModules: ["/finanzas", "/finanzas/egresos", "/finanzas/presupuestos", "/analisis/reportes"],
+    purposes: ["diversificacion", "ingresos", "proyecto"],
+    defaultLevel: "L3_microleccion",
+    inauguralLessonId: "RM09.L03",
+    legacyRouteSlug: "iwg-ruta-gestion-economica",
+  },
+  {
+    id: "comercializacion_red",
+    moduleKey: "RM10",
+    stageKey: "tramo_decisiones",
+    order: 10,
+    couplingMode: "hybrid",
+    title: "Comercialización y servicio al comprador",
+    objective: "Probar una oportunidad de venta que se pueda atender, con condiciones claras y sin confundir interés con pedido.",
+    connectedModules: ["/finanzas/ventas", "/finanzas/cuentas", "/contactos"],
+    purposes: ["diversificacion", "ingresos", "proyecto"],
+    defaultLevel: "L3_microleccion",
+    inauguralLessonId: "RM10.L02",
+    legacyRouteSlug: "iwg-ruta-comercializacion-red",
   },
   {
     id: "sostenibilidad_mejora",
-    title: "Sostenibilidad y mejora",
-    objective: "Convertir gallinaza y bajas en compostaje seguro, valorar el autoconsumo y detectar oportunidades en registros.",
-    connectedModules: ["/operaciones/compostaje", "/soberania", "/analisis/kpis"],
-    purposes: ["hogar", "sostenibilidad"],
+    moduleKey: "RM11",
+    stageKey: "tramo_decisiones",
+    order: 11,
+    couplingMode: "hybrid",
+    title: "Circularidad y eficiencia de recursos",
+    objective: "Comprobar si un ajuste de uso de recursos reduce una pérdida o sustituye un insumo de forma medible y segura.",
+    connectedModules: ["/operaciones/compostaje", "/operaciones/gallinaza", "/inventarios/gallinaza", "/analisis/kpis"],
+    purposes: ["sostenibilidad"],
     defaultLevel: "L2_intro_gratis",
-    inauguralLessonId: "esc-sostenibilidad-mermas-v1",
+    inauguralLessonId: "RM11.L01",
+    legacyRouteSlug: "iwg-ruta-sostenibilidad-mejora",
+  },
+  {
+    id: "organizacion_colectiva",
+    moduleKey: "RM12",
+    stageKey: "tramo_colectivo",
+    order: 12,
+    couplingMode: "formacion_hub",
+    title: "Organización y operación colectiva",
+    objective: "Ejecutar una operación conjunta pequeña con roles y reglas comprensibles antes de ampliar el alcance del grupo.",
+    connectedModules: ["/configuracion/usuarios", "/exportar"],
+    purposes: ["proyecto"],
+    defaultLevel: "L4_ruta",
+    inauguralLessonId: "RM12.L01",
+    legacyRouteSlug: "iwg-ruta-organizacion-colectiva",
+  },
+  {
+    id: "acompanamiento_extension",
+    moduleKey: "RM13",
+    stageKey: "tramo_colectivo",
+    order: 13,
+    couplingMode: "formacion_hub",
+    title: "Acompañamiento, extensión y facilitación",
+    objective: "Acompañar una práctica sin hacerla por el participante, con un guion adaptado al territorio y a la conectividad.",
+    connectedModules: ["/analisis/adopcion"],
+    purposes: ["aprendizaje"],
+    defaultLevel: "L5_cohorte",
+    inauguralLessonId: "RM13.L01",
+    legacyRouteSlug: "iwg-ruta-acompanamiento-extension",
+  },
+  {
+    id: "evaluacion_continuidad",
+    moduleKey: "RM14",
+    stageKey: "tramo_continuidad",
+    order: 14,
+    couplingMode: "formacion_hub",
+    title: "Evaluación, transferencia y continuidad",
+    objective: "Distinguir lo que la persona sabe hacer, lo que repite en su operación real y el cambio que se puede documentar.",
+    connectedModules: ["/analisis/kpis", "/analisis/adopcion", "/exportar"],
+    purposes: ["hogar", "diversificacion", "ingresos", "sanidad_bienestar", "aprendizaje", "proyecto", "sostenibilidad"],
+    defaultLevel: "L4_ruta",
+    inauguralLessonId: "RM14.L01",
+    legacyRouteSlug: "iwg-ruta-evaluacion-continuidad",
   },
 ] as const;
 
 export const SCHOOL_MICROLESSONS: readonly SchoolMicroLesson[] = [
   {
-    id: "esc-manejo-espacio-v1",
+    id: "RM01.L01",
+    canonicalKey: "RM01.L01",
+    legacyKey: null,
+    moduleKey: "RM01",
+    routeId: "diagnostico_mejora",
+    stageKey: "tramo_inicio",
+    order: 1,
+    title: "Elegir qué problema de la granja vale la pena mejorar primero",
+    level: "L2_intro_gratis",
+    durationMinutes: 4,
+    purposes: ["hogar", "diversificacion", "ingresos", "sanidad_bienestar", "aprendizaje", "proyecto", "sostenibilidad"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Qué dificultad concreta de la última semana quiero resolver antes de cambiar otra cosa?",
+    block2LearningBenefit: "Acordar un punto de partida realista evita dispersar tiempo e insumos en cambios que no miden impacto.",
+    block3PlainExplanation: "En vez de intentar corregir todo a la vez, se describe un episodio real ocurrido esta semana y se distingue qué pasó de cuál puede ser su causa.",
+    block4SpeciesStageExample: "En un lote de postura, distinguir una baja de huevos por falta de agua o comedero frente a cambios de edad del lote.",
+    block5Checklist: [
+      "Describir un episodio real de los últimos 7 días con fecha aproximada.",
+      "Anotar qué cambio concreto se quiere notar al final del ensayo.",
+    ],
+    block6PracticeTask: "Confirma tu objetivo principal en BioCorral para activar tu ruta recomendada.",
+    block7PracticeModuleHref: "/inicio",
+    block8FollowUpInsightFamily: "reproduccion",
+    block9NetworkCategory: "tecnicos",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM01.L01"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "primeros-pasos",
+    },
+    formacionLessonSlug: "que-me-gustaria-que-funcionara-mejor",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM01.L04",
+    canonicalKey: "RM01.L04",
+    legacyKey: null,
+    moduleKey: "RM01",
+    routeId: "diagnostico_mejora",
+    stageKey: "tramo_inicio",
+    order: 2,
+    title: "Dejar lista tu ruta personal y acordar qué datos revisar",
+    level: "L4_ruta",
+    durationMinutes: 4,
+    purposes: ["hogar", "aprendizaje", "proyecto"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Qué prácticas necesito hacer esta semana y qué evidencia sirve para saber si funcionaron?",
+    block2LearningBenefit: "Seleccionar solo las prácticas pertinentes según tu brecha ahorra tiempo y evita dobles registros.",
+    block3PlainExplanation: "Una ruta personal reúne las lecciones necesarias para tu objetivo, una fecha de revisión y permiso explícito si compartes avances con un facilitador.",
+    block4SpeciesStageExample: "Para hogares con aves en postura, basta con seguir recolección diaria, destinos familiares y cuidado de bodega.",
+    block5Checklist: [
+      "Confirmar tu objetivo prioritario y una práctica concreta para iniciar.",
+      "Acordar qué registro se revisará y con quién se comparte, si aplica.",
+    ],
+    block6PracticeTask: "Revisa el formulador o ajusta tus propósitos activos en la configuración de tu granja.",
+    block7PracticeModuleHref: "/planeacion/proyectos/p1",
+    block8FollowUpInsightFamily: "huevos",
+    block9NetworkCategory: "programas",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM01.L04"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "escala-y-modulos",
+    },
+    formacionLessonSlug: "dejar-lista-la-ruta-personal",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM02.L02",
+    canonicalKey: "RM02.L02",
+    legacyKey: null,
+    moduleKey: "RM02",
+    routeId: "tecnologia_campo",
+    stageKey: "tramo_inicio",
+    order: 3,
+    title: "Registrar un hecho de campo una sola vez y volver a encontrarlo",
+    level: "L2_intro_gratis",
+    durationMinutes: 4,
+    purposes: ["hogar", "ingresos", "aprendizaje", "proyecto"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Qué dato mínimo necesito anotar hoy para no duplicar ni olvidar lo que pasó en el lote?",
+    block2LearningBenefit: "Capturar unidad, fecha, lote y cantidad en un solo lugar evita conteos dobles y descuadres al final de la semana.",
+    block3PlainExplanation: "Todo registro útil responde quién o qué, cuándo, cuánto y en qué unidad. Si te equivocas al anotar, se corrige el mismo movimiento sin volver a crearlo.",
+    block4SpeciesStageExample: "Al recoger postura de la tarde, registrar el lote exacto en unidades antes de mezclar bandejas en bodega.",
+    block5Checklist: [
+      "Verificar que cada evento tiene fecha, lote y unidad correcta.",
+      "Comprobar que puedes consultar el movimiento después en el historial sin repetirlo.",
+    ],
+    block6PracticeTask: "Registra un evento real de hoy en tu lote activo y ubícalo en el historial.",
+    block7PracticeModuleHref: "/animales",
+    block8FollowUpInsightFamily: "huevos",
+    block9NetworkCategory: "tecnicos",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM02.L02"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "gestionar-gallinas",
+    },
+    formacionLessonSlug: "registrar-un-hecho-y-comprobarlo",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM02.L03",
+    canonicalKey: "RM02.L03",
+    legacyKey: "esc-tech-offline-qr-v1",
+    moduleKey: "RM02",
+    routeId: "tecnologia_campo",
+    stageKey: "tramo_inicio",
+    order: 4,
+    title: "Trabajar sin señal, usar placas QR y revisar pendientes",
+    level: "L2_intro_gratis",
+    durationMinutes: 4,
+    purposes: ["aprendizaje", "proyecto", "hogar", "ingresos"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Cómo registro sin internet en el galpón y confirmo después que todo subió sin duplicarse?",
+    block2LearningBenefit: "Capturar en caliente evita olvidos y errores de cuaderno a fin de día; la confirmación sincronizada protege la trazabilidad.",
+    block3PlainExplanation: "BioCorral guarda tus registros localmente cuando no hay datos y los sincroniza al detectar señal; si falla la red, distingue lo guardado en equipo de lo ya confirmado.",
+    block4SpeciesStageExample: "En ronda por corrales sin cobertura celular, registra postura o salidas de bodega por código de lote o voz y verifica el estado al volver a zona Wi-Fi.",
+    block5Checklist: [
+      "Identificar la diferencia entre registro guardado local, pendiente y sincronizado.",
+      "Verificar el lote correcto al escanear placa o elegir ubicación antes de guardar.",
+    ],
+    block6PracticeTask: "Abre el escáner o el kit de campo y verifica cómo quedan tus pendientes locales al recuperar señal.",
+    block7PracticeModuleHref: "/escanear",
+    block8FollowUpInsightFamily: "registro",
+    block9NetworkCategory: "programas",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Ruta Maestra v0.2 · RM02.L03"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "modo-offline-voz",
+    },
+    formacionLessonSlug: "seguir-trabajando-cuando-no-hay-senal",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM03.L01",
+    canonicalKey: "RM03.L01",
+    legacyKey: "esc-manejo-espacio-v1",
+    moduleKey: "RM03",
     routeId: "manejo_bienestar",
+    stageKey: "tramo_operacion",
+    order: 5,
     title: "Cómo revisar el espacio y bienestar donde viven mis animales",
     level: "L2_intro_gratis",
     durationMinutes: 4,
-    purposes: ["hogar", "aprendizaje", "reproduccion"],
+    purposes: ["hogar", "aprendizaje", "sanidad_bienestar", "diversificacion"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
     block1FieldQuestion: "¿Están cómodos mis animales con el espacio, agua y aire que tienen hoy?",
     block2LearningBenefit: "Detectar hacinamiento o bebederos mal regulados previene picaje, caídas de postura y enfermedades.",
-    block3PlainExplanation:
-      "Un animal con agua fresca a la altura correcta y suficiente espacio por metro cuadrado aprovecha mejor el alimento y enferma mucho menos.",
-    block4SpeciesStageExample:
-      "En gallinas ponedoras en piso verifica densidad recomendada y altura de bebederos al nivel del dorso; en cuyes o conejos revisa cama seca, ventilación sin corrientes directas y acceso constante a agua.",
+    block3PlainExplanation: "Un animal con agua fresca a la altura correcta y suficiente espacio por metro cuadrado aprovecha mejor el alimento y enferma mucho menos.",
+    block4SpeciesStageExample: "En gallinas ponedoras en piso verifica densidad recomendada y altura de bebederos al nivel del dorso; en cuyes o conejos revisa cama seca y ventilación sin corrientes directas.",
     block5Checklist: [
       "Agua limpia y bebederos al alcance de todos los animales sin charcos en la cama.",
       "Sin olor fuerte a amoníaco ni animales amontonados en una esquina por frío o calor.",
       "Espacio suficiente para comer al mismo tiempo sin peleas ni picaje.",
     ],
-    block6PracticeTask: "Haz una ronda por el galpón o corral principal, verifica altura de agua/cama y actualiza capacidad o estado.",
+    block6PracticeTask: "Haz una ronda por el galpón o corral principal, verifica altura de agua o cama y actualiza la ubicación.",
     block7PracticeModuleHref: "/ubicaciones",
     block8FollowUpInsightFamily: "reproduccion",
     block9NetworkCategory: "tecnicos",
     block10EditorialMeta: {
       version: "1.0.0",
       sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Guías de bienestar ICA por especie"],
-      reviewedBy: "Pendiente validación zootécnica final",
-      lastReviewedAt: "2026-11-22",
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
       normCode: "Res. ICA 3651 / Bienestar Animal",
       appGuideSlug: "lugares-manejo",
     },
+    formacionLessonSlug: "leer-el-espacio-como-lo-usan-los-animales",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-nutricion-comederos-v1",
+    id: "RM04.L02",
+    canonicalKey: "RM04.L02",
+    legacyKey: "esc-nutricion-comederos-v1",
+    moduleKey: "RM04",
     routeId: "nutricion_bodega",
-    title: "Cómo identificar desperdicio en comederos y cuidar la bodega",
+    stageKey: "tramo_operacion",
+    order: 6,
+    title: "Cómo identificar desperdicio en comederos y cuadrar la bodega",
     level: "L2_intro_gratis",
     durationMinutes: 5,
-    purposes: ["hogar", "ingresos", "sostenibilidad"],
+    purposes: ["hogar", "ingresos", "sostenibilidad", "diversificacion"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
     block1FieldQuestion: "¿El alimento está llegando realmente al animal o se pierde en la cama y la bodega?",
-    block2LearningBenefit: "Bajar desperdicio en tolvas y planificar pedidos antes de quedar sin stock evita sobrecostos y cambios bruscos de dieta.",
-    block3PlainExplanation:
-      "Gran parte del costo diario está en la comida. Llenar comederos por encima de un tercio o apoyarlos sobre tarimas húmedas dispara pérdidas silenciosas.",
-    block4SpeciesStageExample:
-      "En aves de postura y engorde regula la tolva al nivel del dorso del ave; en conejos y cuyes orea el forraje verde antes de servir y balancea con concentrado sobre estiba limpia.",
+    block2LearningBenefit: "Bajar desperdicio en tolvas y cuadrar existencias evita sobrecostos y cambios bruscos de dieta.",
+    block3PlainExplanation: "Gran parte del costo diario está en la comida. Llenar comederos por encima de un tercio o no conciliar bultos físicos frente al registro dispara pérdidas silenciosas.",
+    block4SpeciesStageExample: "En aves regula la tolva al nivel del dorso y llénala máximo a 1/3; en conejos y cuyes orea el forraje verde antes de servir y rota el concentrado por orden de entrada.",
     block5Checklist: [
-      "Comederos regulados a la altura del dorso y llenos máximo hasta 1/3–1/2 de su plato.",
-      "Bultos en bodega sobre estibas separados de pared y suelo, rotando primero lo más antiguo (PEPS).",
-      "Sin presencia visible de roedores ni alimento regado en la cama alrededor de tolvas.",
+      "Comederos regulados a la altura del dorso y sin alimento regado en la cama.",
+      "Conteo físico de bultos comparado en una sola unidad frente al saldo en sistema.",
+      "Diferencias documentadas con ajuste o investigación antes de pedir reposición.",
     ],
-    block6PracticeTask: "Pesa o mide una ración real hoy y registra la salida en bodega para verificar cuántos días de cobertura quedan.",
+    block6PracticeTask: "Cuenta un insumo en bodega hoy, coteja contra el saldo y registra el ajuste real.",
     block7PracticeModuleHref: "/inventarios/alimentacion",
     block8FollowUpInsightFamily: "alimentacion",
     block9NetworkCategory: "proveedores",
     block10EditorialMeta: {
       version: "1.0.0",
       sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Protocolo de manejo de bodega agropecuaria"],
-      reviewedBy: "Pendiente validación nutricional",
-      lastReviewedAt: "2026-11-22",
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
       appGuideSlug: "alimentar-aves",
     },
+    formacionLessonSlug: "hacer-un-conteo-y-cuadrar-bodega",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-sanidad-observacion-v1",
+    id: "RM05.L01",
+    canonicalKey: "RM05.L01",
+    legacyKey: "esc-sanidad-observacion-v1",
+    moduleKey: "RM05",
     routeId: "sanidad_bioseguridad",
-    title: "Qué observar ante cambios y cómo documentar bioseguridad",
+    stageKey: "tramo_operacion",
+    order: 7,
+    title: "Qué observar ante cambios y cómo activar bioseguridad",
     level: "L0_esencial",
     durationMinutes: 4,
-    purposes: ["hogar", "ingresos", "aprendizaje", "proyecto"],
+    purposes: ["hogar", "ingresos", "sanidad_bienestar", "aprendizaje", "proyecto"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
-    block1FieldQuestion: "¿Qué señales tempranas debo anotar y cuándo detener venta/consumo por tiempo de retiro?",
-    block2LearningBenefit: "Anotar causas observables y tiempos de carencia protege la salud de tu familia, compradores y evita sanciones.",
-    block3PlainExplanation:
-      "Observar cambios en consumo de agua, respiración o heces permite actuar temprano. Todo medicamento o antiparasitario exige respetar sus días de retiro antes de consumir o vender huevo o carne.",
-    block4SpeciesStageExample:
-      "Si aplicas un tratamiento con 7 días de retiro a un galpón de gallinas o lote de engorde, marca la fecha de liberación en Sanidad y separa o descarta productos durante la ventana activa.",
+    block1FieldQuestion: "¿Qué señales tempranas debo anotar y cuándo detener venta o consumo por tiempo de retiro?",
+    block2LearningBenefit: "Separar a tiempo animales con cambio de comportamiento y respetar tiempos de retiro protege al hogar y a compradores.",
+    block3PlainExplanation: "Ante decaimiento, pluma erizada o mortalidad súbita conviene anotar la observación exacta con lote y fecha sin adivinar diagnósticos clínicos ni medicar por cuenta propia.",
+    block4SpeciesStageExample: "Si aplicas antiparasitario o antibiótico bajo indicación veterinaria, registra el tratamiento y el retiro para bloquear entregas hasta cumplir los días.",
     block5Checklist: [
-      "Pediluvio o desinfección en entrada limpia y registro de ingreso de personas ajenas al corral.",
-      "Revisión visual de plumaje/pelaje, secreciones, diarreas y consumo anormal de agua.",
-      "Fecha límite de retiro sanitario verificada antes de despachar huevos, leche o carne.",
+      "Observación descrita por fecha, lote, síntomas visibles y cuántos animales afecta.",
+      "Punto de desinfección o restricción de acceso aplicado antes de entrar a otro corral.",
+      "Contacto técnico definido para escalar si los signos persisten.",
     ],
-    block6PracticeTask: "Verifica las alertas activas y completa la lista de chequeo sanitaria del módulo vigente (sin sustituir concepto veterinario).",
+    block6PracticeTask: "Verifica hoy la bitácora sanitaria y revisa que no haya tratamientos con retiro vencido o sin registrar.",
     block7PracticeModuleHref: "/sanidad/bioseguridad",
     block8FollowUpInsightFamily: "sanidad",
     block9NetworkCategory: "tecnicos",
     block10EditorialMeta: {
       version: "1.0.0",
-      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Resoluciones ICA 3650–3652"],
-      reviewedBy: "Pendiente validación veterinaria",
-      lastReviewedAt: "2026-11-22",
-      normCode: "ICA 3650 / Retiros",
-      appGuideSlug: "bioseguridad-bienestar",
+      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Ruta Maestra v0.2 · RM05.L01"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      normCode: "Res. ICA 3651 / Tiempos de retiro",
+      appGuideSlug: "plan-sanitario",
     },
+    formacionLessonSlug: "reconocer-el-cambio-y-describirlo",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-produccion-lectura-v1",
+    id: "RM06.L01",
+    canonicalKey: "RM06.L01",
+    legacyKey: "esc-produccion-lectura-v1",
+    moduleKey: "RM06",
     routeId: "produccion_calidad",
-    title: "Cómo leer un resultado de postura o crecimiento sin sesgos",
+    stageKey: "tramo_operacion",
+    order: 8,
+    title: "Cómo registrar y leer la producción real sin sesgos",
     level: "L3_microleccion",
     durationMinutes: 5,
-    purposes: ["hogar", "ingresos", "reproduccion"],
+    purposes: ["hogar", "ingresos", "proyecto"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
-    block1FieldQuestion: "¿Mi lote está rindiendo según su edad, su clima y el destino real de lo que produce?",
-    block2LearningBenefit: "Separar huevos/kilos rotos, reservados al hogar y disponibles para venta evita decisiones equivocadas por conteo incompleto.",
-    block3PlainExplanation:
-      "Un descenso en la recolección puede deberse a menor número real de aves tras bajas no descontadas, calor extremo (ITH) o rotura dentro del nidal. Compara siempre contra aves activas reales y tu curva calibrada.",
-    block4SpeciesStageExample:
-      "En ponedoras clasifica por peso según NTC 1240 y registra cuánto va al hogar vs. venta; en pollo o cuy pesa una muestra semanal en la misma hora del día para vigilar uniformidad (CV%).",
+    block1FieldQuestion: "¿Cuántas unidades aptas se produjeron realmente hoy frente a lo esperado en este lote?",
+    block2LearningBenefit: "Medir en la misma unidad y distinguir producción bruta de producto apto evita ilusiones o alarmas falsas.",
+    block3PlainExplanation: "Un día con menos recolección puede deberse a hora distinta de recogida, aves que aún inician postura o rotura; siempre se lee sobre las unidades aptas del mismo lote y periodo.",
+    block4SpeciesStageExample: "En gallinas ponedoras clasifica huevos limpios/aptos aparte de fisurados para comparar contra el número real de aves en postura.",
     block5Checklist: [
-      "Aves o ejemplares activos al día antes de calcular porcentaje de postura o consumo por animal.",
-      "Separación clara entre merma (rotos/descarte), destino al hogar y saldo comercializable.",
-      "Comparación frente a la curva autocalibrada de tu propia finca en Análisis → Curvas.",
+      "Conteo o pesaje anotado con unidad comparable, fecha y lote.",
+      "Diferencia clara entre total recogido y producto apto para uso o venta.",
     ],
-    block6PracticeTask: "Registra hoy una recolección o muestra de peso y compara el resultado contra la curva autocalibrada en Análisis.",
-    block7PracticeModuleHref: "/analisis/razas",
+    block6PracticeTask: "Registra la recolección o pesaje de hoy indicando el lote exacto y unidades aptas.",
+    block7PracticeModuleHref: "/produccion/huevos",
+    block8FollowUpInsightFamily: "huevos",
+    block9NetworkCategory: "proveedores",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "NTC 1240"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      normCode: "NTC 1240",
+      appGuideSlug: "recoger-huevos",
+    },
+    formacionLessonSlug: "registrar-lo-que-realmente-se-produjo",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM06.L03",
+    canonicalKey: "RM06.L03",
+    legacyKey: null,
+    moduleKey: "RM06",
+    routeId: "produccion_calidad",
+    stageKey: "tramo_operacion",
+    order: 9,
+    title: "Conciliar lo producido con su destino sin doble conteo",
+    level: "L3_microleccion",
+    durationMinutes: 5,
+    purposes: ["hogar", "ingresos", "proyecto"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Cuadra todo lo producido esta semana entre consumo en casa, venta, reserva y faltantes?",
+    block2LearningBenefit: "Cerrar el balance de salidas evita perder inventario silenciosamente o contar dos veces un mismo lote.",
+    block3PlainExplanation: "Cada unidad que entra a inventario solo puede tener un destino: hogar, venta, otro destino, pérdida o saldo actual. Si el total no cuadra, se revisa antes de vender o prometer entregas.",
+    block4SpeciesStageExample: "Al cierre de la semana, compara la postura acumulada de un galpón contra las bandejas usadas en casa, vendidas y disponibles.",
+    block5Checklist: [
+      "Destinos separados sin duplicar entre autoconsumo y venta.",
+      "Saldo físico en bodega verificado contra el balance calculado.",
+    ],
+    block6PracticeTask: "Revisa el balance de inventario de hoy y confirma si el saldo coincide con lo físico.",
+    block7PracticeModuleHref: "/inventarios/balance",
     block8FollowUpInsightFamily: "huevos",
     block9NetworkCategory: "compradores",
     block10EditorialMeta: {
       version: "1.0.0",
-      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Norma Técnica NTC 1240"],
-      reviewedBy: "Pendiente validación zootécnica final",
-      lastReviewedAt: "2026-11-22",
-      normCode: "NTC 1240",
-      appGuideSlug: "recoger-huevos",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM06.L03"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "balance-inventarios",
     },
+    formacionLessonSlug: "conciliar-lo-producido-con-su-destino",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-economia-margen-v1",
-    routeId: "gestion_economica",
-    title: "Ingreso, costo directo y margen: qué sabemos y qué falta",
-    level: "L3_microleccion",
-    durationMinutes: 6,
-    purposes: ["ingresos", "aprendizaje", "proyecto"],
+    id: "RM06.L04",
+    canonicalKey: "RM06.L04",
+    legacyKey: null,
+    moduleKey: "RM06",
+    routeId: "produccion_calidad",
+    stageKey: "tramo_operacion",
+    order: 10,
+    title: "Rastrear una partida de vuelta con lote, fecha y destino",
+    level: "L4_ruta",
+    durationMinutes: 5,
+    purposes: ["hogar", "ingresos", "proyecto"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
-    block1FieldQuestion: "¿El dinero que entró hoy por ventas es ganancia neta o solo recuperación de caja?",
-    block2LearningBenefit: "Separar inversión de equipos, compra de inventario en bodega y costo consumido evita gastar capital de trabajo pensando que es utilidad.",
-    block3PlainExplanation:
-      "Comprar bultos de concentrado o comederos reduce la plata en efectivo hoy, pero su costo entra al resultado solo cuando se consume o amortiza. Tampoco confundas ingreso bruto ni ahorro estimado con ganancia neta.",
-    block4SpeciesStageExample:
-      "Si vendes 3 cubetas hoy y solo descontaste el concentrado del día, obtienes un margen parcial estimado; para conocer utilidad real debes sumar sanidad, empaque, mano de obra y servicios del lote.",
+    block1FieldQuestion: "¿Puede otra persona reconstruir de qué lote y fecha salió una entrega o venta con mis registros?",
+    block2LearningBenefit: "Verificar que una partida se puede rastrear de regreso evita reclamos sin respaldo y errores al mezclar lotes.",
+    block3PlainExplanation: "La trazabilidad práctica no exige papeles complejos: basta con que fecha, código de lote, clasificación y destino coincidan entre el inventario físico y el registro.",
+    block4SpeciesStageExample: "Elegir una entrega de huevos o carne de la última semana y confirmar en BioCorral qué lote la produjo y quién la recibió.",
     block5Checklist: [
-      "Egresos clasificados por especie/lote (directos) o marcados para reparto (indirectos).",
-      "Compras de bultos ingresadas a bodega y no cargadas completas como pérdida instantánea.",
-      "Revisión de qué costos faltan cuando la tarjeta muestre 'margen parcial estimado'.",
+      "Identificar lote de origen, fecha de recolección o salida y cantidad apta.",
+      "Comprobar que un compañero o técnico puede reconstruir el caso sin preguntar datos ocultos.",
     ],
-    block6PracticeTask: "Anota un egreso menor o gasto directo del día asignándole especie/lote y revisa el reporte analítico.",
+    block6PracticeTask: "Consulta una salida reciente de inventario y verifica su lote y fecha de origen.",
+    block7PracticeModuleHref: "/inventarios/huevos",
+    block8FollowUpInsightFamily: "huevos",
+    block9NetworkCategory: "compradores",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM06.L04"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "inventario-huevos",
+    },
+    formacionLessonSlug: "rastrear-una-partida-de-vuelta",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM07.L03",
+    canonicalKey: "RM07.L03",
+    legacyKey: null,
+    moduleKey: "RM07",
+    routeId: "reproduccion_reemplazo",
+    stageKey: "tramo_operacion",
+    order: 11,
+    title: "Seguir hitos de reproducción e incubación sin confundir calendarios",
+    level: "L3_microleccion",
+    durationMinutes: 5,
+    purposes: ["sanidad_bienestar", "diversificacion"],
+    species: ["gallina", "pato", "codorniz", "conejo", "cuy"],
+    block1FieldQuestion: "¿En qué día o hito real va cada cohorte y qué señal exige revisar o detener a tiempo?",
+    block2LearningBenefit: "Separar lo previsto de lo observado evita traslapes de lotes, mortalidades por descuido térmico y confusión entre cohortes.",
+    block3PlainExplanation: "Cada lote o tanda reproductiva lleva sus propias fechas de inicio, revisión (ovoscopia, destete o traslado) y anomalías observadas.",
+    block4SpeciesStageExample: "En incubación registra día 7/14 y eclosión por tanda; en cuyes o conejos anota monta, parto probable y fecha real de destete sin mezclar camadas.",
+    block5Checklist: [
+      "Lote o cohorte identificado con fecha de inicio y calendario de especie.",
+      "Diferencia anotada entre fecha prevista y hito realmente observado.",
+    ],
+    block6PracticeTask: "Consulta el plan de parvada o calendario reproductivo y actualiza el próximo hito.",
+    block7PracticeModuleHref: "/produccion/incubacion",
+    block8FollowUpInsightFamily: "incubacion",
+    block9NetworkCategory: "tecnicos",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM07.L03"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "incubacion",
+    },
+    formacionLessonSlug: "seguir-hitos-sin-confundir-calendarios",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM08.L01",
+    canonicalKey: "RM08.L01",
+    legacyKey: null,
+    moduleKey: "RM08",
+    routeId: "autoconsumo_familiar",
+    stageKey: "tramo_decisiones",
+    order: 12,
+    title: "Nombrar los destinos del producto en casa sin duplicar registros",
+    level: "L2_intro_gratis",
+    durationMinutes: 4,
+    purposes: ["hogar"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Qué parte de lo que recogimos hoy queda en el hogar, qué se reserva y qué va a otro destino?",
+    block2LearningBenefit: "Separar el autoconsumo familiar del saldo disponible evita creer que falta producto o que se vendió todo.",
+    block3PlainExplanation: "En las granjas familiares, una porción importante va directo a la mesa. Nombrar quién decide y anotar ese destino permite valorar el aporte real sin confundirlo con dinero en caja.",
+    block4SpeciesStageExample: "Anotar por la tarde los huevos apartados para desayuno/cena familiar separados de las bandejas para intercambio o venta.",
+    block5Checklist: [
+      "Clasificar lo recogido entre hogar, venta, obsequio/reserva o no aprovechable.",
+      "Acordar quién anota el consumo familiar para evitar que dos personas lo registren.",
+    ],
+    block6PracticeTask: "Registra hoy el destino familiar en la sección de autoconsumo y soberanía alimentaria.",
+    block7PracticeModuleHref: "/soberania",
+    block8FollowUpInsightFamily: "soberania",
+    block9NetworkCategory: "comunidad_aprendices",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM08.L01"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "soberania-alimentaria",
+    },
+    formacionLessonSlug: "nombrar-los-destinos-posibles",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM08.L02",
+    canonicalKey: "RM08.L02",
+    legacyKey: null,
+    moduleKey: "RM08",
+    routeId: "autoconsumo_familiar",
+    stageKey: "tramo_decisiones",
+    order: 13,
+    title: "Acordar una meta semanal de disponibilidad para el hogar",
+    level: "L3_microleccion",
+    durationMinutes: 4,
+    purposes: ["hogar"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Qué acuerdo concreto quiere probar la familia durante siete días con el producto disponible?",
+    block2LearningBenefit: "Convertir una idea general en un acuerdo fechado de siete días permite comprobar con datos si es sostenible para la casa.",
+    block3PlainExplanation: "Un acuerdo semanal define cuántas unidades quedan primero para el hogar antes de vender excedentes, quién las aparta y cómo se revisa el resultado al día 7.",
+    block4SpeciesStageExample: "Durante una semana, apartar primero la bandeja familiar de aves en postura y evaluar al domingo si afectó los gastos del mercado.",
+    block5Checklist: [
+      "Acuerdo consensuado con fecha de inicio, responsable y duración de 7 días.",
+      "Respeto a la privacidad familiar: no se comparten datos sin consentimiento.",
+    ],
+    block6PracticeTask: "Define tu meta semanal familiar y sigue su cumplimiento durante siete días.",
+    block7PracticeModuleHref: "/soberania",
+    block8FollowUpInsightFamily: "soberania",
+    block9NetworkCategory: "comunidad_aprendices",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM08.L02"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "soberania-alimentaria",
+    },
+    formacionLessonSlug: "acordar-una-practica-para-una-semana",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM08.L03",
+    canonicalKey: "RM08.L03",
+    legacyKey: null,
+    moduleKey: "RM08",
+    routeId: "autoconsumo_familiar",
+    stageKey: "tramo_decisiones",
+    order: 14,
+    title: "Leer los días registrados y las ausencias antes de decidir",
+    level: "L3_microleccion",
+    durationMinutes: 5,
+    purposes: ["hogar"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Cómo interpretar un día sin registro y contrastar lo anotado con la producción total?",
+    block2LearningBenefit: "Entender que un día en blanco no equivale a cero ayuda a conversar con la familia con datos honestos.",
+    block3PlainExplanation: "Al revisar los siete días, se verifica si algún hueco fue olvido de captura o falta real de producto, comparando el registro de hogar contra el total de producción.",
+    block4SpeciesStageExample: "Cotejar los días anotados en autoconsumo con el reporte de postura para explicar cualquier diferencia.",
+    block5Checklist: [
+      "Distinguir días sin dato frente a días con cero producción o cero consumo.",
+      "Explicar al menos una diferencia entre lo previsto y lo anotado.",
+    ],
+    block6PracticeTask: "Consulta el resumen semanal de destinos en autoconsumo y compáralo con tu inventario.",
+    block7PracticeModuleHref: "/soberania",
+    block8FollowUpInsightFamily: "soberania",
+    block9NetworkCategory: "tecnicos",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM08.L03"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "balance-inventarios",
+    },
+    formacionLessonSlug: "registrar-y-leer-los-destinos-sin-duplicar",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM09.L02",
+    canonicalKey: "RM09.L02",
+    legacyKey: null,
+    moduleKey: "RM09",
+    routeId: "gestion_economica",
+    stageKey: "tramo_decisiones",
+    order: 15,
+    title: "Calcular el costo por unidad usando el mismo lote y periodo",
+    level: "L3_microleccion",
+    durationMinutes: 5,
+    purposes: ["ingresos", "diversificacion", "proyecto"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Cuántos pesos me costó cada huevo o kilo producido en este periodo sin mezclar otros lotes?",
+    block2LearningBenefit: "Cruzar el gasto de alimento e insumos contra las unidades aptas del mismo lote revela cuándo un precio de venta cubre el costo directo.",
+    block3PlainExplanation: "Para calcular costo unitario se divide el gasto del periodo sobre las unidades aptas de ese mismo lote. Si en un lote nuevo todavía hay cero unidades producidas, el costo por unidad se deja pendiente sin inventar ceros.",
+    block4SpeciesStageExample: "Tomar el consumo de concentrado de siete días de un galpón en postura y dividirlo entre los huevos aptos recogidos esa misma semana.",
+    block5Checklist: [
+      "Confirmar que gasto y producción corresponden al mismo lote, unidad y fechas.",
+      "Aclarar si el cálculo incluye solo alimento o también otros rubros directos.",
+    ],
+    block6PracticeTask: "Revisa los egresos de alimento del último periodo y compáralos con las unidades producidas.",
     block7PracticeModuleHref: "/finanzas/egresos",
     block8FollowUpInsightFamily: "gasto",
     block9NetworkCategory: "financiacion",
     block10EditorialMeta: {
       version: "1.0.0",
-      sources: ["Manual Maestro Flujo Onbarding v2.3 §65 y §80"],
-      reviewedBy: "Pendiente validación financiero-contable",
-      lastReviewedAt: "2026-11-22",
-      normCode: "Costeo Analítico Agro",
-      appGuideSlug: "balance-financiero",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM09.L02"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "registrar-egreso",
     },
+    formacionLessonSlug: "calcular-un-costo-por-unidad-real",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-comercio-oferta-v1",
+    id: "RM09.L03",
+    canonicalKey: "RM09.L03",
+    legacyKey: "esc-economia-margen-v1",
+    moduleKey: "RM09",
+    routeId: "gestion_economica",
+    stageKey: "tramo_decisiones",
+    order: 16,
+    title: "Ingreso, costo directo y margen: qué sabemos y qué falta",
+    level: "L3_microleccion",
+    durationMinutes: 6,
+    purposes: ["ingresos", "diversificacion", "proyecto"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿La plata que entró hoy por ventas es ganancia o falta descontar alimento, insumos y reposición?",
+    block2LearningBenefit: "Diferenciar flujo de caja, margen parcial y rentabilidad neta evita gastar dinero que aún pertenece a reposición de concentrado.",
+    block3PlainExplanation: "Vender no significa ganar: el margen parcial solo resta los rubros directos que ya registraste (como alimento e insumos) sobre las mismas unidades y periodo.",
+    block4SpeciesStageExample: "Al vender pollos de engorde o bandejas de huevos, compara ingresos cobrados frente al consumo medido de alimento y lista qué costos aún faltan.",
+    block5Checklist: [
+      "Separar ingresos efectivamente cobrados, saldo por cobrar y valor estimado del autoconsumo.",
+      "Usar el mismo lote y periodo al calcular el costo por unidad.",
+      "Anotar qué costos indirectos aún no están incluidos antes de hablar de utilidad neta.",
+    ],
+    block6PracticeTask: "Abre tus finanzas y compara el flujo de caja del periodo frente a egresos directos.",
+    block7PracticeModuleHref: "/finanzas",
+    block8FollowUpInsightFamily: "gasto",
+    block9NetworkCategory: "financiacion",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Ruta Maestra v0.2 · RM09.L03"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "balance-financiero",
+    },
+    formacionLessonSlug: "leer-el-margen-con-nombre-y-apellido",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM10.L02",
+    canonicalKey: "RM10.L02",
+    legacyKey: "esc-comercio-oferta-v1",
+    moduleKey: "RM10",
     routeId: "comercializacion_red",
-    title: "Cómo preparar una oferta clara y revisar canales antes de vender",
+    stageKey: "tramo_decisiones",
+    order: 17,
+    title: "Calcular qué se puede ofrecer con seguridad antes de vender",
     level: "L3_microleccion",
     durationMinutes: 5,
-    purposes: ["ingresos", "proyecto"],
+    purposes: ["ingresos", "diversificacion", "proyecto"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
-    block1FieldQuestion: "¿Con qué precio mínimo cubro mis costos y cómo controlo ventas fiadas o por calibre?",
-    block2LearningBenefit: "Vender sobre costo real conocido y registrar fecha límite de cobro protege el capital de trabajo de la granja.",
-    block3PlainExplanation:
-      "Mezclar huevos grandes en cubeta genérica o entregar a crédito sin fecha límite es una de las fugas más frecuentes de margen. Define unidad, calibre/peso, condición de pago y compara tu precio con SIPSA.",
-    block4SpeciesStageExample:
-      "Antes de pactar entrega de huevos o aves en pie, revisa el inventario disponible real y la referencia de plaza local en Fuentes Externas; si fías, registra fecha de vencimiento en Cuentas por Cobrar.",
+    block1FieldQuestion: "¿Cuánto tengo realmente disponible para prometer sin desabastecer mi casa ni quedar mal con un cliente?",
+    block2LearningBenefit: "Alinear oferta prometida, calidad y costo mínimo evita incumplir entregas, perder reputación o vender por debajo del costo.",
+    block3PlainExplanation: "Capacidad disponible no es producción total: primero se aparta reserva familiar y descarte de calidad, y se confirma precio y entrega antes de anotar una venta.",
+    block4SpeciesStageExample: "Antes de aceptar un pedido fijo de huevos o carne, verifica el saldo apto en inventario y las cuentas por cobrar activas.",
     block5Checklist: [
-      "Cantidad disponible confirmada en inventario (sin incluir huevos rotos ni reservados al hogar).",
-      "Precio unitario contrastado contra costo estimado y referencia SIPSA de la región.",
-      "Si es crédito, comprador vinculado con fecha límite en Cuentas por Cobrar.",
+      "Cantidad disponible calculada tras descontar autoconsumo y producto no apto.",
+      "Precio mínimo validado frente al costo directo por unidad.",
+      "Diferenciar interés, pedido confirmado, entrega y pago cobrado.",
     ],
-    block6PracticeTask: "Registra una venta real (contado o crédito) con comprador y verifica el resumen del módulo de ventas.",
+    block6PracticeTask: "Revisa tus cuentas y registra un movimiento de venta con condiciones claras.",
     block7PracticeModuleHref: "/finanzas/ventas",
     block8FollowUpInsightFamily: "venta",
     block9NetworkCategory: "compradores",
     block10EditorialMeta: {
       version: "1.0.0",
-      sources: ["Manual Maestro Flujo Onbarding v2.3 §80 y §82.3"],
-      reviewedBy: "Pendiente validación comercial",
-      lastReviewedAt: "2026-11-22",
+      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Ruta Maestra v0.2 · RM10.L02"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
       appGuideSlug: "registrar-venta",
     },
+    formacionLessonSlug: "calcular-que-se-puede-ofrecer-con-seguridad",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-tech-offline-qr-v1",
-    routeId: "tecnologia_campo",
-    title: "Trabajar sin señal, usar placas QR/IwaTags y revisar pendientes",
-    level: "L2_intro_gratis",
-    durationMinutes: 3,
-    purposes: ["aprendizaje", "proyecto"],
+    id: "RM10.L03",
+    canonicalKey: "RM10.L03",
+    legacyKey: null,
+    moduleKey: "RM10",
+    routeId: "comercializacion_red",
+    stageKey: "tramo_decisiones",
+    order: 18,
+    title: "Confirmar precio y plazo antes de anotar una venta o entrega",
+    level: "L3_microleccion",
+    durationMinutes: 5,
+    purposes: ["ingresos", "diversificacion", "proyecto"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
-    block1FieldQuestion: "¿Cómo aseguro que mis registros en campo sin internet queden guardados y no se pierdan?",
-    block2LearningBenefit: "Preparar la copia offline antes de salir al galpón y distinguir 'guardado local' de 'sincronizado' evita pérdidas y duplicados.",
-    block3PlainExplanation:
-      "Un dato anotado en modo avión se guarda en el teléfono, no todavía en el servidor. Mantén la sesión activa, verifica el botón de copia offline en la barra superior y escanea placas QR dentro de la app.",
-    block4SpeciesStageExample:
-      "En zonas sin cobertura en la tarde, abre la PWA instalada, escanea la placa de la puerta del galpón con Escáner QR para preseleccionar ubicación/lote y sincroniza al volver a señal.",
+    block1FieldQuestion: "¿Quedó claro si el comprador solo preguntó, confirmó un pedido, recibió el producto o ya lo pagó?",
+    block2LearningBenefit: "Separar pedido, entrega y cobro evita despachar producto sin cobrar o prometer mercancía que ya se había entregado.",
+    block3PlainExplanation: "Un interés verbal no es un pedido ni un pedido fiado es plata en mano. Registrar por separado cantidad acordada, fecha de entrega, responsable y estado de pago protege tu flujo de caja.",
+    block4SpeciesStageExample: "Si entregas tres bandejas fiadas a un comprador habitual, anota el movimiento como pendiente de cobro hasta recibir el dinero.",
     block5Checklist: [
-      "Copia offline descargada mientras tenías señal antes de entrar al galpón.",
-      "Indicador de pendientes revisado al regresar a cobertura hasta confirmar envío.",
-      "No cerrar sesión ni borrar caché del navegador mientras existan registros pendientes.",
+      "Confirmar precio, cantidad, forma de entrega y fecha límite de pago antes de despachar.",
+      "Registrar por separado lo entregado de contado y lo que queda por cobrar.",
     ],
-    block6PracticeTask: "Abre el Escáner QR de campo o revisa el estado de sincronización en la barra superior.",
-    block7PracticeModuleHref: "/escanear",
-    block8FollowUpInsightFamily: "incubacion",
+    block6PracticeTask: "Revisa las cuentas por cobrar activas y verifica que ningún saldo pendiente figure como ingreso cobrado.",
+    block7PracticeModuleHref: "/finanzas/cuentas",
+    block8FollowUpInsightFamily: "venta",
+    block9NetworkCategory: "compradores",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM10.L03"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "cuentas-cobrar-pagar",
+    },
+    formacionLessonSlug: "confirmar-condiciones-y-registrar-la-operacion",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM11.L01",
+    canonicalKey: "RM11.L01",
+    legacyKey: "esc-sostenibilidad-mermas-v1",
+    moduleKey: "RM11",
+    routeId: "sostenibilidad_mejora",
+    stageKey: "tramo_decisiones",
+    order: 19,
+    title: "Detectar dónde se pierden recursos y aprovechar residuos con seguridad",
+    level: "L2_intro_gratis",
+    durationMinutes: 5,
+    purposes: ["sostenibilidad", "hogar"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Dónde se me está escapando alimento, agua o abono orgánico sin medirlo?",
+    block2LearningBenefit: "Mapear una sola pérdida concreta y transformar la gallinaza en compostaje estabilizado convierte un desecho en ahorro seguro.",
+    block3PlainExplanation: "No hace falta medir todo el predio: elige un solo flujo (merma en bodega o residuo orgánico), mídelo con la misma unidad y aplica un cambio reversible y seguro.",
+    block4SpeciesStageExample: "Armar pilas de compostaje cubiertas y llevar temperatura/volteos antes de aplicar en huerta o cultivos.",
+    block5Checklist: [
+      "Punto concreto de pérdida o aprovechamiento identificado con su unidad de medida.",
+      "Residuos orgánicos estabilizados térmicamente antes de uso agrícola.",
+    ],
+    block6PracticeTask: "Registra una pila de compostaje o revisa el aprovechamiento de gallinaza en tu granja.",
+    block7PracticeModuleHref: "/operaciones/compostaje",
+    block8FollowUpInsightFamily: "compostaje",
+    block9NetworkCategory: "tecnicos",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Manual Maestro Flujo Onbarding v2.3 §80", "Protocolo POE compostaje térmico"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "compostaje",
+    },
+    formacionLessonSlug: "dibujar-por-donde-se-pierde-un-recurso",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM12.L01",
+    canonicalKey: "RM12.L01",
+    legacyKey: null,
+    moduleKey: "RM12",
+    routeId: "organizacion_colectiva",
+    stageKey: "tramo_colectivo",
+    order: 20,
+    title: "Elegir una operación colectiva pequeña con reglas claras",
+    level: "L4_ruta",
+    durationMinutes: 5,
+    purposes: ["proyecto"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Qué compra, entrega o servicio conviene hacer en grupo y quién responde por cada paso?",
+    block2LearningBenefit: "Probar un acuerdo pequeño con responsables explícitos evita conflictos antes de escalar compras o ventas conjuntas.",
+    block3PlainExplanation: "La operación colectiva se diseña y acuerda en territorio y Formación mediante actas simples de roles, reemplazos y cierre compartido.",
+    block4SpeciesStageExample: "Un grupo que coordina compra mensual de concentrado o entrega semanal de bandejas de huevo bajo un responsable designado.",
+    block5Checklist: [
+      "Definir el problema común y el beneficio esperado por cada participante.",
+      "Acordar quién decide, quién registra y cómo se manejan excepciones.",
+    ],
+    block6PracticeTask: "Abre la ruta de operación colectiva en Formación para guiar el acuerdo de tu grupo.",
+    block7PracticeModuleHref: "/configuracion/usuarios",
+    block8FollowUpInsightFamily: "venta",
+    block9NetworkCategory: "comunidad_aprendices",
+    block10EditorialMeta: {
+      version: "1.0.0",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM12.L01"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "usuarios-y-roles",
+    },
+    formacionLessonSlug: "elegir-un-problema-que-convenga-resolver-juntos",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
+  },
+  {
+    id: "RM13.L01",
+    canonicalKey: "RM13.L01",
+    legacyKey: null,
+    moduleKey: "RM13",
+    routeId: "acompanamiento_extension",
+    stageKey: "tramo_colectivo",
+    order: 21,
+    title: "Preparar el acompañamiento y observar sin hacer por el otro",
+    level: "L5_cohorte",
+    durationMinutes: 5,
+    purposes: ["aprendizaje"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    block1FieldQuestion: "¿Cómo acompaño la práctica del productor para que la ejecute por sí mismo y no solo observe?",
+    block2LearningBenefit: "Guiar desde la brecha real del participante y dejar espacio para la réplica acelera la autonomía y evita dependencia del técnico.",
+    block3PlainExplanation: "El facilitador prepara una pregunta inicial, demuestra una práctica breve y luego observa la réplica anotando el mínimo apoyo requerido.",
+    block4SpeciesStageExample: "En visita de extensión, permitir que quien cuida los animales haga el conteo y capture el movimiento mientras el técnico observa.",
+    block5Checklist: [
+      "Definir propósito de la visita, tiempo real y plan B si no hay conexión.",
+      "Registrar por separado lo que hizo el facilitador y lo que replicó el participante.",
+    ],
+    block6PracticeTask: "Consulta tus indicadores de adopción y continúa con los guiones de cohorte en Formación.",
+    block7PracticeModuleHref: "/analisis/adopcion",
+    block8FollowUpInsightFamily: "sanidad",
     block9NetworkCategory: "formacion",
     block10EditorialMeta: {
       version: "1.0.0",
-      sources: ["Manual Maestro Flujo Onbarding v2.3 Cap. XII y XVIII"],
-      reviewedBy: "Equipo Ingeniería & Campo Iwagé",
-      lastReviewedAt: "2026-11-22",
-      appGuideSlug: "modo-offline-voz",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM13.L01"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "kpis-reportes",
     },
+    formacionLessonSlug: "preparar-la-visita-alrededor-de-una-brecha",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
   {
-    id: "esc-sostenibilidad-mermas-v1",
-    routeId: "sostenibilidad_mejora",
-    title: "Aprovechar gallinaza, compostaje y consumo familiar con registros",
-    level: "L2_intro_gratis",
-    durationMinutes: 4,
-    purposes: ["hogar", "sostenibilidad"],
+    id: "RM14.L01",
+    canonicalKey: "RM14.L01",
+    legacyKey: null,
+    moduleKey: "RM14",
+    routeId: "evaluacion_continuidad",
+    stageKey: "tramo_continuidad",
+    order: 22,
+    title: "Comprobar si la práctica se sostiene y acordar el seguimiento",
+    level: "L4_ruta",
+    durationMinutes: 5,
+    purposes: ["hogar", "diversificacion", "ingresos", "sanidad_bienestar", "aprendizaje", "proyecto", "sostenibilidad"],
     species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
-    block1FieldQuestion: "¿Qué valor dejan los residuos estabilizados y los productos destinados al hogar?",
-    block2LearningBenefit: "Compostar adecuadamente corta olores/moscas y documentar el destino al hogar hace visible cuánto aporta el predio.",
-    block3PlainExplanation:
-      "La gallinaza fresca quema cultivos y dispersa patógenos, pero estabilizada térmicamente a 55–65 °C se convierte en abono aprovechable o vendible. Igual ocurre al registrar por separado lo que consume la familia.",
-    block4SpeciesStageExample:
-      "Si destinas 12 huevos al hogar y compostas mortalidad o cama en pila 7:2:2, regístralo en Soberanía y Compostaje sin sumarlo como venta de efectivo.",
+    block1FieldQuestion: "¿Qué se logró sostener en la operación normal y quién mantiene el seguimiento después del cierre?",
+    block2LearningBenefit: "Separar lo aprendido de lo efectivamente repetido permite validar mejoras reales sin sobreprometer impactos.",
+    block3PlainExplanation: "Ver una lección no equivale a adoptar la práctica: en el cierre se observa la ejecución en contexto, se coteja una repetición posterior y se pacta el siguiente responsable.",
+    block4SpeciesStageExample: "Revisar el tablero de indicadores tras el ensayo semanal y documentar el acta de continuidad en Formación.",
     block5Checklist: [
-      "Pila de compostaje aireada y volteada según banda térmica (55–65 °C).",
-      "Mortalidades retiradas en la primera ronda hacia compostera cerrada, nunca a cielo abierto.",
-      "Registro separado del autoconsumo familiar en Soberanía sin mezclarlo con ventas.",
+      "Contrastar resultado con la línea base usando la misma unidad y periodo.",
+      "Dejar responsable, frecuencia y evidencia mínima para el siguiente ciclo.",
     ],
-    block6PracticeTask: "Registra un lote/evento de compostaje o el destino de autoconsumo real de hoy en Soberanía.",
-    block7PracticeModuleHref: "/operaciones/compostaje",
-    block8FollowUpInsightFamily: "mortalidad",
-    block9NetworkCategory: "programas",
+    block6PracticeTask: "Revisa el tablero de indicadores en BioCorral y cierra tu acta de continuidad en Formación.",
+    block7PracticeModuleHref: "/analisis/kpis",
+    block8FollowUpInsightFamily: "gasto",
+    block9NetworkCategory: "formacion",
     block10EditorialMeta: {
       version: "1.0.0",
-      sources: ["Manual Maestro Flujo Onbarding v2.3 §80 y §112", "Protocolo POE compostaje térmico"],
-      reviewedBy: "Pendiente validación ambiental/zootécnica",
-      lastReviewedAt: "2026-11-22",
-      appGuideSlug: "compostaje",
+      sources: ["Ruta Maestra BioCorral v0.2 · RM14.L01"],
+      reviewedBy: "Equipo BioCorral",
+      lastReviewedAt: "2026-12-03",
+      appGuideSlug: "kpis-reportes",
     },
+    formacionLessonSlug: "demostrar-la-practica-en-un-caso-real",
+    formacionProgramSlug: FORMACION_FLAGSHIP_PROGRAM_SLUG,
   },
 ] as const;
 
@@ -437,17 +1160,31 @@ const FAMILY_TO_ROUTE: Record<SchoolInsightFamily, SchoolCurriculumRouteId> = {
   sanidad: "sanidad_bioseguridad",
   venta: "comercializacion_red",
   gasto: "gestion_economica",
-  reproduccion: "manejo_bienestar",
-  incubacion: "tecnologia_campo",
+  reproduccion: "reproduccion_reemplazo",
+  incubacion: "reproduccion_reemplazo",
+  soberania: "autoconsumo_familiar",
+  compostaje: "sostenibilidad_mejora",
+  registro: "tecnologia_campo",
 };
 
 const PURPOSE_TO_ROUTE: Record<FarmPurposeKey, SchoolCurriculumRouteId> = {
-  hogar: "sostenibilidad_mejora",
+  hogar: "autoconsumo_familiar",
+  diversificacion: "comercializacion_red",
   ingresos: "gestion_economica",
-  aprendizaje: "manejo_bienestar",
-  reproduccion: "manejo_bienestar",
-  sostenibilidad: "nutricion_bodega",
-  proyecto: "tecnologia_campo",
+  sanidad_bienestar: "sanidad_bioseguridad",
+  aprendizaje: "diagnostico_mejora",
+  proyecto: "organizacion_colectiva",
+  sostenibilidad: "sostenibilidad_mejora",
+};
+
+const MISSION_ROUTE_BY_PURPOSE: Record<FarmPurposeKey, readonly SchoolCurriculumRouteId[]> = {
+  hogar: ["diagnostico_mejora", "tecnologia_campo", "produccion_calidad", "autoconsumo_familiar", "evaluacion_continuidad"],
+  diversificacion: ["diagnostico_mejora", "manejo_bienestar", "nutricion_bodega", "gestion_economica", "comercializacion_red", "evaluacion_continuidad"],
+  ingresos: ["diagnostico_mejora", "nutricion_bodega", "produccion_calidad", "gestion_economica", "comercializacion_red", "evaluacion_continuidad"],
+  sanidad_bienestar: ["diagnostico_mejora", "manejo_bienestar", "sanidad_bioseguridad", "reproduccion_reemplazo", "evaluacion_continuidad"],
+  aprendizaje: ["diagnostico_mejora", "tecnologia_campo", "acompanamiento_extension", "evaluacion_continuidad"],
+  proyecto: ["diagnostico_mejora", "produccion_calidad", "gestion_economica", "comercializacion_red", "organizacion_colectiva", "evaluacion_continuidad"],
+  sostenibilidad: ["diagnostico_mejora", "nutricion_bodega", "sanidad_bioseguridad", "sostenibilidad_mejora", "evaluacion_continuidad"],
 };
 
 export interface SchoolLearningBridgeResult {
@@ -464,26 +1201,27 @@ export interface SchoolLearningBridgeResult {
 
 export function resolveSchoolLearningBridge(params: {
   insightFamily?: SchoolInsightFamily | string | null;
-  purpose?: FarmPurposeKey | null;
+  purpose?: FarmPurposeKey | string | null;
   species?: string | null;
   routeId?: SchoolCurriculumRouteId | null;
 }): SchoolLearningBridgeResult {
   let resolvedRouteId: SchoolCurriculumRouteId = "manejo_bienestar";
   let reasonCode: SchoolLearningBridgeResult["reasonCode"] = "evento_operativo";
 
+  const normalizedPurpose = normalizeFarmPurposeKey(params.purpose);
+
   if (params.routeId && SCHOOL_CURRICULUM_ROUTES.some((r) => r.id === params.routeId)) {
     resolvedRouteId = params.routeId;
   } else if (params.insightFamily && params.insightFamily in FAMILY_TO_ROUTE) {
     resolvedRouteId = FAMILY_TO_ROUTE[params.insightFamily as SchoolInsightFamily];
     reasonCode = "evento_operativo";
-  } else if (params.purpose && params.purpose in PURPOSE_TO_ROUTE) {
-    resolvedRouteId = PURPOSE_TO_ROUTE[params.purpose];
+  } else if (normalizedPurpose && normalizedPurpose in PURPOSE_TO_ROUTE) {
+    resolvedRouteId = PURPOSE_TO_ROUTE[normalizedPurpose];
     reasonCode = "objetivo_declarado";
   }
 
-  // En perfiles únicamente de autoconsumo ("hogar") tras postura, priorizar lectura/sostenibilidad si aplica
   if (
-    params.purpose === "hogar" &&
+    normalizedPurpose === "hogar" &&
     params.insightFamily === "mortalidad"
   ) {
     resolvedRouteId = "sanidad_bioseguridad";
@@ -494,7 +1232,7 @@ export function resolveSchoolLearningBridge(params: {
     SCHOOL_CURRICULUM_ROUTES[0];
 
   const lesson =
-    SCHOOL_MICROLESSONS.find((l) => l.id === route.inauguralLessonId) ??
+    SCHOOL_MICROLESSONS.find((l) => l.id === route.inauguralLessonId || l.legacyKey === route.inauguralLessonId) ??
     SCHOOL_MICROLESSONS[0];
 
   const fallbackAppGuideHref = `/guia/${lesson.block10EditorialMeta.appGuideSlug}`;
@@ -502,7 +1240,7 @@ export function resolveSchoolLearningBridge(params: {
   const practiceHref = lesson.block7PracticeModuleHref;
 
   const targetHref = SCHOOL_MODULE_MOUNTED
-    ? `${SCHOOL_BASE_ROUTE}/${route.id}/${lesson.id}`
+    ? `${SCHOOL_BASE_ROUTE}/${route.id}/${lesson.canonicalKey}`
     : lesson.block10EditorialMeta.normCode
       ? normHref
       : fallbackAppGuideHref;
@@ -519,21 +1257,76 @@ export function resolveSchoolLearningBridge(params: {
   };
 }
 
-export function getSchoolRouteById(routeId: string): SchoolCurriculumRoute | undefined {
-  return SCHOOL_CURRICULUM_ROUTES.find((r) => r.id === routeId);
+export function getSchoolRouteById(
+  routeId: string,
+  routes: readonly SchoolCurriculumRoute[] = SCHOOL_CURRICULUM_ROUTES,
+): SchoolCurriculumRoute | undefined {
+  const clean = String(routeId || "").trim();
+  return routes.find(
+    (r) => r.id === clean || r.moduleKey === clean.toUpperCase() || r.legacyRouteSlug === clean,
+  );
 }
 
-export function getSchoolMicroLessonById(lessonId: string): SchoolMicroLesson | undefined {
-  return SCHOOL_MICROLESSONS.find((l) => l.id === lessonId);
+export function getSchoolMicroLessonById(
+  lessonId: string,
+  lessons: readonly SchoolMicroLesson[] = SCHOOL_MICROLESSONS,
+): SchoolMicroLesson | undefined {
+  const clean = String(lessonId || "").trim();
+  if (!clean) return undefined;
+  return lessons.find(
+    (l) =>
+      l.id === clean ||
+      l.canonicalKey === clean ||
+      l.legacyKey === clean ||
+      l.formacionLessonSlug === clean,
+  );
 }
 
-export function resolveFormacionRouteSlug(routeId: SchoolCurriculumRouteId): string {
+export function getRecommendedRouteIdsForPurposes(
+  purposes?: readonly (FarmPurposeKey | string)[] | null,
+  primaryPurpose?: FarmPurposeKey | string | null,
+): SchoolCurriculumRouteId[] {
+  const normalizedList = Array.from(
+    new Set((purposes ?? []).map(normalizeFarmPurposeKey).filter((k): k is FarmPurposeKey => Boolean(k))),
+  );
+  const primary = normalizeFarmPurposeKey(primaryPurpose) ?? normalizedList[0] ?? null;
+  const orderedPurposes = primary
+    ? [primary, ...normalizedList.filter((k) => k !== primary)]
+    : normalizedList;
+
+  const result: SchoolCurriculumRouteId[] = [];
+  const seen = new Set<SchoolCurriculumRouteId>();
+  for (const purposeKey of orderedPurposes) {
+    for (const rId of MISSION_ROUTE_BY_PURPOSE[purposeKey] ?? []) {
+      if (!seen.has(rId)) {
+        seen.add(rId);
+        result.push(rId);
+      }
+    }
+  }
+  return result;
+}
+
+export function resolveFormacionRouteSlug(
+  routeId: SchoolCurriculumRouteId,
+  routes: readonly SchoolCurriculumRoute[] = SCHOOL_CURRICULUM_ROUTES,
+): string {
+  const found = routes.find((r) => r.id === routeId);
+  if (found?.legacyRouteSlug) return found.legacyRouteSlug;
   return `iwg-ruta-${routeId.replace(/_/g, "-")}`;
 }
 
 export function resolveFormacionAulaPath(
-  lessonId: string,
+  lessonOrKey: string | Pick<SchoolMicroLesson, "canonicalKey" | "formacionLessonSlug" | "formacionProgramSlug">,
   programSlug = FORMACION_FLAGSHIP_PROGRAM_SLUG,
 ): string {
-  return `/aula/${programSlug}/${lessonId}`;
+  if (typeof lessonOrKey === "string") {
+    const lesson = getSchoolMicroLessonById(lessonOrKey);
+    const slug = lesson?.formacionLessonSlug || lesson?.canonicalKey || lessonOrKey;
+    const prog = lesson?.formacionProgramSlug || programSlug;
+    return `/aula/${prog}/${slug}`;
+  }
+  const slug = lessonOrKey.formacionLessonSlug || lessonOrKey.canonicalKey;
+  const prog = lessonOrKey.formacionProgramSlug || programSlug;
+  return `/aula/${prog}/${slug}`;
 }

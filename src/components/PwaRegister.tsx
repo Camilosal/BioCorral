@@ -20,8 +20,10 @@ export default function PwaRegister() {
         return;
       }
 
+      const revision = process.env.NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION;
+      const script = revision ? `/sw.js?build=${encodeURIComponent(revision)}` : "/sw.js";
       navigator.serviceWorker
-        .register("/sw.js", { updateViaCache: "none" })
+        .register(script, { updateViaCache: "none" })
         .then((registration) => {
           // Registrar tag de background sync si el navegador lo soporta
           if ("sync" in registration && typeof (registration as any).sync?.register === "function") {

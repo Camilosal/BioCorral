@@ -1,5 +1,6 @@
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
+import { __setSettingsCacheForTests } from "@/lib/settings";
 import { db, mockRequest, parseJson, createTestFarmLocation } from "./helpers";
 import {
   accountsReceivable,
@@ -29,7 +30,13 @@ describe("multi-product sales schemas, credit receivables, and calendar sync", (
   const createdManureSaleIds: string[] = [];
   const createdTxIds: string[] = [];
 
+  // Los masters confirmados evitan el 428 de MissingMasterSettings en los POST.
+  beforeAll(() => {
+    __setSettingsCacheForTests({});
+  });
+
   afterAll(async () => {
+    __setSettingsCacheForTests(null);
     if (createdTxIds.length > 0) {
       await db.delete(accountsReceivable).where(inArray(accountsReceivable.transactionId, createdTxIds));
       await db.delete(transactions).where(inArray(transactions.id, createdTxIds));

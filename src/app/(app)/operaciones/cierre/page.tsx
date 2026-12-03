@@ -9,6 +9,11 @@ import { apiFetch } from "@/lib/fetch";
 import { useActionQuery } from "@/lib/useActionQuery";
 import FeatureGateBanner from "@/components/FeatureGateBanner";
 
+import type { buildDailySnapshot } from "@/lib/daily-closure";
+import { todayColombiaIso } from "@/lib/date-validation";
+
+type DailySnapshot = Partial<Awaited<ReturnType<typeof buildDailySnapshot>>>;
+
 interface DailyClosureRow {
   id: string;
   closureDate: string;
@@ -17,7 +22,7 @@ interface DailyClosureRow {
   reopenedAt: string | null;
   reopenReason: string | null;
   notes: string | null;
-  summarySnapshot?: Record<string, number | string> | null;
+  summarySnapshot?: DailySnapshot | null;
 }
 
 interface SensorRow {
@@ -42,9 +47,9 @@ export default function CierreYSensoresPage() {
 
 function CierreYSensoresInner() {
   const searchParams = useSearchParams();
-  const [targetDate, setTargetDate] = useState(new Date().toISOString().split("T")[0]);
+  const [targetDate, setTargetDate] = useState(todayColombiaIso());
   const [closures, setClosures] = useState<DailyClosureRow[]>([]);
-  const [preview, setPreview] = useState<Record<string, number> | null>(null);
+  const [preview, setPreview] = useState<DailySnapshot | null>(null);
   const [sensors, setSensors] = useState<SensorRow[]>([]);
   const [sensorSummary, setSensorSummary] = useState<{ totalReadings: number; alertCount: number; maxIth: number | null; maxNh3Ppm: number | null; latestScaleKg: number | null } | null>(null);
   const [closureMsg, setClosureMsg] = useState("");
@@ -92,6 +97,7 @@ function CierreYSensoresInner() {
 
   const currentClosure = closures.find((c) => c.closureDate === targetDate);
   const isClosedToday = currentClosure?.status === "cerrado";
+  const reconciliation = isClosedToday ? currentClosure.summarySnapshot?.reconciliation : preview?.reconciliation;
 
   const closeDay = async () => {
     setClosureMsg("");
@@ -241,6 +247,35 @@ function CierreYSensoresInner() {
           />
         </div>
       </div>
+
+      <Card>
+        <h3 className="font-semibold text-slate-800 mb-3">Conciliación de la jornada</h3>
+        {reconciliation && reconciliation.date === targetDate ? (
+          reconciliation.differences.length ? (
+            <Table headers={["Registro", "Esperado", "Observado", "Fuente"]}>
+              {reconciliation.differences.map((difference) => (
+                <tr key={`${difference.source}:${difference.recordId}`}>
+                  <td className="px-4 py-2">{difference.label}</td>
+                  <td className="px-4 py-2">{difference.expected} {difference.unit}</td>
+                  <td className="px-4 py-2">{difference.observed} {difference.unit}</td>
+                  <td className="px-4 py-2 break-all text-xs">
+                    <details>
+                      <summary>Ver registros de origen</summary>
+                      <p>{difference.source} · {difference.recordId}</p>
+                      {difference.relatedIds?.map((id) => <div key={id}>{id}</div>)}
+                      {difference.opening !== undefined && (
+                        <p>Saldo inicial {difference.opening} · Movimientos del día {difference.movementDelta}</p>
+                      )}
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          ) : <p className="text-sm text-slate-600">No se encontraron diferencias.</p>
+        ) : (
+          <p className="text-sm text-slate-600">{isClosedToday ? "Este cierre no tiene una conciliación guardada." : "Conciliación pendiente de cargar."}</p>
+        )}
+      </Card>
 
       <Card>
         <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">

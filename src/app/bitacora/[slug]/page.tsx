@@ -226,6 +226,12 @@ export default async function BitacoraArticlePage({
           ))}
         </div>
 
+        {["cuanto-cuesta-producir-un-huevo", "clasificacion-de-huevo-ntc-1240"].includes(article.slug) && (
+          <a href="/recursos/herramientas/costo-por-huevo" className="inline-flex min-h-12 items-center font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+            Calcula tu costo por huevo y margen por cubeta
+          </a>
+        )}
+
         {article.sources && article.sources.length > 0 && (
           <section aria-labelledby="fuentes-oficiales" className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-5 space-y-3">
             <h2 id="fuentes-oficiales" className="text-base font-bold text-[var(--iw-semantic-text-primary)]">

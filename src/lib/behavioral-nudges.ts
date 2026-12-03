@@ -810,7 +810,7 @@ interface NudgeGroupContextMeta {
 const NUDGE_GROUP_META: Record<string, NudgeGroupContextMeta> = {
   inicio: { purposes: ["hogar", "ingresos", "aprendizaje"], appGuideSlug: "primeros-pasos", schoolRouteId: "manejo_bienestar" },
   escanear: { purposes: ["aprendizaje", "proyecto"], appGuideSlug: "escanear-qr", schoolRouteId: "tecnologia_campo" },
-  animales: { purposes: ["hogar", "ingresos", "reproduccion"], appGuideSlug: "trazabilidad-genetica", schoolRouteId: "manejo_bienestar" },
+  animales: { purposes: ["hogar", "ingresos", "sanidad_bienestar"], appGuideSlug: "trazabilidad-genetica", schoolRouteId: "manejo_bienestar" },
   produccion_huevos: { purposes: ["hogar", "ingresos"], species: ["gallina", "codorniz", "pato"], appGuideSlug: "recoger-huevos", schoolRouteId: "produccion_calidad" },
   produccion_carne: { purposes: ["ingresos", "hogar"], species: ["pollo", "pato", "conejo", "cuy"], appGuideSlug: "sacrificio-aves", schoolRouteId: "produccion_calidad" },
   produccion_gallinaza: { purposes: ["sostenibilidad", "hogar", "ingresos"], appGuideSlug: "gallinaza-produccion", schoolRouteId: "sostenibilidad_mejora" },
@@ -850,8 +850,8 @@ const NUDGE_PREFIX_TO_GROUP: Record<string, string> = {
 const NUDGE_OVERRIDES: Record<string, Partial<NudgeGroupContextMeta>> = {
   "ini-1": { purposes: ["hogar", "ingresos"], appGuideSlug: "recoger-huevos", schoolRouteId: "produccion_calidad" },
   "ini-2": { purposes: ["ingresos", "sostenibilidad"], appGuideSlug: "cierre-sensores", schoolRouteId: "nutricion_bodega" },
-  "ini-4": { purposes: ["hogar", "ingresos"], appGuideSlug: "soberania-alimentaria", schoolRouteId: "sostenibilidad_mejora" },
-  "ani-2": { purposes: ["reproduccion"], appGuideSlug: "trazabilidad-genetica", schoolRouteId: "manejo_bienestar" },
+  "ini-4": { purposes: ["hogar", "ingresos"], appGuideSlug: "soberania-alimentaria", schoolRouteId: "autoconsumo_familiar" },
+  "ani-2": { purposes: ["sanidad_bienestar"], appGuideSlug: "trazabilidad-genetica", schoolRouteId: "reproduccion_reemplazo" },
   "ani-3": { purposes: ["hogar", "ingresos"], species: ["gallina", "codorniz", "pato"], appGuideSlug: "control-peso", schoolRouteId: "produccion_calidad" },
   "ani-4": { purposes: ["hogar", "ingresos"], species: ["gallina", "codorniz"], appGuideSlug: "gestionar-gallinas", schoolRouteId: "produccion_calidad" },
   "ali-3": { purposes: ["hogar", "sostenibilidad"], species: ["conejo", "cuy"], appGuideSlug: "alimentar-aves", schoolRouteId: "nutricion_bodega" },
@@ -861,7 +861,7 @@ const NUDGE_OVERRIDES: Record<string, Partial<NudgeGroupContextMeta>> = {
   "fin-2": { purposes: ["ingresos"], appGuideSlug: "registrar-venta", schoolRouteId: "comercializacion_red" },
   "fin-3": { purposes: ["ingresos"], appGuideSlug: "cuentas-cobrar-pagar", schoolRouteId: "comercializacion_red" },
   "fin-4": { purposes: ["ingresos", "hogar"], appGuideSlug: "registrar-egreso", schoolRouteId: "gestion_economica" },
-  "pla-3": { purposes: ["hogar", "sostenibilidad"], appGuideSlug: "soberania-alimentaria", schoolRouteId: "sostenibilidad_mejora" },
+  "pla-3": { purposes: ["hogar", "sostenibilidad"], appGuideSlug: "soberania-alimentaria", schoolRouteId: "autoconsumo_familiar" },
   "ana-3": { purposes: ["aprendizaje", "ingresos"], appGuideSlug: "normas-estandares", schoolRouteId: "sanidad_bioseguridad" },
 };
 

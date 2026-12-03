@@ -7,7 +7,7 @@ import {
   birdAcquisitions,
   farmLocations, animalLocationMovements,
 } from "@/db/schema";
-import { eq, inArray, and, or } from "drizzle-orm";
+import { eq, inArray, and, or, sql } from "drizzle-orm";
 
 /** Build a Next.js-compatible Request object for API route testing */
 export function mockRequest(
@@ -25,6 +25,32 @@ export function mockRequest(
 /** Parse JSON from a route handler response */
 export async function parseJson(res: Response): Promise<any> {
   return res.json();
+}
+
+/** Run the production farm deletion workflow so lifecycle guards and cascades remain consistent. */
+export async function purgeTestFarm(farmId: string) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      UPDATE farms
+      SET lifecycle_state = 'deletion_pending',
+          deletion_requested_at = now(),
+          purge_after = now()
+      WHERE id = ${farmId}
+    `);
+    const prepared = await tx.execute<{ result: { manifest: Array<{ table: string }> } }>(sql`
+      SELECT public.prepare_farm_lifecycle_purge(${farmId}::uuid) AS result
+    `);
+    const manifest = prepared.rows[0]?.result?.manifest ?? [];
+    for (const item of manifest) {
+      await tx.execute(sql`SELECT public.purge_farm_lifecycle_item(${farmId}::uuid, ${item.table}::text)`);
+    }
+    await tx.execute(sql`SELECT public.finalize_farm_lifecycle_purge(${farmId}::uuid)`);
+    await tx.execute(sql`DELETE FROM farm_lifecycle_purge_items WHERE farm_id = ${farmId}`);
+    await tx.execute(sql`DELETE FROM farm_lifecycle_events WHERE farm_id = ${farmId}`);
+    await tx.execute(sql`DELETE FROM farm_lifecycle_tombstones WHERE farm_id = ${farmId}`);
+    await tx.execute(sql`DELETE FROM farm_subscriptions WHERE farm_id = ${farmId}`);
+    await tx.execute(sql`DELETE FROM farms WHERE id = ${farmId}`);
+  });
 }
 
 /** Track created IDs for cleanup */

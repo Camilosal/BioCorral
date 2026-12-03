@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { ChevronDown } from "lucide-react";
 import { JsonLd } from "@/components/JsonLd";
 import { LandingFooter } from "@/components/LandingFooter";
@@ -55,6 +56,12 @@ export default function HomePage() {
       <PublicNavigation brandHref="#top" />
       <main>
         <LandingJourneys />
+        <section aria-labelledby="formacion-banner" className="bg-[var(--iw-semantic-bg-feature)] py-6">
+          <div className="land-wrap flex flex-wrap items-center justify-between gap-4">
+            <div><h2 id="formacion-banner" className="font-display text-xl font-bold">Del aprendizaje a la práctica en tu granja</h2><p className="mt-1 max-w-3xl text-sm leading-relaxed">BioCorral se conecta con el ecosistema de formación de Iwagé: aprende una práctica, aplícala en campo y conviértela en una rutina.</p></div>
+            <a href="https://formacion.iwage.co/" className="inline-flex min-h-12 items-center rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)]">Explorar el portal de formación</a>
+          </div>
+        </section>
 
         <div className={sectionClass}>
           <div className="land-wrap"><FarmScene /></div>
@@ -77,7 +84,7 @@ export default function HomePage() {
         <section id="preguntas-frecuentes" className={sectionClass + " scroll-mt-20"}>
           <div className="land-wrap">
             <h2 className={headingClass}>Antes de empezar</h2>
-            <div className="mt-5 max-w-3xl divide-y divide-[var(--iw-semantic-border-default)] border-y border-[var(--iw-semantic-border-default)]">
+            <div className="mt-5 grid gap-6 md:grid-cols-2"><div><div className="divide-y divide-[var(--iw-semantic-border-default)] border-y border-[var(--iw-semantic-border-default)]">
               {landingFaqs.map(({ q, a }) => (
                 <details className="group" key={q}>
                   <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 font-semibold">
@@ -88,6 +95,8 @@ export default function HomePage() {
               ))}
             </div>
             <Link href="/ayuda" className={linkClass}>Ver todas las preguntas</Link>
+            </div>
+            <figure className="overflow-hidden rounded-xl"><Image src="/media/acciones/aprender.webp" alt="Un equipo aprende a pesar alimento durante una visita a la granja" width={720} height={720} sizes="(max-width: 767px) 92vw, 48vw" className="aspect-[16/9] w-full object-cover object-[center_40%]" /></figure></div>
           </div>
         </section>
 

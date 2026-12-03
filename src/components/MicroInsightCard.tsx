@@ -233,6 +233,9 @@ export default function MicroInsightCard({
               effectiveInsight.destinationBreakdown.comercialValueCOP > 0
                 ? ` ($${effectiveInsight.destinationBreakdown.comercialValueCOP.toLocaleString("es-CO")})`
                 : ""}{" "}
+              {(effectiveInsight.destinationBreakdown.pending ?? 0) > 0
+                ? ` · ${effectiveInsight.destinationBreakdown.pending} pendientes de destino`
+                : ""}{" "}
               (Total: {effectiveInsight.destinationBreakdown.total} {effectiveInsight.destinationBreakdown.unit})
             </p>
           )}
@@ -295,7 +298,7 @@ export default function MicroInsightCard({
               <span>
                 {effectiveInsight.learningAction.isSchoolModuleMounted
                   ? `Escuela BioCorral (${effectiveInsight.learningAction.durationMinutes} min):`
-                  : "Microlección Escuela (contrato preparado):"}
+                  : "Práctica sugerida:"}
               </span>
               <span className="truncate font-semibold text-emerald-900">
                 {effectiveInsight.learningAction.title}

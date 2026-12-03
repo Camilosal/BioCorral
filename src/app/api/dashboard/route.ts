@@ -163,7 +163,7 @@ export const GET = withApiHandler(async () => {
     const totalExpectedEggs = stageDistribution.reduce((s, st) => s + st.expectedEggsPerDay, 0);
 
     // Stock projection: aggregate daily feed needs across all stages
-    const feedNeedsMap: Record<string, { name: string; dailyGrams: number; stockKg: number }> = {};
+    const feedNeedsMap: Record<string, { name: string; feedUnit: string; dailyGrams: number; stockKg: number | null; unitConversionVerified: boolean }> = {};
     for (const stage of stageDistribution) {
       const stageData = stages.find((s) => s.value === stage.name);
       if (!stageData) continue;
@@ -171,6 +171,7 @@ export const GET = withApiHandler(async () => {
         .select({
           feedId: feedPrograms.feedId,
           feedName: feedInventory.name,
+          feedUnit: feedInventory.unit,
           dailyAmountPerHen: feedPrograms.dailyAmountPerHen,
           currentStock: feedInventory.currentStock,
         })
@@ -182,7 +183,12 @@ export const GET = withApiHandler(async () => {
         if (!p.feedId) continue;
         const dailyGrams = Number(p.dailyAmountPerHen) * stage.count;
         if (!feedNeedsMap[p.feedId]) {
-          feedNeedsMap[p.feedId] = { name: p.feedName || "", dailyGrams: 0, stockKg: Number(p.currentStock) };
+          const stockMass = normalizeFeedQuantityToKg(p.currentStock || 0, p.feedUnit);
+          feedNeedsMap[p.feedId] = {
+            name: p.feedName || "", feedUnit: p.feedUnit || "",
+            dailyGrams: 0, stockKg: stockMass.quantityKg,
+            unitConversionVerified: stockMass.isConvertible,
+          };
         }
         feedNeedsMap[p.feedId].dailyGrams += dailyGrams;
       }
@@ -190,12 +196,15 @@ export const GET = withApiHandler(async () => {
 
     const stockProjection = Object.entries(feedNeedsMap).map(([feedId, data]) => {
       const dailyKg = data.dailyGrams / 1000;
-      const daysRemaining = dailyKg > 0 ? Math.floor(data.stockKg / dailyKg) : null;
+      const daysRemaining = dailyKg > 0 && data.stockKg !== null
+        ? Math.floor(data.stockKg / dailyKg) : null;
       return {
         feedId,
         feedName: data.name,
+        feedUnit: data.feedUnit,
         dailyNeedKg: Math.round(dailyKg * 100) / 100,
         currentStockKg: data.stockKg,
+        unitConversionVerified: data.unitConversionVerified,
         daysRemaining,
       };
     });
@@ -355,7 +364,7 @@ export const GET = withApiHandler(async () => {
       if (existing) {
         existing.huevos = e.total;
       } else {
-        feedChartMap.set(e.date, { fecha: key, alimento: 0, huevos: e.total });
+        feedChartMap.set(e.date, { fecha: key, alimento: null, huevos: e.total });
       }
     }
     const feedChartData = Array.from(feedChartMap.entries())

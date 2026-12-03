@@ -1,10 +1,10 @@
-import { db } from "@/db";
+import { db, runInBusinessTransaction } from "@/db";
 import { aiActions, aiConversations, aiMessages, appSettings } from "@/db/schema";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, or } from "drizzle-orm";
 import crypto from "node:crypto";
 import { getAgentConfig, isSttConfigured, isVisionConfigured, type AgentConfig } from "./config";
 import { callLlm, type LlmMessage, type LlmToolCall } from "./llm";
-import { InternalApiClient, resolveInternalBaseUrl } from "./internal-api";
+import { InternalApiClient, InternalApiError, resolveInternalBaseUrl, type ConfirmationRequest } from "./internal-api";
 import { buildSystemPrompt } from "./prompt";
 import { isJevRoutingEnabled, routeAgentTools } from "./jev-routing";
 import { getKnowledgeCorpus } from "./knowledge";
@@ -33,6 +33,12 @@ export class AgentNotConfiguredError extends Error {
   constructor() {
     super("El asistente no está configurado. Agrega ASSISTANT_AI_API_KEY para habilitarlo.");
     this.name = "AgentNotConfiguredError";
+  }
+}
+
+export class ActionConfirmationError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
   }
 }
 
@@ -392,7 +398,10 @@ export async function getPendingActions(
       and(
         eq(aiActions.conversationId, conversationId),
         eq(aiActions.userId, userId),
-        eq(aiActions.status, "pending"),
+        or(
+          eq(aiActions.status, "pending"),
+          and(eq(aiActions.status, "executing"), eq(aiActions.confirmationVersion, 1)),
+        ),
       ),
     )
     .orderBy(asc(aiActions.createdAt));
@@ -455,123 +464,131 @@ function isNegative(text: string): boolean {
   ]).has(normalized);
 }
 
-async function executePendingActionById(input: {
-  userId: string;
-  userName: string;
-  actionId: string;
-  cookie: string | null;
-  requestOrigin?: string;
-  origin?: string;
-}): Promise<{ action: typeof aiActions.$inferSelect; result: unknown; message: string }> {
-  const [action] = await db
-    .select()
-    .from(aiActions)
-    .where(and(eq(aiActions.id, input.actionId), eq(aiActions.userId, input.userId)))
-    .limit(1);
+type Action = typeof aiActions.$inferSelect;
+type ConfirmationInput = ContextInput & { actionId: string; origin?: string; chatId?: number };
 
-  if (!action) throw new Error("Acción no encontrada");
-  if (action.status !== "pending") throw new Error("La acción ya fue procesada o cancelada");
-
-  const [claimed] = await db
-    .update(aiActions)
-    .set({ status: "executing", executedAt: new Date() })
-    .where(and(eq(aiActions.id, action.id), eq(aiActions.status, "pending")))
-    .returning();
-
-  if (!claimed) throw new Error("La acción ya fue procesada o cancelada");
-
-  const tool = getAgentTool(action.toolName);
-  if (!tool) {
-    const message = `Herramienta desconocida: ${action.toolName}`;
-    await db
-      .update(aiActions)
-      .set({ status: "failed", error: message })
-      .where(eq(aiActions.id, action.id));
-    throw new Error(message);
-  }
-
-  const ctx = makeContext({
-    userId: input.userId,
-    userName: input.userName,
-    cookie: input.cookie,
-    requestOrigin: input.requestOrigin,
-  });
-
-  try {
-    const result = await tool.execute((action.args || {}) as Record<string, any>, ctx);
-    const [updated] = await db
-      .update(aiActions)
-      .set({
-        status: "executed",
-        result: result as any,
-        error: null,
-        executedAt: new Date(),
-        origin: input.origin || "human_confirmed",
-      })
-      .where(eq(aiActions.id, action.id))
-      .returning();
-
-    await saveMessage({
-      conversationId: action.conversationId,
-      role: "assistant",
-      content: `Completado: ${action.summary}`,
-    });
-    await touchConversation(action.conversationId);
-
-    return {
-      action: updated,
-      result: truncate(result),
-      message: `Completado: ${action.summary}`,
-    };
-  } catch (error) {
-    const message = errorMessage(error);
-    await db
-      .update(aiActions)
-      .set({ status: "failed", error: message, executedAt: new Date() })
-      .where(eq(aiActions.id, action.id));
-    await saveMessage({
-      conversationId: action.conversationId,
-      role: "assistant",
-      content: `No se pudo ejecutar: ${action.summary}\n\n${message}`,
-    });
-    throw new Error(message);
-  }
+async function lockAction(userId: string, actionId: string): Promise<Action> {
+  const [action] = await db.select().from(aiActions)
+    .where(and(eq(aiActions.id, actionId), eq(aiActions.userId, userId))).for("update").limit(1);
+  if (!action) throw new ActionConfirmationError("Acción no encontrada", 404);
+  return action;
 }
 
-export async function confirmAction(input: {
-  userId: string;
-  userName: string;
-  actionId: string;
-  cookie: string | null;
-  requestOrigin?: string;
-  origin?: string;
-}) {
+function actionResult(action: Action) {
+  if (action.status === "failed") {
+    throw new ActionConfirmationError(action.error || "No se pudo ejecutar la acción", 400);
+  }
+  if (action.status !== "executed") {
+    throw new ActionConfirmationError("La acción fue cancelada", 409);
+  }
+  const { confirmationVersion: _version, confirmationRequest: _request, ...publicAction } = action;
+  return { action: publicAction, result: truncate(action.result), message: `Completado: ${action.summary}` };
+}
+
+async function rememberConfirmation(
+  input: ConfirmationInput,
+  request: ConfirmationRequest,
+): Promise<ConfirmationRequest> {
+  return runInBusinessTransaction(async () => {
+    const action = await lockAction(input.userId, input.actionId);
+    const saved = action.confirmationRequest;
+    if (saved) {
+      if (saved.method !== request.method || saved.path !== request.path) {
+        throw new ActionConfirmationError("La confirmación apunta a una operación diferente", 409);
+      }
+      return saved;
+    }
+    if (action.status !== "executing") {
+      throw new ActionConfirmationError("La acción ya fue procesada", 409);
+    }
+    await db.update(aiActions).set({ confirmationRequest: request }).where(eq(aiActions.id, action.id));
+    return request;
+  });
+}
+
+async function executePendingActionById(input: ConfirmationInput) {
+  const action = await runInBusinessTransaction(async () => {
+    const row = await lockAction(input.userId, input.actionId);
+    if (row.status !== "pending") return row;
+    const [claimed] = await db.update(aiActions).set({
+      status: "executing",
+      confirmationVersion: 1,
+      origin: input.origin || "human_confirmed",
+      chatId: input.chatId ?? row.chatId,
+    }).where(eq(aiActions.id, row.id)).returning();
+    return claimed;
+  });
+
+  if (action.status !== "executing") return actionResult(action);
+  if (action.confirmationVersion !== 1) {
+    throw new ActionConfirmationError("La ejecución anterior requiere conciliación antes de repetirla", 409);
+  }
+
+  const tool = getAgentTool(action.toolName);
+  const ctx = makeContext(input, action.conversationId);
+  ctx.api = new InternalApiClient(resolveInternalBaseUrl(input.requestOrigin), input.cookie, {
+    mutationId: "gina:v1:" + action.id,
+    farmId: action.farmId,
+    userId: input.userId,
+    checkpoint: (request) => rememberConfirmation(input, request),
+  });
+
+  let outcome: { result: unknown; error: null } | { result: null; error: string };
+  try {
+    if (!tool) throw new InternalApiError(`Herramienta desconocida: ${action.toolName}`, 400, null);
+    const result: unknown = await tool.execute((action.args || {}) as Record<string, any>, ctx);
+    outcome = { result: result ?? null, error: null };
+  } catch (error) {
+    if (error instanceof ActionConfirmationError) throw error;
+    if (!(error instanceof InternalApiError) || [401, 403, 408, 429].includes(error.status) || error.status >= 500) {
+      throw new ActionConfirmationError("La confirmación quedó pendiente. Reintenta para recuperar el resultado.", 503);
+    }
+    outcome = { result: null, error: errorMessage(error) };
+  }
+
+  const completed = await runInBusinessTransaction(async () => {
+    const row = await lockAction(input.userId, input.actionId);
+    if (row.status !== "executing") return row;
+    const [updated] = await db.update(aiActions).set({
+      status: outcome.error === null ? "executed" : "failed",
+      result: outcome.result,
+      error: outcome.error,
+      executedAt: new Date(),
+    }).where(eq(aiActions.id, row.id)).returning();
+
+    await saveMessage({
+      conversationId: row.conversationId,
+      role: "assistant",
+      content: outcome.error === null
+        ? `Completado: ${row.summary}`
+        : `No se pudo ejecutar: ${row.summary}
+
+${outcome.error}`,
+    });
+    await touchConversation(row.conversationId);
+    return updated;
+  });
+
+  return actionResult(completed);
+}
+
+export async function confirmAction(input: ConfirmationInput) {
   return executePendingActionById(input);
 }
 
-export async function cancelAction(input: { userId: string; actionId: string; reason?: string }) {
-  const [action] = await db
-    .select()
-    .from(aiActions)
-    .where(and(eq(aiActions.id, input.actionId), eq(aiActions.userId, input.userId)))
-    .limit(1);
+export async function cancelAction(input: { userId: string; actionId: string; reason?: string; chatId?: number }) {
+  return runInBusinessTransaction(async () => {
+    const action = await lockAction(input.userId, input.actionId);
+    if (action.status === "cancelled") return { message: `Acción cancelada: ${action.summary}` };
+    if (action.status !== "pending") throw new ActionConfirmationError("La acción ya fue procesada", 409);
+    await db.update(aiActions).set({ status: "cancelled", error: input.reason || null, chatId: input.chatId ?? action.chatId })
+      .where(eq(aiActions.id, action.id));
 
-  if (!action) throw new Error("Acción no encontrada");
-  if (action.status !== "pending") throw new Error("La acción ya fue procesada o cancelada");
-
-  await db
-    .update(aiActions)
-    .set({ status: "cancelled", error: input.reason || null })
-    .where(eq(aiActions.id, action.id));
-
-  const message = `Acción cancelada: ${action.summary}`;
-  await saveMessage({
-    conversationId: action.conversationId,
-    role: "assistant",
-    content: message,
+    const message = `Acción cancelada: ${action.summary}`;
+    await saveMessage({ conversationId: action.conversationId, role: "assistant", content: message });
+    await touchConversation(action.conversationId);
+    return { message };
   });
-  await touchConversation(action.conversationId);
-  return { message };
 }
 
 // ─── D1: ejecución directa de herramientas para agentes externos (API v1 / MCP) ───

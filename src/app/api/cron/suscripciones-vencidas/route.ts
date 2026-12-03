@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, asc, eq, lte, ne, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
+import { controlDb as db } from "@/db/control";
 import { farmSubscriptions } from "@/db/schema";
 import { withErrorHandler } from "@/lib/api-handler";
 import { expirePaidSubscriptionForFarm } from "@/lib/subscription";

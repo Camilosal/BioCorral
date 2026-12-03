@@ -1,4 +1,6 @@
-import { db } from "@/db";
+import { AuthIntentConflict, hashAuthIntent, readAuthIntent } from "@/lib/auth-intent";
+import { OFFLINE_LOGOUT_COOKIE } from "@/lib/offline/origin";
+import { getIdentityDb } from "@/db/identity";
 import { farms, users } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
@@ -22,7 +24,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   }
 
   let authenticatedUser: typeof users.$inferSelect | null = null;
-  let activeFarm: { id: string; code: string; name: string } | null = null;
+  let activeFarm: { id: string; code: string; name: string; ownerUserId: string | null; lifecycleState: string; lifecycleEpoch: string; lifecycleGeneration: number } | null = null;
 
   if (rawFarmCode) {
     const normalizedCode = normalizeFarmCode(rawFarmCode);
@@ -36,14 +38,14 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       );
     }
 
-    const [farm] = await db
-      .select({ id: farms.id, code: farms.code, name: farms.name })
+    const [farm] = await getIdentityDb()
+      .select({ id: farms.id, code: farms.code, name: farms.name, ownerUserId: farms.ownerUserId, lifecycleState: farms.lifecycleState, lifecycleEpoch: farms.lifecycleEpoch, lifecycleGeneration: farms.lifecycleGeneration })
       .from(farms)
       .where(eq(farms.code, normalizedCode))
       .limit(1);
 
     if (farm) {
-      const [user] = await db
+      const [user] = await getIdentityDb()
         .select()
         .from(users)
         .where(and(eq(users.farmId, farm.id), sql`lower(${users.username}) = ${normalizedUsername}`))
@@ -61,7 +63,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       );
     }
   } else {
-    const matches = await db
+    const matches = await getIdentityDb()
       .select()
       .from(users)
       .where(sql`lower(${users.username}) = ${normalizedUsername}`)
@@ -84,15 +86,39 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     }
 
     authenticatedUser = user;
-    const [farm] = await db
-      .select({ id: farms.id, code: farms.code, name: farms.name })
+    const [farm] = await getIdentityDb()
+      .select({ id: farms.id, code: farms.code, name: farms.name, ownerUserId: farms.ownerUserId, lifecycleState: farms.lifecycleState, lifecycleEpoch: farms.lifecycleEpoch, lifecycleGeneration: farms.lifecycleGeneration })
       .from(farms)
       .where(eq(farms.id, user.farmId))
       .limit(1);
     activeFarm = farm || null;
   }
 
-  const token = await createSession(authenticatedUser.id, authenticatedUser.farmId);
+  if (!activeFarm) {
+    return NextResponse.json({ error: "Usuario o contraseña incorrectos" }, { status: 401 });
+  }
+  if (activeFarm.lifecycleState === "purged" || activeFarm.lifecycleState === "purging") {
+    return NextResponse.json({ code: "FARM_LIFECYCLE_BLOCKED", error: "Esta granja ya no está disponible." }, { status: 410 });
+  }
+  if (activeFarm.lifecycleState === "deletion_pending" && activeFarm.ownerUserId !== authenticatedUser?.id) {
+    return NextResponse.json({ code: "FARM_LIFECYCLE_BLOCKED", error: "La granja está en proceso de baja. Solo su propietario puede cancelarla durante el plazo de restauración." }, { status: 410 });
+  }
+
+  let token: string;
+  try {
+    const key = readAuthIntent(req.headers);
+    token = await createSession(authenticatedUser.id, authenticatedUser.farmId, key ? {
+      key,
+      namespace: "login",
+      fingerprint: hashAuthIntent("login:v1", [normalizedUsername, normalizeFarmCode(rawFarmCode)]),
+      passwordHash: authenticatedUser.passwordHash,
+    } : undefined);
+  } catch (error) {
+    if (error instanceof AuthIntentConflict) {
+      return NextResponse.json({ code: "AUTH_INTENT_CONFLICT", error: error.message }, { status: 409 });
+    }
+    throw error;
+  }
   const response = NextResponse.json({
     id: authenticatedUser.id,
     username: authenticatedUser.username,
@@ -101,6 +127,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     farmId: authenticatedUser.farmId,
     farmCode: activeFarm?.code || null,
     farmName: activeFarm?.name || null,
+    lifecycleState: activeFarm?.lifecycleState || "active",
+    lifecycleEpoch: activeFarm.lifecycleEpoch,
+    lifecycleGeneration: activeFarm.lifecycleGeneration,
   });
   response.cookies.set(sessionCookieName, token, {
     httpOnly: true,
@@ -110,5 +139,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     maxAge: MAX_AGE,
   });
 
+  response.cookies.set(OFFLINE_LOGOUT_COOKIE, "", { sameSite: "lax", path: "/", maxAge: 0 });
   return response;
 });

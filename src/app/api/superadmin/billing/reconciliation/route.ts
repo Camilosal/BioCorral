@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db } from "@/db";
+import { controlDb as db } from "@/db/control";
 import { billingPayments, farmSubscriptionEvents, farms } from "@/db/schema";
 import { withApiHandler } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";

@@ -65,9 +65,16 @@ describe("Automated Migration Runner & Normative Pack Version", () => {
       ORDER BY tgname
     `);
     expect(subscriptionEventTriggers.rows.map(({ tgname }) => tgname)).toEqual([
+      "farm_lifecycle_write_guard",
       "farm_subscription_events_no_truncate",
       "farm_subscription_events_no_update_delete",
     ]);
+
+    const lifecycleGuardSecurity = await pool.query<{ prosecdef: boolean }>(`
+      SELECT prosecdef FROM pg_proc
+      WHERE oid = 'public.guard_farm_lifecycle_write()'::regprocedure
+    `);
+    expect(lifecycleGuardSecurity.rows).toEqual([{ prosecdef: true }]);
 
     const salesCols = await pool.query<{ column_name: string }>(`
       SELECT column_name FROM information_schema.columns

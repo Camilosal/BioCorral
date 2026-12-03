@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
-import { isRequestRateLimited } from "@/lib/rate-limit";
+import { rateLimitResponse } from "@/lib/rate-limit";
 import { normalizeText } from "@/lib/text";
 import { searchEntries, type SearchEntry } from "@/lib/navigation";
 import {
@@ -125,18 +125,13 @@ function buildGuideCandidates(
 }
 
 export const POST = withApiHandler(async (req: NextRequest) => {
-  if (
-    isRequestRateLimited(req, {
-      namespace: "search-suggest",
-      windowMs: 60 * 1000,
-      maxAttempts: 30,
-    })
-  ) {
-    return NextResponse.json(
-      { ok: false, error: "Demasiadas consultas en poco tiempo." },
-      { status: 429 },
-    );
-  }
+  const rateLimited = await rateLimitResponse(req, {
+    namespace: "search-suggest",
+    windowMs: 60 * 1000,
+    maxAttempts: 30,
+    message: "Demasiadas consultas en poco tiempo.",
+  });
+  if (rateLimited) return rateLimited;
 
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") {

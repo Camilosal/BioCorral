@@ -20,7 +20,7 @@ import {
 import { HeroActionButton, HeroActionLink, HeroBanner } from "@/components/HeroBanner";
 import TableSearch from "@/components/TableSearch";
 import { Input, Modal, Select, Tooltip } from "@/components/ui";
-import { clearCachedActiveFarmMeta, fetchActiveFarmMeta } from "@/lib/active-farm-client";
+import { clearCachedActiveFarmMeta, fetchActiveFarmMeta, resetOfflineActor } from "@/lib/active-farm-client";
 import { matchesTextQuery } from "@/lib/text";
 import { COLOMBIA_DIVIPOLA_CATALOG } from "@/lib/divipola-catalog";
 import { resolveDefaultFieldHelp } from "@/lib/field-help";
@@ -559,9 +559,10 @@ export default function SuperAdminGranjasPage() {
         return;
       }
       clearCachedActiveFarmMeta();
+      resetOfflineActor();
       await fetchActiveFarmMeta();
       toast(`Contexto activo cambiado a: ${farmName}`, "success");
-      await loadTenants();
+      window.location.reload();
     } catch {
       toast("Error al cambiar el contexto de granja", "error");
     } finally {

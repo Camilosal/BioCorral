@@ -39,7 +39,7 @@ Usa `npm run db:bootstrap` solo para crear una instancia nueva o cuando hayas ap
 
 Todas las variables de entorno requeridas y opcionales están documentadas en [`.env.example`](../.env.example):
 
-- **Obligatoria:** `DATABASE_URL` (conexión PostgreSQL).
+- **Obligatorias:** `DATABASE_BOOTSTRAP_URL` (respaldo/migración), `TENANT_DATABASE_URL` (datos de granjas), `CONTROL_DATABASE_URL` (identidad y ciclo de vida) e `IDENTITY_DATABASE_URL` (credenciales y sesiones). `DATABASE_URL` se conserva como alias de arranque para herramientas locales.
 - **Arranque y admin inicial:** `AUTO_MIGRATE_ON_BOOT`, `PORT`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME`.
 - **Asistente Gina (opcional):** `ASSISTANT_AI_*`, `ASSISTANT_STT_*`, `ASSISTANT_VISION_*` (o `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) y `ASSISTANT_INTERNAL_BASE_URL`.
 - **Correo, alertas y pagos (opcional):** `SMTP_*`, `NOTIFY_EMAIL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `WOMPI_*`.
@@ -48,6 +48,18 @@ Todas las variables de entorno requeridas y opcionales están documentadas en [`
 - **IoT, analítica y datos legales (opcional):** `SENSOR_WEBHOOK_TOKEN`, `NEXT_PUBLIC_SWETRIX_*`, `LEGAL_*`.
 
 > **Qué archivo carga cada entorno:** Next.js local suele usar `.env.local`. Docker Compose, si no recibe `--env-file`, carga `.env` junto a los archivos Compose; no carga `.env.local` automáticamente. El comando documentado de staging sí pasa `--env-file .env.staging`, así que staging toma ese archivo. `.env.example` es solo una plantilla. Mantén secretos separados por entorno y no copies los de staging a producción.
+
+## Límites distribuidos y proxy confiable
+
+Compose levanta Valkey en una red interna sin puertos publicados, con autenticación, AOF y política noeviction. La app devuelve 503 y bloquea la operación sensible si Valkey o su configuración no están disponibles. No hay fallback productivo a memoria.
+
+Antes de iniciar Compose, configura en .env tres secretos independientes de al menos 32 bytes. Por ejemplo, genera cada uno con openssl rand -hex 32; conserva el resultado solo en el gestor de secretos del entorno. RATE_LIMIT_REDIS_PASSWORD admite únicamente caracteres hexadecimales o URL-safe (A-Z a-z 0-9 _ -). Compose no inicia sin esos valores.
+
+El reverse proxy frontal debe eliminar cualquier X-IwaGranja-Proxy-Auth y X-IwaGranja-Client-IP recibida del cliente, y luego escribir sus propios valores: el primer header con TRUSTED_PROXY_SHARED_SECRET y el segundo con la IP cliente validada por el proxy. Estos nombres son el contrato técnico heredado y no deben renombrarse sin actualizar también el proxy y la app. Restringe el acceso de red a la app para que las solicitudes de navegador pasen por ese proxy. Nunca derives la IP confiable directamente de un X-Forwarded-For arbitrario. Las rutas con límite por IP responden 503 si falta la prueba del proxy.
+
+Los límites vigentes son: registro 12/15 min por IP; recuperación 5 solicitudes y 8 restablecimientos por 15 min, cada uno por IP y por usuario; sugerencias de búsqueda 30/min por IP; matriz de precios 240/15 min por IP; cotizador 120/15 min por IP; contacto 10/15 min por IP; API de agente 60/min por token; Telegram 20/min por chat. El contador usa operación atómica y clave HMAC en Valkey. Una respuesta 429 incluye Retry-After.
+
+Valkey conserva los buckets durante reinicios mediante su volumen AOF. Incluye el volumen en respaldos operativos; si se restaura o pierde, las ventanas activas vuelven a iniciar. Supervisa disponibilidad y espacio del volumen. noeviction hace que un almacenamiento lleno falle cerrado en vez de reiniciar los contadores por expulsión.
 
 ## Datos de demostración (solo desarrollo / staging)
 
@@ -83,7 +95,7 @@ Consideraciones operativas:
 
 1. **Tokens de escritura acotados:** un token con `agent:write` exige fecha de expiración obligatoria de máximo 90 días (validado en servidor). Los conectores ERP legacy siguen siendo de solo lectura por defecto.
 2. **Confirmación humana intacta:** las escrituras sensibles (ventas, gastos, cierres, pagos, etc.) devuelven `202` con `actionId` y solo se ejecutan tras `POST /api/asistente/acciones/{id}/confirmar` con el mismo token o desde la app. El piso duro no es configurable ni por MCP.
-3. **Rate limit y auditoría:** 60 solicitudes/minuto por token (en memoria, por instancia). Toda acción queda en `ai_actions` con `origin: external_agent` y `token_id`.
+3. **Rate limit y auditoría:** 60 solicitudes/minuto por token, distribuido mediante Valkey. Toda acción queda en `ai_actions` con `origin: external_agent` y `token_id`.
 4. **Sin configuración extra:** no requiere variables de entorno nuevas; usa la misma base de datos y el mismo puerto de la app. Las rutas se auto-autentican (no necesitan sesión de navegador).
 5. **Preparar el token:** en **Exportar → Conectores**, crea un token con `agent:read` para consultas. Añade `agent:write` solo si necesitas que el agente proponga registros; esas acciones sensibles siguen requiriendo confirmación y el token vence en máximo 90 días.
 6. **Claude (servidor remoto):** en `Customize → Connectors`, selecciona `Add custom connector`, agrega la URL `https://biocorral.iwage.co/api/mcp` y continúa. Como el servidor usa un token fijo y no OAuth, elige `No sign in`; en `Request headers`, añade `Authorization` con el valor `Bearer <TOKEN>`. Después conecta el conector y habilítalo en la conversación desde `+ → Connectors`. En planes Team/Enterprise, primero debe agregarlo un propietario desde `Organization settings → Connectors`. Para MCP remoto, Claude Desktop se configura desde Connectors; `claude_desktop_config.json` corresponde a servidores locales.
@@ -120,5 +132,6 @@ El bot envía alertas y el parte diario, y además recibe consultas, notas de vo
 
 - **Briefing diario:** el servicio `agent-proactivo-scheduler` de `docker-compose.yml` ejecuta `scripts/agent-proactive-scheduler.mjs`, que dispara una vez al día (06:00 America/Bogota por defecto, configurable con `AGENT_PROACTIVE_HOUR_BOGOTA`) contra `POST /api/cron/agente-proactivo` autenticado con `CRON_SECRET`. Genera briefings idempotentes por granja/día/tipo (`agent_briefings`) y los entrega en inbox, push y chats de Telegram vinculados.
 - **Fuentes externas:** el servicio `external-sources-scheduler` ejecuta `scripts/external-sources-scheduler.mjs` contra `/api/cron/fuentes-externas` con el mismo `CRON_SECRET` e intervalo `EXTERNAL_SOURCES_SYNC_INTERVAL_MINUTES` (60 por defecto).
+- **Retención del feed ERP:** `integration-feed-retention-scheduler` ejecuta diariamente `POST /api/cron/integration-feed-retention`. El modo predeterminado es solo lectura (`INTEGRATION_FEED_RETENTION_DRY_RUN=true`); revisa `rowsWouldPrune` durante el preflight. Cambiarlo a `false` permite purgar eventos mayores de 90 días. El scheduler mantiene un heartbeat en volumen persistente, reintenta fallos cada 15 minutos, registra `ALERT` si falla o detecta más de 48 horas y queda `unhealthy` si el heartbeat supera esa edad. El monitor de contenedores debe alertar por ese estado y por el patrón `[ALERT][integration-feed-retention]`.
 - **Sin Docker:** cualquier cron del sistema puede invocar los mismos endpoints con el header de autorización del `CRON_SECRET`; sin `CRON_SECRET` los schedulers se desactivan sin error.
 - Los crons respetan el gating de módulos: un briefing nunca recomienda rutas bloqueadas para la escala de la granja.

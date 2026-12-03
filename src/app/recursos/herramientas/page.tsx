@@ -17,6 +17,26 @@ export const metadata: Metadata = buildPageMetadata({
 
 const TOOLS = [
   {
+    href: "/recursos/herramientas/presupuesto-seguimiento",
+    category: "Presupuesto de proyectos",
+    title: "Presupuesto de seguimiento",
+    summary: "Organiza los costos de puesta en marcha, kit, formación y operación con los valores de tu proyecto.",
+    image: "/media/acciones/decidir.webp",
+    imageAlt: "Ilustración de una decisión basada en registros de la granja",
+    actionLabel: "Preparar presupuesto",
+    badge: "Acceso público",
+  },
+  {
+    href: "/recursos/herramientas/costo-por-huevo",
+    category: "Costos de producción",
+    title: "Costo por huevo y por cubeta",
+    summary: "Calcula tu costo por unidad y compara el margen de dos calibres con tus precios de venta.",
+    image: "/media/bitacora/costos.webp",
+    imageAlt: "Ilustración de una productora con huevos y un cuaderno de cuentas",
+    actionLabel: "Calcular costo",
+    badge: "Acceso público",
+  },
+  {
     href: "/recursos/herramientas/p1",
     category: "Diseño de proyectos rurales · modelos P1–P7",
     title: "Diseño de Proyectos Rurales con Producción Animal",

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isRequestRateLimited } from "@/lib/rate-limit";
+import { rateLimitResponse } from "@/lib/rate-limit";
 import { PricingConfigurationError } from "@/lib/pricing/financial-policy";
 import { getPublicPricingMatrix } from "@/lib/pricing/quote";
 import type { PricingSegment } from "@/lib/pricing/types";
@@ -8,16 +8,13 @@ export const dynamic = "force-dynamic";
 
 /** Returns only public subscription comparisons; internal cost inputs stay server-side. */
 export async function GET(req: NextRequest) {
-  if (isRequestRateLimited(req, {
+  const rateLimited = await rateLimitResponse(req, {
     namespace: "public-pricing-matrix",
     windowMs: 15 * 60 * 1000,
     maxAttempts: 240,
-  })) {
-    return NextResponse.json(
-      { error: "Se alcanzó el límite temporal de consultas. Espera unos minutos e inténtalo de nuevo." },
-      { status: 429, headers: { "Cache-Control": "no-store" } },
-    );
-  }
+    message: "Se alcanzó el límite temporal de consultas. Espera unos minutos e inténtalo de nuevo.",
+  });
+  if (rateLimited) return rateLimited;
 
   const segment = req.nextUrl.searchParams.get("segment");
   if (segment !== "producer" && segment !== "aggregator") {

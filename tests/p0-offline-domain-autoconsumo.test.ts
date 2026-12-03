@@ -36,14 +36,14 @@ vi.mock("@/lib/offline/db", async (importOriginal) => {
         .filter(
           (m) =>
             (m.status === "pending" || m.status === "failed") &&
-            actual.mutationMatchesFarm({ farmId: m.farmId ?? null }, effectiveFarmId),
+            actual.mutationMatchesFarm(m, effectiveFarmId),
         )
         .sort((a, b) => a.createdAt - b.createdAt);
     }),
     getAllOutboxMutations: vi.fn(async (farmId?: string | null) => {
       const effectiveFarmId = actual.resolveEffectiveOfflineFarmId(farmId);
       return Array.from(mockOutbox.values())
-        .filter((m) => actual.mutationMatchesFarm({ farmId: m.farmId ?? null }, effectiveFarmId))
+        .filter((m) => actual.mutationMatchesFarm(m, effectiveFarmId))
         .sort((a, b) => b.createdAt - a.createdAt);
     }),
     getPendingCount: vi.fn(async (farmId?: string | null) => {
@@ -51,7 +51,7 @@ vi.mock("@/lib/offline/db", async (importOriginal) => {
       return Array.from(mockOutbox.values()).filter(
         (m) =>
           (m.status === "pending" || m.status === "failed") &&
-          actual.mutationMatchesFarm({ farmId: m.farmId ?? null }, effectiveFarmId),
+          actual.mutationMatchesFarm(m, effectiveFarmId),
       ).length;
     }),
     updateOutboxMutation: vi.fn(async (id: string, patch: Partial<OutboxMutation>) => {
@@ -118,6 +118,8 @@ import {
   hens,
   offlineMutationReceipts,
 } from "@/db/schema";
+import { getSessionUser } from "@/lib/auth";
+import { __setSettingsCacheForTests } from "@/lib/settings";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { POST as huevosPOST, PUT as huevosPUT } from "@/app/api/produccion/huevos/route";
 import { POST as movimientosPOST } from "@/app/api/produccion/alimentacion/movimientos/route";
@@ -139,6 +141,23 @@ function createMemoryStorage() {
   };
 }
 
+const defaultFarmId = "00000000-0000-0000-0000-000000000001";
+const sessionOrigin = {
+  farmId: defaultFarmId,
+  userId: "fb59f936-e3c8-4c33-9354-610cd8c852bf",
+};
+const activeSession = {
+  id: sessionOrigin.userId,
+  username: "Camilosal",
+  name: "Camilo Saldarriaga",
+  role: "admin",
+  farmId: defaultFarmId,
+  homeFarmId: defaultFarmId,
+  lifecycleState: "active" as const,
+  lifecycleEpoch: "55f692bd-594f-4978-b95e-0fd655fcf15f",
+  lifecycleGeneration: 0,
+};
+
 let cleanupData: TestCleanup | null = null;
 const extraMutationIds: string[] = [];
 const extraAutoconsumoIds: string[] = [];
@@ -151,10 +170,12 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
     mockRecords.clear();
     memoryStorage = createMemoryStorage();
     vi.restoreAllMocks();
+    vi.mocked(getSessionUser).mockResolvedValue(activeSession);
     vi.stubGlobal("window", {
       localStorage: memoryStorage,
       location: {
         origin: "https://gallinero.test",
+        pathname: "/inicio",
         href: "https://gallinero.test/inicio",
         assign: vi.fn(),
       },
@@ -163,6 +184,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
       dispatchEvent: vi.fn(),
     });
     vi.stubGlobal("navigator", { onLine: true });
+    __setSettingsCacheForTests({});
     clearCachedActiveFarmMeta();
   });
 
@@ -200,13 +222,23 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
     );
     expect(classifySyncHttpResponse(503, new Headers(), {})).toBe("retryable_error");
 
-    writeCachedActiveFarmMeta({ id: "farm-int01", name: "Granja INT01", slug: "int01", code: "G1" });
+    writeCachedActiveFarmMeta({
+      id: "farm-int01",
+      userId: "user-int01",
+      name: "Granja INT01",
+      slug: "int01",
+      code: "G1",
+      lifecycleState: "active",
+      lifecycleEpoch: "epoch-int01",
+    });
 
     // Caso A: PUT devuelve 409 por conflicto de negocio -> NO debe borrarse del Outbox
     const conflictId = crypto.randomUUID();
     await addOutboxMutation({
       id: conflictId,
       farmId: "farm-int01",
+      userId: "user-int01",
+      lifecycleEpoch: "epoch-int01",
       endpoint: "/api/produccion/huevos",
       method: "PUT",
       entity: "huevos",
@@ -252,7 +284,15 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
   });
 
   it("INT-03: conserva exactamente el mismo X-Client-Mutation-Id en fallback offline tras corte de red", async () => {
-    writeCachedActiveFarmMeta({ id: "farm-int03", name: "Granja INT03", slug: "int03", code: "G3" });
+    writeCachedActiveFarmMeta({
+      id: "farm-int03",
+      userId: "user-int03",
+      name: "Granja INT03",
+      slug: "int03",
+      code: "G3",
+      lifecycleState: "active",
+      lifecycleEpoch: "epoch-int03",
+    });
     let capturedHeaderId: string | null = null;
 
     vi.stubGlobal(
@@ -282,7 +322,15 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
   });
 
   it("OFF-01 / OFF-07: aísla outbox, cachés IndexedDB y claves locales al cambiar de granja", async () => {
-    writeCachedActiveFarmMeta({ id: "farm-A", name: "Granja A", slug: "fa", code: "FA" });
+    writeCachedActiveFarmMeta({
+      id: "farm-A",
+      userId: "user-A",
+      name: "Granja A",
+      slug: "fa",
+      code: "FA",
+      lifecycleState: "active",
+      lifecycleEpoch: "epoch-A",
+    });
     expect(getApiCacheKey("/api/dashboard")).toBe("api:farm-A:/api/dashboard");
     expect(resolveScopedOfflineKey("produccion_huevos")).toBe("farm:farm-A:produccion_huevos");
     expect(resolveScopedOfflineKey("__offline_meta_sync")).toBe("__offline_meta_sync");
@@ -294,6 +342,8 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
     await setCachedRecords("produccion_huevos", [{ id: "egg-from-A" }]);
     const mutA = await addOutboxMutation({
       id: crypto.randomUUID(),
+      userId: "user-A",
+      lifecycleEpoch: "epoch-A",
       endpoint: "/api/produccion/huevos",
       method: "POST",
       entity: "huevos",
@@ -312,7 +362,15 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
     expect(resolveTelemetryQueueKey("farm-A")).not.toBe(resolveTelemetryQueueKey("farm-B"));
 
     // Cambiar contexto a Granja B: NO debe ver cachés ni despachar mutaciones de Granja A
-    writeCachedActiveFarmMeta({ id: "farm-B", name: "Granja B", slug: "fb", code: "FB" });
+    writeCachedActiveFarmMeta({
+      id: "farm-B",
+      userId: "user-B",
+      name: "Granja B",
+      slug: "fb",
+      code: "FB",
+      lifecycleState: "active",
+      lifecycleEpoch: "epoch-B",
+    });
     expect(await getCachedRecords("produccion_huevos")).toBeNull();
     expect(await getAllOutboxMutations()).toHaveLength(0);
     expect(Object.keys(getNudgeFeedbackMap(memoryStorage, "farm-B"))).toHaveLength(0);
@@ -340,7 +398,15 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
       }),
     ).toBe(false);
 
-    writeCachedActiveFarmMeta({ id: "farm-off02", name: "Granja OFF02", slug: "off02", code: "O2" });
+    writeCachedActiveFarmMeta({
+      id: "farm-off02",
+      userId: "user-off02",
+      name: "Granja OFF02",
+      slug: "off02",
+      code: "O2",
+      lifecycleState: "active",
+      lifecycleEpoch: "epoch-off02",
+    });
     const draftKey = "gallinero:onboarding_draft:v1:farm-off02";
     memoryStorage.setItem(draftKey, JSON.stringify({ step: 3, purposes: ["hogar"] }));
     vi.stubGlobal("navigator", { onLine: false });
@@ -396,6 +462,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
           mutations: [
             {
               id: overBatchId,
+              ...sessionOrigin,
               entity: "alimentacion",
               endpoint: "/api/produccion/alimentacion/movimientos",
               method: "POST",
@@ -430,6 +497,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
           mutations: [
             {
               id: validBatchId,
+              ...sessionOrigin,
               entity: "alimentacion",
               endpoint: "/api/produccion/alimentacion/movimientos",
               method: "POST",
@@ -499,6 +567,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
           mutations: [
             {
               id: crypto.randomUUID(),
+              ...sessionOrigin,
               entity: "huevos",
               endpoint: "/api/produccion/huevos",
               method: "POST",
@@ -533,6 +602,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
           mutations: [
             {
               id: crypto.randomUUID(),
+              ...sessionOrigin,
               entity: "huevos",
               endpoint: "/api/produccion/huevos",
               method: "POST",
@@ -702,6 +772,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
           mutations: [
             {
               id: batchEggId,
+              ...sessionOrigin,
               entity: "huevos",
               endpoint: "/api/produccion/huevos",
               method: "POST",

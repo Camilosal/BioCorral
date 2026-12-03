@@ -6,7 +6,7 @@
 
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getIdentityDb } from "@/db/identity";
 import { sessions } from "@/db/schema";
 
 export async function withEphemeralSession<T>(
@@ -16,13 +16,13 @@ export async function withEphemeralSession<T>(
 ): Promise<T> {
   const token = crypto.randomBytes(32).toString("hex");
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-  const [row] = await db
+  const [row] = await getIdentityDb()
     .insert(sessions)
-    .values({ userId, farmId, tokenHash, expiresAt: new Date(Date.now() + 15 * 60 * 1000) })
+    .values({ userId, farmId, tokenHash, ephemeral: true, expiresAt: new Date(Date.now() + 15 * 60 * 1000) })
     .returning({ id: sessions.id });
   try {
     return await fn(`galli_session=${token}`);
   } finally {
-    await db.delete(sessions).where(eq(sessions.id, row.id)).catch(() => undefined);
+    await getIdentityDb().delete(sessions).where(eq(sessions.id, row.id)).catch(() => undefined);
   }
 }

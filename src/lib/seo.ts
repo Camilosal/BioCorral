@@ -13,6 +13,8 @@ export const STATIC_ROUTE_LAST_MODIFIED: Record<string, string> = {
   "/recursos": "2026-11-18",
   "/recursos/herramientas": "2026-11-18",
   "/recursos/novedades": "2026-11-18",
+  "/recursos/herramientas/costo-por-huevo": "2026-12-03",
+  "/recursos/herramientas/presupuesto-seguimiento": "2026-12-03",
   "/recursos/herramientas/p1": "2026-11-18",
   "/registro": "2026-11-18",
   "/guia": "2026-11-18",

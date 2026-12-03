@@ -188,8 +188,8 @@ export function resolveDashboardBreadcrumb(
   // Escuela BioCorral: Inicio / Escuela BioCorral / Ruta / Microlección
   if (cleanPath.startsWith("/escuela/")) {
     const [, , routeId = "", lessonId = ""] = cleanPath.split("/");
-    const route = routeId ? getSchoolRouteById(routeId) : undefined;
-    const lesson = lessonId ? getSchoolMicroLessonById(lessonId) : undefined;
+    const route = routeId ? getSchoolRouteById(decodeURIComponent(routeId)) : undefined;
+    const lesson = lessonId ? getSchoolMicroLessonById(decodeURIComponent(lessonId)) : undefined;
     const items: BreadcrumbItem[] = [
       { label: "Inicio", href: "/inicio" },
       { label: "Escuela BioCorral", href: "/escuela" },

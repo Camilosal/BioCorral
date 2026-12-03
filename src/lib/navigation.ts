@@ -253,6 +253,8 @@ const FIXED_ENTRIES: SearchEntry[] = [
   { href: "/configuracion/modulos", label: "Escala de granja y módulos visibles", icon: "sparkles", group: "Configuración", groupIcon: "settings", keywords: ["onboarding", "escala", "pequeno", "mediano", "feature flags", "modulos", "desbloquear", "dia 1", "wizard", "auto trigger"] },
   { href: "/configuracion/fallas", label: "Reportes de fallas e incidencias", icon: "alert", group: "Configuración", groupIcon: "settings", keywords: ["fallas", "reporte", "reportar error", "bug", "error", "soporte", "tags", "origen", "diagnostico"] },
   { href: "/configuracion/granjas/conciliacion", label: "Conciliación de pagos y eventos", icon: "shield", group: "Configuración", groupIcon: "settings", keywords: ["conciliacion", "pagos", "wompi", "reservas", "eventos", "suscripcion", "superadmin", "auditoria"] },
+  { href: "/configuracion/ciclo-de-vida", label: "Baja y restauración de la granja", icon: "trash", group: "Configuración", groupIcon: "settings", keywords: ["ciclo de vida", "baja granja", "eliminar granja", "restaurar granja", "periodo de gracia", "purge", "datos personales", "certificacion eliminacion", "reactivar cuenta"] },
+  { href: "/escuela", label: "Escuela BioCorral y rutas de campo", icon: "book-open", group: "General", groupIcon: "home", keywords: ["escuela", "formacion", "curso", "microleccion", "ruta maestra", "capacitacion", "aprender", "aula", "practica", "acompanamiento", "cohortes"] },
   { href: "/operaciones/activos", label: "Activos y equipos", icon: "equipment", group: "Almacén", groupIcon: "warehouse", keywords: ["activo", "activos", "equipos", "herramientas", "infraestructura", "garantia", "numero de serie"] },
 
   // Subvistas de especies y lotes

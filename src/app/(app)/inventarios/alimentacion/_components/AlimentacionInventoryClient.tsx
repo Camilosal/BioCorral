@@ -11,6 +11,7 @@ import {
   isPurchasedFeedCategory,
 } from "@/lib/feed-classification";
 import { matchesTextQuery } from "@/lib/text";
+import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
   inferDefaultImageByFeed,
@@ -270,7 +271,7 @@ export function AlimentacionInventoryClient({
                   </Badge>
                 </td>
                 <td className="px-4 py-3 font-semibold">
-                  {Number(f.currentStock).toFixed(2)} {f.unit}
+                  {formatFeedQuantity(f.currentStock)} {f.unit}
                 </td>
                 <td className="px-4 py-3 text-sm">
                   {Number(f.minStock).toFixed(2)} {f.unit}

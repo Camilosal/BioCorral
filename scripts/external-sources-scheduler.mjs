@@ -27,7 +27,9 @@ async function syncDueSources() {
           const result = JSON.parse(body);
           if (result?.ok === false) {
             const failureCount = Number(result.sourceFailures || 0);
-            console.warn(`[fuentes-externas] ${failureCount} fuentes fallaron; se reintentarán en el siguiente intervalo.`);
+            const retentionFailureCount = Number(result.retentionFailures || 0);
+            console.warn("[fuentes-externas] fallos de fuentes=" + failureCount + "; fallos de retención=" +
+              retentionFailureCount + "; se revisarán en el siguiente intervalo.");
           }
         } catch (error) {
           if (error instanceof SyntaxError) {

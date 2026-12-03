@@ -232,7 +232,7 @@ export async function registerFeedMovement(
       inserted,
       feedName: feed.name,
       feedUnit: feed.unit,
-      feedCost: feed.costPerUnit,
+      feedCost: Number(feed.costPerUnit) > 0 ? feed.costPerUnit : null,
     };
   });
 

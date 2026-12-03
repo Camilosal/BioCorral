@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { eq, inArray } from "drizzle-orm";
 import crypto from "node:crypto";
+import { getSessionUser } from "@/lib/auth";
 import { db } from "@/db";
 import {
   biosecurityLogs,
@@ -10,13 +11,43 @@ import {
   healthControl,
   offlineMutationReceipts,
   reproductionEvents,
+  users,
   weightLogs,
 } from "@/db/schema";
 import { GET as getBootstrap } from "@/app/api/sync/bootstrap/route";
 import { POST as postBatch } from "@/app/api/sync/batch/route";
 import { partitionPendingMutations } from "@/lib/offline/syncManager";
 
+const defaultFarmId = "00000000-0000-0000-0000-000000000001";
+const sessionOrigin = {
+  farmId: defaultFarmId,
+  userId: "fb59f936-e3c8-4c33-9354-610cd8c852bf",
+};
+
 describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", () => {
+  beforeAll(async () => {
+    // created_by y el actor del recibo apuntan a users: la sesión simulada necesita fila real.
+    await db.insert(users).values({
+      id: sessionOrigin.userId,
+      farmId: defaultFarmId,
+      username: `batch_${sessionOrigin.userId.slice(0, 8)}`,
+      passwordHash: "test-hash-not-used",
+      name: "Camilo Saldarriaga",
+      role: "admin",
+    }).onConflictDoNothing();
+    vi.mocked(getSessionUser).mockResolvedValue({
+      id: sessionOrigin.userId,
+      username: "Camilosal",
+      name: "Camilo Saldarriaga",
+      role: "admin",
+      farmId: defaultFarmId,
+      homeFarmId: defaultFarmId,
+      lifecycleState: "active",
+      lifecycleEpoch: "55f692bd-594f-4978-b95e-0fd655fcf15f",
+      lifecycleGeneration: 0,
+    });
+  });
+
   const createdIds = {
     locations: [] as string[],
     weights: [] as string[],
@@ -34,6 +65,10 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
         .where(inArray(offlineMutationReceipts.mutationId, createdIds.receipts));
       createdIds.receipts = [];
     }
+    for (const d of createdIds.closureDates) {
+      await db.delete(dailyClosures).where(eq(dailyClosures.closureDate, d));
+    }
+    createdIds.closureDates = [];
     if (createdIds.weights.length) {
       await db.delete(weightLogs).where(inArray(weightLogs.id, createdIds.weights));
       createdIds.weights = [];
@@ -50,14 +85,22 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
       await db.delete(biosecurityLogs).where(inArray(biosecurityLogs.id, createdIds.bio));
       createdIds.bio = [];
     }
-    for (const d of createdIds.closureDates) {
-      await db.delete(dailyClosures).where(eq(dailyClosures.closureDate, d));
-    }
-    createdIds.closureDates = [];
     if (createdIds.locations.length) {
       await db.delete(farmLocations).where(inArray(farmLocations.id, createdIds.locations));
       createdIds.locations = [];
     }
+  });
+
+  afterAll(async () => {
+    await db.delete(users).where(eq(users.id, sessionOrigin.userId));
+    // Se restaura el suplente de tests/setup.ts para no heredar una sesión borrada.
+    vi.mocked(getSessionUser).mockResolvedValue({
+      id: "test-user",
+      username: "test",
+      name: "Test User",
+      role: "admin",
+      farmId: defaultFarmId,
+    });
   });
 
   it("partitionPendingMutations incluye pesaje, sanidad, reproduccion, bioseguridad y cierre_diario en batchable", () => {
@@ -123,6 +166,7 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
       mutations: [
         {
           id: pesajeId,
+          ...sessionOrigin,
           endpoint: "/api/produccion/peso",
           method: "POST",
           entity: "pesaje",
@@ -137,6 +181,7 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
         },
         {
           id: sanidadId,
+          ...sessionOrigin,
           endpoint: "/api/sanidad/control",
           method: "POST",
           entity: "sanidad",
@@ -153,6 +198,7 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
         },
         {
           id: reproId,
+          ...sessionOrigin,
           endpoint: "/api/produccion/reproduccion",
           method: "POST",
           entity: "reproduccion",
@@ -168,6 +214,7 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
         },
         {
           id: bioId,
+          ...sessionOrigin,
           endpoint: "/api/sanidad/bioseguridad",
           method: "POST",
           entity: "bioseguridad",
@@ -181,6 +228,7 @@ describe("Extended Offline Sync Engine (Bootstrap + Batch 8 Entities + SW v8)", 
         },
         {
           id: cierreId,
+          ...sessionOrigin,
           endpoint: "/api/operaciones/cierre-diario",
           method: "POST",
           entity: "cierre_diario",

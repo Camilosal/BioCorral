@@ -347,10 +347,15 @@ describe("API /api/onboarding integración contra el_gallinero_test", () => {
   });
 
   beforeEach(async () => {
+    // Solo la granja de la sesión: el guard de ciclo de vida rechaza tocar configuraciones
+    // cuya granja ya no existe, y esas filas ajenas no interesan aquí.
     await db
       .delete(appSettings)
       .where(
-        inArray(appSettings.key, [PROGRESSIVE_CONFIG_SETTING_KEY, ACTIVATION_HISTORY_SETTING_KEY]),
+        and(
+          eq(appSettings.farmId, DEFAULT_FARM_ID),
+          inArray(appSettings.key, [PROGRESSIVE_CONFIG_SETTING_KEY, ACTIVATION_HISTORY_SETTING_KEY]),
+        ),
       );
     invalidateSettingsCache();
   });

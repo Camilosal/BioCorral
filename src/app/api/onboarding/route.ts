@@ -5,23 +5,19 @@ import { getSessionUser } from "@/lib/auth";
 import { resolveZoneWithFallback } from "@/lib/divipola-catalog";
 import { updateSettings } from "@/lib/settings";
 import {
-  syncDivipolaSnapshot,
-  syncMarketPricesSnapshot,
-  syncWeatherSnapshot,
-} from "@/lib/external-sources/wave1-territory-weather-market";
-import { syncIcaVademecumAndAlertsSnapshot } from "@/lib/external-sources/wave2-standards-sanitary-ica";
-import {
   executeDay1Setup,
   getProgressiveOnboardingState,
   normalizeStarterUnits,
+  PurposeVersionConflictError,
+  updatePersonalPurposeProfile,
   updateProgressiveOnboardingState,
   type Day1SetupPayload,
 } from "@/lib/onboarding-server";
 import {
   PROGRESSIVE_UNLOCKABLE_KEYS,
+  normalizeFarmPurposeKey,
   normalizeFarmPurposes,
   parseDay1StarterCsv,
-  type FarmPurposeKey,
   type ProducerScale,
   type ProgressiveUnlockableFlagKey,
 } from "@/lib/onboarding";
@@ -40,10 +36,71 @@ export const GET = withApiHandler(async () => {
 
 /** PATCH /api/onboarding — cambio de escala, toggle manual de flag o solicitud de reportes formales. */
 export const PATCH = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("settings:manage");
-  if (denied) return denied;
   const body = await safeParseJson(req);
   const user = await getSessionUser();
+  if (!user?.id) {
+    return NextResponse.json({ error: "Se requiere una sesión autenticada." }, { status: 401 });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, "projectPurposes") ||
+      Object.prototype.hasOwnProperty.call(body, "acceptedSharedPurposes")) {
+    return NextResponse.json({
+      error: "Los propósitos y consentimientos de proyecto están deshabilitados hasta contar con un proyecto verificable y aceptación atribuible.",
+      code: "PROJECT_CONSENT_SOURCE_UNAVAILABLE",
+    }, { status: 409 });
+  }
+
+  const hasPersonalPurpose = Object.prototype.hasOwnProperty.call(body, "purposes") ||
+    Object.prototype.hasOwnProperty.call(body, "primaryPurpose");
+  if (hasPersonalPurpose) {
+    const otherConfigKeys = [
+      "scale", "toggleFlag", "solicitaReporteFormal", "onboardingCompleted",
+      "wizardDismissed", "selectedSpecies",
+    ];
+    if (otherConfigKeys.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
+      return NextResponse.json({
+        error: "Guarda el propósito personal separado de los cambios de configuración de la granja.",
+      }, { status: 400 });
+    }
+    if (body.purposes !== undefined && !Array.isArray(body.purposes)) {
+      return NextResponse.json({ error: "purposes debe ser una lista." }, { status: 400 });
+    }
+    const expectedPurposeVersion = Number(body.expectedPurposeVersion);
+    if (!Number.isInteger(expectedPurposeVersion) || expectedPurposeVersion < 0) {
+      return NextResponse.json({
+        error: "expectedPurposeVersion es obligatorio y debe ser un entero no negativo.",
+      }, { status: 400 });
+    }
+
+    try {
+      await updatePersonalPurposeProfile({
+        purposes: Array.isArray(body.purposes) ? normalizeFarmPurposes(body.purposes) : undefined,
+        primaryPurpose:
+          body.primaryPurpose !== undefined
+            ? normalizeFarmPurposeKey(body.primaryPurpose)
+            : undefined,
+        expectedPurposeVersion,
+      }, user.id);
+      const updated = await getProgressiveOnboardingState({
+        evaluateTriggers: false,
+        userId: user.id,
+      });
+      return NextResponse.json(updated);
+    } catch (err) {
+      if (err instanceof PurposeVersionConflictError) {
+        return NextResponse.json({
+          error: err.message,
+          code: "PURPOSE_VERSION_CONFLICT",
+          currentPurposeVersion: err.currentVersion,
+        }, { status: 409 });
+      }
+      const message = err instanceof Error ? err.message : "Error al guardar el propósito personal";
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
+
+  const denied = await requirePermission("settings:manage");
+  if (denied) return denied;
 
   const patch: Parameters<typeof updateProgressiveOnboardingState>[0] = {};
 
@@ -76,23 +133,11 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     patch.wizardDismissed = body.wizardDismissed;
   }
   if (Array.isArray(body.selectedSpecies)) {
-    patch.selectedSpecies = body.selectedSpecies.map((s: unknown) => String(s));
-  }
-  if (Array.isArray(body.purposes)) {
-    patch.purposes = normalizeFarmPurposes(body.purposes);
-  }
-  if (body.primaryPurpose !== undefined) {
-    patch.primaryPurpose = body.primaryPurpose ? (String(body.primaryPurpose) as FarmPurposeKey) : null;
-  }
-  if (Array.isArray(body.projectPurposes)) {
-    patch.projectPurposes = normalizeFarmPurposes(body.projectPurposes);
-  }
-  if (Array.isArray(body.acceptedSharedPurposes)) {
-    patch.acceptedSharedPurposes = normalizeFarmPurposes(body.acceptedSharedPurposes);
+    patch.selectedSpecies = body.selectedSpecies.map((species: unknown) => String(species));
   }
 
   try {
-    const updated = await updateProgressiveOnboardingState(patch, user?.id ?? null);
+    const updated = await updateProgressiveOnboardingState(patch, user.id);
     return NextResponse.json(updated);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error al actualizar onboarding progresivo";
@@ -133,10 +178,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     purposes: Array.isArray(body.purposes) ? normalizeFarmPurposes(body.purposes) : undefined,
     primaryPurpose:
       body.primaryPurpose !== undefined
-        ? body.primaryPurpose
-          ? (String(body.primaryPurpose) as FarmPurposeKey)
-          : null
+        ? normalizeFarmPurposeKey(body.primaryPurpose)
         : undefined,
+    expectedPurposeVersion:
+      body.expectedPurposeVersion === undefined ? undefined : Number(body.expectedPurposeVersion),
   };
 
   try {
@@ -169,19 +214,20 @@ export const POST = withApiHandler(async (req: NextRequest) => {
           user?.id ?? null,
         );
       }
-      await Promise.allSettled([
-        syncDivipolaSnapshot({ forceRefresh: true }),
-        syncWeatherSnapshot({ forceRefresh: true }),
-        syncMarketPricesSnapshot({ forceRefresh: true }),
-        syncIcaVademecumAndAlertsSnapshot({ forceRefresh: true }),
-      ]);
-    } catch {
-      // No bloquear arranque Día 1 si la sincronización externa falla
+    } catch (error) {
+      console.error("No se pudo actualizar la zona del arranque Día 1", error);
     }
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error al completar arranque Día 1";
+    if (err instanceof PurposeVersionConflictError) {
+      return NextResponse.json({
+        error: message,
+        code: "PURPOSE_VERSION_CONFLICT",
+        currentPurposeVersion: err.currentVersion,
+      }, { status: 409 });
+    }
     return NextResponse.json({ error: message }, { status: 400 });
   }
 });

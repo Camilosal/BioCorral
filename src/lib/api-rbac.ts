@@ -41,15 +41,57 @@ function isReadRequest(verb: string): boolean {
   return verb === "GET" || verb === "HEAD" || verb === "OPTIONS";
 }
 
+const AUTHENTICATED = "authenticated";
+type ApiPermission = RbacPermission | RbacPermission[] | typeof AUTHENTICATED;
+
+const AUTHENTICATED_READ_ROUTES = new Set([
+  "/api/adjuntos",
+  "/api/asistente/briefings",
+  "/api/asistente/conversaciones",
+  "/api/asistente/cuota",
+  "/api/asistente/estado",
+  "/api/asistente/memoria",
+  "/api/dashboard",
+  "/api/dashboard/tareas-pendientes",
+  "/api/escuela/catalogo",
+  "/api/farm/lifecycle",
+  // The handler checks the permission for the particular document.
+  "/api/operaciones/entregables-ruta2",
+]);
+
+const AUTHENTICATED_POST_ROUTES = new Set([
+  "/api/analisis/kpis-adopcion",
+  "/api/asistente/briefings",
+  "/api/asistente/chat",
+  "/api/asistente/conversaciones",
+  "/api/asistente/memoria",
+  "/api/asistente/ocr",
+  "/api/asistente/transcribir",
+  "/api/busqueda/sugerir",
+  "/api/soporte/fallas",
+  // Each included operation is authorized independently by the batch handler.
+  "/api/sync/batch",
+]);
+
+const CONVERSATION_DETAIL = /^\/api\/asistente\/conversaciones\/[^/]+$/;
+const ACTION_DECISION = /^\/api\/asistente\/acciones\/[^/]+\/(?:confirmar|cancelar)$/;
+
 /** Permission checked for an API request before its handler runs. */
 export function getApiPermission(
   pathname: string,
   method: string,
   body?: unknown,
-): RbacPermission | RbacPermission[] | null {
+): ApiPermission | null {
   const verb = method.toUpperCase();
 
   if (isReadRequest(verb)) {
+    if (AUTHENTICATED_READ_ROUTES.has(pathname) || CONVERSATION_DETAIL.test(pathname)) {
+      return AUTHENTICATED;
+    }
+    if (pathname === "/api/billing/checkout") return "settings:manage";
+    if (pathname === "/api/telegram/vincular") return "integrations:manage";
+    if (pathname === "/api/superadmin/granjas") return "settings:manage";
+
     // Financial summaries are available to management and executives, while
     // raw ledgers, accounts, payroll, and supplier prices stay finance-only.
     if (pathname === "/api/finanzas/resumen") return "finance_summary:read";
@@ -79,6 +121,8 @@ export function getApiPermission(
       return ["production:write", "catalogs:write"];
     }
     if (pathname === "/api/configuracion/catalogos") return "catalogs:write";
+    // Los pickers de gasto/CapEx leen estas etiquetas personalizadas al registrar un egreso.
+    if (pathname === "/api/configuracion/conceptos") return "finance:read";
     if (pathname === "/api/configuracion/parametros" || startsWithPath(pathname, "/api/configuracion/plan") || pathname === "/api/configuracion/modulos") {
       return "settings:manage";
     }
@@ -119,7 +163,6 @@ export function getApiPermission(
       startsWithPath(pathname, "/api/operaciones/kit-campo") ||
       pathname === "/api/operaciones/sensores"
     ) return "operations:manage";
-    if (pathname === "/api/operaciones/entregables-ruta2") return null; // Vet has an explicit exception in the handler.
     if (startsWithPath(pathname, "/api/operaciones/gallinaza")) return "production:write";
     if (startsWithPath(pathname, "/api/operaciones")) return "operations:manage";
 
@@ -132,6 +175,17 @@ export function getApiPermission(
     return null;
   }
 
+  if (
+    (verb === "POST" && (AUTHENTICATED_POST_ROUTES.has(pathname) || ACTION_DECISION.test(pathname))) ||
+    (verb === "DELETE" && (pathname === "/api/asistente/memoria" || CONVERSATION_DETAIL.test(pathname)))
+  ) return AUTHENTICATED;
+  if (pathname === "/api/superadmin/granjas" && (verb === "POST" || verb === "PATCH")) {
+    return "settings:manage";
+  }
+  if (pathname === "/api/superadmin/escuela/sync" && verb === "POST") {
+    return "settings:manage";
+  }
+
   // Sales are separate from the general ledger, payroll, and supplier payments.
   if (isSalesEndpoint(pathname)) return "sales:write";
   if (pathname === "/api/contactos") return "contacts:write";
@@ -141,6 +195,7 @@ export function getApiPermission(
       : "";
     return paymentType === "cobro" && verb !== "DELETE" ? "sales:write" : "finance:write";
   }
+  if (pathname === "/api/produccion/alimentacion/programa/ejecutar" && verb === "POST") return "production:write";
   if (pathname === "/api/produccion/alimentacion/movimientos") {
     const isPurchase = body && typeof body === "object" && "isEntry" in body && (body as { isEntry?: unknown }).isEntry === true;
     return verb === "POST" && !isPurchase ? "production:write" : "finance:write";
@@ -148,6 +203,19 @@ export function getApiPermission(
   if (pathname === "/api/produccion/alimentacion") return "finance:write";
   if (pathname === "/api/produccion/alimentacion/alinear-catalogo") return ["catalogs:write", "finance:write"];
   if (pathname === "/api/perdidas-huevos") return "production:write";
+  if (pathname === "/api/onboarding" && verb === "PATCH") {
+    const bodyRecord = body && typeof body === "object" ? body as Record<string, unknown> : {};
+    const hasUnsupportedSharedPurpose = Object.prototype.hasOwnProperty.call(bodyRecord, "projectPurposes") ||
+      Object.prototype.hasOwnProperty.call(bodyRecord, "acceptedSharedPurposes");
+    if (hasUnsupportedSharedPurpose) return AUTHENTICATED;
+    const hasPersonalPurpose = Object.prototype.hasOwnProperty.call(bodyRecord, "purposes") ||
+      Object.prototype.hasOwnProperty.call(bodyRecord, "primaryPurpose");
+    const allowedPersonalKeys = new Set(["purposes", "primaryPurpose", "expectedPurposeVersion"]);
+    if (hasPersonalPurpose && Object.keys(bodyRecord).every((key) => allowedPersonalKeys.has(key))) {
+      return AUTHENTICATED;
+    }
+    return "settings:manage";
+  }
   if (pathname === "/api/onboarding" || pathname === "/api/onboarding/sugerir") return "settings:manage";
   if (startsWithPath(pathname, "/api/inventarios/insumos")) return "finance:write";
   if (pathname === "/api/finanzas/alinear-egresos") return ["catalogs:write", "finance:write"];
@@ -156,6 +224,7 @@ export function getApiPermission(
   if (pathname === "/api/configuracion/usuarios") return "users:manage";
   if (
     pathname === "/api/configuracion/catalogos" ||
+    pathname === "/api/configuracion/conceptos" ||
     startsWithPath(pathname, "/api/configuracion/estandares-peso") ||
     startsWithPath(pathname, "/api/configuracion/factores-gallinaza") ||
     startsWithPath(pathname, "/api/configuracion/vacunas") ||
@@ -192,6 +261,7 @@ export function getApiPermission(
   if (startsWithPath(pathname, "/api/produccion/etapas")) return "catalogs:write";
   if (pathname === "/api/operaciones/activos/alinear-catalogo") return ["operations:manage", "catalogs:write", "finance:write"];
   if (pathname === "/api/operaciones/sensores/token") return ["operations:manage", "settings:manage"];
+  if (pathname === "/api/operaciones/sensores" && verb === "POST") return "production:write";
   if (startsWithPath(pathname, "/api/operaciones/activos") || startsWithPath(pathname, "/api/operaciones/mantenimiento") || startsWithPath(pathname, "/api/operaciones/kit-campo")) return "operations:manage";
   if (pathname === "/api/operaciones/compostaje") return verb === "DELETE" ? "sanitary:write" : "biosecurity:write";
   if (startsWithPath(pathname, "/api/operaciones/gallinaza") || startsWithPath(pathname, "/api/produccion/gallinaza/ajustes")) return "production:write";
@@ -211,9 +281,10 @@ export function getApiPermission(
 
 export function hasApiPermission(
   role: string | null | undefined,
-  permission: RbacPermission | RbacPermission[] | null,
+  permission: ApiPermission | null,
 ): boolean {
-  if (!permission) return true;
+  if (role == null || !permission) return false;
+  if (permission === AUTHENTICATED) return true;
   const allowedPermissions = Array.isArray(permission) ? permission : [permission];
   return allowedPermissions.some((candidate) => canPerformAction(role, candidate));
 }
@@ -224,7 +295,7 @@ export function hasApiPermission(
  */
 export function canReadApi(role: string | null | undefined, pathname: string): boolean {
   if (!isReadOnlyRole(role)) return true;
-  if (pathname === "/api/dashboard") return true;
+  if (pathname === "/api/dashboard" || pathname === "/api/escuela/catalogo") return true;
   if (pathname === "/api/finanzas/resumen") return canPerformAction(role, "finance_summary:read");
   if (
     pathname === "/api/analisis/kpis-adopcion" ||

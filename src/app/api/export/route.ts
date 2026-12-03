@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { runWithFarmContext } from "@/db/tenant-context";
-import { hasIntegrationScope } from "@/lib/export/auth";
+import { getSessionIntegrationScopes, hasIntegrationScope } from "@/lib/export/auth";
+import { canPerformAction } from "@/lib/rbac";
 import { buildXlsxBytes, rowsToCsv } from "@/lib/export/xlsx";
 import type { CellValue } from "@/lib/export/xlsx";
 import {
@@ -56,10 +57,21 @@ async function resolveActor(req: NextRequest): Promise<ExportActor | NextRespons
   if (!user) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   }
-  return { farmId: user.farmId, via: "session", scopes: [] };
+  if (!canPerformAction(user.role, "export:read")) {
+    return NextResponse.json({ error: "Tu rol no tiene acceso a exportaciones" }, { status: 403 });
+  }
+  return { farmId: user.farmId, via: "session", scopes: getSessionIntegrationScopes(user.role) };
 }
 
-function catalogResponse() {
+function canDownload(actor: ExportActor, datasetId: string): boolean {
+  if (actor.via === "token" && hasIntegrationScope(actor.scopes, "read:backup")) return true;
+
+  const requiredScopes = getExportRequiredScopes(datasetId);
+  return requiredScopes.length > 0 && requiredScopes.every((scope) => actor.scopes.includes(scope));
+}
+
+function catalogResponse(actor: ExportActor) {
+  const canDownloadBackup = canDownload(actor, EXPORT_BACKUP_ID);
   return NextResponse.json({
     object: "export_catalog",
     version: 1,
@@ -71,16 +83,18 @@ function catalogResponse() {
       description: "Libro Excel con resumen y hojas analíticas operativas seleccionadas.",
       datasets: EXPORT_PACKAGE_DATASETS,
       formats: ["xlsx"],
+      available: canDownload(actor, EXPORT_PACKAGE_ID),
     },
     backup: {
       id: EXPORT_BACKUP_ID,
       label: "Respaldo de datos de la granja (JSON)",
-      description: "Incluye todas las tablas actuales asociadas a la granja, módulos nuevos, configuración, nómina, adjuntos y datos de Gina/Telegram, además de plantillas sanitarias y estándares de peso compartidos. Omite credenciales, sesiones, tokens de conector, facturación del servicio y recibos técnicos de sincronización.",
+      description: "Incluye todas las tablas actuales asociadas a la granja, módulos nuevos, configuración, nómina, adjuntos y datos de Gina/Telegram, además de plantillas sanitarias y estándares de peso compartidos. Omite credenciales, sesiones, tokens de conector, facturación del servicio y recibos técnicos de autenticación, registro y sincronización.",
       format: "json",
       requiredScope: "read:backup",
-      tables: getBackupExportTableCatalog(),
+      available: canDownloadBackup,
+      tables: canDownloadBackup ? getBackupExportTableCatalog() : [],
     },
-    datasets: EXPORT_DATASETS.map((dataset) => ({
+    datasets: EXPORT_DATASETS.filter((dataset) => canDownload(actor, dataset.id)).map((dataset) => ({
       id: dataset.id,
       label: dataset.label,
       description: dataset.description,
@@ -136,7 +150,7 @@ export async function GET(req: NextRequest) {
           : "csv";
 
     if (!datasetId) {
-      return catalogResponse();
+      return catalogResponse(actor);
     }
 
     if (
@@ -167,20 +181,15 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    if (actor.via === "token") {
-      const requiredScopes = getExportRequiredScopes(datasetId);
-      const hasBackupScope = hasIntegrationScope(actor.scopes, "read:backup");
-      const authorized = hasBackupScope || requiredScopes.every((scope) => actor.scopes.includes(scope));
-      if (!authorized) {
-        return NextResponse.json(
-          {
-            error: "El token no tiene los alcances necesarios para consultar este conjunto de datos.",
-            requiredScopes,
-            grantedScopes: actor.scopes,
-          },
-          { status: 403 },
-        );
-      }
+    if (!canDownload(actor, datasetId)) {
+      return NextResponse.json(
+        {
+          error: "No tienes los permisos necesarios para consultar este conjunto de datos.",
+          requiredScopes: getExportRequiredScopes(datasetId),
+          grantedScopes: actor.scopes,
+        },
+        { status: 403 },
+      );
     }
 
     if (datasetId === EXPORT_BACKUP_ID) {

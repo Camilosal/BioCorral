@@ -214,7 +214,7 @@ npm run e2e         # Pruebas E2E con Playwright
 
 ---
 
-Sistema de identidad visual transversal para productos digitales Iwagé, comenzando por **BioCorral**. Asegura que landing, app, tableros, onboarding y documentación se perciban como un mismo producto. Los valores fundamentales son: cercanía rural, claridad operativa, credibilidad técnica y coherencia entre superficies.
+Sistema de identidad visual transversal para productos digitales Iwagé, comenzando por **El Corral / BioCorral**. Asegura que landing, app, tableros, onboarding y documentación se perciban como un mismo producto. Los valores fundamentales son: cercanía rural, claridad operativa, credibilidad técnica y coherencia entre superficies.
 
 ## Qué contiene
 
@@ -243,7 +243,7 @@ Sistema de identidad visual transversal para productos digitales Iwagé, comenza
 ## Decisiones de arquitectura visual
 
 - **Iwagé**: marca paraguas que conserva las bases de tipografía, color, espaciado, accesibilidad e ilustración.
-- **BioCorral**: aplicación prioritaria de este sistema. Puede usar animales y señales de producción como identidad contextual, pero no crear un sistema paralelo.
+- **El Corral / BioCorral**: aplicación prioritaria de este sistema. Puede usar animales y señales de producción como identidad contextual, pero no crear un sistema paralelo.
 - **Otros productos del ecosistema**: podrán introducir acentos o motivos secundarios en futuras extensiones documentadas. No se debe aplicar automáticamente la iconografía de especies pecuarias a Café Iwagé, turismo rural u otras marcas.
 - **Landing ≠ App**: pueden diferir en densidad ilustrativa, **nunca** en tokens semánticos, lenguaje de interacción y patrones de componente.
 

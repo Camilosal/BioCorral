@@ -14,7 +14,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/nosotros",
   ogImage: "/images/heroes/inicio-2x.webp",
-  ogImageAlt: "Gallinero piloto de Iwagé Granja en Ambalá, Ibagué",
+  ogImageAlt: "Gallinero piloto de BioCorral en Ambalá, Ibagué",
 });
 
 export default function NosotrosPage() {
@@ -55,7 +55,7 @@ export default function NosotrosPage() {
                 rel="noreferrer"
                 className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2"
               >
-                Iwagé Granja (iwage.co)
+                Iwagé (iwage.co)
               </a>{" "}
               y es desarrollado por{" "}
               <a

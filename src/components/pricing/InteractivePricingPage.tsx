@@ -111,6 +111,7 @@ export default function InteractivePricingPage() {
   const [segment, setSegment] = useState<PricingSegment>("producer");
   const [users, setUsers] = useState(1);
   const [beneficiaries, setBeneficiaries] = useState(1);
+  const [quoteRetry, setQuoteRetry] = useState(0);
   const [months, setMonths] = useState(3);
   const [renewal, setRenewal] = useState(false);
   const [farmId, setFarmId] = useState("");
@@ -214,7 +215,14 @@ export default function InteractivePricingPage() {
   const quote = currentResult?.quote ?? null;
   const quoteLoading = !offer || !currentResult || currentResult.loading;
   const organizationContactHref = useMemo(() => {
-    if (segment !== "aggregator" || !renewalApplied || !verifiedRenewalFarm || !quote) return "/contacto";
+    if (segment !== "aggregator") return "/contacto";
+    if (!renewalApplied || !verifiedRenewalFarm || !quote) {
+      return "/contacto?" + new URLSearchParams({
+        request: "organization",
+        beneficiaries: String(beneficiaries),
+        months: String(months),
+      }).toString();
+    }
     const params = new URLSearchParams({
       request: "organization-renewal",
       farmId: verifiedRenewalFarm.code || verifiedRenewalFarm.id,
@@ -263,7 +271,7 @@ export default function InteractivePricingPage() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [offer, requestBody]);
+  }, [offer, requestBody, quoteRetry]);
 
   function selectPlan(next: PricingSegment) {
     changeSegment(next);
@@ -653,9 +661,25 @@ export default function InteractivePricingPage() {
           </article>
         </div>
 
+        {segment === "aggregator" && (
+          <p aria-live="polite" className="mt-4 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4 text-sm">
+            {months < 6
+              ? "La Torre de Control y los reportes de cohorte requieren un proyecto contratado por seis meses o más."
+              : "Tu plazo cumple el requisito de duración para la Torre de Control y los reportes de cohorte. Su activación está pendiente."}
+          </p>
+        )}
+
         <aside aria-live="polite" aria-busy={quoteLoading} className="mt-4 rounded-2xl bg-[var(--iw-color-forest-dark)] p-5 text-[var(--iw-color-white)] shadow-[var(--iw-shadow-popover)] sm:p-7">
           {quoteLoading && <div className="flex items-center gap-2 text-sm text-[var(--iw-color-paper)]"><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />Actualizando el resumen de tu suscripción…</div>}
-          {currentResult?.error && <p role="alert" className="rounded-[var(--iw-radius-control)] bg-white/10 p-3 text-sm text-white">{currentResult.error}</p>}
+          {currentResult?.error && (
+            <div className="space-y-3 rounded-[var(--iw-radius-control)] bg-white/10 p-3 text-sm text-white">
+              <p role="alert">{currentResult.error}</p>
+              <div className="flex flex-wrap gap-4">
+                <button type="button" className="min-h-12 font-semibold underline" onClick={() => setQuoteRetry((value) => value + 1)}>Reintentar cálculo</button>
+                {segment === "aggregator" && <Link className="inline-flex min-h-12 items-center font-semibold underline" href={organizationContactHref}>Consultar alcance</Link>}
+              </div>
+            </div>
+          )}
           {quote && (
             <>
               <div className="grid gap-5 md:grid-cols-[.9fr_1.1fr]">
@@ -750,7 +774,7 @@ export default function InteractivePricingPage() {
             </summary>
             <div className="mt-5">
               <h2 className="font-display text-2xl font-medium text-[var(--iw-semantic-text-primary)]">Qué incluye cada prestación</h2>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">Una ficha por prestación: unidad, disponibilidad real, exclusiones y servicios adicionales.</p>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">Conoce el alcance y las condiciones de cada prestación.</p>
               <div className="mt-4 flex gap-2 overflow-x-auto pb-2" role="group" aria-label="Categorías de prestaciones">
                 {offer.catalog.categories.map((category) => (
                   <button key={category.id} type="button" aria-pressed={activeCategory === category.id} aria-controls={id + "-category-panel"} onClick={() => setActiveCategory(category.id)} className={"min-h-10 shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition " + (activeCategory === category.id ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]" : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)] hover:border-[var(--iw-semantic-action-primary)]")}>{category.label}</button>
@@ -769,12 +793,12 @@ export default function InteractivePricingPage() {
                           </div>
                           <span className={"rounded-full border px-2.5 py-1 text-[10px] font-bold " + statusColor(item.availability.state)}>{item.availability.label}</span>
                         </div>
-                        <dl className="mt-3 space-y-2 border-t border-[var(--iw-semantic-border-default)] pt-3 text-xs leading-5">
-                          <div><dt className="font-bold text-[var(--iw-semantic-text-primary)]">Unidad</dt><dd className="text-[var(--iw-semantic-text-secondary)]">{item.unit}</dd></div>
-                          <div><dt className="font-bold text-[var(--iw-semantic-text-primary)]">Disponibilidad</dt><dd className="text-[var(--iw-semantic-text-secondary)]">{item.availability.detail}</dd></div>
-                          <div><dt className="font-bold text-[var(--iw-semantic-text-primary)]">Exclusiones</dt><dd className="text-[var(--iw-semantic-text-secondary)]">{item.exclusions.length ? item.exclusions.join(" ") : "No se han declarado exclusiones adicionales."}</dd></div>
-                          <div><dt className="font-bold text-[var(--iw-semantic-text-primary)]">Servicios adicionales</dt><dd className="text-[var(--iw-semantic-text-secondary)]">{item.addOns.length ? item.addOns.join(" ") : "No definidos."}</dd></div>
-                        </dl>
+                        {item.availability.detail && item.availability.detail !== item.description && (
+                          <p className="mt-2 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{item.availability.detail}</p>
+                        )}
+                        {(item.exclusions.length > 0 || item.addOns.length > 0) && (
+                          <p className="mt-2 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{[...item.exclusions, ...item.addOns].join(" ")}</p>
+                        )}
                       </article>
                     ))}
                   </div>

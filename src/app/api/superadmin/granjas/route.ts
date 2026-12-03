@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { desc, eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import {
   appSettings,
   billingPayments,
@@ -168,9 +169,9 @@ export const GET = withApiHandler(async () => {
   }
 
   const [allFarms, allSubs, allUsers, allPayments] = await Promise.all([
-    db.select().from(farms).orderBy(desc(farms.createdAt)),
-    db.select().from(farmSubscriptions),
-    db
+    controlDb.select().from(farms).orderBy(desc(farms.createdAt)),
+    controlDb.select().from(farmSubscriptions),
+    controlDb
       .select({
         id: users.id,
         farmId: users.farmId,
@@ -180,7 +181,7 @@ export const GET = withApiHandler(async () => {
         createdAt: users.createdAt,
       })
       .from(users),
-    db
+    controlDb
       .select()
       .from(billingPayments)
       .orderBy(desc(billingPayments.createdAt)),
@@ -434,9 +435,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const passwordHash = await hashPassword(ownerPassword);
   const recoveryCode = `IWG-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
   const recoveryCodeHash = crypto.createHash("sha256").update(recoveryCode).digest("hex");
+  const recoveryCodeExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
   const slug = toFarmSlug(farmName);
 
-  const created = await db.transaction(async (tx) => {
+  const created = await controlDb.transaction(async (tx) => {
     const code = await generateUniqueFarmCode(tx);
     const [farm] = await tx
       .insert(farms)
@@ -460,6 +462,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         passwordHash,
         recoveryCodeHash,
         recoveryCodeIssuedAt: now,
+        recoveryCodeExpiresAt,
         name: ownerName,
         role: "propietario",
       })
@@ -509,6 +512,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       });
     }
 
+    return { farm, owner, subscription };
+  });
+
+  await runWithFarmContext(created.farm.id, () => db.transaction(async (tx) => {
     const initialConfig = {
       ...createDefaultProgressiveConfig(scale),
       onboardingCompleted: false,
@@ -516,17 +523,17 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
     const settingsEntries: Array<{ farmId: string; key: string; value: string }> = [
       {
-        farmId: farm.id,
+        farmId: created.farm.id,
         key: PROGRESSIVE_CONFIG_SETTING_KEY,
         value: JSON.stringify(initialConfig),
       },
       {
-        farmId: farm.id,
+        farmId: created.farm.id,
         key: "farm.name",
         value: farmName,
       },
       {
-        farmId: farm.id,
+        farmId: created.farm.id,
         key: "farm.admin_name",
         value: ownerName,
       },
@@ -534,18 +541,23 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
     if (municipality) {
       settingsEntries.push({
-        farmId: farm.id,
+        farmId: created.farm.id,
         key: "farm.city",
         value: municipality,
       });
     }
 
-    await tx.execute(sql`select set_config('app.current_farm_id', ${farm.id}, true)`);
-    await tx.insert(appSettings).values(settingsEntries);
-    await seedTenantMasterCatalog(farm.id, tx);
-
-    return { farm, owner, subscription };
-  });
+    for (const entry of settingsEntries) {
+      await tx
+        .insert(appSettings)
+        .values(entry)
+        .onConflictDoUpdate({
+          target: [appSettings.farmId, appSettings.key],
+          set: { value: entry.value, updatedAt: new Date() },
+        });
+    }
+    await seedTenantMasterCatalog(created.farm.id, tx);
+  }));
 
   await runWithFarmContext(created.farm.id, async () => {
     await seedStarterFeedsAndPrograms(created.farm.id);
@@ -598,7 +610,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
         ? body.farmId.trim()
         : DEFAULT_FARM_ID;
 
-    const [targetFarm] = await db
+    const [targetFarm] = await controlDb
       .select()
       .from(farms)
       .where(eq(farms.id, targetFarmId))
@@ -632,7 +644,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     );
   }
 
-  const [existingFarm] = await db
+  const [existingFarm] = await controlDb
     .select()
     .from(farms)
     .where(eq(farms.id, farmId))
@@ -655,7 +667,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     );
   }
 
-  const [existingSub] = await db
+  const [existingSub] = await controlDb
     .select()
     .from(farmSubscriptions)
     .where(eq(farmSubscriptions.farmId, farmId))
@@ -978,6 +990,9 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
   }
 
   let issuedRecoveryCode: string | null = null;
+  const issuedRecoveryCodeExpiresAt = issueRecoveryCode
+    ? new Date(now.getTime() + 15 * 60 * 1000)
+    : null;
   let ownerPasswordUpdated = false;
 
   if (ownerNewPassword || issueRecoveryCode) {
@@ -998,6 +1013,9 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
       const updateFields: Partial<typeof users.$inferInsert> = {};
       if (ownerNewPassword) {
         updateFields.passwordHash = await hashPassword(ownerNewPassword);
+        updateFields.recoveryCodeHash = null;
+        updateFields.recoveryCodeIssuedAt = null;
+        updateFields.recoveryCodeExpiresAt = null;
         ownerPasswordUpdated = true;
       }
       if (issueRecoveryCode) {
@@ -1007,6 +1025,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
           .update(issuedRecoveryCode)
           .digest("hex");
         updateFields.recoveryCodeIssuedAt = now;
+        updateFields.recoveryCodeExpiresAt = issuedRecoveryCodeExpiresAt;
       }
 
       if (Object.keys(updateFields).length > 0) {
@@ -1025,6 +1044,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     subscription: computeEffectiveSubscription(updatedFarm, updatedSub),
     ownerPasswordUpdated,
     issuedRecoveryCode,
+    issuedRecoveryCodeExpiresAt: issuedRecoveryCodeExpiresAt?.toISOString() ?? null,
   });
 });
 

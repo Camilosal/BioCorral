@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { withApiHandler } from "@/lib/api-handler";
-import { confirmAction } from "@/lib/agent/runtime";
+import { ActionConfirmationError, confirmAction } from "@/lib/agent/runtime";
 import { readExportTokenFromRequest } from "@/lib/export/auth";
 import { withExternalAgentAuth } from "@/lib/agent/external-api";
 
@@ -27,7 +27,7 @@ const sessionPost = withApiHandler(async (req: NextRequest, { params }: RouteCon
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "No se pudo ejecutar la acción" },
-      { status: 400 },
+      { status: error instanceof ActionConfirmationError ? error.status : 503 },
     );
   }
 });
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, routeContext: RouteContext) {
       } catch (error) {
         return NextResponse.json(
           { error: error instanceof Error ? error.message : "No se pudo ejecutar la acción" },
-          { status: 400 },
+          { status: error instanceof ActionConfirmationError ? error.status : 503 },
         );
       }
     });

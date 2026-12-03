@@ -1,14 +1,21 @@
+import { isRecoveryPage } from "./offline/recovery-scope";
+import { OFFLINE_ORIGIN_FARM_HEADER, OFFLINE_ORIGIN_USER_HEADER, TAB_FARM_HEADER, TAB_USER_HEADER } from "@/lib/offline/origin";
 import { getCachedRecords, setCachedRecords } from "./offline/db";
 import { syncManager } from "./offline/syncManager";
-import { readCachedActiveFarmMeta } from "./active-farm-client";
+import { fetchActiveFarmMeta, offlineActorChangedInTab, readCachedActiveFarmMeta, readOfflineActor } from "./active-farm-client";
+import { recordDailyHabitStep, type DailyHabitStep } from "./micro-insights";
 import { getPaymentReturnLoginUrl } from "./billing-return";
 
-const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/register", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/"];
+const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/", "/api/farm/lifecycle"];
 const NON_QUEUEABLE_MUTATION_PREFIXES = [
   "/api/auth/",
+  "/api/farm/lifecycle",
   "/api/asistente",
   "/api/sync/",
+  "/api/superadmin/",
+  "/api/billing/",
   "/api/produccion/alimentacion/prediccion",
+  "/api/produccion/alimentacion/programa/ejecutar",
   "/api/configuracion/fuentes-externas/importar",
 ];
 
@@ -17,6 +24,34 @@ const METHOD_LABELS: Record<string, string> = {
   PUT: "Actualizar",
   DELETE: "Eliminar",
 };
+
+function confirmedHabitStep(pathname: string): DailyHabitStep | null {
+  if (pathname === "/api/produccion/huevos") return "huevos";
+  if (pathname === "/api/produccion/alimentacion/movimientos") return "alimentacion";
+  if (pathname === "/api/produccion/mortalidad") return "mortalidad";
+  if (pathname === "/api/sanidad/control") return "sanidad";
+  if (pathname === "/api/produccion/reproduccion") return "reproduccion";
+  if (pathname === "/api/finanzas/ventas" || pathname === "/api/finanzas/egresos") return "finanzas";
+  return null;
+}
+
+function persistedResponseId(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const result = data as Record<string, any>;
+  const candidates = [
+    result.id,
+    result.record?.id,
+    result.production?.id,
+    result.movement?.id,
+    result.result?.id,
+    result.data?.id,
+    result.created?.id,
+  ];
+  return candidates.find((value): value is string =>
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  ) ?? null;
+}
 
 export function getApiCacheKey(pathnameWithSearch: string, farmId?: string | null): string {
   const effectiveFarmId =
@@ -84,26 +119,47 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
 
   const isBrowser = typeof window !== "undefined" && !cookies;
   const method = (options?.method || "GET").toUpperCase();
+  const recovery = isBrowser && isRecoveryPage();
+  const localOnly = isBrowser && (recovery || navigator.onLine === false);
   const parsedUrl = isBrowser ? new URL(url, window.location.origin) : null;
   const isSameOriginApi = Boolean(parsedUrl && parsedUrl.origin === window.location.origin);
   const endpoint = parsedUrl ? `${parsedUrl.pathname}${parsedUrl.search}` : url;
-  const activeFarmId = isBrowser ? readCachedActiveFarmMeta()?.id ?? null : null;
   let clientMutationId = headers.get("X-Client-Mutation-Id")?.trim() || undefined;
   if (
     isSameOriginApi &&
-    (method === "POST" || method === "PUT" || method === "DELETE") &&
+    (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") &&
     !clientMutationId
   ) {
     clientMutationId = crypto.randomUUID();
     headers.set("X-Client-Mutation-Id", clientMutationId);
   }
-  const cacheableGet = Boolean(isSameOriginApi && method === "GET" && parsedUrl && shouldCacheApiGet(parsedUrl.pathname));
-  const cacheKey = getApiCacheKey(endpoint, activeFarmId);
+  const wantsCachedGet = Boolean(isSameOriginApi && method === "GET" && parsedUrl && shouldCacheApiGet(parsedUrl.pathname));
+  const scopedRequest = wantsCachedGet || (isSameOriginApi && parsedUrl?.pathname === "/api/onboarding" && method === "PATCH");
+  if (scopedRequest && offlineActorChangedInTab()) {
+    return buildJsonResponse({ error: "La sesión de esta pestaña cambió. Vuelve a abrirla para consultar datos." }, 409);
+  }
+  if (scopedRequest && !localOnly && !readOfflineActor()) {
+    await fetchActiveFarmMeta();
+  }
+
+  const meta = scopedRequest ? readCachedActiveFarmMeta() : null;
+  const cacheActor = wantsCachedGet ? readOfflineActor() : null;
+  if (meta?.userId) {
+    headers.set(TAB_FARM_HEADER, meta.id);
+    headers.set(TAB_USER_HEADER, meta.userId);
+  }
+  const isCurrentScope = () => {
+    const current = readCachedActiveFarmMeta();
+    return !offlineActorChangedInTab() && current?.id === meta?.id && current?.userId === meta?.userId &&
+      current?.lifecycleEpoch === meta?.lifecycleEpoch;
+  };
+  const cacheableGet = Boolean(cacheActor);
+  const cacheKey = getApiCacheKey(endpoint, cacheActor?.farmId ?? null);
 
   // En modo offline para GET: responder inmediatamente desde IndexedDB si existe copia local
-  if (cacheableGet && isBrowser && navigator.onLine === false) {
+  if (cacheableGet && localOnly) {
     const cached = await getCachedRecords(cacheKey).catch(() => null);
-    if (cached !== null) {
+    if (cached !== null && isCurrentScope()) {
       return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
     }
   }
@@ -112,13 +168,26 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
   const queueableMutation = Boolean(
     isSameOriginApi && parsedUrl && shouldQueueApiMutation(parsedUrl.pathname, method) && !headers.has("X-Skip-Offline-Queue")
   );
+  const actor = queueableMutation ? readOfflineActor() : null;
+  if (queueableMutation && !actor) {
+    return buildJsonResponse({ error: "Vuelve a abrir tu sesión antes de registrar cambios." }, 409, {});
+  }
+  // Only mutations are offline replays. Live GETs are authorized by the session;
+  // cached actor headers can be stale after account or farm changes.
+  const requestActor = actor;
+  if (requestActor) {
+    headers.set(OFFLINE_ORIGIN_FARM_HEADER, requestActor.farmId);
+    headers.set(OFFLINE_ORIGIN_USER_HEADER, requestActor.id);
+    headers.set("X-Farm-Lifecycle-Epoch", requestActor.lifecycleEpoch);
+  }
   const enqueueOfflineAndRespond = async (): Promise<Response | null> => {
     if (!queueableMutation || !parsedUrl) return null;
     const parsedBody = parseJsonBody(options?.body);
     if (!parsedBody.valid) return null;
     const stored = await syncManager.enqueueOfflineMutation({
       id: clientMutationId,
-      farmId: activeFarmId,
+      farmId: actor?.farmId,
+      userId: actor?.id,
       endpoint,
       method: method as "POST" | "PUT" | "DELETE",
       entity: "general",
@@ -132,9 +201,13 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     );
   };
 
-  if (queueableMutation && isBrowser && navigator.onLine === false) {
+  if (queueableMutation && localOnly) {
     const queuedRes = await enqueueOfflineAndRespond();
     if (queuedRes) return queuedRes;
+  }
+
+  if (recovery) {
+    return buildJsonResponse({ error: "Este dato no está disponible en la copia sin conexión." }, 503);
   }
 
   try {
@@ -144,6 +217,10 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
       credentials: cookies ? "omit" : "include", // Use omit when manually providing cookies
       headers,
     });
+
+    if (scopedRequest && !isCurrentScope()) {
+      return buildJsonResponse({ error: "La sesión de esta pestaña cambió." }, 409);
+    }
 
     if (res.status === 401) {
       if (typeof window !== "undefined") {
@@ -159,7 +236,10 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
       if (contentType.includes("application/json")) {
         try {
           const clonedData = await res.clone().json();
-          await setCachedRecords(cacheKey, clonedData);
+          const currentActor = readOfflineActor();
+          if (isCurrentScope() && currentActor?.lifecycleEpoch === cacheActor?.lifecycleEpoch) {
+            await setCachedRecords(cacheKey, clonedData, cacheActor?.farmId);
+          }
         } catch {
           // Ignorar errores al parsear o persistir caché
         }
@@ -171,12 +251,32 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     if (res.status >= 502) {
       if (cacheableGet) {
         const cached = await getCachedRecords(cacheKey).catch(() => null);
-        if (cached !== null) {
+        if (cached !== null && isCurrentScope()) {
           return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
         }
       }
       const queuedRes = await enqueueOfflineAndRespond();
       if (queuedRes) return queuedRes;
+    }
+
+    if (isBrowser && res.ok && res.status !== 202 && method === "POST" && requestActor && parsedUrl) {
+      const step = confirmedHabitStep(parsedUrl.pathname);
+      if (step) {
+        const data = await res.clone().json().catch(() => null);
+        const persistedId = persistedResponseId(data);
+        const currentActor = readOfflineActor();
+        if (
+          persistedId &&
+          currentActor?.id === requestActor.id &&
+          currentActor?.farmId === requestActor.farmId
+        ) {
+          recordDailyHabitStep(step, undefined, {
+            farmId: requestActor.farmId,
+            userId: requestActor.id,
+            confirmedOperationId: persistedId,
+          });
+        }
+      }
     }
 
     return res;
@@ -188,7 +288,7 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     // Fallback offline para GET cuando la red falla en caliente
     if (cacheableGet) {
       const cached = await getCachedRecords(cacheKey).catch(() => null);
-      if (cached !== null) {
+      if (cached !== null && isCurrentScope()) {
         return buildJsonResponse(cached, 200, { "X-Gallinero-Offline-Cache": "1" });
       }
     }

@@ -1,20 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { db } from "@/db";
 import {
-  animalLocationMovements,
   appSettings,
-  birdAcquisitions,
-  broilerBatches,
   farmLocations,
   farmSubscriptions,
   farms,
   feedInventory,
-  feedMovements,
   flockPlanMilestones,
-  flockPlans,
-  hens,
   sanitaryCalendar,
 } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
@@ -38,18 +32,28 @@ describe("Day 1 Biological Preload & Hy-Line Brown Standards (6 Species)", () =>
     });
 
     for (const farmId of createdFarmIds) {
-      await db.delete(flockPlanMilestones).where(eq(flockPlanMilestones.farmId, farmId));
-      await db.delete(flockPlans).where(eq(flockPlans.farmId, farmId));
-      await db.delete(sanitaryCalendar).where(eq(sanitaryCalendar.farmId, farmId));
-      await db.delete(feedMovements).where(eq(feedMovements.farmId, farmId));
-      await db.delete(feedInventory).where(eq(feedInventory.farmId, farmId));
-      await db.delete(animalLocationMovements).where(eq(animalLocationMovements.farmId, farmId));
-      await db.delete(hens).where(eq(hens.farmId, farmId));
-      await db.delete(broilerBatches).where(eq(broilerBatches.farmId, farmId));
-      await db.delete(birdAcquisitions).where(eq(birdAcquisitions.farmId, farmId));
-      await db.delete(farmLocations).where(eq(farmLocations.farmId, farmId));
-      await db.delete(appSettings).where(eq(appSettings.farmId, farmId));
-      await db.delete(farms).where(eq(farms.id, farmId));
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          UPDATE farms
+          SET lifecycle_state = 'deletion_pending',
+              deletion_requested_at = now(),
+              purge_after = now()
+          WHERE id = ${farmId}
+        `);
+        const prepared = await tx.execute<{ result: { manifest: Array<{ table: string }> } }>(sql`
+          SELECT public.prepare_farm_lifecycle_purge(${farmId}::uuid) AS result
+        `);
+        const manifest = prepared.rows[0]?.result?.manifest ?? [];
+        for (const item of manifest) {
+          await tx.execute(sql`SELECT public.purge_farm_lifecycle_item(${farmId}::uuid, ${item.table}::text)`);
+        }
+        await tx.execute(sql`SELECT public.finalize_farm_lifecycle_purge(${farmId}::uuid)`);
+        await tx.execute(sql`DELETE FROM farm_lifecycle_purge_items WHERE farm_id = ${farmId}`);
+        await tx.execute(sql`DELETE FROM farm_lifecycle_events WHERE farm_id = ${farmId}`);
+        await tx.execute(sql`DELETE FROM farm_lifecycle_tombstones WHERE farm_id = ${farmId}`);
+        await tx.execute(sql`DELETE FROM farm_subscriptions WHERE farm_id = ${farmId}`);
+        await tx.execute(sql`DELETE FROM farms WHERE id = ${farmId}`);
+      });
     }
     createdFarmIds.length = 0;
   });
