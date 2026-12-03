@@ -1,6 +1,6 @@
 # Changelog
 
-Todos los cambios notables del Core Abierto de **IwaGranja** se documentan en este archivo.
+Todos los cambios notables del Core Abierto de **BioCorral** se documentan en este archivo.
 
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/), y el proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 

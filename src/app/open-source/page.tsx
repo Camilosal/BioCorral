@@ -26,7 +26,7 @@ const PILLARS = [
     code: "02 · SOBERANÍA",
     title: "Tus datos son tuyos, siempre",
     detail:
-      "Puedes desplegar BioCorral en tu propio servidor con Docker y PostgreSQL o usar la nube gestionada en app.iwage.co, sin quedar amarrado a un proveedor ni perder tus registros.",
+      "Puedes desplegar BioCorral en tu propio servidor con Docker y PostgreSQL o usar la nube gestionada en biocorral.iwage.co, sin quedar amarrado a un proveedor ni perder tus registros.",
   },
   {
     code: "03 · EVOLUCIÓN EN CAMPO",
@@ -58,7 +58,7 @@ const CONTRIBUTE_WAYS = [
     action: "Envía Issues y Pull Requests",
     summary:
       "Stack moderno en Next.js (App Router), TypeScript, Drizzle ORM, PostgreSQL y Tailwind CSS, listo para levantar en local con pruebas automatizadas. Puedes aportar herramientas al agente o conectar clientes vía API v1 y MCP.",
-    href: "https://github.com/Camilosal/El-Gallinero",
+    href: "https://github.com/Camilosal/BioCorral",
     cta: "Ir al repositorio en GitHub ↗",
     external: true,
   },
@@ -152,7 +152,7 @@ export default function OpenSourcePage() {
           <p className="mt-2 text-sm leading-relaxed">
             El código publicado de BioCorral se distribuye bajo GNU AGPLv3. Consulta la licencia para conocer las condiciones de uso y distribución del núcleo.
           </p>
-          <a href="https://github.com/Camilosal/El-Gallinero/blob/main/LICENSE" className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold underline underline-offset-4">
+          <a href="https://github.com/Camilosal/BioCorral/blob/main/LICENSE" className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold underline underline-offset-4">
             Leer la licencia del núcleo en GitHub
           </a>
         </section>
@@ -181,7 +181,7 @@ export default function OpenSourcePage() {
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
             <a
-              href="https://github.com/Camilosal/El-Gallinero"
+              href="https://github.com/Camilosal/BioCorral"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center gap-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 py-2.5 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)] hover:bg-[var(--iw-semantic-action-primary-hover)] transition"

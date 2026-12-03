@@ -90,8 +90,8 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         "Unidad piloto mixta en clima medio (1.285 m s. n. m.), bulto comercial de postura de 40 kg y consumo promedio diario observado por ave.",
       unitAndMethod:
         "COP por huevo = (consumo diario en kg × precio/kg de alimento) ÷ tasa de postura diaria; desglosado por lote sin gastos de otras especies.",
-      sourceRef: "Registro operativo de granja piloto · Iwagé Granja (Ambalá, Ibagué)",
-      reviewedBy: "Camilo Saldarriaga · Iwagé Granja",
+      sourceRef: "Registro operativo de granja piloto · BioCorral (Ambalá, Ibagué)",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
       reviewedAt: "2026-11-15",
       limitations:
         "Los precios de concentrado de 40 kg en plaza local varían según región, marca y flete; el ejemplo aísla el costo de alimento antes de mano de obra, reposición y empaques.",
@@ -158,8 +158,8 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         "Corral de levante y postura separado operativamente durante tratamiento antiparasitario oral de 7 días de carencia según etiqueta del producto.",
       unitAndMethod:
         "Conteo diario de unidades recolectadas en el corral aislado entre la fecha de aplicación y la fecha calculada de liberación.",
-      sourceRef: "Bitácora sanitaria piloto · Iwagé Granja (Ambalá, Ibagué)",
-      reviewedBy: "Camilo Saldarriaga · Iwagé Granja",
+      sourceRef: "Bitácora sanitaria piloto · BioCorral (Ambalá, Ibagué)",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
       reviewedAt: "2026-11-15",
       limitations:
         "El periodo exacto de carencia depende del principio activo, la dosis, la especie y las instrucciones de la etiqueta vigente o prescripción veterinaria.",
@@ -228,8 +228,8 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         "Recolecciones de gallinas ponedoras Hy-Line e ISA Brown pesadas con gramera digital en mesa de clasificación en Ambalá (Ibagué).",
       unitAndMethod:
         "Clasificación individual en gramos bajo rangos NTC 1240 (Jumbo >78 g, AAA 67–77,9 g, AA 60–66,9 g) y registro de porcentaje de rotura en bodega.",
-      sourceRef: "Registro de postura y bodega · Iwagé Granja (Ambalá, Ibagué)",
-      reviewedBy: "Camilo Saldarriaga · Iwagé Granja",
+      sourceRef: "Registro de postura y bodega · BioCorral (Ambalá, Ibagué)",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
       reviewedAt: "2026-11-15",
       limitations:
         "La distribución de calibres cambia por edad de la parvada, línea genética, temperatura ambiental y formulación nutricional; la NTC 1240 es norma técnica de clasificación comercial para gallina.",
@@ -297,8 +297,8 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         "Recorridos vespertinos sobre 3 corrales activos con cobertura móvil intermitente tras habilitar la copia local previa con conexión.",
       unitAndMethod:
         "Medición de tiempo desde apertura de captura rápida hasta guardado en IndexedDB cifrado y conteo de eventos drenados al reconectar a Wi-Fi.",
-      sourceRef: "Pruebas de campo offline-first · Iwagé Granja (Ambalá, Ibagué)",
-      reviewedBy: "Camilo Saldarriaga · Iwagé Granja",
+      sourceRef: "Pruebas de campo offline-first · BioCorral (Ambalá, Ibagué)",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
       reviewedAt: "2026-11-15",
       limitations:
         "Requiere haber abierto la aplicación al menos una vez con conexión para almacenar el paquete operativo offline; el tiempo de captura varía según número de corrales.",
@@ -367,8 +367,8 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         "Pilas de compostaje bajo techo ventilado con proporción volumétrica 3 partes de cama/gallinaza, 1 de carbono seco (cisco/aserrín) y control semanal.",
       unitAndMethod:
         "Lectura periódica de temperatura en centro de pila (55–62 °C fase termofílica) y registro de kilogramos cosechados tras estabilización.",
-      sourceRef: "Registro de pilas y subproductos · Iwagé Granja (Ambalá, Ibagué)",
-      reviewedBy: "Camilo Saldarriaga · Iwagé Granja",
+      sourceRef: "Registro de pilas y subproductos · BioCorral (Ambalá, Ibagué)",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
       reviewedAt: "2026-11-15",
       limitations:
         "El tiempo total hasta madurez y la frecuencia de volteo dependen de humedad inicial, tamaño de pila y disponibilidad de material estructurante.",

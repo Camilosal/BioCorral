@@ -16,8 +16,8 @@ Antes de comenzar, asegúrate de tener instalado:
 ### 1. Clonar el Repositorio
 
 ```bash
-git clone https://github.com/Camilosal/El-Gallinero.git
-cd El-Gallinero
+git clone https://github.com/Camilosal/BioCorral.git
+cd BioCorral
 ```
 
 ### 2. Instalar Dependencias

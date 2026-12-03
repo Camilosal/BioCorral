@@ -573,7 +573,7 @@ export default function SuperAdminGranjasPage() {
   const copyWelcomeMessage = async () => {
     if (!createdCredentials) return;
     const origin =
-      typeof window !== "undefined" ? window.location.origin : "https://app.iwage.co";
+      typeof window !== "undefined" ? window.location.origin : "https://biocorral.iwage.co";
     const loginLink = createdCredentials.farmCode
       ? `${origin}/login?granja=${encodeURIComponent(createdCredentials.farmCode)}`
       : `${origin}/login`;

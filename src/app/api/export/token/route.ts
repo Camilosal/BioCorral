@@ -96,7 +96,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
           createdAt: issued.createdAt,
         },
         warning: "Copia este token ahora: no se volverá a mostrar.",
-        usage: `curl -H "X-Export-Token: ${issued.token}" "https://app.iwage.co/api/v1/integrations/transactions?profile=${issued.profile}"`,
+        usage: `curl -H "X-Export-Token: ${issued.token}" "https://biocorral.iwage.co/api/v1/integrations/transactions?profile=${issued.profile}"`,
       },
       { status: 201 },
     );

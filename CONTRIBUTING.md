@@ -13,7 +13,7 @@ Valoramos especialmente Pull Requests de universidades, zootecnistas, médicos v
 - Adaptaciones regulatorias por país sobre bioseguridad, clasificación comercial de huevo o bienestar animal (p. ej. ICA/ICONTEC en Colombia, SENASA en Perú, AGROCALIDAD en Ecuador, SENASICA en México).
 
 ### 2. Reporte de Errores e Issues
-Antes de abrir un issue, revisa los [issues existentes](https://github.com/Camilosal/El-Gallinero/issues) e incluye:
+Antes de abrir un issue, revisa los [issues existentes](https://github.com/Camilosal/BioCorral/issues) e incluye:
 - Descripción clara y pasos exactos para reproducirlo.
 - Entorno (Node.js, PostgreSQL, navegador o dispositivo móvil si es PWA offline).
 - Capturas o logs relevantes (nunca incluyas datos reales de productores, credenciales ni tokens).

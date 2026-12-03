@@ -19,7 +19,7 @@ Toda operación productiva, sanitaria o de mantenimiento alimenta automáticamen
 
 No necesitas instalar servidores ni saber programación para empezar en tu granja o formular un proyecto institucional:
 
-1. **Pequeños y Medianos Productores (en la nube o en campo):** Prueba la instancia en producción en **[app.iwage.co](https://app.iwage.co)** o conoce el proyecto en **[camilosaldarriaga.com](https://camilosaldarriaga.com)**. Arranca en menos de 5 minutos con el **Asistente inicial de 3 pasos** sin historial atrasado y opera incluso sin internet desde tu celular.
+1. **Pequeños y Medianos Productores (en la nube o en campo):** Prueba la instancia en producción en **[biocorral.iwage.co](https://biocorral.iwage.co)** o conoce el proyecto en **[camilosaldarriaga.com](https://camilosaldarriaga.com)**. Arranca en menos de 5 minutos con el **Asistente inicial de 3 pasos** sin historial atrasado y opera incluso sin internet desde tu celular.
 2. **Granjas Comerciales (Implementación Llave en Mano):** Para operación multi-galpón o multi-especie con kits físicos de placas QR resistentes al lavado, ajuste zootécnico inicial y soporte técnico, solicita acompañamiento en **[camilosaldarriaga.com](https://camilosaldarriaga.com)**.
 3. **ONGs, Cooperativas, Fundaciones y Agencias de Cooperación:** Este repositorio es software libre certificado bajo **GNU AGPLv3** con madurez verificable (**TRL 8–9**), sin bloqueo de proveedor (*vendor lock-in*) y alineado con los principios de **Bienes Públicos Digitales (DPGA)**. Para cohortes de **50 a 500+ predios**, **Torre de Control Multi-Predio (M&E)**, WhatsApp Cloud API o despliegues soberanos Docker bajo contrato B2B2C, consulta [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) y [docs/estrategia-open-core.md](docs/estrategia-open-core.md).
 4. **Investigadores, Zootecnistas y Desarrolladores AgroTech:** Revisa [CONTRIBUTING.md](CONTRIBUTING.md) para aportar curvas genéticas, ajustes por altitud o adaptaciones normativas locales (ICA/NTC en Colombia, SENASA Perú, AGROCALIDAD Ecuador, SENASICA México, entre otros).
@@ -38,7 +38,7 @@ El proyecto opera bajo una estrategia **Open-Core + Licenciamiento Dual** pensad
 
 ### Comparativa rápida: Núcleo Abierto vs. Implementaciones Comerciales / Cohorte
 
-| Capacidad | Core Abierto (`El-Gallinero`, GNU AGPLv3) | Implementación Granja Comercial | Cohorte ONG / Cooperativa (Enterprise) |
+| Capacidad | Core Abierto (`BioCorral`, GNU AGPLv3) | Implementación Granja Comercial | Cohorte ONG / Cooperativa (Enterprise) |
 | --- | --- | --- | --- |
 | PWA 100% Offline-First (`IndexedDB` + Outbox idempotente) | Incluido (monopredio) | Incluido + configuración y soporte | Incluido (50 a 500+ granjas) |
 | Modelo híbrido (Lote + Individuo) para 6 especies | Incluido | Incluido + calibración inicial | Incluido + trazabilidad de capital semilla |
@@ -122,8 +122,8 @@ Para una guía detallada de cada módulo, consulta **[docs/features.md](docs/fea
 ### 1. Clonar e instalar dependencias
 
 ```bash
-git clone https://github.com/Camilosal/El-Gallinero.git
-cd El-Gallinero
+git clone https://github.com/Camilosal/BioCorral.git
+cd BioCorral
 npm install
 ```
 
@@ -273,6 +273,6 @@ Las URL `https://app.iwage.co/` y `https://gallinero.iwage.co/` no permitieron u
 ## Autoría y Contacto
 
 Desarrollado por **Camilo Saldarriaga** · **[https://camilosaldarriaga.com](https://camilosaldarriaga.com)**  
-Instancia de referencia: **[https://app.iwage.co](https://app.iwage.co)**
+Instancia de referencia: **[https://biocorral.iwage.co](https://biocorral.iwage.co)**
 
 El uso, bifurcación o despliegue autoalojado bajo **GNU AGPLv3** debe conservar visibles los créditos de autoría originaria y el enlace al repositorio fuente.

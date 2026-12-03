@@ -1,4 +1,4 @@
-name: CI - El Gallinero
+name: CI - BioCorral
 
 on:
   pull_request:

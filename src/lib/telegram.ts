@@ -151,7 +151,7 @@ export function renderBriefingTelegramText(briefing: BriefingRow): string {
     lines.push(line);
   }
   if (findings.length === 0) lines.push("Todo en orden por hoy. 👍");
-  lines.push(`\n📋 Resumen completo: <a href="${SITE_URL}/inicio">app.iwage.co/inicio</a>`);
+  lines.push(`\n📋 Resumen completo: <a href="${SITE_URL}/inicio">biocorral.iwage.co/inicio</a>`);
   return lines.join("\n\n");
 }
 

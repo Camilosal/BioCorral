@@ -83,7 +83,7 @@ export default async function ContactoPage({
 
   const contactPointNode = {
     "@type": "ContactPoint",
-    "@id": "https://app.iwage.co/contacto#contactpoint",
+    "@id": "https://biocorral.iwage.co/contacto#contactpoint",
     contactType: "customer support",
     email: email || "gallinero@iwage.co",
     telephone: phone,

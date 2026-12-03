@@ -1,6 +1,6 @@
-# CI de El Gallinero: paso 0
+# CI de BioCorral: paso 0
 
-Este paquete propone `.github/workflows/ci.yml` para el repositorio `Camilosal/El-Gallinero`.
+Este paquete propone `.github/workflows/ci.yml` para el repositorio `Camilosal/BioCorral`.
 
 ## Comprobaciones
 

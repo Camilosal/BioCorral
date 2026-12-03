@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { APP_DEVELOPER } from "@/lib/branding";
 import { LEGAL } from "@/lib/legal";
 
-export const SITE_URL = "https://app.iwage.co";
+export const SITE_URL = "https://biocorral.iwage.co";
 export const SITE_NAME = "BioCorral";
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/images/guia/inicio-dashboard.webp`;
 
@@ -241,7 +241,7 @@ export function buildBaseEntities(): Record<string, unknown>[] {
       url: "https://iwage.co/",
       logo: `${SITE_URL}/icon-512.png`,
       description:
-        "Ecosistema Iwagé en Ibagué, Tolima: Iwagé Granja, meliponicultura, café, tierras y software agropecuario abierto.",
+        "Ecosistema Iwagé en Ibagué, Tolima: BioCorral, meliponicultura, café, tierras y software agropecuario abierto.",
       founder: { "@id": ENTITY_IDS.person },
       address: {
         "@type": "PostalAddress",
@@ -268,7 +268,7 @@ export function buildBaseEntities(): Record<string, unknown>[] {
         "https://iwage.co/granja",
         "https://camilosaldarriaga.com",
         "https://espaciosplus.com",
-        "https://github.com/Camilosal/El-Gallinero",
+        "https://github.com/Camilosal/BioCorral",
       ],
     },
     {
@@ -295,8 +295,8 @@ export function buildSoftwareNode(): Record<string, unknown> {
     inLanguage: "es-CO",
     url: SITE_URL,
     image: `${SITE_URL}/logo-biocorral.webp`,
-    codeRepository: "https://github.com/Camilosal/El-Gallinero",
-    license: "https://github.com/Camilosal/El-Gallinero/blob/main/LICENSE",
+    codeRepository: "https://github.com/Camilosal/BioCorral",
+    license: "https://github.com/Camilosal/BioCorral/blob/main/LICENSE",
     programmingLanguage: ["TypeScript"],
     offers: {
       "@type": "Offer",

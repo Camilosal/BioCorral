@@ -33,12 +33,12 @@ describe("SEO-01 y SEO-02 — Sitemap granular y dimensiones OG reales", () => {
     const urls = entries.map((e) => e.url);
     expect(new Set(urls).size).toBe(expectedCount);
     for (const url of urls) {
-      expect(url.startsWith("https://app.iwage.co")).toBe(true);
+      expect(url.startsWith("https://biocorral.iwage.co")).toBe(true);
       expect(url).not.toMatch(/\/(dashboard|api|login)(\/|$)/);
       // F3: ninguna ruta privada de la app (/inicio, /configuracion/*, ...) en el sitemap.
       expect(url).not.toMatch(/\/(inicio|configuracion|exportar|analisis)(\/|$)/);
     }
-    expect(urls).toContain("https://app.iwage.co/planes");
+    expect(urls).toContain("https://biocorral.iwage.co/planes");
     expect(urls.some((url) => /\/planes\/(semilla|ciclo-60d|semestral-ponedora|mediano-mensual)$/.test(url))).toBe(false);
 
     const uniqueDates = new Set(

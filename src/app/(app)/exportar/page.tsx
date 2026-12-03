@@ -305,7 +305,7 @@ export default function ExportarDatosPage() {
         throw new Error(payload.error || `No se pudo generar el respaldo (${res.status})`);
       }
       const blob = await res.blob();
-      const filename = filenameFrom(res.headers.get("Content-Disposition"), `iwagranja-respaldo-${today}.json`);
+      const filename = filenameFrom(res.headers.get("Content-Disposition"), `biocorral-respaldo-${today}.json`);
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
@@ -813,26 +813,26 @@ export default function ExportarDatosPage() {
 
 # Resumen diario en CSV
 curl -H "X-Export-Token: $TOKEN" \\
-  "https://app.iwage.co/api/export?dataset=resumen-diario&format=csv&from=2026-01-01&to=2026-11-14" \\
+  "https://biocorral.iwage.co/api/export?dataset=resumen-diario&format=csv&from=2026-01-01&to=2026-11-14" \\
   -o resumen-diario.csv
 
 # Dataset incremental en JSON con cursor
 curl -H "X-Export-Token: $TOKEN" \\
-  "https://app.iwage.co/api/export?dataset=finanzas&format=json&updated_since=2026-11-01&limit=200"
+  "https://biocorral.iwage.co/api/export?dataset=finanzas&format=json&updated_since=2026-11-01&limit=200"
 
 # Libro de análisis en Excel
 curl -H "X-Export-Token: $TOKEN" \\
-  "https://app.iwage.co/api/export?dataset=paquete-operativo&format=xlsx" \\
+  "https://biocorral.iwage.co/api/export?dataset=paquete-operativo&format=xlsx" \\
   -o gallinero.xlsx
 
 # Respaldo íntegro de datos de la granja (requiere read:backup)
 curl -H "X-Export-Token: $TOKEN" \\
-  "https://app.iwage.co/api/export?dataset=respaldo-completo&format=json" \\
-  -o iwagranja-respaldo.json
+  "https://biocorral.iwage.co/api/export?dataset=respaldo-completo&format=json" \\
+  -o biocorral-respaldo.json
 
 # Tabla de nómina paginada (requiere read:backup); repite con nextCursor
 curl -H "X-Export-Token: $TOKEN" \\
-  "https://app.iwage.co/api/export?dataset=tabla:payroll_entries&format=json&limit=100&cursor=0"`}
+  "https://biocorral.iwage.co/api/export?dataset=tabla:payroll_entries&format=json&limit=100&cursor=0"`}
                     </pre>
                   </div>
                 </details>
@@ -1204,7 +1204,7 @@ curl -H "X-Export-Token: $TOKEN" \\
 
             <pre className="mt-4 overflow-x-auto rounded-lg bg-slate-900 text-slate-100 p-3 font-mono text-xs leading-relaxed">
 {`curl -H "Authorization: Bearer glli_exp_tu_token" \\
-  "https://app.iwage.co${sampleEndpointPath}"`}
+  "https://biocorral.iwage.co${sampleEndpointPath}"`}
             </pre>
 
             {testPreview && (

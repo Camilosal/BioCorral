@@ -54,7 +54,7 @@ function buildWelcomeMessage(
   tempPassword?: string,
   farmCode?: string | null,
 ): string {
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://app.iwage.co";
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://biocorral.iwage.co";
   const loginUrl = farmCode ? `${origin}/login?granja=${encodeURIComponent(farmCode)}` : `${origin}/login`;
   const roleLabel = ROLE_LABELS[u.role] || u.role;
   const roleInfo = ASSIGNABLE_ROLES.find((r) => r.value === u.role)?.hint || "Operación en granja";

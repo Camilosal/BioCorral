@@ -15,7 +15,7 @@ La seguridad de los datos productivos, sanitarios y financieros de las granjas e
 
 ### Canales privados de reporte
 
-1. **GitHub Security Advisories (preferido):** reporta de forma privada en **[https://github.com/Camilosal/El-Gallinero/security/advisories/new](https://github.com/Camilosal/El-Gallinero/security/advisories/new)**.
+1. **GitHub Security Advisories (preferido):** reporta de forma privada en **[https://github.com/Camilosal/BioCorral/security/advisories/new](https://github.com/Camilosal/BioCorral/security/advisories/new)**.
 2. **Canal web del mantenedor:** si no puedes usar GitHub Advisories, contáctanos a través de **[https://camilosaldarriaga.com](https://camilosaldarriaga.com)** indicando en el asunto `[Seguridad · BioCorral]`.
 
 Incluye en tu reporte:

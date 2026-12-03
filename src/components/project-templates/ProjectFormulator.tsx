@@ -1092,7 +1092,7 @@ ${measurementRows ? `<h3>Plan de medición</h3><table><thead><tr><th scope="col"
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `iwagranja-diseno-proyectos-rurales-produccion-animal-${draft.primaryPurpose.toLowerCase()}-${purposeSlug}.html`;
+    anchor.download = `biocorral-diseno-proyectos-rurales-produccion-animal-${draft.primaryPurpose.toLowerCase()}-${purposeSlug}.html`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
