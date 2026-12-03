@@ -34,7 +34,7 @@ export function IllustratedFieldStory({ kind }: { kind: "offline" | "practice" }
         <h2 className="font-display text-2xl font-bold">{title}</h2>
         {isOffline ? (
           <ol className="mt-3 ml-5 list-decimal space-y-1 text-sm leading-relaxed">
-            <li>Con señal, abre IwaGranja y prepara la copia en tu celular.</li>
+            <li>Con señal, abre BioCorral y prepara la copia en tu celular.</li>
             <li>En el galpón, guarda la recolección en el dispositivo.</li>
             <li>Al recuperar conexión, comprueba que el registro se sincronizó.</li>
           </ol>

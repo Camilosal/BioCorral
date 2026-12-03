@@ -1,7 +1,7 @@
 import type { FarmPurposeKey } from "./onboarding";
 
 /**
- * Contrato modular de la Escuela IwaGranja (Cap. XVII · Secciones 75, 76, 79 y 80).
+ * Contrato modular de la Escuela BioCorral (Cap. XVII · Secciones 75, 76, 79 y 80).
  *
  * Distinción de producto (no negociable):
  * - `/guia` (`src/lib/guide-data.ts`): manual operativo sobre CÓMO USAR la app (pantallas y flujos del software).
@@ -72,7 +72,7 @@ export interface SchoolMicroLesson {
   block5Checklist: readonly string[];
   /** Bloque 6: Práctica "Hazlo en tu granja" sin formulario paralelo. */
   block6PracticeTask: string;
-  /** Bloque 7: Módulo existente de IwaGranja donde queda registrada la acción. */
+  /** Bloque 7: Módulo existente de BioCorral donde queda registrada la acción. */
   block7PracticeModuleHref: string;
   /** Bloque 8: Familia de MicroInsightCard que da seguimiento al registro. */
   block8FollowUpInsightFamily: SchoolInsightFamily;

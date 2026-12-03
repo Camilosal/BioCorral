@@ -56,7 +56,7 @@ const actions = [
 export function FieldActions() {
   return (
     <section id="acciones" aria-labelledby="acciones-title" className="scroll-mt-24">
-      <h2 id="acciones-title" className="font-display text-3xl font-bold leading-tight sm:text-4xl">Así se usa IwaGranja en campo</h2>
+      <h2 id="acciones-title" className="font-display text-3xl font-bold leading-tight sm:text-4xl">Así se usa BioCorral en campo</h2>
       <ul className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {actions.map(({ image, title, description, href }) => (
           <li key={image} className="overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">

@@ -4,7 +4,7 @@ import OfflineRecovery from "@/components/OfflineRecovery";
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Trabajar sin conexión · IwaGranja",
+  title: "Trabajar sin conexión · BioCorral",
   robots: { index: false, follow: false },
 };
 

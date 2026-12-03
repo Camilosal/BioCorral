@@ -20,7 +20,7 @@ import {
 export const dynamic = "force-dynamic";
 
 const MCP_INSTRUCTIONS =
-  "Servidor MCP de IwaGranja: consulta y registra datos de la granja del token. " +
+  "Servidor MCP de BioCorral: consulta y registra datos de la granja del token. " +
   "Las escrituras sensibles (ventas, gastos, cierres, pagos, etc.) devuelven una acción pendiente con actionId; " +
   "confírmala con POST /api/asistente/acciones/{actionId}/confirmar usando el mismo token, o pide al usuario que la confirme en la app. " +
   "Nunca reintentes una escritura pendiente como si fuera un error.";

@@ -18,7 +18,7 @@ const profiles = {
   manager: {
     label: "Gestiono un proyecto",
     title: "Lleva lo aprendido del aula a la granja.",
-    intro: "Las familias practican con IwaGranja y sostienen la rutina entre visitas.",
+    intro: "Las familias practican con BioCorral y sostienen la rutina entre visitas.",
     cta: "Formular mi proyecto",
     href: "/recursos/herramientas/p1",
   },

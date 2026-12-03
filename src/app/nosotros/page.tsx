@@ -5,9 +5,9 @@ import { PublicPageShell } from "@/components/LegalPage";
 import { NOSOTROS_TEXT } from "@/lib/legal-content";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Quiénes somos: historia en Ibagué · IwaGranja";
+const TITLE = "Quiénes somos: historia en Ibagué · BioCorral";
 const DESCRIPTION =
-  "Historia de IwaGranja en Ibagué, Tolima: herramienta abierta probada en la granja piloto de Ambalá para producción avícola y multiespecie.";
+  "Historia de BioCorral en Ibagué, Tolima: herramienta abierta probada en la granja piloto de Ambalá para producción avícola y multiespecie.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
@@ -75,7 +75,7 @@ export default function NosotrosPage() {
               href="/#como-funciona"
               className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2"
             >
-              Conocer IwaGranja →
+              Conocer BioCorral →
             </Link>
             <Link
               href="/bitacora"

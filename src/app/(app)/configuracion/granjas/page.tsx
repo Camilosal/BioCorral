@@ -578,7 +578,7 @@ export default function SuperAdminGranjasPage() {
       ? `${origin}/login?granja=${encodeURIComponent(createdCredentials.farmCode)}`
       : `${origin}/login`;
     const text = [
-      `Hola ${createdCredentials.ownerName}, tu finca *${createdCredentials.farmName}* ya está activa en *IwaGranja* (${createdCredentials.planName}).`,
+      `Hola ${createdCredentials.ownerName}, tu finca *${createdCredentials.farmName}* ya está activa en *BioCorral* (${createdCredentials.planName}).`,
       ``,
       `Ingresa desde tu celular o computador en: ${loginLink}`,
       createdCredentials.farmCode

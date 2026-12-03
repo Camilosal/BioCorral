@@ -1,13 +1,13 @@
-const CACHE_VERSION = 'v16';
+const CACHE_VERSION = 'v17';
 const RECOVERY_PATH = '/sin-conexion';
 const build = new URL(self.location.href).searchParams.get('build') || '';
 const buildSuffix = /^[a-f0-9]{7,64}$/.test(build) ? '-' + build : '';
 const APP_CACHE = `gallinero-app-${CACHE_VERSION}${buildSuffix}`;
 const PRECACHE = [
   '/manifest.json',
-  '/logo-iwagranja-horizontal.webp',
-  '/logo-iwagranja.webp',
-  '/logo-iwagranja-mark.webp',
+  '/logo-biocorral-horizontal.webp',
+  '/logo-biocorral.webp',
+  '/logo-biocorral-mark.webp',
   '/icon-192.png',
   '/icon-512.png',
 ];
@@ -158,8 +158,8 @@ function sanitizeBriefingPushPayload(raw) {
     title: 'Gina te informa',
     body:
       count === 1
-        ? 'Tienes 1 novedad de tu granja. Ábrela en IwaGranja.'
-        : 'Tienes ' + count + ' novedades de tu granja. Ábrelas en IwaGranja.',
+        ? 'Tienes 1 novedad de tu granja. Ábrela en BioCorral.'
+        : 'Tienes ' + count + ' novedades de tu granja. Ábrelas en BioCorral.',
     url: '/inicio',
     tag: 'gina-briefing',
   };

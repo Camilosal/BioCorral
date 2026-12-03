@@ -1,11 +1,11 @@
 export const APP_BRAND = {
-  name: "IwaGranja",
+  name: "BioCorral",
   slogan: "Tu granja, todo bajo control.",
   subtitle: "Sistema de gestión agropecuaria",
-  horizontalLogoSrc: "/logo-iwagranja-horizontal.webp",
-  squareLogoSrc: "/logo-iwagranja.webp",
-  markSrc: "/logo-iwagranja-mark.webp",
-  logoSrc: "/logo-iwagranja.webp",
+  horizontalLogoSrc: "/logo-biocorral-horizontal.webp",
+  squareLogoSrc: "/logo-biocorral.webp",
+  markSrc: "/logo-biocorral-mark.webp",
+  logoSrc: "/logo-biocorral.webp",
 } as const;
 
 export const APP_DEVELOPER = {

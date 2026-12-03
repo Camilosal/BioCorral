@@ -273,7 +273,7 @@ export default function Sidebar() {
               <Link
                 href="/inicio"
                 className="flex h-9 w-9 items-center justify-center rounded-[var(--iw-radius-control)] bg-white/95 p-1 border border-white/25 shadow-sm"
-                title={farmMeta?.farmName ? `IwaGranja · ${farmMeta.farmName}` : "IwaGranja — Tu granja, todo bajo control."}
+                title={farmMeta?.farmName ? `BioCorral · ${farmMeta.farmName}` : "BioCorral — Tu granja, todo bajo control."}
               >
                 <BrandLogo variant="mark" size={28} decorative />
               </Link>
@@ -281,7 +281,7 @@ export default function Sidebar() {
           ) : (
             <Link
               href="/inicio"
-              aria-label="IwaGranja — Inicio del panel"
+              aria-label="BioCorral — Inicio del panel"
               className="block rounded-[var(--iw-radius-control)] bg-white/95 px-2.5 py-2 shadow-sm border border-white/25 hover:bg-white transition-colors"
             >
               <BrandLogo variant="horizontal" height={42} priority className="mx-auto max-w-full" />

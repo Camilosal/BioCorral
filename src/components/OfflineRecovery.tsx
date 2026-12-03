@@ -98,7 +98,7 @@ export default function OfflineRecovery() {
         </>
       ) : (
         <form onSubmit={unlock} className="max-w-sm space-y-4">
-          <p>Usa la frase local que creaste al preparar este dispositivo desde el menú de conexión de IwaGranja.</p>
+          <p>Usa la frase local que creaste al preparar este dispositivo desde el menú de conexión de BioCorral.</p>
           <Input label="Frase local" touchSize="field" type="password" autoComplete="off" required maxLength={128} value={secret}
             onChange={(event) => setSecret(event.target.value)} />
           <Button touchSize="field" type="submit" disabled={busy}>{busy ? "Comprobando…" : "Desbloquear"}</Button>

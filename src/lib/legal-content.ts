@@ -17,7 +17,7 @@ export function getTerminos(): LegalDocument {
     slug: "terminos",
     title: "Términos y condiciones de uso",
     intro:
-      "Estos términos regulan el uso de IwaGranja. Al crear tu granja o pagar un ciclo declaras que los leíste y aceptas.",
+      "Estos términos regulan el uso de BioCorral. Al crear tu granja o pagar un ciclo declaras que los leíste y aceptas.",
     sections: [
       {
         title: "1. Quién opera el sitio",
@@ -53,7 +53,7 @@ export function getTerminos(): LegalDocument {
       {
         title: "5. Pagos",
         paragraphs: [
-          "Productor puede contratarse desde el checkout de Wompi cuando la pasarela está configurada en el servidor. La suscripción se activa al confirmar el pago. Organización requiere validar el proyecto y habilitar el control de beneficiarios antes de contratar. IwaGranja no almacena datos de tarjetas ni de cuentas bancarias.",
+          "Productor puede contratarse desde el checkout de Wompi cuando la pasarela está configurada en el servidor. La suscripción se activa al confirmar el pago. Organización requiere validar el proyecto y habilitar el control de beneficiarios antes de contratar. BioCorral no almacena datos de tarjetas ni de cuentas bancarias.",
         ],
       },
       {
@@ -265,7 +265,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "¿Qué especies puedo registrar?",
-    a: "IwaGranja permite gestionar gallinas ponedoras, pollos de engorde, codornices, patos, conejos y curíes. Las opciones disponibles dependen del módulo y del tipo de registro.",
+    a: "BioCorral permite gestionar gallinas ponedoras, pollos de engorde, codornices, patos, conejos y curíes. Las opciones disponibles dependen del módulo y del tipo de registro.",
     image: { src: "/images/guia/animales-resumen.webp", alt: "Gestión de distintas especies animales en la granja" },
   },
   {
@@ -286,4 +286,4 @@ export const FAQS: FaqItem[] = [
 ];
 
 export const NOSOTROS_TEXT =
-  "IwaGranja es una herramienta para granjas mixtas de Colombia, desarrollada en Ibagué por Camilo Saldarriaga bajo la marca Iwagé. Se probó primero en un gallinero real en Ambalá, y por eso está pensada para el galpón: se usa desde el celular, funciona sin señal y registra huevos, alimento, sanidad, trazabilidad y cuentas en un solo lugar. Es de código abierto, para que nadie quede atado a tus datos. Puedes conocer la historia completa en iwage.co y escribirnos cuando quieras desde la página de contacto.";
+  "BioCorral es una herramienta para granjas mixtas de Colombia, desarrollada en Ibagué por Camilo Saldarriaga bajo la marca Iwagé. Se probó primero en un gallinero real en Ambalá, y por eso está pensada para el galpón: se usa desde el celular, funciona sin señal y registra huevos, alimento, sanidad, trazabilidad y cuentas en un solo lugar. Es de código abierto, para que nadie quede atado a tus datos. Puedes conocer la historia completa en iwage.co y escribirnos cuando quieras desde la página de contacto.";

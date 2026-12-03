@@ -9,7 +9,7 @@ import {
 } from "@/lib/bitacora-content";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Bitácora de campo · IwaGranja";
+const TITLE = "Bitácora de campo · BioCorral";
 const DESCRIPTION =
   "Guías prácticas de avicultura y granjas mixtas: costo por huevo, tiempos de retiro, NTC 1240, operación sin señal y compostaje de gallinaza.";
 
@@ -18,7 +18,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/bitacora",
   ogImage: "/images/guia/finanzas-balance.webp",
-  ogImageAlt: "Bitácora técnica de campo de IwaGranja",
+  ogImageAlt: "Bitácora técnica de campo de BioCorral",
 });
 
 const articleImages: Record<string, string> = {
@@ -108,7 +108,7 @@ export default function BitacoraPage() {
           <ResourceVisualCard
             href="/guia"
             category="Manual de uso"
-            title="Guía paso a paso de IwaGranja"
+            title="Guía paso a paso de BioCorral"
             summary="Recorre los módulos con instrucciones y capturas de referencia disponibles."
             image="/images/guia/inicio-dashboard.webp"
             imageAlt="Captura real del panel de inicio incluida en el manual de uso"
@@ -120,7 +120,7 @@ export default function BitacoraPage() {
             title="La realidad del campo y cómo se aborda"
             summary="Consulta los problemas operativos descritos y las respuestas que se pueden explorar en la aplicación."
             image="/images/heroes/guia-1x.webp"
-            imageAlt="Imagen de portada usada en las páginas de guía de IwaGranja"
+            imageAlt="Imagen de portada usada en las páginas de guía de BioCorral"
             actionLabel="Leer la página"
           />
           <ResourceVisualCard
@@ -129,7 +129,7 @@ export default function BitacoraPage() {
             title="Código abierto y participación"
             summary="Conoce el repositorio, las formas de participar y las opciones documentadas para desplegar el proyecto."
             image="/images/guia/configuracion-modulos.webp"
-            imageAlt="Captura real de la configuración de módulos de IwaGranja incluida como referencia del proyecto"
+            imageAlt="Captura real de la configuración de módulos de BioCorral incluida como referencia del proyecto"
             actionLabel="Conocer el proyecto"
           />
         </div>

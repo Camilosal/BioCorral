@@ -59,7 +59,7 @@ function buildWelcomeMessage(
   const roleLabel = ROLE_LABELS[u.role] || u.role;
   const roleInfo = ASSIGNABLE_ROLES.find((r) => r.value === u.role)?.hint || "Operación en granja";
   const lines = [
-    `Hola ${u.name}, ya tienes acceso a IwaGranja.`,
+    `Hola ${u.name}, ya tienes acceso a BioCorral.`,
     `• Ingreso: ${loginUrl}`,
     ...(farmCode ? [`• Código de granja: *${farmCode}*`] : []),
     `• Usuario: ${u.username}`,

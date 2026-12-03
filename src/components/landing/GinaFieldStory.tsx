@@ -24,7 +24,7 @@ export function GinaFieldStory() {
     <section id="gina" aria-labelledby="gina-heading" className="grid items-start gap-6 scroll-mt-24 md:grid-cols-2">
       <div>
         <h2 id="gina-heading" className="font-display text-3xl font-bold leading-tight sm:text-4xl">¿Qué puedes pedirle a Gina?</h2>
-        <p className="mt-3 text-sm leading-relaxed">Habla o escríbele a la asistente de IwaGranja. Estos ejemplos muestran qué puedes pedirle y cuándo confirmar un registro.</p>
+        <p className="mt-3 text-sm leading-relaxed">Habla o escríbele a la asistente de BioCorral. Estos ejemplos muestran qué puedes pedirle y cuándo confirmar un registro.</p>
         <figure className="mt-4 overflow-hidden rounded-xl">
           <Image src="/media/acciones/gina.webp" alt="Una productora habla con su celular durante la ronda de la granja" width={720} height={720} sizes="(max-width: 767px) 92vw, 48vw" className="aspect-[16/9] w-full object-cover object-[center_40%]" />
         </figure>

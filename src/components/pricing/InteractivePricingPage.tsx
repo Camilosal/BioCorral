@@ -111,6 +111,7 @@ export default function InteractivePricingPage() {
   const [segment, setSegment] = useState<PricingSegment>("producer");
   const [users, setUsers] = useState(1);
   const [beneficiaries, setBeneficiaries] = useState(1);
+  const [quoteRetry, setQuoteRetry] = useState(0);
   const [months, setMonths] = useState(3);
   const [renewal, setRenewal] = useState(false);
   const [farmId, setFarmId] = useState("");
@@ -214,7 +215,14 @@ export default function InteractivePricingPage() {
   const quote = currentResult?.quote ?? null;
   const quoteLoading = !offer || !currentResult || currentResult.loading;
   const organizationContactHref = useMemo(() => {
-    if (segment !== "aggregator" || !renewalApplied || !verifiedRenewalFarm || !quote) return "/contacto";
+    if (segment !== "aggregator") return "/contacto";
+    if (!renewalApplied || !verifiedRenewalFarm || !quote) {
+      return "/contacto?" + new URLSearchParams({
+        request: "organization",
+        beneficiaries: String(beneficiaries),
+        months: String(months),
+      }).toString();
+    }
     const params = new URLSearchParams({
       request: "organization-renewal",
       farmId: verifiedRenewalFarm.code || verifiedRenewalFarm.id,
@@ -263,7 +271,7 @@ export default function InteractivePricingPage() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [offer, requestBody]);
+  }, [offer, requestBody, quoteRetry]);
 
   function selectPlan(next: PricingSegment) {
     changeSegment(next);
@@ -325,7 +333,7 @@ export default function InteractivePricingPage() {
       ? `${COUNT.format(quote.users ?? users)} ${quote.users === 1 ? "usuario" : "usuarios"}`
       : `${COUNT.format(quote.beneficiaries?.paid ?? beneficiaries)} beneficiarios pagos, ${COUNT.format(quote.beneficiaries?.bonus ?? 0)} bonificados`;
     const lines = [
-      `Plan: IwaGranja ${planName(segment)}`,
+      `Plan: BioCorral ${planName(segment)}`,
       `Cantidad: ${quantity}`,
       `Duración: ${quote.periodMonths} ${quote.periodMonths === 1 ? "mes" : "meses"}`,
       `Suscripción: ${money(quote.subscription.periodTotalCop)}`,
@@ -539,7 +547,7 @@ export default function InteractivePricingPage() {
           <h2 id={id + "-calculator-heading"} className="mt-2 font-display text-3xl font-medium leading-tight text-[var(--iw-semantic-text-primary)] sm:text-4xl">
             Configura {planName(segment)}
           </h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán IwaGranja y por cuánto tiempo." : "Indica cuántos beneficiarios tendrán una suscripción pagada y por cuántos meses. El cálculo añade las activaciones bonificadas que correspondan y separa la suscripción de la implementación inicial."}</p>
+          <p className="mt-2 text-sm leading-6 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán BioCorral y por cuánto tiempo." : "Indica cuántos beneficiarios tendrán una suscripción pagada y por cuántos meses. El cálculo añade las activaciones bonificadas que correspondan y separa la suscripción de la implementación inicial."}</p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -548,7 +556,7 @@ export default function InteractivePricingPage() {
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--iw-semantic-bg-feature)] text-sm font-extrabold text-[var(--iw-semantic-action-primary)]">1</span>
               <div>
                 <h3 className="font-bold text-[var(--iw-semantic-text-primary)]">{segment === "producer" ? "Usuarios de tu granja" : "Beneficiarios con suscripción pagada"}</h3>
-                <p className="mt-1 text-xs leading-5 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán IwaGranja." : "Cuenta las familias o unidades productivas que vas a habilitar con una suscripción pagada. Las activaciones bonificadas aparecen en el resumen."}</p>
+                <p className="mt-1 text-xs leading-5 text-[var(--iw-semantic-text-secondary)]">{segment === "producer" ? "Indica cuántas personas usarán BioCorral." : "Cuenta las familias o unidades productivas que vas a habilitar con una suscripción pagada. Las activaciones bonificadas aparecen en el resumen."}</p>
               </div>
             </div>
 
@@ -653,9 +661,25 @@ export default function InteractivePricingPage() {
           </article>
         </div>
 
+        {segment === "aggregator" && (
+          <p aria-live="polite" className="mt-4 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4 text-sm">
+            {months < 6
+              ? "La Torre de Control y los reportes de cohorte requieren un proyecto contratado por seis meses o más."
+              : "Tu plazo cumple el requisito de duración para la Torre de Control y los reportes de cohorte. Su activación está pendiente."}
+          </p>
+        )}
+
         <aside aria-live="polite" aria-busy={quoteLoading} className="mt-4 rounded-2xl bg-[var(--iw-color-forest-dark)] p-5 text-[var(--iw-color-white)] shadow-[var(--iw-shadow-popover)] sm:p-7">
           {quoteLoading && <div className="flex items-center gap-2 text-sm text-[var(--iw-color-paper)]"><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />Actualizando el resumen de tu suscripción…</div>}
-          {currentResult?.error && <p role="alert" className="rounded-[var(--iw-radius-control)] bg-white/10 p-3 text-sm text-white">{currentResult.error}</p>}
+          {currentResult?.error && (
+            <div className="space-y-3 rounded-[var(--iw-radius-control)] bg-white/10 p-3 text-sm text-white">
+              <p role="alert">{currentResult.error}</p>
+              <div className="flex flex-wrap gap-4">
+                <button type="button" className="min-h-12 font-semibold underline" onClick={() => setQuoteRetry((value) => value + 1)}>Reintentar cálculo</button>
+                {segment === "aggregator" && <Link className="inline-flex min-h-12 items-center font-semibold underline" href={organizationContactHref}>Consultar alcance</Link>}
+              </div>
+            </div>
+          )}
           {quote && (
             <>
               <div className="grid gap-5 md:grid-cols-[.9fr_1.1fr]">
@@ -824,7 +848,7 @@ export default function InteractivePricingPage() {
               </p>
 
               <dl className="pricing-review-summary">
-                <div><dt>Plan</dt><dd>IwaGranja {planName(segment)}</dd></div>
+                <div><dt>Plan</dt><dd>BioCorral {planName(segment)}</dd></div>
                 <div>
                   <dt>Cantidad</dt>
                   <dd>

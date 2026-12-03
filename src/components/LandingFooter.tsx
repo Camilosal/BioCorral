@@ -38,7 +38,7 @@ const FOOTER_LINK_CLASS =
   "inline-block py-0.5 text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-action-primary-hover)] underline underline-offset-4 decoration-[var(--iw-semantic-border-default)] hover:decoration-current transition-colors";
 
 /**
- * Pie público canónico de IwaGranja: marca y crédito, navegación de 3 grupos y documentos legales.
+ * Pie público canónico de BioCorral: marca y crédito, navegación de 3 grupos y documentos legales.
  * Usado en la landing (`/`) y como base compartida por `LegalFooter` en las páginas auxiliares.
  */
 export function LandingFooter({
@@ -57,7 +57,7 @@ export function LandingFooter({
           <div>
             <Link
               href={brandHref}
-              aria-label="IwaGranja — Inicio"
+              aria-label="BioCorral — Inicio"
               className="inline-flex items-center gap-3 font-display text-lg font-bold tracking-tight text-[var(--iw-semantic-text-primary)]"
             >
               <BrandLogo
@@ -67,7 +67,7 @@ export function LandingFooter({
               />
             </Link>
             <p className="mt-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--iw-semantic-action-primary)]">
-              IwaGranja · por Iwagé
+              BioCorral · por Iwagé
             </p>
             <p className="mt-1.5 text-sm text-[var(--iw-semantic-text-secondary)]">
               Tu granja, todo bajo control · Gestión para granjas mixtas en Colombia.

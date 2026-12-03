@@ -6,7 +6,7 @@ import { IllustratedFieldStory } from "@/components/landing/IllustratedFieldStor
 import { BITACORA_ARTICLES } from "@/lib/bitacora-content";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Recursos para granjas y proyectos rurales · IwaGranja";
+const TITLE = "Recursos para granjas y proyectos rurales · BioCorral";
 const DESCRIPTION =
   "Consulta guías prácticas, bitácoras de campo y herramientas para diseñar proyectos rurales con producción animal.";
 
@@ -15,7 +15,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/recursos",
   ogImage: "/images/guia/inicio-dashboard.webp",
-  ogImageAlt: "Vista real del panel de IwaGranja en el centro de recursos",
+  ogImageAlt: "Vista real del panel de BioCorral en el centro de recursos",
 });
 
 const RESOURCE_GROUPS = [
@@ -32,14 +32,14 @@ const RESOURCE_GROUPS = [
     href: "/recursos/herramientas",
     category: "Proyectos rurales",
     title: "Herramientas y calculadoras",
-    summary: "Una herramienta para diseñar proyectos rurales con producción animal y funciones operativas disponibles dentro de IwaGranja.",
+    summary: "Una herramienta para diseñar proyectos rurales con producción animal y funciones operativas disponibles dentro de BioCorral.",
     image: "/media/recorridos/proyecto.webp",
     imageAlt: "Ilustración de una gestora conversando con una familia en la finca",
     actionLabel: "Ver herramientas",
   },
   {
     href: "/guia",
-    category: "Manual de IwaGranja",
+    category: "Manual de BioCorral",
     title: "Guías de uso",
     summary: "Aprende a crear tu granja, registrar sin señal y consultar inventarios y cuentas.",
     image: "/images/heroes/guia-2x.webp",

@@ -190,7 +190,7 @@ export default function LoginPage() {
                     Acceso al sistema
                   </span>
                   <h1 className="mt-1.5 font-display text-2xl font-bold leading-tight tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
-                    IwaGranja
+                    BioCorral
                   </h1>
                   <p className="mt-0.5 text-sm leading-snug text-[var(--iw-color-paper)]/90">
                     Tu granja, todo bajo control.

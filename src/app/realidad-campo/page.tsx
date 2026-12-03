@@ -4,7 +4,7 @@ import { PublicPageShell } from "@/components/LegalPage";
 import { IllustratedFieldStory } from "@/components/landing/IllustratedFieldStory";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Realidad del campo y soluciones en galpón · IwaGranja";
+const TITLE = "Realidad del campo y soluciones en galpón · BioCorral";
 const DESCRIPTION =
   "Cómo resolvemos los 6 dolores reales del galpón y la granja mixta: operación sin señal, subsidio cruzado, retiro ICA, mermas NTC 1240 y bodega.";
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/realidad-campo",
   ogImage: "/images/guia/captura-rapida-modal.webp",
-  ogImageAlt: "Captura rápida sin señal en el galpón con IwaGranja",
+  ogImageAlt: "Captura rápida sin señal en el galpón con BioCorral",
 });
 
 const FIELD_PAINS = [

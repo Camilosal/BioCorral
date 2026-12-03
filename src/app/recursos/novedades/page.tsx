@@ -5,16 +5,16 @@ import { ArrowRight, Newspaper } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Noticias y novedades · IwaGranja";
+const TITLE = "Noticias y novedades · BioCorral";
 const DESCRIPTION =
-  "Consulta las noticias y novedades publicadas sobre IwaGranja. Esta página muestra con claridad cuando aún no hay publicaciones.";
+  "Consulta las noticias y novedades publicadas sobre BioCorral. Esta página muestra con claridad cuando aún no hay publicaciones.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: "/recursos/novedades",
   ogImage: "/hero-illustration.webp",
-  ogImageAlt: "Ilustración institucional de IwaGranja",
+  ogImageAlt: "Ilustración institucional de BioCorral",
 });
 
 export default function NovedadesPage() {
@@ -34,7 +34,7 @@ export default function NovedadesPage() {
         <div className="relative min-h-56 bg-[var(--iw-color-forest-dark)] sm:min-h-72">
           <Image
             src="/hero-illustration.webp"
-            alt="Ilustración institucional de IwaGranja para identificar el espacio de noticias"
+            alt="Ilustración institucional de BioCorral para identificar el espacio de noticias"
             fill
             sizes="(max-width: 768px) 100vw, 420px"
             className="object-cover opacity-90"

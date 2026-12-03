@@ -1,6 +1,6 @@
-# AGENTS_GALLINERO.md — IwaGranja
+# AGENTS_GALLINERO.md — BioCorral
 
-Guía técnica de referencia para colaboradores y agentes de código que trabajan en **este repositorio (`IwaGranja`)**: aplicación PWA *offline-first* para gestión integral multi-especie (gallinas ponedoras, pollos de engorde, gallos, codornices, patos, conejos y cuyes/curíes), inventarios PEPS, alimentación, sanidad, operaciones, finanzas, análisis y conectores ERP.
+Guía técnica de referencia para colaboradores y agentes de código que trabajan en **este repositorio (`BioCorral`)**: aplicación PWA *offline-first* para gestión integral multi-especie (gallinas ponedoras, pollos de engorde, gallos, codornices, patos, conejos y cuyes/curíes), inventarios PEPS, alimentación, sanidad, operaciones, finanzas, análisis y conectores ERP.
 
 ## 🏛️ Principios de Trabajo y Seguridad
 

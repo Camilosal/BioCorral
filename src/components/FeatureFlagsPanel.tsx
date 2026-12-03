@@ -253,12 +253,12 @@ export default function FeatureFlagsPanel() {
         </div>
       </Card>
 
-      {/* Mis propósitos en IwaGranja (v2.3 combinables y editables) */}
+      {/* Mis propósitos en BioCorral (v2.3 combinables y editables) */}
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
           <div>
             <h2 className="text-base font-bold text-[var(--iw-semantic-text-primary)]">
-              Mis propósitos en IwaGranja
+              Mis propósitos en BioCorral
             </h2>
             <p className="text-xs text-[var(--iw-semantic-text-secondary)] mt-0.5">
               Orienta las recomendaciones, cápsulas MicroInsight, nudges y guías según tu finalidad actual, sin cambiar permisos ni perder datos.

@@ -147,7 +147,7 @@ export function renderBriefingTelegramText(briefing: BriefingRow): string {
     const icon = finding.severity === "critical" ? "🔴" : finding.severity === "warning" ? "🟠" : "🔵";
     let line = `${icon} <b>${escapeTelegramHtml(finding.title)}</b>: ${escapeTelegramHtml(finding.detail)}`;
     const link = deepLink(finding.href);
-    if (link) line += `\n👉 <a href="${escapeTelegramHtml(link)}">Abrir en IwaGranja</a>`;
+    if (link) line += `\n👉 <a href="${escapeTelegramHtml(link)}">Abrir en BioCorral</a>`;
     lines.push(line);
   }
   if (findings.length === 0) lines.push("Todo en orden por hoy. 👍");

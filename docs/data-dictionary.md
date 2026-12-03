@@ -1,6 +1,6 @@
-# Diccionario de datos — IwaGranja
+# Diccionario de datos — BioCorral
 
-> Modelo PostgreSQL de la aplicación de gestión avícola multi-especie **IwaGranja**.
+> Modelo PostgreSQL de la aplicación de gestión avícola multi-especie **BioCorral**.
 > Documento generado a partir del esquema real de producción el **14 de noviembre de 2026**.
 
 **Alcance.** 66 tablas de negocio y 893 columnas, más la tabla técnica `schema_migrations` (3 columnas). Se describen propósito, campos, tipos, claves, relaciones, enumeraciones, reglas de negocio, funciones que las usan y campos derivados.
@@ -2623,4 +2623,4 @@ ORDER BY table_name, ordinal_position;
 
 ---
 
-*Documento mantenido por el equipo de IwaGranja. Última verificación del esquema: 17 de noviembre de 2026 contra `el_gallinero_test` (73 tablas: 72 de dominio con ficha + `schema_migrations`; 1013 columnas).*
+*Documento mantenido por el equipo de BioCorral. Última verificación del esquema: 17 de noviembre de 2026 contra `el_gallinero_test` (73 tablas: 72 de dominio con ficha + `schema_migrations`; 1013 columnas).*

@@ -57,7 +57,7 @@ export async function generateMetadata({
   const article = getBitacoraArticleBySlug(slug);
   if (!article) {
     return {
-      title: "Artículo no encontrado · IwaGranja",
+      title: "Artículo no encontrado · BioCorral",
     };
   }
   const publishedIso = `${article.publishedAt}T09:00:00-05:00`;
@@ -92,7 +92,7 @@ export default async function BitacoraArticlePage({
   const otherArticles = getRelatedBitacoraArticles(article, 3);
   const relatedGuide = RELATED_GUIDE_MAP[article.slug] ?? {
     href: `/guia/${article.relatedGuideSlug}`,
-    label: "Explorar la guía práctica relacionada en IwaGranja",
+    label: "Explorar la guía práctica relacionada en BioCorral",
   };
   const relatedNorms = article.relatedNormIds
     .map((normId) => NORMATIVE_CATALOG.find((item) => item.id === normId))
@@ -226,6 +226,12 @@ export default async function BitacoraArticlePage({
           ))}
         </div>
 
+        {["cuanto-cuesta-producir-un-huevo", "clasificacion-de-huevo-ntc-1240"].includes(article.slug) && (
+          <a href="/recursos/herramientas/costo-por-huevo" className="inline-flex min-h-12 items-center font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+            Calcula tu costo por huevo y margen por cubeta
+          </a>
+        )}
+
         {article.sources && article.sources.length > 0 && (
           <section aria-labelledby="fuentes-oficiales" className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-5 space-y-3">
             <h2 id="fuentes-oficiales" className="text-base font-bold text-[var(--iw-semantic-text-primary)]">
@@ -248,7 +254,7 @@ export default async function BitacoraArticlePage({
           className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-5 space-y-3"
         >
           <h2 id="lecturas-relacionadas" className="text-base font-bold text-[var(--iw-semantic-text-primary)]">
-            Guías y lecturas relacionadas en IwaGranja
+            Guías y lecturas relacionadas en BioCorral
           </h2>
           <ul className="space-y-2 text-sm">
             <li>
@@ -292,7 +298,7 @@ export default async function BitacoraArticlePage({
                 href="/planes"
                 className="text-[var(--iw-semantic-text-primary)] underline underline-offset-4 hover:text-[var(--iw-semantic-action-primary-hover)]"
               >
-                Calcular el costo de los planes actuales de IwaGranja en pesos colombianos (COP)
+                Calcular el costo de los planes actuales de BioCorral en pesos colombianos (COP)
               </Link>
             </li>
           </ul>

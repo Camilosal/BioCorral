@@ -1,20 +1,20 @@
-# Guía de identidad visual · Iwagé / IwaGranja
+# Guía de identidad visual · Iwagé / BioCorral
 
 > **Sistema:** Agroeditorial Ilustrado · **Versión:** 0.1.0 · **Fecha:** 21 de noviembre de 2026 · **Estado:** línea base para validación en el producto real.
 
 ## 1. Propósito y alcance
 
-Convertir una colección de páginas visualmente desconectadas en **un sistema reconocible, sencillo de operar y fácil de mantener**. Aplica primero a IwaGranja: landing, registro/acceso, onboarding, aplicación de campo, dashboards, informes, documentación, microguías y piezas de formación. También establece una base compartida para el ecosistema Iwagé sin borrar las diferencias entre marcas.
+Convertir una colección de páginas visualmente desconectadas en **un sistema reconocible, sencillo de operar y fácil de mantener**. Aplica primero a BioCorral: landing, registro/acceso, onboarding, aplicación de campo, dashboards, informes, documentación, microguías y piezas de formación. También establece una base compartida para el ecosistema Iwagé sin borrar las diferencias entre marcas.
 
 **Alcance visual, no funcional.** La guía no certifica que una capacidad de producto ya exista; las muestras son ilustrativas. Mantener la distinción entre funcionalidades implementadas, piloto y futuras.
 
 ### Jerarquía de marca
 
 - **Iwagé, marca madre:** territorio, experimentación, sostenibilidad y conocimiento aplicado.
-- **IwaGranja, producto digital pecuario:** cercanía con productores + precisión en el registro y las decisiones.
+- **BioCorral, producto digital pecuario:** cercanía con productores + precisión en el registro y las decisiones.
 - **Extensiones de Iwagé:** mismas reglas de UX y sistema base, motivos visuales propios únicamente cuando se acuerden y documenten.
 
-**Firma de marca oficial:** `IwaGranja · por Iwagé` en páginas públicas; en la operación, usar el logotipo horizontal o cuadrado oficial de IwaGranja. No fusionar ni alternar nombres sin un estándar de arquitectura de marca.
+**Firma de marca oficial:** `BioCorral · por Iwagé` en páginas públicas; en la operación, usar el logotipo horizontal o cuadrado oficial de BioCorral. No fusionar ni alternar nombres sin un estándar de arquitectura de marca.
 
 ## 2. Idea rectora
 
@@ -250,9 +250,9 @@ Una excepción local debe registrar motivo, propietario y fecha para revisión. 
 ## 14. Decisiones pendientes de validar con el producto
 
 1. Inventario de pantallas, componentes y tecnologías efectivamente usadas en `app.iwage.co` y `gallinero.iwage.co`.
-2. Logotipo oficial vigente de **IwaGranja** (horizontal con eslogan y cuadrado sin eslogan) integrado con el ecosistema Iwagé.
+2. Logotipo oficial vigente de **BioCorral** (horizontal con eslogan y cuadrado sin eslogan) integrado con el ecosistema Iwagé.
 3. Primer set definitivo de ilustraciones (6 especies) y licencias de uso.
 4. Adaptador concreto del stack (CSS nativo, Tailwind, tokens de componentes, etc.).
 5. Prueba del sistema con 3 perfiles: pequeño productor, técnico/extensionista, coordinador institucional.
 
-**Criterio de aprobación:** una persona debe identificar que dos pantallas pertenecen a IwaGranja aun si una es una landing ilustrada y otra es un registro de alimento sin imágenes.
+**Criterio de aprobación:** una persona debe identificar que dos pantallas pertenecen a BioCorral aun si una es una landing ilustrada y otra es un registro de alimento sin imágenes.

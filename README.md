@@ -1,4 +1,4 @@
-# IwaGranja — Core Abierto Multi-Especie
+# BioCorral — Core Abierto Multi-Especie
 
 **Infraestructura Digital Offline-First para la Gestión Zootécnica, Sanitaria y Financiera de Granjas de Aves y Especies Menores en Latinoamérica.**
 
@@ -9,7 +9,7 @@
 
 ---
 
-**IwaGranja** consolida en este repositorio el **Core Abierto Operativo (Community Edition)** de la plataforma desarrollada por **[Camilo Saldarriaga](https://camilosaldarriaga.com)**: una aplicación web progresiva (*offline-first*) diseñada para granjas familiares, productores medianos, asistentes técnicos y proyectos rurales multi-especie.
+**BioCorral** consolida en este repositorio el **Core Abierto Operativo (Community Edition)** de la plataforma desarrollada por **[Camilo Saldarriaga](https://camilosaldarriaga.com)**: una aplicación web progresiva (*offline-first*) diseñada para granjas familiares, productores medianos, asistentes técnicos y proyectos rurales multi-especie.
 
 Toda operación productiva, sanitaria o de mantenimiento alimenta automáticamente las finanzas e inventarios (FIFO/PEPS) con trazabilidad completa a su origen.
 
@@ -214,7 +214,7 @@ npm run e2e         # Pruebas E2E con Playwright
 
 ---
 
-Sistema de identidad visual transversal para productos digitales Iwagé, comenzando por **El Corral / IwaGranja**. Asegura que landing, app, tableros, onboarding y documentación se perciban como un mismo producto. Los valores fundamentales son: cercanía rural, claridad operativa, credibilidad técnica y coherencia entre superficies.
+Sistema de identidad visual transversal para productos digitales Iwagé, comenzando por **El Corral / BioCorral**. Asegura que landing, app, tableros, onboarding y documentación se perciban como un mismo producto. Los valores fundamentales son: cercanía rural, claridad operativa, credibilidad técnica y coherencia entre superficies.
 
 ## Qué contiene
 
@@ -243,7 +243,7 @@ Sistema de identidad visual transversal para productos digitales Iwagé, comenza
 ## Decisiones de arquitectura visual
 
 - **Iwagé**: marca paraguas que conserva las bases de tipografía, color, espaciado, accesibilidad e ilustración.
-- **El Corral / IwaGranja**: aplicación prioritaria de este sistema. Puede usar animales y señales de producción como identidad contextual, pero no crear un sistema paralelo.
+- **El Corral / BioCorral**: aplicación prioritaria de este sistema. Puede usar animales y señales de producción como identidad contextual, pero no crear un sistema paralelo.
 - **Otros productos del ecosistema**: podrán introducir acentos o motivos secundarios en futuras extensiones documentadas. No se debe aplicar automáticamente la iconografía de especies pecuarias a Café Iwagé, turismo rural u otras marcas.
 - **Landing ≠ App**: pueden diferir en densidad ilustrativa, **nunca** en tokens semánticos, lenguaje de interacción y patrones de componente.
 

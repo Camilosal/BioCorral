@@ -144,7 +144,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   if ("limitReached" in result) {
     return NextResponse.json(
       {
-        error: `El plan ${planName} permite hasta ${maxUsers} usuario${maxUsers === 1 ? "" : "s"}. Consulta los planes de IwaGranja para ampliar el cupo.`,
+        error: `El plan ${planName} permite hasta ${maxUsers} usuario${maxUsers === 1 ? "" : "s"}. Consulta los planes de BioCorral para ampliar el cupo.`,
         code: "USER_LIMIT_REACHED",
         planName,
         maxUsers,

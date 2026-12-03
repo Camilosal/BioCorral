@@ -1,6 +1,6 @@
 {
-  "name": "IwaGranja",
-  "short_name": "IwaGranja",
+  "name": "BioCorral",
+  "short_name": "BioCorral",
   "description": "Tu granja, todo bajo control. Gestión de animales, producción, sanidad, inventarios y finanzas.",
   "start_url": "/",
   "display": "standalone",

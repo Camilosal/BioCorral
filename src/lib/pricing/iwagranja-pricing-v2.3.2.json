@@ -167,10 +167,10 @@
     "remote_extra_quote": true
   },
   "product_identity": {
-    "official_product_name": "IwaGranja",
+    "official_product_name": "BioCorral",
     "ecosystem_brand": "Iwagé",
     "public_app_url": "https://app.iwage.co/",
-    "public_pricing_page_title": "Planes de IwaGranja",
+    "public_pricing_page_title": "Planes de BioCorral",
     "public_product_name_override_allowed": false
   }
 }

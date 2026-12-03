@@ -600,7 +600,7 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
     process.env.CRON_SECRET = "r7-retention-test-secret";
     const request = (mode?: "dry-run" | "execute") => {
       const headers: Record<string, string> = { Authorization: "Bearer r7-retention-test-secret" };
-      if (mode) headers["X-IwaGranja-Retention-Mode"] = mode;
+      if (mode) headers["X-BioCorral-Retention-Mode"] = mode;
       return new NextRequest("http://localhost:3000/api/cron/integration-feed-retention", {
         method: "POST",
         headers,
@@ -617,7 +617,7 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
       expect((await pruneIntegrationChangesCron(unauthorized)).status).toBe(401);
       const invalidMode = new NextRequest("http://localhost:3000/api/cron/integration-feed-retention", {
         method: "POST",
-        headers: { Authorization: "Bearer r7-retention-test-secret", "X-IwaGranja-Retention-Mode": "purge-now" },
+        headers: { Authorization: "Bearer r7-retention-test-secret", "X-BioCorral-Retention-Mode": "purge-now" },
       });
       expect((await pruneIntegrationChangesCron(invalidMode)).status).toBe(400);
 

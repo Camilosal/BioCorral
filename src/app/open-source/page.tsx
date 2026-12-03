@@ -3,16 +3,16 @@ import Link from "next/link";
 import { PublicPageShell } from "@/components/LegalPage";
 import { buildPageMetadata, buildSoftwareNode } from "@/lib/seo";
 
-const TITLE = "Código abierto y soberanía de datos · IwaGranja";
+const TITLE = "Código abierto y soberanía de datos · BioCorral";
 const DESCRIPTION =
-  "Modelo Open Source de IwaGranja: fórmulas zootécnicas auditables, despliegue propio con Docker y PostgreSQL y aportes desde campo o código.";
+  "Modelo Open Source de BioCorral: fórmulas zootécnicas auditables, despliegue propio con Docker y PostgreSQL y aportes desde campo o código.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: "/open-source",
   ogImage: "/images/guia/inicio-dashboard.webp",
-  ogImageAlt: "Plataforma abierta IwaGranja para granjas mixtas",
+  ogImageAlt: "Plataforma abierta BioCorral para granjas mixtas",
 });
 
 const PILLARS = [
@@ -26,7 +26,7 @@ const PILLARS = [
     code: "02 · SOBERANÍA",
     title: "Tus datos son tuyos, siempre",
     detail:
-      "Puedes desplegar IwaGranja en tu propio servidor con Docker y PostgreSQL o usar la nube gestionada en app.iwage.co, sin quedar amarrado a un proveedor ni perder tus registros.",
+      "Puedes desplegar BioCorral en tu propio servidor con Docker y PostgreSQL o usar la nube gestionada en app.iwage.co, sin quedar amarrado a un proveedor ni perder tus registros.",
   },
   {
     code: "03 · EVOLUCIÓN EN CAMPO",
@@ -68,7 +68,7 @@ export default function OpenSourcePage() {
   return (
     <PublicPageShell
       title="Open Source y participación"
-      intro="IwaGranja es software abierto pensado para que las granjas pequeñas y medianas tengan control total sobre su operación y sus datos."
+      intro="BioCorral es software abierto pensado para que las granjas pequeñas y medianas tengan control total sobre su operación y sus datos."
       path="/open-source"
       description={DESCRIPTION}
       extraJsonLdNodes={[buildSoftwareNode()]}
@@ -107,7 +107,7 @@ export default function OpenSourcePage() {
             Cómo puedes participar (con o sin código)
           </h2>
           <p className="mt-2 text-sm text-[var(--iw-semantic-text-primary)]">
-            No necesitas saber programar para aportar. Gran parte del valor de IwaGranja viene de quienes trabajan
+            No necesitas saber programar para aportar. Gran parte del valor de BioCorral viene de quienes trabajan
             todos los días con aves, conejos, cuyes y compostaje.
           </p>
           <div className="mt-5 grid gap-4 md:grid-cols-3">
@@ -145,6 +145,16 @@ export default function OpenSourcePage() {
               </div>
             ))}
           </div>
+        </section>
+
+        <section aria-labelledby="os-licencia" className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-6">
+          <h2 id="os-licencia" className="text-lg font-bold">Licencia y alcance del núcleo</h2>
+          <p className="mt-2 text-sm leading-relaxed">
+            El código publicado de BioCorral se distribuye bajo GNU AGPLv3. Consulta la licencia para conocer las condiciones de uso y distribución del núcleo.
+          </p>
+          <a href="https://github.com/Camilosal/El-Gallinero/blob/main/LICENSE" className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold underline underline-offset-4">
+            Leer la licencia del núcleo en GitHub
+          </a>
         </section>
 
         <section aria-labelledby="os-stack" className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-6">

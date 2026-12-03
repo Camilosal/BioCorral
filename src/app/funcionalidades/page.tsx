@@ -8,16 +8,16 @@ import { PublicPageShell } from "@/components/LegalPage";
 import { AI_AUTOMATION_PILLARS } from "@/lib/landing-showcase";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Funcionalidades de IwaGranja · Gestión para granjas mixtas";
+const TITLE = "Funcionalidades de BioCorral · Gestión para granjas mixtas";
 const DESCRIPTION =
-  "Funcionalidades de IwaGranja por área: producción, sanidad, finanzas, trabajo sin señal, asistente Gina con voz y Telegram, y API/MCP para agentes de IA.";
+  "Funcionalidades de BioCorral por área: producción, sanidad, finanzas, trabajo sin señal, asistente Gina con voz y Telegram, y API/MCP para agentes de IA.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: "/funcionalidades",
   ogImage: "/images/guia/inicio-dashboard.webp",
-  ogImageAlt: "Panel operativo de IwaGranja para granjas mixtas",
+  ogImageAlt: "Panel operativo de BioCorral para granjas mixtas",
 });
 
 const MODULES = [
@@ -85,8 +85,8 @@ const PLATFORM_TOOLS = [
 export default function FuncionalidadesPage() {
   return (
     <PublicPageShell
-      title="Funcionalidades de IwaGranja"
-      intro="Comprueba si IwaGranja cubre los animales y las tareas de tu granja. Algunas funciones dependen del plan y de cómo configures tu operación."
+      title="Funcionalidades de BioCorral"
+      intro="Comprueba si BioCorral cubre los animales y las tareas de tu granja. Algunas funciones dependen del plan y de cómo configures tu operación."
       path="/funcionalidades"
       description={DESCRIPTION}
       headerAction={{ href: "/planes", label: "Ver planes" }}
@@ -108,7 +108,7 @@ export default function FuncionalidadesPage() {
         <section aria-labelledby="funcionalidades-adopcion" className="grid items-start gap-6 md:grid-cols-2">
           <div>
             <h2 id="funcionalidades-adopcion" className="font-display text-2xl font-bold">Activa el menú según el trabajo de tu granja</h2>
-            <Image src="/images/guia/configuracion-modulos.webp" alt="Pantalla de IwaGranja para configurar los módulos de la granja" width={1000} height={563} sizes="(max-width: 767px) 100vw, 50vw" className="mt-3 w-full rounded-xl border border-[var(--iw-semantic-border-default)]" />
+            <Image src="/images/guia/configuracion-modulos.webp" alt="Pantalla de BioCorral para configurar los módulos de la granja" width={1000} height={563} sizes="(max-width: 767px) 100vw, 50vw" className="mt-3 w-full rounded-xl border border-[var(--iw-semantic-border-default)]" />
           </div>
           <div className="space-y-3">
             <p className="text-sm leading-relaxed">Dos ejemplos de cómo organizar el menú según las especies, tareas y el plan de tu granja.</p>

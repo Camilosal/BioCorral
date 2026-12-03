@@ -98,7 +98,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/finanzas-balance.webp",
-      alt: "Panel de balance, utilidad y costo unitario por huevo en IwaGranja",
+      alt: "Panel de balance, utilidad y costo unitario por huevo en BioCorral",
     },
     sections: [
       {
@@ -166,7 +166,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/sanidad-control.webp",
-      alt: "Control sanitario con cálculo automático de fecha de retiro en IwaGranja",
+      alt: "Control sanitario con cálculo automático de fecha de retiro en BioCorral",
     },
     sections: [
       {
@@ -187,7 +187,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         heading: "3. Cómo llevar el control sin depender de la memoria",
         paragraphs: [
           "Escribir con marcador en la pared del galpón funciona el primer día, pero se borra o se olvida cuando hay rotación entre operarios o cuando el propietario viaja al pueblo. Cada evento sanitario registrado debe quedar amarrado a cuatro datos concretos: producto comercial aplicado, lote afectado o galpón específico, días de retiro de la etiqueta y fecha calculada de liberación.",
-          "En IwaGranja, cuando anotas un tratamiento con tiempo de retiro mayor a cero, el sistema calcula automáticamente la fecha límite (`retiro hasta`) y levanta un bloqueo preventivo al intentar vender huevo o carne de ese lote mientras el reloj siga corriendo. Si una ponedora debe tratarse de urgencia, el operario ve el aviso claro en pantalla antes de empacar la cubeta.",
+          "En BioCorral, cuando anotas un tratamiento con tiempo de retiro mayor a cero, el sistema calcula automáticamente la fecha límite (`retiro hasta`) y levanta un bloqueo preventivo al intentar vender huevo o carne de ese lote mientras el reloj siga corriendo. Si una ponedora debe tratarse de urgencia, el operario ve el aviso claro en pantalla antes de empacar la cubeta.",
           "También conviene dejar un registro separado del destino real de los huevos producidos durante esos días de carencia: nunca deben mezclarse con la producción comercial ni usarse para consumo humano familiar si la ficha técnica del fármaco lo prohíbe expresamente. Descartarlos hacia la pila de compostaje térmico o seguir las instrucciones del médico veterinario mantiene limpia la trazabilidad de punta a punta.",
         ],
       },
@@ -305,7 +305,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/captura-rapida-modal.webp",
-      alt: "Modal de captura rápida offline-first de IwaGranja para usar sin señal",
+      alt: "Modal de captura rápida offline-first de BioCorral para usar sin señal",
     },
     sections: [
       {
@@ -318,7 +318,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       {
         heading: "2. Qué significa realmente offline-first y por qué importa",
         paragraphs: [
-          "Una herramienta offline-first está pensada desde cero para trabajar sin conexión en el teléfono y sincronizar en segundo plano cuando aparece una red estable. En IwaGranja, basta con abrir la aplicación una vez con internet para que las pantallas principales y catálogos queden guardados localmente.",
+          "Una herramienta offline-first está pensada desde cero para trabajar sin conexión en el teléfono y sincronizar en segundo plano cuando aparece una red estable. En BioCorral, basta con abrir la aplicación una vez con internet para que las pantallas principales y catálogos queden guardados localmente.",
           "Cuando entras al galpón sin señal y registras huevos, un consumo de bulto, una baja por mortalidad o un gasto menor, cada registro se guarda cifrado en el almacenamiento del navegador del celular y recibe un identificador único irrepetible de mutación.",
           "Esta arquitectura evita pantallas congeladas o formularios perdidos mientras caminas entre jaulas o corrales alejados de la antena, dando al operario la tranquilidad de que su trabajo quedó guardado al instante.",
         ],
@@ -375,7 +375,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
     },
     image: {
       src: "/images/guia/produccion-gallinaza.webp",
-      alt: "Gestión de pilas de compostaje de gallinaza y registros térmicos en IwaGranja",
+      alt: "Gestión de pilas de compostaje de gallinaza y registros térmicos en BioCorral",
     },
     sections: [
       {
@@ -436,7 +436,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       contextAndSample: "Referencias colombianas sobre producción animal, registro de predios, bienestar, residuos, movilización, calidad de huevo y finanzas del sector.",
       unitAndMethod: "Lectura de páginas y documentos oficiales enlazados en esta guía; se separan por autoridad, especie y alcance declarado.",
       sourceRef: "ICA · MinAgricultura · INVIMA · AGROSAVIA · ICONTEC · FINAGRO · DIAN",
-      reviewedBy: "Edición IwaGranja",
+      reviewedBy: "Edición BioCorral",
       reviewedAt: "2026-11-20",
       limitations: "La aplicabilidad depende de la especie, actividad, escala, territorio y versión vigente. Confirma cada requisito con la autoridad competente y un profesional cuando corresponda.",
     },
@@ -512,14 +512,14 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
         paragraphs: [
           "El ICA recomienda usar medicamentos veterinarios registrados, seguir el rotulado aprobado y conservar el registro del tratamiento, incluido el tiempo de retiro cuando aparezca en la etiqueta. La fecha depende del producto y su uso: no la reemplaces con una cifra genérica ni la calcules solo con la duración del tratamiento.",
           "El ICA y el INVIMA realizan vigilancia de residuos y contaminantes en alimentos de origen animal. PRAMSAC es un programa nacional de vigilancia de resistencia a los antimicrobianos en la cadena agroalimentaria; no es una tabla general de tiempos de retiro ni una certificación de la granja.",
-          "IwaGranja puede ayudarte a registrar fechas y mostrar una alerta de retiro; esa alerta no es un análisis de laboratorio ni garantiza que un alimento esté libre de residuos. Confirma la etiqueta y consulta a un profesional veterinario ante dudas.",
+          "BioCorral puede ayudarte a registrar fechas y mostrar una alerta de retiro; esa alerta no es un análisis de laboratorio ni garantiza que un alimento esté libre de residuos. Confirma la etiqueta y consulta a un profesional veterinario ante dudas.",
         ],
       },
       {
         heading: "8. Movilización de animales y GSMI",
         paragraphs: [
           "La GSMI es un documento oficial expedido por el ICA o por quien este autorice. La Resolución 8940 de 2024 unifica requisitos para su expedición; su aplicación depende de la especie y el tipo de movilización. Consulta la regla vigente del ICA antes de trasladar animales y no supongas que todas las especies de una granja mixta siguen el mismo requisito.",
-          "IwaGranja ayuda a documentar adquisiciones, movimientos y soportes que ingreses; el registro interno no emite ni reemplaza una GSMI. Conserva el documento oficial cuando aplique y relaciona origen, destino, fecha y cantidad movilizada.",
+          "BioCorral ayuda a documentar adquisiciones, movimientos y soportes que ingreses; el registro interno no emite ni reemplaza una GSMI. Conserva el documento oficial cuando aplique y relaciona origen, destino, fecha y cantidad movilizada.",
         ],
       },
       {
@@ -532,7 +532,7 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       {
         heading: "10. Indicadores financieros, DIAN y crédito agropecuario",
         paragraphs: [
-          "Los costos por especie, márgenes y reportes de IwaGranja son herramientas internas de gestión. No son certificaciones contables o tributarias de la DIAN, ni confirman que una operación cumpla todas las obligaciones fiscales; revisa tus responsabilidades con la DIAN o con un contador según tu caso.",
+          "Los costos por especie, márgenes y reportes de BioCorral son herramientas internas de gestión. No son certificaciones contables o tributarias de la DIAN, ni confirman que una operación cumpla todas las obligaciones fiscales; revisa tus responsabilidades con la DIAN o con un contador según tu caso.",
           "FINAGRO informa que el crédito agropecuario se solicita mediante intermediarios financieros, que estudian y deciden cada solicitud. Los indicadores de la app pueden ayudarte a organizar cifras, pero no son una aprobación de crédito ni reemplazan los documentos que solicite la entidad financiera.",
         ],
       },

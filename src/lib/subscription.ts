@@ -349,7 +349,7 @@ export async function assertCanCreateActiveBatch(
         allowed: false as const,
         code: "UPGRADE_REQUIRED" as const,
         error:
-          `El plan Gratis permite ${limit} lote activo por especie. Puedes consultar el histórico y cerrar o vender tus lotes; para ampliar capacidad, revisa los planes de IwaGranja.`,
+          `El plan Gratis permite ${limit} lote activo por especie. Puedes consultar el histórico y cerrar o vender tus lotes; para ampliar capacidad, revisa los planes de BioCorral.`,
         planKey: entitlements.plan,
         planName: entitlements.planName,
         activeCount,
@@ -413,7 +413,7 @@ export async function assertCanCreateFarmLocation(transaction?: any, targetFarmI
       return {
         allowed: false as const,
         code: "UPGRADE_REQUIRED" as const,
-        error: `El plan Gratis permite ${limit} localización activa. Revisa los planes de IwaGranja para ampliar el alcance.`,
+        error: `El plan Gratis permite ${limit} localización activa. Revisa los planes de BioCorral para ampliar el alcance.`,
         activeCount,
         limit,
       };
@@ -642,7 +642,7 @@ export async function processReservationsPaymentResult(event: Record<string, unk
         };
       }
     }
-    return { ok: false as const, status: 400, error: "El resultado no corresponde a una suscripción de IwaGranja." };
+    return { ok: false as const, status: 400, error: "El resultado no corresponde a una suscripción de BioCorral." };
   }
 
   const transaction = {

@@ -303,7 +303,7 @@ const PHASE_RESOURCE_CATALOG: Record<string, string[]> = {
     "Infraestructura y equipos de manejo",
     "Insumos y servicios veterinarios por personal competente",
     "Transporte y logística de distribución",
-    "Acceso a IwaGranja y acompañamiento de adopción digital",
+    "Acceso a BioCorral y acompañamiento de adopción digital",
     "Materiales de educación alimentaria",
     "Acompañamiento contable o productivo para analizar costos y márgenes",
     "Transporte, acopio y logística de entrega a mercados locales",
@@ -321,7 +321,7 @@ const PHASE_RESOURCE_CATALOG: Record<string, string[]> = {
     "Transporte y viáticos para visitas de cierre",
     "Espacio y logística para devolución de resultados",
     "Recursos para continuidad de asistencia técnica",
-    "Acceso a IwaGranja y soporte acordado, si aplica",
+    "Acceso a BioCorral y soporte acordado, si aplica",
     "Información de ventas, costos, precios y cumplimiento comercial",
     "Registros sanitarios y acompañamiento veterinario de seguimiento",
     "Herramienta de evaluación de prácticas y visitas de extensión",
@@ -366,7 +366,7 @@ const CONTINUITY_ACTIONS = [
   "Fortalecer acuerdos de compra, comercialización o intercambio local cuando aplique",
   "Mantener encuentros periódicos de seguimiento entre hogares y organización aliada",
   "Acordar cómo se conservarán, consultarán y usarán los registros productivos",
-  "Definir soporte, acceso y responsables de IwaGranja si la herramienta continúa",
+  "Definir soporte, acceso y responsables de BioCorral si la herramienta continúa",
   "Incluir necesidades recurrentes en el presupuesto o plan operativo de la organización",
   "Establecer un mecanismo comunitario para revisar dificultades y ajustar prácticas",
   "Realizar una revisión de continuidad a los 3, 6 o 12 meses del cierre",
@@ -479,7 +479,7 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     ],
     continuity: [CONTINUITY_ACTIONS[3], CONTINUITY_ACTIONS[5], CONTINUITY_ACTIONS[6], CONTINUITY_ACTIONS[10]],
     continuityNotes: "Acordar cómo se cubrirán alimentación, sanidad, reposición y comercialización después del apoyo inicial.",
-    contribution: "IwaGranja puede organizar registros de producción, autoconsumo, ventas y gastos para apoyar la lectura del aporte económico. El ingreso neto requiere definir y registrar los costos que el proyecto reconocerá.",
+    contribution: "BioCorral puede organizar registros de producción, autoconsumo, ventas y gastos para apoyar la lectura del aporte económico. El ingreso neto requiere definir y registrar los costos que el proyecto reconocerá.",
   },
   P3: {
     id: "P3",
@@ -519,7 +519,7 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     ],
     continuity: [CONTINUITY_ACTIONS[3], CONTINUITY_ACTIONS[5], CONTINUITY_ACTIONS[6], CONTINUITY_ACTIONS[10]],
     continuityNotes: "Planificar los costos operativos, la reinversión y el acceso a asistencia técnica o mercados para el siguiente ciclo.",
-    contribution: "IwaGranja puede articular registros operativos, producción, gastos y ventas para facilitar el análisis por especie o lote. Los criterios de costeo e ingreso neto deben acordarse con el proyecto.",
+    contribution: "BioCorral puede articular registros operativos, producción, gastos y ventas para facilitar el análisis por especie o lote. Los criterios de costeo e ingreso neto deben acordarse con el proyecto.",
   },
   P4: {
     id: "P4",
@@ -559,7 +559,7 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     ],
     continuity: [CONTINUITY_ACTIONS[1], CONTINUITY_ACTIONS[2], CONTINUITY_ACTIONS[5], CONTINUITY_ACTIONS[12]],
     continuityNotes: "Dejar acordados contactos, recursos, tiempos de respuesta y ruta sanitaria competente para después del cierre.",
-    contribution: "IwaGranja puede facilitar registros de eventos, mortalidad, tratamientos reportados y tareas de seguimiento. La app no reemplaza el criterio ni la atención de personal sanitario competente.",
+    contribution: "BioCorral puede facilitar registros de eventos, mortalidad, tratamientos reportados y tareas de seguimiento. La app no reemplaza el criterio ni la atención de personal sanitario competente.",
   },
   P5: {
     id: "P5",
@@ -599,7 +599,7 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     ],
     continuity: [CONTINUITY_ACTIONS[2], CONTINUITY_ACTIONS[7], CONTINUITY_ACTIONS[9], CONTINUITY_ACTIONS[13]],
     continuityNotes: "Acordar cómo se sostendrán la formación de referentes, las visitas y la actualización de prácticas.",
-    contribution: "IwaGranja puede apoyar registros oportunos y revisiones compartidas de tareas, producción y recomendaciones. El equipo de extensión define el acompañamiento y valida la pertinencia de las prácticas.",
+    contribution: "BioCorral puede apoyar registros oportunos y revisiones compartidas de tareas, producción y recomendaciones. El equipo de extensión define el acompañamiento y valida la pertinencia de las prácticas.",
   },
   P6: {
     id: "P6",
@@ -639,7 +639,7 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     ],
     continuity: [CONTINUITY_ACTIONS[5], CONTINUITY_ACTIONS[6], CONTINUITY_ACTIONS[7], CONTINUITY_ACTIONS[13]],
     continuityNotes: "Formalizar responsables, reglas de coordinación, costos operativos y revisión de acuerdos comerciales.",
-    contribution: "IwaGranja puede organizar registros por unidad productiva y, con autorización y configuración adecuada, apoyar la revisión de información agregada para planificar oferta y seguimiento.",
+    contribution: "BioCorral puede organizar registros por unidad productiva y, con autorización y configuración adecuada, apoyar la revisión de información agregada para planificar oferta y seguimiento.",
   },
   P7: {
     id: "P7",
@@ -679,9 +679,18 @@ const PURPOSE_TEMPLATES: Record<PurposeTemplateId, PurposeTemplate> = {
     ],
     continuity: [CONTINUITY_ACTIONS[3], CONTINUITY_ACTIONS[9], CONTINUITY_ACTIONS[11], CONTINUITY_ACTIONS[12]],
     continuityNotes: "Definir mantenimiento de infraestructura, responsables, prácticas seguras y mediciones sencillas que continúan tras el proyecto.",
-    contribution: "IwaGranja puede apoyar registros de producción, insumos, mantenimiento y gallinaza cuando sean pertinentes. La selección de variables y la evaluación ambiental deben definirse con el proyecto y su asistencia técnica.",
+    contribution: "BioCorral puede apoyar registros de producción, insumos, mantenimiento y gallinaza cuando sean pertinentes. La selección de variables y la evaluación ambiental deben definirse con el proyecto y su asistencia técnica.",
   },
 };
+const MEASUREMENT_FIELDS = [
+  { key: "baseline", label: "Línea base" },
+  { key: "target", label: "Meta" },
+  { key: "evidence", label: "Medio de verificación" },
+  { key: "frequency", label: "Frecuencia" },
+  { key: "owner", label: "Responsable" },
+] as const;
+type MeasurementField = (typeof MEASUREMENT_FIELDS)[number]["key"];
+
 type ProjectDraft = {
   primaryPurpose: PurposeTemplateId;
   purposeTitle: string;
@@ -705,6 +714,7 @@ type ProjectDraft = {
   otherTools: string;
   phases: PlanPhase[];
   projectIndicators: string[];
+  measurements: Record<string, Partial<Record<MeasurementField, string>>>;
   projectAssumptions: string[];
   platformIndicators: string[];
   continuityActions: string[];
@@ -739,6 +749,7 @@ const INITIAL_DRAFT: ProjectDraft = {
   otherTools: "",
   phases: PURPOSE_TEMPLATES.P1.phases,
   projectIndicators: PURPOSE_TEMPLATES.P1.selectedIndicators,
+  measurements: {},
   projectAssumptions: PURPOSE_TEMPLATES.P1.selectedAssumptions,
   platformIndicators: ["active", "complete"],
   continuityActions: PURPOSE_TEMPLATES.P1.continuity,
@@ -1034,6 +1045,10 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
     const detailedList = (items: CatalogOption[], empty = "Por definir") => items.length
       ? `<ul>${items.map((item) => `<li><strong>${esc(item.title)}</strong><span>${esc(item.detail)}</span></li>`).join("")}</ul>`
       : `<p class="empty">${esc(empty)}</p>`;
+    const measurementRows = [...projectIndicators, ...(draft.includeIwagrana ? platformIndicators : [])].map(({ id, title }) =>
+      `<tr><th scope="row">${esc(title)}</th>${MEASUREMENT_FIELDS.map(({ key }) =>
+        `<td>${esc(draft.measurements[id]?.[key]?.trim() || "Por definir")}</td>`).join("")}</tr>`,
+    ).join("");
     const phaseSections = draft.phases.map((phase, index) => {
       const duration = phase.timing === "Personalizado" ? (phase.customTiming || "Por definir") : (phase.timing || "Por definir");
       return `<article class="phase"><div class="phase-title"><span class="number">${index + 1}</span><h3>${esc(phase.title || "Fase por nombrar")}</h3></div><div class="phase-row"><h4>Actividades</h4>${list(phase.activities)}</div><div class="phase-row"><h4>Recursos o apoyos clave</h4>${list(phase.resources)}</div><div class="phase-row"><h4>Responsable</h4><p>${esc(phase.owner || "Por definir")}</p></div><div class="phase-row"><h4>Tiempo estimado</h4><p>${esc(duration)}</p></div></article>`;
@@ -1055,21 +1070,23 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
   @media(max-width:650px){.sheet{margin:12px auto;padding:0 12px 24px}.cover{padding:28px 23px}.cover h1{font-size:27px}.grid,.facts,.two-col{grid-template-columns:1fr}.section.full{grid-column:auto}.section{padding:16px}.phase-title{flex-wrap:wrap}.duration{margin-left:38px}}
   @media print{body{background:white;font-size:11pt}.sheet{max-width:none;margin:0;padding:0}.cover{border-radius:0;box-shadow:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}.section{box-shadow:none;padding:14px 16px}.notice,.section,.phase{print-color-adjust:exact;-webkit-print-color-adjust:exact}@page{size:A4;margin:15mm}}
 </style></head><body><main class="sheet">
-<header class="cover"><div class="brand">Diseño de Proyectos Rurales con Producción Animal · IwaGranja</div><span class="code">MODELO ${esc(draft.primaryPurpose)} · FICHA PERSONALIZABLE</span><h1>${esc(purposeTitle)}</h1><p>${esc(draft.purposeObjective)}</p><div class="meta"><span>Preparada: ${esc(new Date().toLocaleDateString("es-CO"))}</span><span>${esc(draft.organization || "Organización por definir")}</span><span>${esc(draft.territory || "Territorio por definir")}</span></div></header>
-<div class="notice"><strong>Ficha inicial de formulación.</strong> Requiere validación con la población y adaptación a la oportunidad, el territorio, el diseño técnico y el presupuesto. Los resultados del proyecto se presentan por separado de los datos de uso de IwaGranja.</div>
+<header class="cover"><div class="brand">Diseño de Proyectos Rurales con Producción Animal · BioCorral</div><span class="code">MODELO ${esc(draft.primaryPurpose)} · FICHA PERSONALIZABLE</span><h1>${esc(purposeTitle)}</h1><p>${esc(draft.purposeObjective)}</p><div class="meta"><span>Preparada: ${esc(new Date().toLocaleDateString("es-CO"))}</span><span>${esc(draft.organization || "Organización por definir")}</span><span>${esc(draft.territory || "Territorio por definir")}</span></div></header>
+<div class="notice"><strong>Ficha inicial de formulación.</strong> Requiere validación con la población y adaptación a la oportunidad, el territorio, el diseño técnico y el presupuesto. Los resultados del proyecto se presentan por separado de los datos de uso de BioCorral.</div>
 <div class="grid">
 <section class="section full"><div class="section-heading"><span class="marker">01</span><div><p class="kicker">Propósito principal · ${esc(draft.primaryPurpose)}</p><h2>${esc(purposeTitle)}</h2></div></div><p>${esc(draft.purposeObjective)}</p><div class="two-col"><div class="callout"><strong>Puede encajar</strong>${esc(activeTemplate.fit)}</div><div class="callout"><strong>Requiere definir</strong>${esc(activeTemplate.define)}</div></div>${selectedSecondary.length ? `<p><strong>Propósitos secundarios:</strong> ${selectedSecondary.map(esc).join(" · ")}</p>` : ""}</section>
 <section class="section full"><div class="section-heading"><span class="marker">02</span><div><p class="kicker">Población y territorio</p><h2>Contexto y priorización</h2></div></div><div class="facts"><div class="fact"><label>Territorio</label><p>${esc(draft.territory || "Por definir")}</p></div><div class="fact"><label>Organización interesada</label><p>${esc(draft.organization || "Por definir")}${draft.organizationType ? ` · ${esc(draft.organizationType)}` : ""}</p></div><div class="fact"><label>Hogares estimados</label><p>${esc(draft.households || "Por definir")}</p></div><div class="fact"><label>Grupos priorizados</label><p>${esc(populationGroups.map((item) => item.title).join(" · ") || "Por definir")}</p></div></div>${draft.populationNotes ? `<p><strong>Precisiones:</strong> ${esc(draft.populationNotes)}</p>` : ""}<p><strong>Criterios de priorización:</strong> ${esc(priorityCriteria.map((item) => item.title).join(" · ") || "Por definir")}</p>${draft.priorityNotes ? `<p><strong>Aplicación de criterios:</strong> ${esc(draft.priorityNotes)}</p>` : ""}<p><strong>Perfiles de referencia:</strong> ${esc(draft.profiles.join(" · ") || "Por definir")}</p><p><strong>Posibles usuarios de registros:</strong> ${esc(draft.actorRoles.join(" · ") || "Por definir")}</p></section>
 <section class="section"><div class="section-heading"><span class="marker">03</span><div><p class="kicker">Situación priorizada</p><h2>Brechas que se busca atender</h2></div></div>${detailedList(selectedBreaches.map((item) => ({ ...item, detail: item.detail }))) }${draft.context ? `<p><strong>Evidencia y notas territoriales:</strong><br>${esc(draft.context).replace(/\n/g, "<br>")}</p>` : ""}</section>
 <section class="section"><div class="section-heading"><span class="marker">04</span><div><p class="kicker">Convocatoria</p><h2>Oportunidad relacionada</h2></div></div><div class="facts"><div class="fact"><label>Fondo o convocatoria</label><p>${esc(draft.opportunityTitle || "Por definir")}</p></div><div class="fact"><label>Organización fuente</label><p>${esc(draft.opportunitySource || "Por definir")}</p></div><div class="fact"><label>Fecha límite</label><p>${esc(draft.opportunityDeadline || "Por definir")}</p></div><div class="fact"><label>Enlace</label><p>${esc(draft.opportunityUrl || "Por definir")}</p></div></div><p><strong>Documentos relacionados</strong></p>${list(opportunityDocuments.map(({ file }) => file.name), "No se adjuntaron documentos en esta sesión. La ficha registra sus nombres; no incorpora el contenido de los archivos.")}</section>
 <section class="section"><div class="section-heading"><span class="marker">05</span><div><p class="kicker">Intervención</p><h2>Componentes y apoyos</h2></div></div>${list(draft.components)}${draft.otherTools ? `<p><strong>Otros apoyos:</strong><br>${esc(draft.otherTools).replace(/\n/g, "<br>")}</p>` : ""}</section>
-<section class="section"><div class="section-heading"><span class="marker">06</span><div><p class="kicker">Herramienta digital posible</p><h2>Aporte de IwaGranja</h2></div></div><p>${esc(draft.includeIwagrana ? draft.iwagranaContribution : "IwaGranja no se contempla en esta versión de la propuesta.")}</p></section>
+<section class="section"><div class="section-heading"><span class="marker">06</span><div><p class="kicker">Herramienta digital posible</p><h2>Aporte de BioCorral</h2></div></div><p>${esc(draft.includeIwagrana ? draft.iwagranaContribution : "BioCorral no se contempla en esta versión de la propuesta.")}</p></section>
 <section class="section full"><div class="section-heading"><span class="marker">07</span><div><p class="kicker">Plan de implementación · base para adaptar</p><h2>Actividades, recursos y responsables</h2></div></div>${phaseSections || `<p class="empty">Fases por definir.</p>`}</section>
-<section class="section"><div class="section-heading"><span class="marker">08</span><div><p class="kicker">Resultados del proyecto</p><h2>Indicadores sugeridos</h2></div></div><p class="empty">El proyecto define línea base, meta, instrumento, método y periodicidad.</p>${detailedList(projectIndicators)}</section>
+<section class="section"><div class="section-heading"><span class="marker">08</span><div><p class="kicker">Resultados del proyecto</p><h2>Indicadores sugeridos</h2></div></div><p class="empty">El proyecto define línea base, meta, instrumento, método y periodicidad.</p>${detailedList(projectIndicators)}
+${measurementRows ? `<h3>Plan de medición</h3><table><thead><tr><th scope="col">Indicador</th>${MEASUREMENT_FIELDS.map(({ label }) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead><tbody>${measurementRows}</tbody></table>` : ""}
+</section>
 <section class="section"><div class="section-heading"><span class="marker">09</span><div><p class="kicker">Supuestos</p><h2>Condiciones por validar</h2></div></div>${detailedList(projectAssumptions, "No se seleccionaron supuestos.")}</section>
-<section class="section"><div class="section-heading"><span class="marker">10</span><div><p class="kicker">Medición separada</p><h2>Uso de IwaGranja</h2></div></div>${draft.includeIwagrana ? list(platformIndicators.map((item) => item.title), "Indicadores de uso por definir.") : `<p class="empty">No se incluyen indicadores de uso porque la herramienta no está considerada en esta propuesta.</p>`}</section>
+<section class="section"><div class="section-heading"><span class="marker">10</span><div><p class="kicker">Medición separada</p><h2>Uso de BioCorral</h2></div></div>${draft.includeIwagrana ? list(platformIndicators.map((item) => item.title), "Indicadores de uso por definir.") : `<p class="empty">No se incluyen indicadores de uso porque la herramienta no está considerada en esta propuesta.</p>`}</section>
 <section class="section"><div class="section-heading"><span class="marker">11</span><div><p class="kicker">Después del proyecto</p><h2>Continuidad</h2></div></div>${list(draft.continuityActions, "Acciones por definir.")}<p>${esc(draft.continuityNotes || "Acuerdos, responsables y recursos pendientes de definir.")}</p></section>
-</div><footer class="footer"><strong>Diseño de Proyectos Rurales con Producción Animal · IwaGranja</strong> · Herramienta abierta y personalizable para ordenar una idea de proyecto y preparar el diálogo con aliados. Este documento no constituye por sí solo una propuesta técnica, financiera ni una evaluación de resultados. ${esc(activeTemplate.measurementNote)}</footer>
+</div><footer class="footer"><strong>Diseño de Proyectos Rurales con Producción Animal · BioCorral</strong> · Herramienta abierta y personalizable para ordenar una idea de proyecto y preparar el diálogo con aliados. Este documento no constituye por sí solo una propuesta técnica, financiera ni una evaluación de resultados. ${esc(activeTemplate.measurementNote)}</footer>
 </main></body></html>`;
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1355,7 +1372,7 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="max-w-2xl">
                     <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">Herramienta digital posible</p>
-                    <h3 className="mt-1 text-lg font-bold text-slate-900">IwaGranja, como apoyo dentro de la intervención</h3>
+                    <h3 className="mt-1 text-lg font-bold text-slate-900">BioCorral, como apoyo dentro de la intervención</h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-slate-600">Su inclusión depende del encaje con las actividades, las capacidades de los usuarios y el acompañamiento disponible.</p>
                   </div>
                   <button type="button" aria-pressed={draft.includeIwagrana} onClick={() => patch("includeIwagrana", !draft.includeIwagrana)} className={`rounded-lg px-3 py-2 text-xs font-bold ${draft.includeIwagrana ? "bg-emerald-700 text-white" : "border border-slate-300 bg-white text-slate-700"}`}>
@@ -1454,7 +1471,7 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                   <div className="mb-3 flex items-start gap-2">
                     <ClipboardList className="mt-0.5 h-4 w-4 text-blue-800" />
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900">Uso de IwaGranja</h3>
+                      <h3 className="text-sm font-bold text-slate-900">Uso de BioCorral</h3>
                       <p className="mt-0.5 text-xs leading-relaxed text-slate-500">Indicadores aparte; se incluyen si la herramienta se integra al proyecto.</p>
                     </div>
                   </div>
@@ -1465,15 +1482,48 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                       ))}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">No se mostrarán indicadores de uso porque IwaGranja no está incluida en esta propuesta.</div>
+                    <div className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">No se mostrarán indicadores de uso porque BioCorral no está incluida en esta propuesta.</div>
                   )}
-                  {draft.includeIwagrana && <CustomOptionAdder label="Agregar otro indicador de uso de IwaGranja" placeholder="Escribe el indicador de uso" onAdd={(value) => {
+                  {draft.includeIwagrana && <CustomOptionAdder label="Agregar otro indicador de uso de BioCorral" placeholder="Escribe el indicador de uso" onAdd={(value) => {
                     if (platformIndicatorOptions.some((item) => item.title.toLowerCase() === value.toLowerCase())) return;
                     const option = { id: catalogOptionId("platform-indicator", value), title: value };
                     setCustomPlatformIndicators((previous) => [...previous, option]);
                     patch("platformIndicators", [...draft.platformIndicators, option.id]);
                   }} />}
                 </div>
+              </div>
+              <div className="mt-6 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">Plan de medición</h3>
+                <p className="text-xs text-slate-600">Completa los datos que ya conozcas. Se incluyen cuando exportes la ficha.</p>
+                {[
+                  ...projectIndicatorOptions.filter(({ id }) => draft.projectIndicators.includes(id)),
+                  ...(draft.includeIwagrana ? platformIndicatorOptions.filter(({ id }) => draft.platformIndicators.includes(id)) : []),
+                ].map(({ id, title }) => (
+                  <details key={id} className="rounded-lg border border-slate-200 p-3">
+                    <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold">{title}</summary>
+                    <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                      {MEASUREMENT_FIELDS.map(({ key, label }) => (
+                        <label key={key} className="grid gap-1 text-xs font-semibold text-slate-700">
+                          {label}
+                          <input
+                            value={draft.measurements[id]?.[key] ?? ""}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setDraft((previous) => ({
+                                ...previous,
+                                measurements: {
+                                  ...previous.measurements,
+                                  [id]: { ...previous.measurements[id], [key]: value },
+                                },
+                              }));
+                            }}
+                            className="min-h-12 w-full rounded-md border border-slate-300 px-3 text-sm font-normal"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                ))}
               </div>
               </div>
               <div hidden={planPart !== 2} className="mt-7">
@@ -1560,8 +1610,8 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                   </section>
 
                   <section className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 shadow-sm">
-                    <div className="mb-3 flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-700 text-xs font-extrabold text-white">05</span><h3 className="text-sm font-bold text-slate-900">Aporte posible de IwaGranja</h3></div>
-                    <p className="text-xs leading-relaxed text-slate-700">{draft.includeIwagrana ? draft.iwagranaContribution : "IwaGranja no se contempla en esta versión de la propuesta."}</p>
+                    <div className="mb-3 flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-700 text-xs font-extrabold text-white">05</span><h3 className="text-sm font-bold text-slate-900">Aporte posible de BioCorral</h3></div>
+                    <p className="text-xs leading-relaxed text-slate-700">{draft.includeIwagrana ? draft.iwagranaContribution : "BioCorral no se contempla en esta versión de la propuesta."}</p>
                   </section>
 
                   <section className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm sm:col-span-2">
@@ -1583,7 +1633,7 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                     {projectIndicatorOptions.filter((item) => draft.projectIndicators.includes(item.id)).length ? <ul className="space-y-2">{projectIndicatorOptions.filter((item) => draft.projectIndicators.includes(item.id)).map((item) => <li key={item.id}><p className="text-xs font-semibold text-slate-800">{item.title}</p><p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{item.detail}</p></li>)}</ul> : <p className="text-sm text-slate-500">Indicadores por definir.</p>}
                   </section>
                   <section className="rounded-xl border border-indigo-100 bg-white p-4 shadow-sm">
-                    <div className="mb-3 flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-100 text-xs font-extrabold text-indigo-900">08</span><h3 className="text-sm font-bold text-slate-900">Uso de IwaGranja</h3></div>
+                    <div className="mb-3 flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-100 text-xs font-extrabold text-indigo-900">08</span><h3 className="text-sm font-bold text-slate-900">Uso de BioCorral</h3></div>
                     <p className="mb-2 text-[11px] leading-relaxed text-slate-500">Datos de uso de la herramienta, separados de los resultados del proyecto.</p>
                     {draft.includeIwagrana ? <ul className="space-y-1.5 text-xs text-slate-700">{platformIndicatorOptions.filter((item) => draft.platformIndicators.includes(item.id)).map((item) => <li key={item.id} className="flex gap-2"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-600" />{item.title}</li>)}</ul> : <p className="text-sm text-slate-500">No se incluyen indicadores de uso.</p>}
                   </section>
@@ -1598,7 +1648,7 @@ export function ProjectFormulator({ surface = "app" }: { surface?: "app" | "publ
                     <p className="mt-3 whitespace-pre-line rounded-lg bg-lime-50 p-2.5 text-xs leading-relaxed text-slate-700">{draft.continuityNotes || "Acuerdos, responsables y recursos pendientes de definir."}</p>
                   </section>
                 </div>
-                <footer className="border-t border-slate-200 bg-white px-5 py-4 text-[11px] leading-relaxed text-slate-500 sm:px-7"><strong className="text-slate-700">Diseño de Proyectos Rurales con Producción Animal · IwaGranja.</strong> Ficha inicial, editable y sujeta a validación territorial. No constituye por sí sola una propuesta técnica, financiera ni una medición de resultados. {activeTemplate.measurementNote}</footer>
+                <footer className="border-t border-slate-200 bg-white px-5 py-4 text-[11px] leading-relaxed text-slate-500 sm:px-7"><strong className="text-slate-700">Diseño de Proyectos Rurales con Producción Animal · BioCorral.</strong> Ficha inicial, editable y sujeta a validación territorial. No constituye por sí sola una propuesta técnica, financiera ni una medición de resultados. {activeTemplate.measurementNote}</footer>
               </article>
               <div className="mt-5 rounded-2xl bg-emerald-50 p-4 sm:p-5 print:hidden">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -224,7 +224,7 @@ export function GuideIndexView({ basePath }: GuideIndexViewProps) {
       {isPublicGuide ? (
         <header className="grid items-center gap-5 md:grid-cols-[1fr_0.8fr]">
           <div>
-            <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Guía de uso de IwaGranja</h1>
+            <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Guía de uso de BioCorral</h1>
             <p className="mt-2 max-w-prose text-[var(--iw-semantic-text-secondary)]">Empieza con la configuración de tu granja y consulta el manual cuando necesites completar una tarea.</p>
             <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
               <Link href={`${basePath}/primeros-pasos`} className="inline-flex min-h-12 items-center rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)]">Ver primeros pasos</Link>
@@ -237,7 +237,7 @@ export function GuideIndexView({ basePath }: GuideIndexViewProps) {
         <HeroBanner
           theme="guia"
           icon={<BookOpen className="h-3.5 w-3.5 text-[var(--iw-color-paper)]" aria-hidden="true" />}
-          eyebrow="Centro de aprendizaje · IwaGranja"
+          eyebrow="Centro de aprendizaje · BioCorral"
           title="Guía completa de uso del sistema"
           description="Recorre cada pantalla con capturas reales, pasos claros y flujos de trabajo alineados con tu barra lateral, escáner QR, modo offline e interfaz actual."
           badge={

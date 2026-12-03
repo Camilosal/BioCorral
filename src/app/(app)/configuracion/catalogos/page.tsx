@@ -83,7 +83,7 @@ const CATEGORIES: CatalogCategoryDef[] = [
   { key: "enfoque_transversal", label: "Enfoques transversales", icon: "users", group: "proyectos" },
   { key: "ruta_implementacion", label: "Rutas de implementación", icon: "arrow-right", group: "proyectos" },
   { key: "alcance_proyecto", label: "Alcances del proyecto", icon: "boxes", group: "proyectos" },
-  { key: "componente_gallinero", label: "Componentes de El Gallinero", icon: "folder", group: "proyectos" },
+  { key: "componente_gallinero", label: "Componentes de BioCorral", icon: "folder", group: "proyectos" },
   { key: "medicion_proyecto", label: "Medición del proyecto", icon: "chart", group: "proyectos" },
   { key: "actividad_proyecto", label: "Actividades para proyectos", icon: "clipboard", group: "proyectos" },
   { key: "supuesto_proyecto", label: "Supuestos de proyectos", icon: "target", group: "proyectos" },
@@ -593,7 +593,7 @@ export default function CatalogosPage() {
     <div className="space-y-6">
       <PageHeader
         title="Catálogos y Datos Maestros"
-        description="Gestione los datos maestros de la granja y organice variables para proyectos y alianzas que integren El Gallinero."
+        description="Gestione los datos maestros de la granja y organice variables para proyectos y alianzas que integren BioCorral."
         help="Cada tabla que configure aquí se aplica de inmediato en la operación: calcula cuánto concentrado repartir por galpón, bloquea ventas cuando hay retiro sanitario vigente, clasifica los huevos por calibre, compara sus márgenes frente al mercado regional y organiza turnos de trabajo en días festivos."
         actions={
           <HeroActionLink href="/configuracion" tone="glass">

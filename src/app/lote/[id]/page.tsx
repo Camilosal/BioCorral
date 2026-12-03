@@ -14,7 +14,7 @@ import { HeroFrame } from "@/components/HeroFrame";
 import { PublicNavigation } from "@/components/PublicNavigation";
 
 export const metadata = {
-  title: "Trazabilidad de lote | IwaGranja",
+  title: "Trazabilidad de lote | BioCorral",
   robots: { index: false, follow: false },
 };
 
@@ -72,7 +72,7 @@ export default async function LoteTraceabilityPage({ params }: Props) {
         <HeroFrame
           theme="aves"
           eyebrow="Trazabilidad de la granja"
-          title="Trazabilidad - IwaGranja"
+          title="Trazabilidad - BioCorral"
           description="Información de producción avícola y ciclo del lote"
           className="mb-8"
           icon={<BrandLogo variant="mark" size={18} decorative className="rounded-sm" />}
@@ -149,7 +149,7 @@ export default async function LoteTraceabilityPage({ params }: Props) {
             <BrandLogo variant="square" size={80} className="rounded-2xl bg-[var(--iw-semantic-bg-surface)] p-1.5 border border-[var(--iw-semantic-border-default)] shadow-xs" />
           </div>
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--iw-semantic-action-primary)]">
-            IwaGranja · por Iwagé
+            BioCorral · por Iwagé
           </p>
           <p className="text-xs text-[var(--iw-semantic-text-secondary)] mt-1">
             Gestión y trazabilidad para granjas mixtas en Colombia

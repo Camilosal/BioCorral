@@ -424,7 +424,7 @@ export async function notifyAccountRecoveryCode(params: {
     replyTo: isValidEmail(LEGAL.email) ? LEGAL.email : undefined,
     subject: `Código para recuperar tu cuenta · ${LEGAL.marca}`,
     text: [
-      "Recibimos una solicitud para restablecer la contraseña de tu cuenta de IwaGranja.",
+      "Recibimos una solicitud para restablecer la contraseña de tu cuenta de BioCorral.",
       "",
       `Código de un solo uso: ${params.recoveryCode}`,
       `Vence a las ${params.expiresAt.toLocaleString("es-CO", { timeZone: "America/Bogota" })} (hora de Colombia).`,

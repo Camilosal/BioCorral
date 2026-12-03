@@ -26,7 +26,7 @@ export const LEGAL = {
   /** Texto exacto sobre IVA mostrado junto a los precios. */
   ivaNote: "IVA no cobrado",
   sitio: "app.iwage.co",
-  marca: "IwaGranja",
+  marca: "BioCorral",
 } as const;
 
 export const SIC_URL = "https://www.sic.gov.co";

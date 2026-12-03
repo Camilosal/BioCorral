@@ -83,7 +83,7 @@ function QrGeneratorContent({ hens, farmCode }: { hens: Hen[]; farmCode: string 
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Etiquetas QR — IwaGranja</title>
+        <title>Etiquetas QR — BioCorral</title>
         <style>
           * { margin: 0; padding: 0; box-sizing: border-box; }
           body { font-family: sans-serif; padding: 10mm; }

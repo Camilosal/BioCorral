@@ -11,7 +11,7 @@ import type { AgentTool } from "./tools";
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 export const MCP_SERVER_INFO = {
   name: "iwagranja",
-  title: "IwaGranja — Gestión de granjas",
+  title: "BioCorral — Gestión de granjas",
   version: "1.0.0",
 } as const;
 

@@ -95,10 +95,10 @@ export const GET = withApiHandler(async () => {
     sources: {
       payments: { scanned: payments.length, total: totalPayments },
       subscriptionEvents: { scanned: events.length, total: totalEvents },
-      comparedSystems: ["IwaGranja"],
+      comparedSystems: ["BioCorral"],
     },
     limitations: [
-      "Este reporte compara el registro local de IwaGranja con su bitácora de suscripción.",
+      "Este reporte compara el registro local de BioCorral con su bitácora de suscripción.",
       "No consulta Reservas ni Wompi; la conciliación entre esos sistemas sigue pendiente.",
       ...(completeScan ? [] : ["El volumen supera el límite de lectura y no se concluyen huérfanos del conjunto incompleto."]),
     ],

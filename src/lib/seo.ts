@@ -3,7 +3,7 @@ import { APP_DEVELOPER } from "@/lib/branding";
 import { LEGAL } from "@/lib/legal";
 
 export const SITE_URL = "https://app.iwage.co";
-export const SITE_NAME = "IwaGranja";
+export const SITE_NAME = "BioCorral";
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/images/guia/inicio-dashboard.webp`;
 
 /** Rutas públicas estáticas del sitio comercial con su fecha real de última actualización (sitemap). */
@@ -13,6 +13,8 @@ export const STATIC_ROUTE_LAST_MODIFIED: Record<string, string> = {
   "/recursos": "2026-11-18",
   "/recursos/herramientas": "2026-11-18",
   "/recursos/novedades": "2026-11-18",
+  "/recursos/herramientas/costo-por-huevo": "2026-12-03",
+  "/recursos/herramientas/presupuesto-seguimiento": "2026-12-03",
   "/recursos/herramientas/p1": "2026-11-18",
   "/registro": "2026-11-18",
   "/guia": "2026-11-18",
@@ -40,9 +42,9 @@ export const OG_IMAGE_DIMENSIONS: Record<string, { width: number; height: number
   "/hero-illustration.png": { width: 1024, height: 768 },
   "/hero-illustration.webp": { width: 1024, height: 768 },
   "/modules-diagram.png": { width: 1024, height: 1024 },
-  "/logo-iwagranja-horizontal.webp": { width: 680, height: 201 },
-  "/logo-iwagranja.webp": { width: 512, height: 512 },
-  "/logo-iwagranja-mark.webp": { width: 256, height: 256 },
+  "/logo-biocorral-horizontal.webp": { width: 680, height: 201 },
+  "/logo-biocorral.webp": { width: 512, height: 512 },
+  "/logo-biocorral-mark.webp": { width: 256, height: 256 },
   "/icon-192.png": { width: 192, height: 192 },
   "/icon-512.png": { width: 512, height: 512 },
 };
@@ -93,7 +95,7 @@ export function toAbsoluteUrl(pathOrUrl?: string): string {
   return `${SITE_URL}${normalized}`;
 }
 
-export function fitSeoTitle(rawTitle: string, suffix = " · IwaGranja", maxLen = 62): string {
+export function fitSeoTitle(rawTitle: string, suffix = " · BioCorral", maxLen = 62): string {
   const clean = rawTitle.trim().replace(/\s+/g, " ");
   if (clean.length + suffix.length <= maxLen) {
     return `${clean}${suffix}`;
@@ -284,7 +286,7 @@ export function buildSoftwareNode(): Record<string, unknown> {
   return {
     "@type": "SoftwareApplication",
     "@id": ENTITY_IDS.software,
-    name: "IwaGranja",
+    name: "BioCorral",
     description:
       "Gestión de granjas multiespecie: identificación animal, trazabilidad financiera, sanidad, inventarios y modo sin conexión. En producción en Ibagué, Colombia.",
     applicationCategory: "BusinessApplication",
@@ -292,7 +294,7 @@ export function buildSoftwareNode(): Record<string, unknown> {
     operatingSystem: "Web, PWA",
     inLanguage: "es-CO",
     url: SITE_URL,
-    image: `${SITE_URL}/logo-iwagranja.webp`,
+    image: `${SITE_URL}/logo-biocorral.webp`,
     codeRepository: "https://github.com/Camilosal/El-Gallinero",
     license: "https://github.com/Camilosal/El-Gallinero/blob/main/LICENSE",
     programmingLanguage: ["TypeScript"],

@@ -125,7 +125,7 @@ export default function MicroInsightCard({
     const text = effectiveInsight.whatsappText;
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: "Parte diario · IwaGranja", text });
+        await navigator.share({ title: "Parte diario · BioCorral", text });
         return;
       } catch {
         // Usuario canceló o no soportado: cae al portapapeles.
@@ -297,7 +297,7 @@ export default function MicroInsightCard({
               <GraduationCap className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
               <span>
                 {effectiveInsight.learningAction.isSchoolModuleMounted
-                  ? `Escuela IwaGranja (${effectiveInsight.learningAction.durationMinutes} min):`
+                  ? `Escuela BioCorral (${effectiveInsight.learningAction.durationMinutes} min):`
                   : "Microlección Escuela (contrato preparado):"}
               </span>
               <span className="truncate font-semibold text-emerald-900">

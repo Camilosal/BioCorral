@@ -14,7 +14,7 @@ import { APP_DEVELOPER } from "@/lib/branding";
 import { FAQS } from "@/lib/legal-content";
 import { buildFaqNode, buildJsonLd, buildPageMetadata, buildSoftwareNode, SITE_URL } from "@/lib/seo";
 
-const TITLE = "IwaGranja · Gestión de granjas mixtas y proyectos productivos";
+const TITLE = "BioCorral · Gestión de granjas mixtas y proyectos productivos";
 const DESCRIPTION = "Gestiona seis especies en una granja. Usa etiquetas QR y a Gina para registrar, consultar y recibir informes. Trabaja sin señal y diseña proyectos productivos rurales.";
 const IMAGE = "/media/recorridos/proyecto.webp";
 const decisionQuestions = new Set([
@@ -58,7 +58,7 @@ export default function HomePage() {
         <LandingJourneys />
         <section aria-labelledby="formacion-banner" className="bg-[var(--iw-semantic-bg-feature)] py-6">
           <div className="land-wrap flex flex-wrap items-center justify-between gap-4">
-            <div><h2 id="formacion-banner" className="font-display text-xl font-bold">Del aprendizaje a la práctica en tu granja</h2><p className="mt-1 max-w-3xl text-sm leading-relaxed">IwaGranja se conecta con el ecosistema de formación de Iwagé: aprende una práctica, aplícala en campo y conviértela en una rutina.</p></div>
+            <div><h2 id="formacion-banner" className="font-display text-xl font-bold">Del aprendizaje a la práctica en tu granja</h2><p className="mt-1 max-w-3xl text-sm leading-relaxed">BioCorral se conecta con el ecosistema de formación de Iwagé: aprende una práctica, aplícala en campo y conviértela en una rutina.</p></div>
             <a href="https://formacion.iwage.co/" className="inline-flex min-h-12 items-center rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)]">Explorar el portal de formación</a>
           </div>
         </section>

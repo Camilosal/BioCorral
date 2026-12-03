@@ -12,7 +12,7 @@ export function GET() {
     (a) => `- [${a.title}](${SITE_URL}/bitacora/${a.slug}): ${a.summary}`,
   );
   const content = [
-    "# IwaGranja — gestión de granjas multiespecie",
+    "# BioCorral — gestión de granjas multiespecie",
     "",
     "> Software web y PWA offline-first de código abierto para gestionar granjas avícolas y multiespecie (gallinas ponedoras, pollos de engorde, codornices, patos, conejos y cuyes) en Colombia.",
     "",
@@ -27,7 +27,7 @@ export function GET() {
     ...guideLines,
     "",
     "## Producto y propuesta",
-    `- [Funcionalidades de IwaGranja](${SITE_URL}/funcionalidades): recorrido por los módulos operativos, automatizaciones y capacidades de campo`,
+    `- [Funcionalidades de BioCorral](${SITE_URL}/funcionalidades): recorrido por los módulos operativos, automatizaciones y capacidades de campo`,
     `- [Inicio y vitrina interactiva](${SITE_URL}/#modulos): módulos esenciales, estándares ICA / NTC 1240 y asistente Gina`,
     `- [Realidad del campo](${SITE_URL}/realidad-campo): problemas reales del galpón y cómo se resuelven`,
     `- [Planes y precios](${SITE_URL}/planes): compara Gratis, Productor, Organización y A la medida; Productor abre el checkout cuando Wompi está habilitado y Organización requiere validación institucional`,
@@ -35,7 +35,7 @@ export function GET() {
     `- [Nosotros](${SITE_URL}/nosotros): historia en Ibagué, Tolima y relación con Iwagé`,
     "",
     "## Capacidades agénticas e integraciones (verificado nov-2026)",
-    "IwaGranja incluye a Gina, un asistente de IA operativo para la granja: consultas en lenguaje natural, dictado por voz (también sin señal), lectura de fotos de facturas, memoria persistente de preferencias y deep-links a las pantallas de la app.",
+    "BioCorral incluye a Gina, un asistente de IA operativo para la granja: consultas en lenguaje natural, dictado por voz (también sin señal), lectura de fotos de facturas, memoria persistente de preferencias y deep-links a las pantallas de la app.",
     `- [Guía del asistente avanzado](${SITE_URL}/guia/asistente-avanzado): briefing diario proactivo con hallazgos de la granja (entregado en la app, por push y por Telegram), delegación gradual de escrituras rutinarias y canal bidireccional de Telegram con notas de voz, botones Confirmar/Cancelar y el comando /parte`,
     `- [Guía de integraciones ERP y agentes](${SITE_URL}/guia/integraciones-erp-agentes): tokens con scopes, API v1 de herramientas del agente y servidor MCP`,
     "- API v1 de herramientas del agente: GET /api/v1/agent/tools devuelve el manifiesto de herramientas filtrado por scope; POST /api/v1/agent/tools/{nombre} ejecuta una herramienta como el usuario delegante del token, con RBAC y aislamiento por granja (RLS).",

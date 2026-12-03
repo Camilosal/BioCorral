@@ -20,8 +20,8 @@ export function buildBriefingPushPayload(unreadCount: number): BriefingPushPaylo
     title: "Gina te informa",
     body:
       count === 1
-        ? "Tienes 1 novedad de tu granja. Ábrela en IwaGranja."
-        : `Tienes ${count} novedades de tu granja. Ábrelas en IwaGranja.`,
+        ? "Tienes 1 novedad de tu granja. Ábrela en BioCorral."
+        : `Tienes ${count} novedades de tu granja. Ábrelas en BioCorral.`,
     url: "/inicio",
     tag: "gina-briefing",
     unreadCount: count,

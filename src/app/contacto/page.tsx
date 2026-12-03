@@ -8,7 +8,7 @@ import { buildPageMetadata, ENTITY_IDS } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-const TITLE = "Contacto, soporte e implementación · IwaGranja";
+const TITLE = "Contacto, soporte e implementación · BioCorral";
 const DESCRIPTION =
   "Escríbenos para soporte técnico, implementación Llave en Mano o consultas de datos personales y retracto. Respondemos en 1 día hábil.";
 
@@ -17,7 +17,7 @@ export const metadata: Metadata = buildPageMetadata({
   description: DESCRIPTION,
   path: "/contacto",
   ogImage: "/images/guia/asistente-ia.webp",
-  ogImageAlt: "Canales de contacto y soporte técnico de IwaGranja",
+  ogImageAlt: "Canales de contacto y soporte técnico de BioCorral",
 });
 
 type ContactSearchParams = Record<string, string | string[] | undefined>;
@@ -58,7 +58,18 @@ export default async function ContactoPage({
             : "",
         ].filter(Boolean).join("\n"),
       }
-    : null;
+    : firstParam(params.request) === "organization"
+      ? {
+          farm: "",
+          message: [
+            "Quiero consultar el alcance de la licencia Organización.",
+            Number.isSafeInteger(beneficiaries) && beneficiaries >= 25
+              ? `Tamaño de cohorte solicitado: ${beneficiaries} beneficiarios.`
+              : "",
+            [3, 6, 12].includes(months) ? `Período solicitado: ${months} meses.` : "",
+          ].filter(Boolean).join("\n"),
+        }
+      : null;
 
   const email = LEGAL.email === PENDING ? "" : LEGAL.email;
   const whatsapp = LEGAL.whatsapp === PENDING ? "" : LEGAL.whatsapp;
@@ -84,7 +95,7 @@ export default async function ContactoPage({
   return (
     <PublicPageShell
       title="Contacto"
-      intro={`Escríbenos para recibir soporte, implementar IwaGranja en tu finca u organización, o consultar sobre el manejo de datos. Respondemos en ${RESPONSE_TIME}.`}
+      intro={`Escríbenos para recibir soporte, implementar BioCorral en tu finca u organización, o consultar sobre el manejo de datos. Respondemos en ${RESPONSE_TIME}.`}
       path="/contacto"
       description={DESCRIPTION}
       pageType="ContactPage"

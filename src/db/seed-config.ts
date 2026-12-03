@@ -214,8 +214,8 @@ const MASTER_CATALOG_DEFS: MasterCatalogDef[] = [
   { category: "etapa_crecimiento", value: "Cuy Crecimiento (4-8 sem)", tipo: "cuy", minWeeks: 4, maxWeeks: 8, expectedEggsPerHen: "0", sortOrder: 12 },
   { category: "etapa_crecimiento", value: "Cuy Engorde (8-16 sem)", tipo: "cuy", minWeeks: 8, maxWeeks: 16, expectedEggsPerHen: "0", sortOrder: 13 },
 
-  // Plantillas iniciales para formular proyectos donde El Gallinero sea un componente.
-  { category: "proyecto_proposito", value: "Seguridad y autonomía alimentaria", description: "El proyecto busca mejorar la disponibilidad de alimentos del hogar. El Gallinero registra producción destinada al autoconsumo y ayuda a observar su aporte y las brechas definidas por el proyecto.", sortOrder: 0 },
+  // Plantillas iniciales para formular proyectos donde BioCorral sea un componente.
+  { category: "proyecto_proposito", value: "Seguridad y autonomía alimentaria", description: "El proyecto busca mejorar la disponibilidad de alimentos del hogar. BioCorral registra producción destinada al autoconsumo y ayuda a observar su aporte y las brechas definidas por el proyecto.", sortOrder: 0 },
   { category: "proyecto_proposito", value: "Diversificación de medios de vida e ingreso complementario", description: "El proyecto fortalece el aporte económico de la actividad animal dentro de los ingresos diversos del hogar.", sortOrder: 1 },
   { category: "proyecto_proposito", value: "Consolidación productiva e ingreso neto", description: "El proyecto acompaña actividades con ventas más regulares y busca mejorar su planificación y viabilidad económica.", sortOrder: 2 },
   { category: "proyecto_proposito", value: "Sanidad y continuidad productiva", description: "El proyecto acompaña prácticas sanitarias y continuidad de la producción con asistencia técnica competente.", sortOrder: 3 },

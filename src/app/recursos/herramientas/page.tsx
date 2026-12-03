@@ -3,19 +3,39 @@ import { PublicPageShell } from "@/components/LegalPage";
 import { ResourceVisualCard } from "@/components/ResourceVisualCard";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Herramientas y calculadoras para proyectos rurales · IwaGranja";
+const TITLE = "Herramientas y calculadoras para proyectos rurales · BioCorral";
 const DESCRIPTION =
-  "Consulta una herramienta para diseñar proyectos rurales con producción animal y recursos productivos, de autoconsumo, caja e inventario disponibles en IwaGranja.";
+  "Calcula el costo por huevo y por cubeta o prepara un proyecto rural de producción animal con las herramientas públicas de BioCorral.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: "/recursos/herramientas",
   ogImage: "/images/guia/plan-parvada.webp",
-  ogImageAlt: "Captura real de la planeación de parvada de IwaGranja",
+  ogImageAlt: "Captura real de la planeación de parvada de BioCorral",
 });
 
 const TOOLS = [
+  {
+    href: "/recursos/herramientas/presupuesto-seguimiento",
+    category: "Presupuesto de proyectos",
+    title: "Presupuesto de seguimiento",
+    summary: "Organiza los costos de puesta en marcha, kit, formación y operación con los valores de tu proyecto.",
+    image: "/media/acciones/decidir.webp",
+    imageAlt: "Ilustración de una decisión basada en registros de la granja",
+    actionLabel: "Preparar presupuesto",
+    badge: "Acceso público",
+  },
+  {
+    href: "/recursos/herramientas/costo-por-huevo",
+    category: "Costos de producción",
+    title: "Costo por huevo y por cubeta",
+    summary: "Calcula tu costo por unidad y compara el margen de dos calibres con tus precios de venta.",
+    image: "/media/bitacora/costos.webp",
+    imageAlt: "Ilustración de una productora con huevos y un cuaderno de cuentas",
+    actionLabel: "Calcular costo",
+    badge: "Acceso público",
+  },
   {
     href: "/recursos/herramientas/p1",
     category: "Diseño de proyectos rurales · modelos P1–P7",
@@ -32,7 +52,7 @@ export default function HerramientasPage() {
   return (
     <PublicPageShell
       title="Herramientas y calculadoras"
-      intro="Diseña un proyecto de producción animal con el formulador de acceso público."
+      intro="Calcula el costo por huevo o diseña un proyecto de producción animal."
       path="/recursos/herramientas"
       description={DESCRIPTION}
       pageType="CollectionPage"
@@ -58,7 +78,7 @@ export default function HerramientasPage() {
         ))}
       </section>
       <p className="mt-5 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-4 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-        Las funciones dentro de IwaGranja requieren acceso a una cuenta. El formulador es una herramienta abierta para organizar una idea y preparar el diálogo con aliados; no reemplaza la formulación técnica, financiera ni la validación en territorio.
+        Las funciones dentro de BioCorral requieren acceso a una cuenta. El formulador es una herramienta abierta para organizar una idea y preparar el diálogo con aliados; no reemplaza la formulación técnica, financiera ni la validación en territorio.
       </p>
     </PublicPageShell>
   );

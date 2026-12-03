@@ -759,7 +759,7 @@ describe("Suscripción por Ciclo Productivo y Pagos Wompi Nequi/Daviplata/PSE (T
             if (upstream.status !== 201) proxyErrors.push(`primer POST central devolvió ${upstream.status}`);
             try { firstCentralIntent = JSON.parse(body) as Record<string, unknown>; }
             catch { proxyErrors.push("la respuesta central inicial no era JSON válido"); }
-            // El endpoint de Reservas ya persistió en PostgreSQL; corta el socket antes de que IwaGranja reciba la respuesta.
+            // El endpoint de Reservas ya persistió en PostgreSQL; corta el socket antes de que BioCorral reciba la respuesta.
             outgoing.destroy();
             return;
           }

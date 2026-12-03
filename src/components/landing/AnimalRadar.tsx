@@ -11,7 +11,7 @@ export function AnimalRadar() {
   return (
     <div
       role="img"
-      aria-label="Lámina ilustrativa de campo con seis especies pecuarias gestionadas en IwaGranja: gallinas ponedoras, pollos de engorde, codornices, patos, conejos y cuyes o curíes."
+      aria-label="Lámina ilustrativa de campo con seis especies pecuarias gestionadas en BioCorral: gallinas ponedoras, pollos de engorde, codornices, patos, conejos y cuyes o curíes."
       className="land-field-sheet"
     >
       <div className="land-field-sheet-head">

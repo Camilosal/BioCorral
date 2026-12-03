@@ -155,7 +155,7 @@ export const SHOWCASE_TABS: ShowcaseTabItem[] = [
     routeLabel: "app.iwage.co/inicio",
     screenshot: "/images/guia/inicio-dashboard.webp",
     screenshotAlt:
-      "Pantalla principal del tablero de IwaGranja con alertas del día, preparación de granja y estado de copia offline",
+      "Pantalla principal del tablero de BioCorral con alertas del día, preparación de granja y estado de copia offline",
     highlights: [
       "Las tareas productivas se completan automáticamente al guardar huevos, alimento o pesajes.",
       "Los recorridos sin novedad piden confirmación breve en campo para evitar cierres falsos.",

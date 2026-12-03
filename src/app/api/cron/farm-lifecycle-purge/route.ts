@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
 
-  const requestedMode = req.headers.get("X-IwaGranja-Farm-Purge-Mode");
+  const requestedMode = req.headers.get("X-BioCorral-Farm-Purge-Mode");
   if (requestedMode && requestedMode !== "execute") {
     return NextResponse.json({ error: "Modo de purga no válido" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }

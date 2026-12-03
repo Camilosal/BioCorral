@@ -1,6 +1,6 @@
-# Guía de Desarrollo de IwaGranja
+# Guía de Desarrollo de BioCorral
 
-Este documento proporciona instrucciones detalladas para configurar el entorno de desarrollo, ejecutar pruebas, y contribuir efectivamente al proyecto IwaGranja.
+Este documento proporciona instrucciones detalladas para configurar el entorno de desarrollo, ejecutar pruebas, y contribuir efectivamente al proyecto BioCorral.
 
 ## Prerrequisitos
 

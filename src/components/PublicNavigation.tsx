@@ -28,7 +28,7 @@ export function PublicNavigation({
       <div className="land-wrap flex items-center justify-between gap-4 py-2.5">
         <Link
           href={brandHref}
-          aria-label="IwaGranja — Inicio"
+          aria-label="BioCorral — Inicio"
           className="inline-flex shrink-0 items-center gap-2.5 rounded-[var(--iw-radius-control)] focus-visible:outline-2 focus-visible:outline-[var(--iw-color-paper)]"
         >
           <span className="inline-flex items-center rounded-[var(--iw-radius-control)] bg-[var(--iw-color-paper-light)] px-2.5 py-1 border border-white/25 shadow-xs">

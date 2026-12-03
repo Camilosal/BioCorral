@@ -3,7 +3,7 @@ import { PublicPageShell } from "@/components/LegalPage";
 import { ProjectFormulator } from "@/components/project-templates/ProjectFormulator";
 import { buildPageMetadata } from "@/lib/seo";
 
-const TITLE = "Diseño de Proyectos Rurales con Producción Animal · IwaGranja";
+const TITLE = "Diseño de Proyectos Rurales con Producción Animal · BioCorral";
 const DESCRIPTION =
   "Adapta siete modelos de proyecto para integrar producción animal de pequeña escala en objetivos de alimentación, medios de vida, capacidades productivas, mercados y sostenibilidad rural.";
 
