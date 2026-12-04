@@ -1,5 +1,7 @@
 "use client";
 
+import { SchoolLessonAction } from "@/components/SchoolLessonAction";
+import { resolveSchoolLearningBridge } from "@/lib/school-curriculum";
 import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
 import { useMasterSettings } from "@/lib/use-master-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1609,6 +1611,13 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
   };
 
   const availableSizes = eggInventory.filter((s) => s.available > 0);
+  const practiceHref = online && !successInfo && !allowedModes
+    ? resolveSchoolLearningBridge({
+        insightFamily: mode,
+        purpose: onboardingConfig?.primaryPurpose,
+        species: mode === "huevos" ? eggSpecies : null,
+      }).targetHref
+    : null;
 
   return (
     <Modal open={open} onClose={() => setOpen(false)} title="Registro rápido">
@@ -1647,6 +1656,11 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
             );
           })}
         </div>}
+
+        {practiceHref && <SchoolLessonAction href={practiceHref} onPractice={() => setOpen(false)}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+          Ver microlección de esta tarea
+        </SchoolLessonAction>}
 
         {habitSuggested && !successInfo && (
           <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] px-3 py-1 text-[11px] font-semibold text-[var(--iw-semantic-action-primary)]">

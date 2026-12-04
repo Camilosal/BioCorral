@@ -1721,7 +1721,13 @@ export function resolveSchoolLearningBridge(params: {
     SCHOOL_CURRICULUM_ROUTES.find((r) => r.id === resolvedRouteId) ??
     SCHOOL_CURRICULUM_ROUTES[0];
 
+  const matching = params.insightFamily
+    ? SCHOOL_MICROLESSONS.filter((item) => item.routeId === route.id && item.block8FollowUpInsightFamily === params.insightFamily)
+    : [];
+  const species = params.species;
   const lesson =
+    (species ? matching.find((item) => item.species.includes(species)) : undefined) ??
+    matching[0] ??
     SCHOOL_MICROLESSONS.find((l) => l.id === route.inauguralLessonId || l.legacyKey === route.inauguralLessonId) ??
     SCHOOL_MICROLESSONS[0];
 

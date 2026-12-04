@@ -54,6 +54,7 @@ const AUTHENTICATED_READ_ROUTES = new Set([
   "/api/dashboard",
   "/api/dashboard/tareas-pendientes",
   "/api/escuela/catalogo",
+  "/api/escuela/leccion",
   "/api/farm/lifecycle",
   // The handler checks the permission for the particular document.
   "/api/operaciones/entregables-ruta2",
@@ -296,7 +297,7 @@ export function hasApiPermission(
  */
 export function canReadApi(role: string | null | undefined, pathname: string): boolean {
   if (!isReadOnlyRole(role)) return true;
-  if (pathname === "/api/dashboard" || pathname === "/api/escuela/catalogo") return true;
+  if (pathname === "/api/dashboard" || pathname === "/api/escuela/catalogo" || pathname === "/api/escuela/leccion") return true;
   if (pathname === "/api/finanzas/resumen") return canPerformAction(role, "finance_summary:read");
   if (
     pathname === "/api/analisis/kpis-adopcion" ||
