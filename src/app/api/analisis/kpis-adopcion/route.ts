@@ -16,7 +16,7 @@ import {
   sanitaryCalendar,
   transactions,
 } from "@/db/schema";
-import { and, eq, gte, inArray, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, gt, or, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";
@@ -290,15 +290,35 @@ export const GET = withApiHandler(async () => {
     db.select({ firstAt: sql<Date | string | null>`min(${birdAcquisitions.createdAt})` })
       .from(birdAcquisitions).where(and(eq(birdAcquisitions.farmId, farmId),
         sql`coalesce(${birdAcquisitions.notes}, '') <> 'Saldo vivo inicial registrado en Onboarding Día 1 (sin histórico).'`)),
-    user?.id ? db.select({ purposes: onboardingPurposeProfiles.purposes, updatedAt: onboardingPurposeProfiles.updatedAt })
+    user?.id ? db.select({ purposes: onboardingPurposeProfiles.purposes })
       .from(onboardingPurposeProfiles).where(and(eq(onboardingPurposeProfiles.farmId, farmId), eq(onboardingPurposeProfiles.userId, user.id))) : [],
     user?.id ? db.select({
       path: offlineMutationReceipts.path,
       confirmedAt: offlineMutationReceipts.createdAt,
       response: offlineMutationReceipts.responseBody,
-    }).from(offlineMutationReceipts).where(and(eq(offlineMutationReceipts.farmId, farmId),
-      eq(offlineMutationReceipts.actorId, user.id), eq(offlineMutationReceipts.method, "POST"),
-      eq(offlineMutationReceipts.statusCode, 201), inArray(offlineMutationReceipts.path, Object.keys(ADOPTION_ACTIONS)))) : [],
+      egg: {
+        id: eggProduction.id,
+        date: eggProduction.date,
+        totalCollected: eggProduction.totalCollected,
+        broken: eggProduction.broken,
+        discarded: eggProduction.discarded,
+        forIncubation: eggProduction.forIncubation,
+        quantityAutoconsumo: eggProduction.quantityAutoconsumo,
+        quantityExcedente: eggProduction.quantityExcedente,
+      },
+    }).from(offlineMutationReceipts).leftJoin(eggProduction, and(
+      eq(offlineMutationReceipts.path, "/api/produccion/huevos"),
+      eq(eggProduction.farmId, offlineMutationReceipts.farmId),
+      sql`${eggProduction.id}::text = ${offlineMutationReceipts.responseBody}->>'id'`,
+    )).where(and(eq(offlineMutationReceipts.farmId, farmId),
+      eq(offlineMutationReceipts.actorId, user.id),
+      or(
+        and(eq(offlineMutationReceipts.method, "POST"), eq(offlineMutationReceipts.statusCode, 201),
+          inArray(offlineMutationReceipts.path, Object.keys(ADOPTION_ACTIONS))),
+        and(eq(offlineMutationReceipts.path, "/api/produccion/huevos"), eq(offlineMutationReceipts.method, "PUT"),
+          eq(offlineMutationReceipts.statusCode, 200)),
+      ),
+    )).orderBy(desc(offlineMutationReceipts.createdAt)) : [],
   ]);
 
   const farmCreatedAt = parseDatabaseTimestamp(farmRow?.createdAt);
@@ -365,9 +385,9 @@ export const GET = withApiHandler(async () => {
     ? Math.round((correctedFirstAt.getTime() - farmCreatedAt.getTime()) / 600) / 100 : null;
   const profile = purposeProfiles[0];
   const adoptionProgress = summarizeAdoption(actionReceipts.flatMap((receipt) => {
-    if (!receipt.response || typeof receipt.response !== "object") return [];
-    if (profile && receipt.confirmedAt < profile.updatedAt) return [];
-    const response = receipt.response as Record<string, unknown>;
+    const source = receipt.path === "/api/produccion/huevos" ? receipt.egg : receipt.response;
+    if (!source || typeof source !== "object") return [];
+    const response = source as Record<string, unknown>;
     const date = response.date ?? response.eventDate ?? response.closureDate ?? response.startDate;
     return typeof response.id === "string" ? [{
       path: receipt.path, recordId: response.id,

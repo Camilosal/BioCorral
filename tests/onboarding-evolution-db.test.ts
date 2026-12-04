@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { farms, hens, users } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
-import { POST as start, GET as onboarding } from "@/app/api/onboarding/route";
+import { POST as start, GET as onboarding, PATCH as updatePurpose } from "@/app/api/onboarding/route";
 import { GET as adoption } from "@/app/api/analisis/kpis-adopcion/route";
-import { POST as collect } from "@/app/api/produccion/huevos/route";
+import { POST as collect, PUT as editCollection } from "@/app/api/produccion/huevos/route";
 import * as auth from "@/lib/auth";
 import { addDaysIso, todayColombiaIso } from "@/lib/date-validation";
 
@@ -65,10 +65,20 @@ describe.skipIf(process.env.IWAGRANJA_RUN_ONBOARDING_PILOT_TESTS !== "1" || !pro
       sizes: [{ size: "A", quantity: 1 }],
       quantityAutoconsumo: 1, quantityExcedente: 0,
     });
-    const first = await collect(post("/api/produccion/huevos", capture(addDaysIso(today, -1))));
+    const firstDay = addDaysIso(today, -1);
+    const first = await collect(post("/api/produccion/huevos", { ...capture(firstDay), quantityAutoconsumo: 0 }));
     expect(first.status, JSON.stringify(await first.clone().json())).toBe(201);
+    const { id } = await first.json();
     expect(await read(adoption, "/api/analisis/kpis-adopcion")).toMatchObject({
-      firstValueAchieved: true, adoptionProgress: [{ purpose: "hogar", status: "first_value" }],
+      adoptionProgress: [{ purpose: "hogar", status: "waiting", pendingEggs: 1 }],
+    });
+    const edited = await editCollection(new Request(base + "/api/produccion/huevos", {
+      method: "PUT", body: JSON.stringify({ ...capture(firstDay), id }),
+      headers: { "Content-Type": "application/json", "X-Client-Mutation-Id": randomUUID() },
+    }) as NextRequest);
+    expect(edited.status).toBe(200);
+    expect(await read(adoption, "/api/analisis/kpis-adopcion")).toMatchObject({
+      firstValueAchieved: true, adoptionProgress: [{ purpose: "hogar", status: "first_value", pendingEggs: 0 }],
     });
     const operationId = randomUUID();
     const second = await collect(post("/api/produccion/huevos", capture(today), operationId));
@@ -77,6 +87,20 @@ describe.skipIf(process.env.IWAGRANJA_RUN_ONBOARDING_PILOT_TESTS !== "1" || !pro
     expect(replay.headers.get("x-idempotent-replay")).toBe("1");
     expect(await read(adoption, "/api/analisis/kpis-adopcion")).toMatchObject({
       firstValueAchieved: true, adoptionProgress: [{ purpose: "hogar", status: "activated", confirmedPeriods: 2 }],
+    });
+    const current = await read<{ purposeVersion: number }>(onboarding, "/api/onboarding");
+    const updated = await updatePurpose(new Request(base + "/api/onboarding", {
+      method: "PATCH", body: JSON.stringify({
+        purposes: ["hogar", "ingresos"], primaryPurpose: "ingresos", expectedPurposeVersion: current.purposeVersion,
+      }),
+      headers: { "Content-Type": "application/json", "X-Client-Mutation-Id": randomUUID() },
+    }) as NextRequest);
+    expect(updated.status).toBe(200);
+    expect(await read(adoption, "/api/analisis/kpis-adopcion")).toMatchObject({
+      adoptionProgress: [
+        { purpose: "hogar", status: "activated", confirmedPeriods: 2 },
+        { purpose: "ingresos", status: "waiting" },
+      ],
     });
   });
 });

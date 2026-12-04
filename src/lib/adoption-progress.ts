@@ -1,4 +1,5 @@
 import type { FarmPurposeKey } from "./onboarding";
+import { buildEggEconomicContract } from "./economic-contract";
 
 export const ADOPTION_ACTIONS = {
   "/api/produccion/huevos": ["hogar"],
@@ -6,6 +7,8 @@ export const ADOPTION_ACTIONS = {
   "/api/finanzas/finanzas": ["ingresos"],
   "/api/finanzas/finanzas/ventas": ["ingresos"],
   "/api/finanzas/finanzas/ventas-aves": ["ingresos"],
+  "/api/produccion/carne/ventas": ["ingresos"],
+  "/api/produccion/gallinaza/ventas": ["ingresos"],
   "/api/sanidad/control": ["aprendizaje", "sanidad_bienestar"],
   "/api/produccion/adquisiciones": ["diversificacion"],
   "/api/produccion/reproduccion": ["sanidad_bienestar"],
@@ -27,7 +30,15 @@ interface ConfirmedAction {
 export function summarizeAdoption(actions: ConfirmedAction[], purposes: FarmPurposeKey[]) {
   const firstByRecord = new Set<string>();
   const periods = new Map<FarmPurposeKey | "neutral", Set<string>>();
+  const lastDates = new Map<FarmPurposeKey | "neutral", string>();
+  let latestEgg: ConfirmedAction | undefined;
   for (const purpose of purposes.length ? purposes : ["neutral" as const]) periods.set(purpose, new Set());
+  const confirm = (purpose: FarmPurposeKey | "neutral", period: string, date: string) => {
+    const values = periods.get(purpose);
+    if (!values) return;
+    values.add(period);
+    if (date > (lastDates.get(purpose) ?? "")) lastDates.set(purpose, date);
+  };
 
   for (const action of actions) {
     if (!Object.hasOwn(ADOPTION_ACTIONS, action.path)) continue;
@@ -36,7 +47,10 @@ export function summarizeAdoption(actions: ConfirmedAction[], purposes: FarmPurp
     const key = action.path + ":" + action.recordId;
     if (firstByRecord.has(key)) continue;
     firstByRecord.add(key);
-    periods.get("neutral")?.add(action.date);
+    confirm("neutral", action.date, action.date);
+    if (action.path === "/api/produccion/huevos" && (!latestEgg || action.date > latestEgg.date)) {
+      latestEgg = action;
+    }
 
     for (const purpose of ADOPTION_ACTIONS[action.path as ActionPath]) {
       if (purpose === "hogar" && action.path === "/api/produccion/huevos" &&
@@ -44,16 +58,31 @@ export function summarizeAdoption(actions: ConfirmedAction[], purposes: FarmPurp
       if (purpose === "sanidad_bienestar" && (action.path === "/api/produccion/reproduccion" || action.path === "/api/produccion/incubacion")) {
         const cycle = action.path === "/api/produccion/incubacion" || action.response.eventType === "empadre"
           ? action.recordId : action.response.parentEventId;
-        if (typeof cycle === "string") periods.get(purpose)?.add(cycle);
+        if (typeof cycle === "string") confirm(purpose, cycle, action.date);
         continue;
       }
-      periods.get(purpose)?.add(action.date);
+      confirm(purpose, action.date, action.date);
     }
   }
+
+  const egg = latestEgg?.response;
+  const quantity = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
+  const pendingEggs = egg && latestEgg ? buildEggEconomicContract({
+    date: latestEgg.date,
+    useful: quantity(egg.totalCollected) - quantity(egg.broken) - quantity(egg.discarded) - quantity(egg.forIncubation),
+    household: quantity(egg.quantityAutoconsumo),
+    saleable: quantity(egg.quantityExcedente),
+    referencePrice: null,
+    feedCost: null,
+  }).destinations.pending : 0;
 
   return [...periods].map(([purpose, values]) => ({
     purpose,
     confirmedPeriods: values.size,
-    status: values.size > 1 ? "activated" : values.size === 1 ? "first_value" : "waiting",
+    status: values.size > 1 ? "activated" as const : values.size === 1 ? "first_value" as const : "waiting" as const,
+    lastActivityDate: lastDates.get(purpose) ?? null,
+    pendingEggs: purpose === "hogar" ? pendingEggs : 0,
   }));
 }
+
+export type AdoptionPurposeProgress = ReturnType<typeof summarizeAdoption>[number];

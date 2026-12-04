@@ -5,93 +5,83 @@ import { Badge, Button } from "@/components/ui";
 import { useEffect, useState } from "react";
 import { canAccessAppRoute, canPerformAction } from "@/lib/rbac";
 import { apiFetch } from "@/lib/fetch";
-import { readCachedActiveFarmMeta } from "@/lib/active-farm-client";
+import { useActiveFarmMeta } from "@/lib/active-farm-client";
 import { loadPrivateEncryptedRecord, savePrivateEncryptedRecord } from "@/lib/offline/db";
 import { syncManager, SYNC_COMPLETED_EVENT } from "@/lib/offline/syncManager";
-import { openQuickCapture, QUICK_CAPTURE_SAVED_EVENT, type QuickCaptureMode } from "@/lib/quick-capture-events";
+import { openQuickCapture, QUICK_CAPTURE_SAVED_EVENT } from "@/lib/quick-capture-events";
 import { FARM_PURPOSE_CATALOG, type FarmPurposeKey } from "@/lib/onboarding";
 
-type Route = { label: string; href?: string; capture?: QuickCaptureMode };
-const actions: Record<FarmPurposeKey, Route> = {
-  hogar: { label: "Registrar huevos y su destino", capture: "huevos" },
-  ingresos: { label: "Registrar una venta", capture: "venta" },
-  aprendizaje: { label: "Registrar una revisión", href: "/sanidad/control" },
-  diversificacion: { label: "Registrar el inicio de una línea", href: "/produccion/adquisiciones" },
-  sanidad_bienestar: { label: "Registrar una revisión de salud", href: "/sanidad/control" },
-  sostenibilidad: { label: "Registrar alimento servido", capture: "alimentacion" },
-  proyecto: { label: "Revisar el trabajo de hoy", href: "/operaciones/cierre" },
-};
+import type { AdoptionPurposeProgress } from "@/lib/adoption-progress";
+import { todayColombiaIso } from "@/lib/date-validation";
+import { resolveFarmJourneyNextStep } from "@/lib/farm-journey-next-step";
 
-const outcomes: Record<FarmPurposeKey, Route> = {
-  hogar: { label: "Ver el aporte al hogar", href: "/soberania" },
-  ingresos: { label: "Revisar ingresos y gastos", href: "/finanzas" },
-  aprendizaje: { label: "Ver mis revisiones", href: "/sanidad/control" },
-  diversificacion: { label: "Revisar mis líneas productivas", href: "/animales" },
-  sanidad_bienestar: { label: "Ver el historial de salud", href: "/sanidad/control" },
-  sostenibilidad: { label: "Revisar existencias", href: "/almacen" },
-  proyecto: { label: "Ver jornadas cerradas", href: "/operaciones/cierre" },
-};
-
-type Progress = { purpose: FarmPurposeKey | "neutral"; confirmedPeriods: number; status: string };
-const eligible = (route: Route, species: string[]) =>
-  route.capture !== "huevos" || species.some((item) => item === "gallina" || item === "codorniz");
+type PausedStep = { stepKey: string; until: number };
+type ProgressState = { key: string; entries: AdoptionPurposeProgress[] | null };
 
 export default function FarmJourneyCard({ purposes, primaryPurpose, species, role, onSavePurpose, onNavigate }: {
   purposes: FarmPurposeKey[]; primaryPurpose: FarmPurposeKey | null | undefined; species: string[]; role: string | null;
   onNavigate: () => void;
   onSavePurpose: (purposes: FarmPurposeKey[], primary: FarmPurposeKey | null) => Promise<unknown>;
 }) {
-  const actor = readCachedActiveFarmMeta();
-  const actorKey = actor ? `${actor.id}:${actor.userId}:${actor.lifecycleEpoch}` : null;
+  const actor = useActiveFarmMeta();
+  const actorKey = actor?.userId ? `${actor.id}:${actor.userId}:${actor.lifecycleEpoch}` : null;
   const [draft, setDraft] = useState<{ purposes: FarmPurposeKey[]; primary: FarmPurposeKey | null }>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const purposeKey = purposes.join("|") + ":" + (primaryPurpose ?? "");
+  const progressKey = actorKey ? `${actorKey}:${purposes.join("|")}:${primaryPurpose ?? ""}` : null;
   const [pending, setPending] = useState(0);
-  const [snooze, setSnooze] = useState<{ actorKey: string; until: number } | null>(null);
-  const [progress, setProgress] = useState<{ actorKey: string; entries: Progress[] } | null>(null);
+  const [snooze, setSnooze] = useState<{ actorKey: string; value: PausedStep } | null>(null);
+  const [progress, setProgress] = useState<ProgressState | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!actorKey) return;
+    if (!actorKey || !progressKey) return;
+    let request: AbortController | null = null;
     const load = () => {
-      void apiFetch("/api/analisis/kpis-adopcion")
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      void apiFetch("/api/analisis/kpis-adopcion", { cache: "no-store", signal: controller.signal })
         .then(async (response) => response.ok ? await response.json() : null)
         .then((body) => {
-          if (!active) return;
-          setProgress({ actorKey, entries: Array.isArray(body?.adoptionProgress) ? body.adoptionProgress : [] });
-        }).catch(() => undefined);
+          if (controller.signal.aborted) return;
+          setNow(Date.now());
+          setProgress({
+            key: progressKey,
+            entries: Array.isArray(body?.adoptionProgress) ? body.adoptionProgress : null,
+          });
+        }).catch(() => {
+          if (!controller.signal.aborted) setProgress({ key: progressKey, entries: null });
+        });
     };
     let active = true;
     load();
-    void loadPrivateEncryptedRecord<number>("followup-snoozed-until").then((until) => {
-      if (active && until) setSnooze({ actorKey, until });
+    void loadPrivateEncryptedRecord<PausedStep>("followup-snoozed-until").then((value) => {
+      if (active && value?.stepKey) setSnooze({ actorKey, value });
     }).catch(() => undefined);
     const unsubscribe = syncManager.subscribe((status) => setPending(status.pendingCount || 0));
+    window.addEventListener("online", load);
     window.addEventListener(SYNC_COMPLETED_EVENT, load);
     window.addEventListener(QUICK_CAPTURE_SAVED_EVENT, load);
     return () => {
       active = false;
+      request?.abort();
       unsubscribe();
+      window.removeEventListener("online", load);
       window.removeEventListener(SYNC_COMPLETED_EVENT, load);
       window.removeEventListener(QUICK_CAPTURE_SAVED_EVENT, load);
     };
-  }, [actorKey, purposeKey]);
+  }, [actorKey, progressKey]);
 
-  const selected = primaryPurpose ?? purposes[0];
-  const fallback: Route = eligible(actions.hogar, species)
-    ? { label: "Registrar huevos de hoy", capture: "huevos" }
-    : { label: "Registrar alimento servido", capture: "alimentacion" };
-  const entries = progress?.actorKey === actorKey ? progress?.entries ?? [] : [];
-  const selectedProgress = entries.find((entry) => entry.purpose === selected);
-  const activated = selectedProgress?.status === "activated";
-  const candidate = selected && activated ? outcomes[selected]
-    : selected && eligible(actions[selected], species) ? actions[selected] : fallback;
-  const permission = candidate.href ? canAccessAppRoute(role, candidate.href) :
-    canPerformAction(role, candidate.capture === "venta" ? "sales:write" : "production:write");
-  const paused = snooze?.actorKey === actorKey && snooze.until > Date.now();
-  const next = selected && permission && !paused && pending === 0 ? candidate : null;
-  const report = selected && selectedProgress?.status === "first_value" ? outcomes[selected] : null;
-  const learning = next?.capture === "huevos" ? "/guia/recoger-huevos" :
-    next?.capture === "alimentacion" ? "/guia/alimentar-aves" : null;
+  const selected = primaryPurpose && purposes.includes(primaryPurpose) ? primaryPurpose : purposes[0];
+  const currentProgress = progress?.key === progressKey ? progress : null;
+  const entries = currentProgress?.entries ?? [];
+  const candidate = currentProgress?.entries
+    ? resolveFarmJourneyNextStep({ purposes, primaryPurpose, species, entries, today: todayColombiaIso(new Date(now)) })
+    : null;
+  const permitted = candidate && (candidate.href ? canAccessAppRoute(role, candidate.href) :
+    canPerformAction(role, candidate.capture === "venta" ? "sales:write" : "production:write"));
+  const paused = snooze?.actorKey === actorKey && snooze.value.stepKey === candidate?.key && snooze.value.until > now;
+  const next = permitted && !paused && pending === 0 ? candidate : null;
   return (
     <div className="space-y-5">
       {!selected && <p className="text-sm">Gina te acompaña desde lo que quieres lograr hasta el primer resultado en tu granja.</p>}
@@ -110,28 +100,30 @@ export default function FarmJourneyCard({ purposes, primaryPurpose, species, rol
       )}
       {purposes.length === 0 && entries.some((entry) => entry.status !== "waiting") && <p className="text-sm">Ya tienes actividad confirmada.</p>}
       {pending > 0 && <p role="status" className="text-sm">Tienes registros pendientes. Su avance aparecerá cuando se confirmen.</p>}
-      {(next || report) && <section className="space-y-3 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4" aria-label="Siguiente paso">
-        <h3 className="font-semibold">Siguiente paso</h3>
-        {next && <p className="text-sm">{activated
-          ? "Ya repetiste una actividad de tu propósito. Revisa lo que muestran tus registros."
-          : selectedProgress?.status === "first_value"
-            ? "Tu primer registro ya cuenta. Repite la actividad en otra jornada o ciclo para ver el avance."
-            : "Gina te propone una actividad para convertir tu propósito en un primer registro."}</p>}
+      {selected && pending === 0 && !currentProgress && <p role="status" className="text-sm">Consultando tu avance…</p>}
+      {selected && pending === 0 && currentProgress && !currentProgress.entries && (
+        <p role="status" className="text-sm">No pudimos consultar tu avance. Vuelve a abrir el plan cuando tengas conexión.</p>
+      )}
+      {next && <section className="space-y-3 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4" aria-label="Siguiente paso">
+        <div>
+          <h3 className="font-semibold">Siguiente paso</h3>
+          {next.purpose !== selected && <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
+            {FARM_PURPOSE_CATALOG.find((item) => item.key === next.purpose)?.label}
+          </p>}
+        </div>
+        <p className="text-sm">{next.description}</p>
         <div className="flex flex-wrap items-center gap-2">
-          {next?.href ? <Link onClick={onNavigate} className="inline-flex min-h-12 items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)]" href={next.href}>{next.label}</Link>
-            : next && <Button type="button" touchSize="field" onClick={() => {
+          {next.href ? <Link onClick={onNavigate} className="inline-flex min-h-12 items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 font-semibold text-[var(--iw-semantic-action-primary-text)]" href={next.href}>{next.label}</Link>
+            : <Button type="button" touchSize="field" onClick={() => {
               if (!next.capture) return;
               onNavigate();
               openQuickCapture({ mode: next.capture });
             }}>{next.label}</Button>}
-          {next && actorKey && <Button type="button" variant="ghost" onClick={() => {
-            const until = Date.now() + 7 * 24 * 60 * 60 * 1000;
-            setSnooze({ actorKey, until });
-            void savePrivateEncryptedRecord("followup-snoozed-until", until).catch(() => undefined);
+          {actorKey && <Button type="button" variant="ghost" onClick={() => {
+            const value = { stepKey: next.key, until: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+            setSnooze({ actorKey, value });
+            void savePrivateEncryptedRecord("followup-snoozed-until", value).catch(() => undefined);
           }}>Sugerirme después</Button>}
-          {report?.href && canAccessAppRoute(role, report.href) && <Link href={report.href} onClick={onNavigate}
-            className="inline-flex min-h-12 items-center text-sm underline">{report.label}</Link>}
-          {learning && <Link href={learning} onClick={onNavigate} className="inline-flex min-h-12 items-center text-sm underline">Ver guía breve</Link>}
         </div>
       </section>}
       {draft ? <form className="space-y-4 border-t border-[var(--iw-semantic-border-default)] pt-4" onSubmit={(event) => {
