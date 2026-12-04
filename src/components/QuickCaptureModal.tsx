@@ -3,7 +3,6 @@
 import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
 import { useMasterSettings } from "@/lib/use-master-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Banknote,
@@ -350,7 +349,6 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
   const [successInfo, setSuccessInfo] = useState<MicroInsightPayload | null>(null);
   const [habitSuggested, setHabitSuggested] = useState(false);
   const [habitVersion, setHabitVersion] = useState(0);
-  const router = useRouter();
   const { config: onboardingConfig } = useOnboardingState();
 
   const { locations } = useFarmLocations(true);
@@ -1615,7 +1613,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
   return (
     <Modal open={open} onClose={() => setOpen(false)} title="Registro rápido">
       <div className="space-y-4">
-        {!online && (
+        {!online && !successInfo && (
           <div className="flex items-center gap-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-status-warning)]/40 bg-[var(--iw-color-paper)] px-3 py-2 text-xs text-[var(--iw-semantic-status-warning)]">
             <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Sin internet: tu registro se guardará en el teléfono y se enviará al reconectar.</span>
@@ -1623,7 +1621,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
         )}
 
         {/* Mode selector strip */}
-        <div className="grid grid-cols-5 gap-1.5 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-1">
+        {!successInfo && <div className="grid grid-cols-5 gap-1.5 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-1">
           {MODE_TABS.filter((tab) => !allowedModes || allowedModes.includes(tab.mode)).map((tab) => {
             const Icon = tab.icon;
             const active = mode === tab.mode;
@@ -1648,7 +1646,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
               </button>
             );
           })}
-        </div>
+        </div>}
 
         {habitSuggested && !successInfo && (
           <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] px-3 py-1 text-[11px] font-semibold text-[var(--iw-semantic-action-primary)]">
@@ -1682,20 +1680,12 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
         {successInfo ? (
           <MicroInsightCard
             insight={successInfo}
-            onAnother={() => {
-              setSuccessInfo(null);
-              setError("");
-            }}
-            onNextAction={(action) => {
-              if (action.mode && (!allowedModes || allowedModes.includes(action.mode))) {
-                setMode(action.mode);
+            allowedModes={allowedModes}
+            onNextAction={(nextMode) => {
+              if (!allowedModes || allowedModes.includes(nextMode)) {
+                setMode(nextMode);
                 setSuccessInfo(null);
                 setError("");
-              } else if (action.href && !allowedModes) {
-                setSuccessInfo(null);
-                setError("");
-                setOpen(false);
-                router.push(action.href);
               }
             }}
             onDismiss={() => setOpen(false)}

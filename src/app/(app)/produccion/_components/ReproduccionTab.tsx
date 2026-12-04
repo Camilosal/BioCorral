@@ -217,7 +217,6 @@ export default function ReproduccionTab() {
       {lastInsight && (
         <MicroInsightCard
           insight={lastInsight}
-          onAnother={() => openModalWith(form.eventType)}
           onDismiss={() => setLastInsight(null)}
           doneLabel="Entendido"
         />

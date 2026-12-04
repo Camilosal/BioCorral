@@ -472,7 +472,9 @@ export function buildEggMicroInsight(input: {
   const nudgeBody = mermaPct > 2
     ? `Registraste ${brokenAndDiscarded} huevos rotos o descartados (${mermaPct}%). Anota dónde ocurrió la merma para comparar con la siguiente recolección.`
     : pendingCount > 0
-      ? `Quedaron ${pendingCount} huevos sin destino. Indica cuántos van al hogar y cuántos quedan disponibles para venta.`
+      ? pendingCount === 1
+        ? "Quedó un huevo sin destino. Indica si va al hogar o queda disponible para la venta."
+        : `Quedaron ${pendingCount} huevos sin destino. Indica cuántos van al hogar y cuántos quedan disponibles para la venta.`
       : `Registraste ${comercialCount} huevos para venta y ${hogarCount} para el hogar. Usa el inventario PEPS para revisar los lotes disponibles.`;
 
   const locLabel = input.locationName || "la granja";
@@ -550,13 +552,15 @@ export function buildEggMicroInsight(input: {
     id: `egg-${Date.now()}`,
     categoryLabel: "Micro-Reporte Zootécnico · Postura",
     tone,
-    title: `${input.totalCollected} huevos registrados en ${locLabel}`,
+    title: `${input.totalCollected} ${input.totalCollected === 1 ? "huevo registrado" : "huevos registrados"} en ${locLabel}`,
     subtitle:
       input.offline
         ? "Guardado en este dispositivo. El inventario se actualizará al confirmar el registro."
         : deltaPrev !== null
-          ? `Comparativo inmediato: ${deltaPrev >= 0 ? `+${deltaPrev}` : deltaPrev} huevos frente a la recolección previa.`
-          : `Inventario PEPS actualizado con ${commercialEggs} huevos útiles.`,
+          ? deltaPrev === 0
+            ? "Recogiste la misma cantidad que en la recolección anterior."
+            : `Recogiste ${Math.abs(deltaPrev)} ${Math.abs(deltaPrev) === 1 ? "huevo" : "huevos"} ${deltaPrev > 0 ? "más" : "menos"} que en la recolección anterior.`
+          : `La recolección dejó ${commercialEggs} ${commercialEggs === 1 ? "huevo útil" : "huevos útiles"}.`,
     metrics,
     nudgeTitle,
     nudgeBody,
@@ -679,8 +683,10 @@ export function buildFeedMicroInsight(input: {
 
   const baseFeedNudge =
     coverageDays !== null && coverageDays < 4
-      ? `Con el consumo actual te quedan ${coverageDays} días de ${input.feedName} en bodega. Pedir hoy evita cambios bruscos de dieta que pueden tumbar la postura un 15% en 48 horas.`
-      : `Registrar cada entrega de alimento mantiene actualizado el inventario.`;
+      ? "Revisa cuándo llega tu próximo pedido para mantener la ración del lote."
+      : coverageDays !== null && coverageDays < 8
+        ? "Programa la reposición antes de agotar el saldo de alimento."
+        : "Registra la próxima entrega de alimento para mantener actualizado el inventario.";
 
   const nudgeBody = harvestAlert ? `${harvestAlert.message} ${baseFeedNudge}` : baseFeedNudge;
 
@@ -697,9 +703,11 @@ export function buildFeedMicroInsight(input: {
     categoryLabel: "Micro-Reporte Nutricional y Bodega",
     tone,
     title: `${input.quantity} ${input.unit} de ${input.feedName} registrados`,
-    subtitle: input.isEntry
-      ? `Stock de bodega incrementado y valorizado por PEPS.`
-      : `Ración imputada a ${locLabel} · Descuento automático aplicado.`,
+    subtitle: coverageDays !== null
+      ? `Al ritmo actual, quedan ${coverageDays} ${coverageDays === 1 ? "día" : "días"} de alimento.`
+      : input.isEntry
+        ? "Se actualizó el saldo de bodega."
+        : `Se registró la ración para ${locLabel} y se actualizó el saldo.`,
     metrics,
     nudgeTitle,
     nudgeBody,

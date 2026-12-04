@@ -653,7 +653,6 @@ export default function HuevosPage() {
         <div className="mb-6">
           <MicroInsightCard
             insight={lastInsight}
-            onAnother={openNew}
             onDismiss={() => setLastInsight(null)}
             doneLabel="Entendido"
           />

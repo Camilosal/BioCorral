@@ -380,12 +380,6 @@ export default function MortalidadPage() {
       {lastInsight && (
         <MicroInsightCard
           insight={lastInsight}
-          onAnother={() => {
-            setForm(emptyForm);
-            setError("");
-            setEditingId(null);
-            setModalOpen(true);
-          }}
           onDismiss={() => setLastInsight(null)}
           doneLabel="Entendido"
         />

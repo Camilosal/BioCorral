@@ -771,7 +771,6 @@ function VentasContent() {
         <div className="mb-6">
           <MicroInsightCard
             insight={lastInsight}
-            onAnother={tab === "aves" ? openNewBird : tab === "huevos" ? openNew : undefined}
             onDismiss={() => setLastInsight(null)}
             doneLabel="Entendido"
           />

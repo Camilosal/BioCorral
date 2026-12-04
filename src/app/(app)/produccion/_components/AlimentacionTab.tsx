@@ -1295,7 +1295,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         <div className="mb-6">
           <MicroInsightCard
             insight={lastInsight}
-            onAnother={() => openMovement(false)}
             onDismiss={() => setLastInsight(null)}
             doneLabel="Entendido"
           />
