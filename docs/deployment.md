@@ -15,7 +15,7 @@ docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose
 
 El archivo de entorno externo fija las imágenes locales y las rutas a la configuración privada. Para publicar otra imagen, actualiza `BIOCORRAL_IMAGE` y ejecuta `up -d --wait` con los mismos argumentos. Comprueba la salud pública en `https://biocorral.iwage.co/api/health` y revisa el primer ciclo del programador.
 
-Para volver al despliegue anterior del servidor, detén primero `scheduler`, `app` y `valkey` en el proyecto `biocorral`. Después arranca los contenedores conservados `gallinero_r8_valkey`, `biocorral-web` y los programadores previos de ese corte. Los volúmenes de Valkey y del programador se comparten entre ambos despliegues, por lo que se usa una sola generación a la vez.
+Para revertir solo la aplicación al corte compatible anterior, conserva una copia del valor actual de `BIOCORRAL_IMAGE`, apunta ese parámetro en `compose.env` a `biocorral-app:bc5fd28-fix` y ejecuta `up -d --no-deps --wait app` con los argumentos de arriba. Verifica salud, login y el acceso a la app. El programador y Valkey siguen en el proyecto central. Si hace falta revertir también el programador, revisa primero que la imagen de reversión incluya los tres scripts y sea compatible con el esquema instalado.
 
 ## Inicialización limpia en una instancia nueva
 
