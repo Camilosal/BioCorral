@@ -6,6 +6,7 @@ import { offlineMutationReceipts } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
 import { ADOPTION_ACTIONS } from "@/lib/adoption-progress";
+import { isPilotFarmEnabled } from "@/lib/onboarding";
 
 const CONTRACT = "/api/integrations/ecosistema/iwagranja-commitment";
 type RequestAction = "status" | "accept" | "preview" | "share" | "revoke";
@@ -17,10 +18,9 @@ export const POST = withApiHandler(async (request) => {
   const session = await getSessionUser();
   if (!session?.id || !session.farmId) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
 
-  const base = process.env.FORMACION_API_URL;
-  const secret = process.env.IWAGRANJA_PROJECT_HMAC_SECRET;
-  const enabledFarms = (process.env.IWAGRANJA_PROJECT_PILOT_FARMS ?? "").split(",").map((value) => value.trim());
-  if (!base || !secret || !enabledFarms.includes(session.farmId)) {
+  const base = process.env.FORMACION_API_URL?.trim();
+  const secret = process.env.IWAGRANJA_PROJECT_HMAC_SECRET?.trim();
+  if (!base || !secret || !isPilotFarmEnabled(process.env.IWAGRANJA_PROJECT_PILOT_FARMS, session.farmId)) {
     return NextResponse.json({ code: "PROJECT_CONSENT_SOURCE_UNAVAILABLE" }, { status: 503 });
   }
   const body = await safeParseJson(request);

@@ -98,6 +98,17 @@ const LEGACY_PURPOSE_ALIASES: Record<string, FarmPurposeKey> = {
 
 export type FarmPurposeProfileMode = "neutral" | "hogar" | "ingresos" | "mixto";
 
+/** Checks whether a farm ID matches a comma-separated pilot allowlist or wildcard `*`. */
+export function isPilotFarmEnabled(rawAllowlist: string | undefined, farmId: string): boolean {
+  const cleanFarmId = farmId.trim();
+  if (!cleanFarmId) return false;
+  const tokens = (rawAllowlist ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return tokens.includes("*") || tokens.includes(cleanFarmId);
+}
+
 export function normalizeFarmPurposeKey(raw: unknown): FarmPurposeKey | null {
   if (typeof raw !== "string") return null;
   const clean = raw.trim().toLowerCase();

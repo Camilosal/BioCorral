@@ -50,6 +50,7 @@ import {
   type ProducerScale,
   type ProgressiveConfig,
   type ProgressiveUnlockableFlagKey,
+  isPilotFarmEnabled,
 } from "@/lib/onboarding";
 
 export interface OnboardingStatePayload {
@@ -430,9 +431,12 @@ export async function getProgressiveOnboardingState(options?: {
   return {
     config: actorConfig,
     purposeVersion: purposeProfile?.version ?? 0,
-    journeyEnabled: (process.env.IWAGRANJA_ONBOARDING_PILOT_FARMS ?? "").split(",").map((entry) => entry.trim()).includes(farmId),
-    projectJourneyEnabled: Boolean(process.env.IWAGRANJA_PROJECT_HMAC_SECRET && process.env.FORMACION_API_URL &&
-      (process.env.IWAGRANJA_PROJECT_PILOT_FARMS ?? "").split(",").map((entry) => entry.trim()).includes(farmId)),
+    journeyEnabled: isPilotFarmEnabled(process.env.IWAGRANJA_ONBOARDING_PILOT_FARMS, farmId),
+    projectJourneyEnabled: Boolean(
+      process.env.IWAGRANJA_PROJECT_HMAC_SECRET?.trim() &&
+        process.env.FORMACION_API_URL?.trim() &&
+        isPilotFarmEnabled(process.env.IWAGRANJA_PROJECT_PILOT_FARMS, farmId),
+    ),
     feedBalanceStatus: rawByKey.get("onboarding.feed_balance_status") === "known" ? "known"
       : rawByKey.get("onboarding.feed_balance_status") === "zero" ? "zero" : "unknown",
     flags: getEffectiveFlags(config),

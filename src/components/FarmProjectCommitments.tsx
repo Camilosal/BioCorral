@@ -43,8 +43,18 @@ export default function FarmProjectCommitments() {
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async () => setData(await requestProject({ action: "status" })), []);
   useEffect(() => {
-    void refresh().catch((error) => setMessage(error.message));
-  }, [refresh]);
+    let active = true;
+    // Keep /inicio silent on initial probe failures when the farm has no linked cohort projects or is offline.
+    void requestProject({ action: "status" }).then(
+      (next) => {
+        if (active) setData(next);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function act(action: string, commitment: Commitment, receiptId?: string) {
     setBusy(true);
@@ -66,11 +76,14 @@ export default function FarmProjectCommitments() {
     }
   }
 
+  if (!data?.commitments.length) {
+    return null;
+  }
+
   return (
     <section aria-label="Compromisos de proyecto" className="mb-5 space-y-3 rounded-xl border p-4">
       <h2 className="font-display text-xl font-semibold">Lo que propone mi proyecto</h2>
-      {!data?.commitments.length && !message && <p>Los compromisos aparecen cuando Formación verifica tu vinculación.</p>}
-      {data?.commitments.map((item) => (
+      {data.commitments.map((item) => (
         <div key={item.commitmentId} className="space-y-3">
           <h3 className="font-semibold">{item.commitmentTitle}</h3>
           <p>{item.projectTitle}</p>

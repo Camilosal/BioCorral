@@ -68,6 +68,7 @@ const AUTHENTICATED_POST_ROUTES = new Set([
   "/api/asistente/ocr",
   "/api/asistente/transcribir",
   "/api/busqueda/sugerir",
+  "/api/onboarding/proyecto",
   "/api/soporte/fallas",
   // Each included operation is authorized independently by the batch handler.
   "/api/sync/batch",
