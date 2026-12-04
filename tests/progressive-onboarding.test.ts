@@ -487,20 +487,38 @@ describe("API /api/onboarding con una granja de prueba aislada", () => {
     // Como tiene >= 2 especies (gallina + cuy), centros_costo_prorrateo debe quedar activo tras la evaluación automática
     expect(body.state.metrics.especiesActivas).toBeGreaterThanOrEqual(2);
     expect(body.state.flags.centros_costo_prorrateo).toBe(true);
+
+    const repeated = await POST(
+      mockRequest("http://localhost/api/onboarding", {
+        method: "POST",
+        body: {
+          nombrePredio: `${TEST_PREFIX}Granja El Mirador`,
+          csvText,
+          bultosConcentrado40kg: 5,
+          nombreAlimentoInicial: `${TEST_PREFIX}Concentrado Arranque`,
+        },
+      }),
+    );
+    expect(repeated.status).toBe(400);
+    expect((await parseJson(repeated)).error).toContain("La carga inicial ya está cerrada");
+    const [sameFeed] = await db.select().from(feedInventory).where(eq(feedInventory.id, createdFeedRows[0].id));
+    expect(Number(sameFeed.currentStock)).toBe(215);
   });
 
 });
 
 describe("Accesos al asistente y controles de escala", () => {
-  it("expone accesos visibles al Asistente inicial desde Inicio, Configuración y Creación rápida, manteniendo el Sidebar limpio", () => {
+  it("limita la carga inicial a Inicio y abre el plan de granja en un modal", () => {
     const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
     const dashboardSrc = read("src/app/(app)/inicio/page.tsx");
     expect(dashboardSrc).toContain("OPEN_ONBOARDING_WIZARD_EVENT");
     expect(dashboardSrc).toContain("Asistente inicial: prepara tu granja en 3 pasos");
-    expect(dashboardSrc).toContain('href="#farm-journey-title"');
-    expect(dashboardSrc).toContain('onboardingState?.journeyEnabled ? "Datos de arranque" : "Asistente inicial"');
-    expect(dashboardSrc).toContain('onboardingState?.journeyEnabled ? "Revisar datos de arranque" : "Abrir asistente inicial"');
+    expect(dashboardSrc).toContain('<Modal open={planOpen}');
+    expect(dashboardSrc).toContain('open={wizardOpen && showWizardCta}');
+    expect(dashboardSrc).toContain('!onboardingState.config.onboardingCompleted');
+    expect(dashboardSrc).toContain('step.done ? "Editar" : "Configurar"');
+    expect(dashboardSrc).not.toContain("Revisar datos de arranque");
 
     const sidebarSrc = read("src/components/Sidebar.tsx");
     expect(sidebarSrc).not.toContain("Asistente inicial");
@@ -508,11 +526,10 @@ describe("Accesos al asistente y controles de escala", () => {
     expect(sidebarSrc).not.toContain("Escala:");
 
     const configSrc = read("src/app/(app)/configuracion/page.tsx");
-    expect(configSrc).toContain('/inicio?wizard=1');
-    expect(configSrc).toContain("Asistente inicial (Día 1 · 3 pasos)");
+    expect(configSrc).not.toContain('/inicio?wizard=1');
 
     const flagsPanelSrc = read("src/components/FeatureFlagsPanel.tsx");
-    expect(flagsPanelSrc).toContain("OPEN_ONBOARDING_WIZARD_EVENT");
+    expect(flagsPanelSrc).not.toContain("OnboardingWizardModal");
 
     const wizardSrc = read("src/components/OnboardingWizardModal.tsx");
     expect(wizardSrc).toContain('key="wizard-next"');
@@ -520,8 +537,7 @@ describe("Accesos al asistente y controles de escala", () => {
     expect(wizardSrc).toContain("step === 2 && validateStep2()");
 
     const createSrc = read("src/lib/create-actions.ts");
-    expect(createSrc).toContain('/inicio?wizard=1');
-    expect(createSrc).toContain("Abrir asistente inicial (Día 1 · 3 pasos)");
+    expect(createSrc).not.toContain('/inicio?wizard=1');
   });
 
   it("diferencia visual y funcionalmente el Modo Pequeño del Modo Mediano en layout, Inicio y módulos", () => {
@@ -531,8 +547,8 @@ describe("Accesos al asistente y controles de escala", () => {
     expect(read("src/components/ScaleModeControl.tsx")).toContain('patchOnboarding({ scale: nextScale })');
 
     const dashSrc = read("src/app/(app)/inicio/page.tsx");
-    expect(dashSrc).toContain("Modo Pequeño Productor");
-    expect(dashSrc).toContain("Modo Mediano / Tecnificado");
+    expect(dashSrc).toContain("Modo {onboardingState.config.scale");
+    expect(dashSrc).not.toContain("Modo Mediano / Tecnificado");
     expect(dashSrc).not.toContain("Franja operativa diferenciada");
 
     expect(read("src/app/(app)/produccion/_components/HuevosTab.tsx")).toContain("ntc1240Enabled");

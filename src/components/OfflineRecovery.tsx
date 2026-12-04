@@ -86,7 +86,7 @@ export default function OfflineRecovery() {
               status?.lastSyncTime ? "Registros confirmados por el servidor." : "Sin registros pendientes en este dispositivo."}
           </p>
           <div className="flex flex-wrap gap-3">
-            {canPerformAction(identity.role, "settings:manage") && (
+            {onboarding && !onboarding.config.onboardingCompleted && !onboarding.config.wizardDismissed && !onboarding.metrics.hasExistingOperation && canPerformAction(identity.role, "settings:manage") && (
               <Button touchSize="field" onClick={() => setWizard(true)}>Asistente inicial</Button>
             )}
             {onboarding && !requiresSetup && (

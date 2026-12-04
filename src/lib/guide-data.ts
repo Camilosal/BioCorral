@@ -215,7 +215,7 @@ export const guides: Guide[] = [
         type: "steps",
         title: "Orientarte en 4 pasos el primer día",
         items: [
-          "Usa «Abrir asistente inicial» en Inicio (o Configuración) para completar en 3 pasos el nombre de tu finca, lugares, animales vivos hoy y saldo de alimento —escribiendo una frase corta sobre tu finca para preconfigurarla rápido, o llenando/importando por CSV.",
+          "Una granja nueva puede usar el asistente inicial en Inicio para completar en tres pasos el nombre de tu finca, lugares, animales vivos hoy y saldo de alimento —escribiendo una frase corta sobre tu finca para preconfigurarla rápido, o llenando/importando por CSV.",
           "Alterna en un toque entre Modo Pequeño (interfaz simple) y Modo Mediano (tableros técnicos) desde la barra superior sin perder historial.",
           "Cada registro de huevos, alimento, ventas, egresos, pesos o reproducción entrega una Microcápsula inmediata con costo unitario, días de alimento o margen.",
           "Pulsa Crear + arriba (o + Registrar en móvil) para abrir de inmediato el formulario exacto de adquisición, traslado, venta, pago, plan de parvada o cierre diario.",
@@ -263,7 +263,7 @@ export const guides: Guide[] = [
       {
         type: "tip",
         title: "Lista inicial recomendada en Inicio",
-        text: "Si ves el panel plegable «Completar configuración de finca» en Inicio, resuelve primero ubicación, especies, precios y calendario sanitario; también puedes relanzar el Asistente inicial de 3 pasos desde su botón derecho.",
+        text: "Desde «Configura lo que vas a usar» en Inicio, abre los módulos para editar los datos de la finca, los lugares, los animales y el alimento.",
       },
     ],
   },
@@ -278,7 +278,7 @@ export const guides: Guide[] = [
     tags: ["asistente inicial", "día 1", "csv", "pequeño", "mediano", "escala", "módulos progresivos", "feature flags", "onboarding"],
     relatedHrefs: [
       { href: "/configuracion/modulos", label: "Escala y Módulos Progresivos" },
-      { href: "/inicio?wizard=1", label: "Abrir Asistente inicial" },
+      { href: "/inicio", label: "Ir a Inicio" },
       { href: "/configuracion", label: "Panel Configuración" },
     ],
     sections: [
@@ -301,7 +301,7 @@ export const guides: Guide[] = [
         type: "steps",
         title: "Arrancar en Día 1 y crecer sin cambiar de software",
         items: [
-          "Abre «Asistente inicial» en Inicio o Configuración para seguir 3 pasos: (1) Escala y datos de la finca, (2) Lugares de manejo y animales vivos hoy (manual o creando lugar en un clic), y (3) Alimento disponible en bodega o plantilla CSV multi-especie.",
+          "Si la granja todavía está en su primer arranque, abre el asistente inicial en Inicio para seguir tres pasos: (1) Escala y datos de la finca, (2) Lugares de manejo y animales vivos hoy (manual o creando lugar en un clic), y (3) Alimento disponible en bodega o plantilla CSV multi-especie.",
           "Cambia entre Pequeño y Mediano cuando quieras usando el control de escala de la barra superior derecha.",
           "Conoce los 5 módulos progresivos y sus activadores automáticos: Auditoría POE GAB/ICA (>200 aves), Contabilidad Analítica y Prorrateo (≥2 especies activas), Calibres NTC 1240 y Stock PEPS (≥150 ponedoras), Reportes Formales DIAN/Crédito/ROI y Genealogía 3 Gen + Cierre Auditable + IoT (≥30 mamíferos reproductores).",
           "En Configuración → Módulos puedes revisar en cualquier momento qué módulo se activó por crecimiento real de tu inventario o activarlo/ocultarlo manualmente.",
@@ -2260,7 +2260,7 @@ export const guides: Guide[] = [
     sections: [
       {
         type: "intro",
-        text: "El menú Configuración agrupa en un solo tablero el Asistente inicial de 3 pasos, los Módulos Progresivos, los Catálogos maestros y el Directorio de Clientes y Proveedores. Además, la arquitectura Open-Core del sistema garantiza que tu finca conserve propiedad y portabilidad completa de su base de datos.",
+        text: "El menú Configuración reúne los Módulos Progresivos, los Catálogos maestros y el Directorio de Clientes y Proveedores. Además, la arquitectura Open-Core del sistema garantiza que tu finca conserve propiedad y portabilidad completa de su base de datos.",
       },
       {
         type: "screenshot",
@@ -2268,7 +2268,7 @@ export const guides: Guide[] = [
         image: "/images/guia/configuracion-panel.webp",
         alt: "Pantalla Configuración mostrando tarjetas de Asistente inicial, Módulos Progresivos, Catálogos y Directorio de Contactos",
         caption:
-          "Desde aquí puedes buscar apartados de ajuste con el filtro superior o relanzar el Asistente inicial cuando quieras añadir nuevas instalaciones o especies.",
+          "Usa el filtro superior para buscar ajustes. En Inicio, «Configura lo que vas a usar» abre los módulos para editar los lugares y el inventario.",
         badge: "Centro de ajustes",
         targetHref: "/configuracion",
         targetLabel: "Ir a Configuración",

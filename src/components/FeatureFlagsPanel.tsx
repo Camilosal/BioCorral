@@ -1,31 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
-  Download,
   ExternalLink,
   History,
   Lock,
   Sparkles,
   Unlock,
-  Wand2,
 } from "lucide-react";
 import { Badge, Card, StatCard } from "@/components/ui";
 import {
   FARM_PURPOSE_CATALOG,
   FEATURE_FLAG_BY_KEY,
   FEATURE_FLAG_CATALOG,
-  exportDay1StarterCsvTemplate,
   resolvePurposeProfileMode,
   type FarmPurposeKey,
   type ProducerScale,
   type ProgressiveUnlockableFlagKey,
 } from "@/lib/onboarding";
 import { useOnboardingState } from "@/lib/useOnboardingState";
-import OnboardingWizardModal from "@/components/OnboardingWizardModal";
-import { OPEN_ONBOARDING_WIZARD_EVENT } from "@/lib/quick-capture-events";
 
 const ORIGIN_BADGE: Record<string, { label: string; color: "green" | "blue" | "yellow" }> = {
   PERFIL_INICIAL: { label: "Perfil Inicial", color: "blue" },
@@ -34,31 +29,9 @@ const ORIGIN_BADGE: Record<string, { label: string; color: "green" | "blue" | "y
 };
 
 export default function FeatureFlagsPanel() {
-  const { state, flags, metrics, evaluation, history, loading, patchOnboarding, refresh } = useOnboardingState();
+  const { state, flags, metrics, evaluation, history, loading, patchOnboarding } = useOnboardingState();
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [wizardOpen, setWizardOpen] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const onOpen = () => setWizardOpen(true);
-    window.addEventListener(OPEN_ONBOARDING_WIZARD_EVENT, onOpen);
-    void Promise.resolve().then(() => {
-      if (!active || typeof window === "undefined") return;
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("wizard") === "1") {
-        setWizardOpen(true);
-        params.delete("wizard");
-        const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
-        window.history.replaceState(null, "", cleanUrl);
-      }
-    });
-    return () => {
-      active = false;
-      window.removeEventListener(OPEN_ONBOARDING_WIZARD_EVENT, onOpen);
-    };
-  }, []);
-
   const handleScaleChange = async (nextScale: ProducerScale) => {
     setSavingKey(`scale-${nextScale}`);
     setFeedback(null);
@@ -142,16 +115,6 @@ export default function FeatureFlagsPanel() {
     }
   };
 
-  const downloadCsvTemplate = () => {
-    const blob = new Blob([exportDay1StarterCsvTemplate()], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "plantilla_arranque_dia1.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
   if (loading || !state || !flags || !metrics || !evaluation) {
     return (
       <Card>
@@ -195,24 +158,6 @@ export default function FeatureFlagsPanel() {
             <p className="text-xs text-slate-600 mt-0.5">
               Cambia de Pequeño Productor a Mediano Tecnificado en un clic sin migrar datos ni perder historial.
             </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setWizardOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white hover:bg-green-800"
-            >
-              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Asistente Día 1 (3 pasos)</span>
-            </button>
-            <button
-              type="button"
-              onClick={downloadCsvTemplate}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Plantilla CSV Día 1</span>
-            </button>
           </div>
         </div>
 
@@ -474,11 +419,6 @@ export default function FeatureFlagsPanel() {
         )}
       </Card>
 
-      <OnboardingWizardModal
-        open={wizardOpen}
-        onClose={() => setWizardOpen(false)}
-        onCompleted={() => void refresh()}
-      />
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
   Egg,
   HeartHandshake,
   Home,
+  ListChecks,
   Layers,
   Package,
   RefreshCw,
@@ -31,7 +32,7 @@ import FarmProjectCommitments from "@/components/FarmProjectCommitments";
 import FarmJourneyCard from "@/components/FarmJourneyCard";
 import BehavioralNudgeBanner from "@/components/BehavioralNudgeBanner";
 import BriefingInboxCard from "@/components/BriefingInboxCard";
-import { Card } from "@/components/ui";
+import { Card, Modal } from "@/components/ui";
 import RoutineDayButtons from "@/components/RoutineDayButtons";
 import OnboardingWizardModal from "@/components/OnboardingWizardModal";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, Legend } from "recharts";
@@ -166,6 +167,7 @@ export default function Dashboard() {
   const [showSetup, setShowSetup] = useState(false);
   const [showExtendedSetup, setShowExtendedSetup] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
   const [tareas, setTareas] = useState<TareasPendientes | null>(null);
   const [loadedAtMs, setLoadedAtMs] = useState(() => Date.now());
   const [syncingExternal, setSyncingExternal] = useState(false);
@@ -314,11 +316,22 @@ export default function Dashboard() {
     );
   }
 
+  const showWizardCta = Boolean(
+    canManageSetup &&
+    onboardingState &&
+    !onboardingState.config.onboardingCompleted &&
+    !onboardingState.config.wizardDismissed &&
+    !onboardingState.metrics.hasExistingOperation,
+  );
   const farmJourney = onboardingState?.journeyEnabled && (
-    <FarmJourneyCard purposes={onboardingState.config.purposes ?? []}
-      primaryPurpose={onboardingState.config.primaryPurpose}
-      species={onboardingState.config.selectedSpecies ?? []} role={role}
-      onSavePurpose={(purposes, primaryPurpose) => patchOnboarding({ purposes, primaryPurpose })} />
+    <Modal open={planOpen} onClose={() => setPlanOpen(false)} title="Mi plan de granja"
+      subtitle="Elige tus propósitos y revisa el siguiente paso." size="lg">
+      {planOpen && <FarmJourneyCard key={farmId} purposes={onboardingState.config.purposes ?? []}
+        primaryPurpose={onboardingState.config.primaryPurpose}
+        species={onboardingState.config.selectedSpecies ?? []} role={role}
+        onNavigate={() => setPlanOpen(false)}
+        onSavePurpose={(purposes, primaryPurpose) => patchOnboarding({ purposes, primaryPurpose })} />}
+    </Modal>
   );
 
   if (!data) {
@@ -336,13 +349,13 @@ export default function Dashboard() {
         <button type="button" className="min-h-12 font-semibold text-emerald-800" onClick={loadHomeData}>
           Volver a intentar
         </button>
-        {onboardingState && canManageSetup && (
+        {showWizardCta && (
           <button type="button" className="ml-4 min-h-12 font-semibold text-emerald-800" onClick={() => setWizardOpen(true)}>
             Asistente inicial
           </button>
         )}
         {farmJourney}
-        <OnboardingWizardModal open={wizardOpen} onClose={() => setWizardOpen(false)} onCompleted={loadHomeData} />
+        <OnboardingWizardModal open={wizardOpen && showWizardCta} onClose={() => setWizardOpen(false)} onCompleted={loadHomeData} />
       </div>
     );
   }
@@ -352,7 +365,7 @@ export default function Dashboard() {
     ? [
       { done: tareas.setup.farmProfileConfigured, coreDay1: true, title: "Datos de la finca", description: "Nombre, municipio y altitud.", href: "/configuracion/catalogos?tab=parametros", icon: "home" },
       { done: tareas.setup.locationsConfigured, coreDay1: true, title: "Lugares de manejo", description: "Corrales, galpones o pozas.", href: "/ubicaciones", icon: "map-pin" },
-      { done: tareas.setup.animalsRegistered, coreDay1: true, title: "Animales actuales", description: "Inventario vivo por especie.", href: "/produccion/adquisiciones", icon: "paw-print" },
+      { done: tareas.setup.animalsRegistered, coreDay1: true, title: "Animales actuales", description: "Inventario vivo por especie.", href: "/produccion?tab=animales", icon: "paw-print" },
       { done: tareas.setup.starterInventoryConfigured, coreDay1: true, title: "Alimento en bodega", description: "Saldo en bultos de 40 kg o kg.", href: "/almacen", icon: "wheat" },
       { done: tareas.setup.contactsConfigured, coreDay1: false, title: "Clientes y proveedores", description: "Contactos comerciales.", href: "/contactos", icon: "handshake" },
       { done: tareas.setup.budgetConfigured, coreDay1: false, title: "Presupuesto", description: "Metas de ingresos y gastos.", href: "/finanzas/presupuestos?nuevo=base", icon: "money" },
@@ -466,13 +479,6 @@ export default function Dashboard() {
   const visibleAttention = showAllAttention ? roleVisibleAttention : roleVisibleAttention.slice(0, 4);
 
   // ─── Onboarding contextual (solo cuando aplica) ───
-  const showWizardCta = Boolean(
-    canManageSetup &&
-    onboardingState &&
-    !onboardingState.config.onboardingCompleted &&
-    !onboardingState.config.wizardDismissed &&
-    !onboardingState.metrics.hasExistingOperation,
-  );
   const recentAutoTriggers = canManageSetup && onboardingState
     ? onboardingState.history
       .filter(
@@ -501,7 +507,6 @@ export default function Dashboard() {
   const visibleSetupTrackerSteps = setupSteps.filter(
     (step) => step.coreDay1 || isMediano || Boolean(onboardingFlags?.reportes_dian_roi_credito),
   );
-  const completedVisibleSetupSteps = visibleSetupTrackerSteps.filter((step) => step.done).length;
 
   // ─── Accesos directos limpios y filtrados por escala y especies activas ───
   const quickShortcuts: Array<{
@@ -593,15 +598,6 @@ export default function Dashboard() {
         ? `${data.species.filter((s) => s.count > 0).length} especies`
         : "Inventario vivo";
 
-  const hasExternalCard = canManageIntegrations && Boolean(externalSyncNotice || externalZoneLabel);
-  const hasSecondaryBannerCard = showWizardCta || recentAutoTriggers.length > 0;
-  const topStripGridCols =
-    hasExternalCard && hasSecondaryBannerCard
-      ? "lg:grid-cols-3"
-      : hasExternalCard || hasSecondaryBannerCard
-        ? "lg:grid-cols-2"
-        : "lg:grid-cols-1";
-
   return (
     <div>
       {/* Encabezado limpio */}
@@ -640,11 +636,17 @@ export default function Dashboard() {
             </button>
           </div>
         ) : undefined}
-        description={
-          isMediano
-            ? "Modo Mediano / Tecnificado · Control completo con analítica por especie, calibres NTC 1240, presupuestos y auditoría"
-            : "Modo Pequeño Productor · Vista esencial con tareas diarias, recolección, alimentación, sanidad y ventas"
-        }
+        description={canManageIntegrations && (externalSyncNotice || externalZoneLabel) ? (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            {externalZoneLabel && <span>Entorno externo · {externalZoneLabel}</span>}
+            <Link href="/analisis/fuentes-externas" className="font-semibold underline underline-offset-4">
+              Ver clima, precios e ICA
+            </Link>
+            {externalSyncNotice && <span role={externalSyncNotice.ok ? "status" : "alert"} className="basis-full">
+              {externalSyncNotice.text}
+            </span>}
+          </span>
+        ) : undefined}
         badge={
           onboardingState ? (
             <span
@@ -668,21 +670,14 @@ export default function Dashboard() {
               <RefreshCw className={`w-3.5 h-3.5 ${syncingExternal ? "animate-spin" : ""}`} aria-hidden="true" />
               <span>{syncingExternal ? "Sincronizando..." : "Sincronizar fuentes externas"}</span>
             </HeroActionButton>}
-            {onboardingState?.journeyEnabled && <a href="#farm-journey-title"
-              className="inline-flex min-h-12 items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 font-semibold text-[var(--iw-semantic-action-primary-text)]">
-              Mi plan de granja
-            </a>}
-            {canManageSetup && <HeroActionButton
-              tone={showWizardCta ? "accent" : "glass"}
-              onClick={() => setWizardOpen(true)}
-            >
-              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{onboardingState?.journeyEnabled ? "Datos de arranque" : "Asistente inicial"}</span>
+            {onboardingState?.journeyEnabled && <HeroActionButton tone="glass" onClick={() => setPlanOpen(true)} aria-haspopup="dialog">
+              <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Mi plan de granja</span>
             </HeroActionButton>}
           </>
         }
         helpTitle="Cómo funciona este inicio"
-        help={`• Arriba ves las 4 cifras clave del día y el botón Asistente inicial.\n• En «Tareas de hoy» ejecutas o confirmas las labores pendientes según tu rutina.\n• En «Accesos directos» entras directo a registrar o consultar cada área.`}
+        help={`• Arriba ves las 4 cifras clave del día y tu plan de granja.\n• En «Tareas de hoy» ejecutas o confirmas las labores pendientes según tu rutina.\n• En «Accesos directos» entras directo a registrar o consultar cada área.`}
       />
 
       {farmJourney}
@@ -692,34 +687,9 @@ export default function Dashboard() {
       {/* C2: inbox del agente proactivo (briefing del día con no-leídos) */}
       {!isExecutive && canManageSetup && <BriefingInboxCard />}
 
-      {/* Mensaje conductual y tarjetas adjuntas debajo del hero en una sola fila */}
-      <div className={`mb-5 grid grid-cols-1 ${topStripGridCols} gap-3 items-stretch`}>
+      {/* Guía de arranque y avisos según el estado de la granja */}
+      {(!onboardingState?.journeyEnabled || showWizardCta || recentAutoTriggers.length > 0) && <div className={`mb-5 grid grid-cols-1 gap-3 items-stretch ${!onboardingState?.journeyEnabled && (showWizardCta || recentAutoTriggers.length > 0) ? "lg:grid-cols-2" : ""}`}>
         {!onboardingState?.journeyEnabled && <BehavioralNudgeBanner compact className="mb-0 h-full" />}
-
-        {hasExternalCard && (
-          <div
-            className={`rounded-xl border px-3.5 py-2.5 text-xs flex flex-col justify-between gap-2 h-full shadow-2xs ${externalSyncNotice && !externalSyncNotice.ok
-              ? "border-red-200 bg-red-50/90 text-red-900"
-              : "border-emerald-200 bg-emerald-50/75 text-emerald-950"
-              }`}
-          >
-            <div className="space-y-1">
-              <span className="inline-flex items-center rounded-full bg-emerald-800 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                Entorno externo
-              </span>
-              <p className="text-xs sm:text-[13px] font-medium leading-snug">
-                {externalSyncNotice
-                  ? externalSyncNotice.text
-                  : `Entorno externo activo: ${externalZoneLabel} (renovación automática por periodo).`}
-              </p>
-            </div>
-            <div className="pt-1 border-t border-emerald-200/70">
-              <Link href="/analisis/fuentes-externas" className="font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1">
-                <span>Ver clima, precios e ICA →</span>
-              </Link>
-            </div>
-          </div>
-        )}
 
         {showWizardCta ? (
           <section
@@ -730,7 +700,7 @@ export default function Dashboard() {
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
                   <Wand2 className="w-3 h-3" aria-hidden="true" />
-                  Onboarding Día 1
+                  Carga inicial
                 </span>
                 <span className="text-[11px] font-medium text-emerald-900">
                   &lt; 5 minutos
@@ -750,7 +720,7 @@ export default function Dashboard() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-2xs hover:bg-emerald-800 cursor-pointer"
               >
                 <Wand2 className="w-3 h-3" aria-hidden="true" />
-                <span>Abrir asistente</span>
+                <span>Cargar datos de arranque</span>
               </button>
               <button
                 type="button"
@@ -779,7 +749,7 @@ export default function Dashboard() {
             </div>
           </div>
         ) : null}
-      </div>
+      </div>}
 
       {/* Cifras clave siempre visibles en grupo enmarcado */}
       <section
@@ -1143,8 +1113,8 @@ export default function Dashboard() {
         )}
       </section>
 
-      {/* Configuración pendiente + acceso rápido al asistente guiado */}
-      {canManageSetup && !showWizardCta && completedVisibleSetupSteps < visibleSetupTrackerSteps.length && (
+      {/* Accesos para editar los datos de la granja */}
+      {canManageSetup && !showWizardCta && visibleSetupTrackerSteps.length > 0 && (
         <section className="mb-4 rounded-2xl border border-emerald-200/80 bg-white overflow-hidden shadow-xs" aria-labelledby="setup-title">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-emerald-50/40">
             <button
@@ -1155,15 +1125,7 @@ export default function Dashboard() {
               className="flex flex-1 min-w-0 items-center gap-2 text-left text-sm font-semibold text-slate-800 hover:text-emerald-900 transition-colors cursor-pointer"
             >
               <ChevronRight className={`w-4 h-4 text-emerald-700 shrink-0 transition-transform ${showSetup ? "rotate-90" : ""}`} aria-hidden="true" />
-              <span className="truncate">{onboardingState?.journeyEnabled ? "Configura lo que vas a usar" : `Completar configuración de finca (${completedVisibleSetupSteps} de ${visibleSetupTrackerSteps.length})`}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setWizardOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors shrink-0 cursor-pointer"
-            >
-              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{onboardingState?.journeyEnabled ? "Revisar datos de arranque" : "Abrir asistente inicial"}</span>
+              <span className="truncate">Configura lo que vas a usar</span>
             </button>
           </div>
           {showSetup && (
@@ -1171,33 +1133,20 @@ export default function Dashboard() {
               <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
                 {setupSteps
                   .filter((step) => showExtendedSetup || step.coreDay1 || (onboardingFlags && onboardingFlags.reportes_dian_roi_credito))
-                  .map((step) =>
-                    step.done ? (
-                      <div key={step.title} className="rounded-xl border border-slate-200 bg-slate-50 p-3 min-w-0">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <AppIcon icon={step.icon} className="w-4 h-4 text-slate-500 shrink-0" />
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                            <Check className="w-3 h-3" aria-hidden="true" /> Listo
-                          </span>
-                        </div>
-                        <span className="mt-2 block text-xs sm:text-sm font-semibold text-slate-600">{step.title}</span>
-                        <span className="mt-0.5 block text-[11px] text-slate-500 line-clamp-1">{step.description}</span>
+                  .filter((step) => canAccessAppRoute(role, step.href))
+                  .map((step) => (
+                    <Link key={step.title} href={step.href}
+                      className="rounded-xl border border-slate-200 bg-white p-3 min-w-0 hover:border-emerald-600/60 transition-colors">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <AppIcon icon={step.icon} className="w-4 h-4 text-slate-700 shrink-0" />
+                        <span className={step.done ? "text-[11px] font-semibold text-emerald-700" : "text-[11px] text-slate-500"}>
+                          {step.done ? "Editar" : "Configurar"}
+                        </span>
                       </div>
-                    ) : (
-                      <Link
-                        key={step.title}
-                        href={step.href}
-                        className="rounded-xl border border-slate-200 bg-white p-3 min-w-0 hover:border-emerald-600/60 transition-colors"
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <AppIcon icon={step.icon} className="w-4 h-4 text-slate-700 shrink-0" />
-                          <span className="text-[11px] font-medium text-slate-500">Pendiente</span>
-                        </div>
-                        <span className="mt-2 block text-xs sm:text-sm font-semibold text-slate-900">{step.title}</span>
-                        <span className="mt-0.5 block text-[11px] text-slate-500 line-clamp-1">{step.description}</span>
-                      </Link>
-                    ),
-                  )}
+                      <span className="mt-2 block text-xs sm:text-sm font-semibold text-slate-900">{step.title}</span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500">{step.description}</span>
+                    </Link>
+                  ))}
               </div>
               {!(onboardingFlags && onboardingFlags.reportes_dian_roi_credito) && (
                 <button
@@ -1213,7 +1162,7 @@ export default function Dashboard() {
         </section>
       )}
 
-      {/* Pie discreto para ajustes de escala y asistente */}
+      {/* Ajustes de escala y módulos */}
       {onboardingState && (
         <footer className="mt-6 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
@@ -1221,14 +1170,6 @@ export default function Dashboard() {
             {PROGRESSIVE_UNLOCKABLE_KEYS.length} módulos adicionales activos
           </span>
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setWizardOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
-            >
-              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Asistente inicial (3 pasos)</span>
-            </button>
             <Link href="/configuracion/modulos" className="font-semibold text-emerald-800 hover:underline">
               Personalizar módulos →
             </Link>
@@ -1237,7 +1178,7 @@ export default function Dashboard() {
       )}
 
       <OnboardingWizardModal
-        open={wizardOpen}
+        open={wizardOpen && showWizardCta}
         onClose={() => setWizardOpen(false)}
         onCompleted={() => loadHomeData()}
       />

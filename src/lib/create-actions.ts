@@ -81,7 +81,6 @@ export const CREATE_ACTION_GROUPS: CreateActionGroup[] = [
   },
   {
     label: "Catálogos y configuración", actions: [
-      { label: "Abrir asistente inicial (Día 1 · 3 pasos)", description: "Configura granja, lugares, animales actuales y alimento inicial o CSV", icon: "sparkles", href: "/inicio?wizard=1", keywords: ["asistente inicial", "onboarding", "dia 1", "configuracion inicial", "wizard", "primeros pasos", "csv"] },
       { label: "Agregar norma, estándar o guía propia", description: "Registra un protocolo interno o resolución con sus adjuntos", icon: "book-open", href: "/analisis/normas?nuevo=1", keywords: ["norma", "estandar", "guia", "protocolo", "ica", "ntc 1240", "documento", "adjunto", "pdf"] },
       { label: "Presentar falla o incidencia", description: "Envía un reporte de error o mejora con diagnóstico automático de dónde ocurrió", icon: "alert", href: "/configuracion/fallas?nuevo=1", keywords: ["falla", "error", "bug", "incidencia", "soporte", "reportar"] },
       { label: "Agregar especie, raza o dato de catálogo", description: "Mantén listas y opciones usadas en los formularios", icon: "folder", href: "/configuracion/catalogos?nuevo=1", keywords: ["especie", "raza", "vacuna", "categorias", "etapas"] },

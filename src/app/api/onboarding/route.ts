@@ -128,7 +128,7 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
   }
   if (typeof body.onboardingCompleted === "boolean") {
     const current = await getProgressiveOnboardingState({ evaluateTriggers: false, userId: user.id });
-    if (current.journeyEnabled) {
+    if (body.onboardingCompleted === false || current.journeyEnabled) {
       return NextResponse.json({ error: "El arranque debe confirmarse desde el asistente." }, { status: 409 });
     }
     patch.onboardingCompleted = body.onboardingCompleted;

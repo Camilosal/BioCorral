@@ -712,7 +712,10 @@ export async function executeDay1Setup(
   }
 
   const currentOnboarding = await getProgressiveOnboardingState({ evaluateTriggers: false, userId });
-  if (currentOnboarding.journeyEnabled && !currentOnboarding.config.onboardingCompleted && !currentOnboarding.metrics.hasExistingOperation) {
+  if (currentOnboarding.config.onboardingCompleted || currentOnboarding.metrics.hasExistingOperation) {
+    throw new Error("La carga inicial ya está cerrada. Edita los datos desde «Configura lo que vas a usar» en Inicio.");
+  }
+  if (currentOnboarding.journeyEnabled) {
     if (!ciudad || !administrador) throw new Error("Confirma el municipio y la persona responsable de la finca.");
     if (!unidades.length) throw new Error("Registra al menos una unidad con animales vivos.");
   }
@@ -739,13 +742,11 @@ export async function executeDay1Setup(
 
   const speciesMasters = await loadSpeciesMasterParams();
   await db.transaction(async (tx) => {
-    if (currentOnboarding.journeyEnabled) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('day1:' || ${getCurrentFarmId()}::text, 0))`);
-      const [saved] = await tx.select({ value: appSettings.value }).from(appSettings)
-        .where(eq(appSettings.key, PROGRESSIVE_CONFIG_SETTING_KEY)).limit(1);
-      if (saved && sanitizeProgressiveConfig(JSON.parse(saved.value)).onboardingCompleted) {
-        throw new Error("El arranque de esta granja ya está confirmado. Completa los ajustes desde Inicio.");
-      }
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('day1:' || ${getCurrentFarmId()}::text, 0))`);
+    const [saved] = await tx.select({ value: appSettings.value }).from(appSettings)
+      .where(eq(appSettings.key, PROGRESSIVE_CONFIG_SETTING_KEY)).limit(1);
+    if (saved && sanitizeProgressiveConfig(JSON.parse(saved.value)).onboardingCompleted) {
+      throw new Error("La carga inicial ya está cerrada. Edita los datos desde «Configura lo que vas a usar» en Inicio.");
     }
     await upsertRawAppSetting(tx, "farm.name", nombrePredio, userId);
     if (ciudad) await upsertRawAppSetting(tx, "farm.city", ciudad, userId);

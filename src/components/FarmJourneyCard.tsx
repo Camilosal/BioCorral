@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Badge, Button } from "@/components/ui";
 import { useEffect, useState } from "react";
 import { canAccessAppRoute, canPerformAction } from "@/lib/rbac";
 import { apiFetch } from "@/lib/fetch";
@@ -35,8 +36,9 @@ type Progress = { purpose: FarmPurposeKey | "neutral"; confirmedPeriods: number;
 const eligible = (route: Route, species: string[]) =>
   route.capture !== "huevos" || species.some((item) => item === "gallina" || item === "codorniz");
 
-export default function FarmJourneyCard({ purposes, primaryPurpose, species, role, onSavePurpose }: {
+export default function FarmJourneyCard({ purposes, primaryPurpose, species, role, onSavePurpose, onNavigate }: {
   purposes: FarmPurposeKey[]; primaryPurpose: FarmPurposeKey | null | undefined; species: string[]; role: string | null;
+  onNavigate: () => void;
   onSavePurpose: (purposes: FarmPurposeKey[], primary: FarmPurposeKey | null) => Promise<unknown>;
 }) {
   const actor = readCachedActiveFarmMeta();
@@ -91,38 +93,48 @@ export default function FarmJourneyCard({ purposes, primaryPurpose, species, rol
   const learning = next?.capture === "huevos" ? "/guia/recoger-huevos" :
     next?.capture === "alimentacion" ? "/guia/alimentar-aves" : null;
   return (
-    <section aria-labelledby="farm-journey-title" className="mb-5 space-y-3 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4">
-      <h2 id="farm-journey-title" tabIndex={-1} className="scroll-mt-20 font-display text-xl font-semibold">Mi plan de granja</h2>
+    <div className="space-y-5">
       {!selected && <p className="text-sm">Gina te acompaña desde lo que quieres lograr hasta el primer resultado en tu granja.</p>}
       {purposes.length > 0 && (
-        <ul className="space-y-1 text-sm">
+        <ul aria-label="Mis propósitos" className="grid gap-2 sm:grid-cols-2">
           {purposes.map((purpose) => {
             const status = entries.find((entry) => entry.purpose === purpose)?.status;
-            return <li key={purpose}>{FARM_PURPOSE_CATALOG.find((item) => item.key === purpose)?.label}
-              {status === "activated" ? " · Uso repetido" : status === "first_value" ? " · Primer registro confirmado" : ""}
+            return <li key={purpose} className="flex flex-col items-start gap-1.5 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3 text-sm">
+              <span className="font-semibold">{FARM_PURPOSE_CATALOG.find((item) => item.key === purpose)?.label}</span>
+              {purpose === selected && <Badge>Propósito principal</Badge>}
+              {status === "activated" && <span className="text-xs">Actividad repetida</span>}
+              {status === "first_value" && <span className="text-xs">Primer registro confirmado</span>}
             </li>;
           })}
         </ul>
       )}
       {purposes.length === 0 && entries.some((entry) => entry.status !== "waiting") && <p className="text-sm">Ya tienes actividad confirmada.</p>}
       {pending > 0 && <p role="status" className="text-sm">Tienes registros pendientes. Su avance aparecerá cuando se confirmen.</p>}
-      {next && <p className="text-sm">{activated
-        ? "Ya repetiste una actividad de tu propósito. Revisa lo que muestran tus registros."
-        : selectedProgress?.status === "first_value"
-          ? "Tu primer registro ya cuenta. Repite la actividad en otra jornada o ciclo para ver el avance."
-          : "Gina te propone una actividad para convertir tu propósito en un primer registro."}</p>}
-      {next?.href ? <Link className="inline-flex min-h-12 items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 font-semibold text-[var(--iw-semantic-action-primary-text)]" href={next.href}>{next.label}</Link>
-        : next ? <button type="button" className="min-h-12 rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 font-semibold text-[var(--iw-semantic-action-primary-text)]"
-          onClick={() => next.capture && openQuickCapture({ mode: next.capture })}>{next.label}</button> : null}
-      {next && actorKey && <button type="button" className="ml-3 min-h-12 text-sm underline" onClick={() => {
-        const until = Date.now() + 7 * 24 * 60 * 60 * 1000;
-        setSnooze({ actorKey, until });
-        void savePrivateEncryptedRecord("followup-snoozed-until", until).catch(() => undefined);
-      }}>Sugerirme después</button>}
-      {report?.href && canAccessAppRoute(role, report.href) && <Link href={report.href}
-        className="ml-3 inline-flex min-h-12 items-center text-sm underline">{report.label}</Link>}
-      {learning && <Link href={learning} className="ml-3 inline-flex min-h-12 items-center text-sm underline">Ver guía breve</Link>}
-      {draft ? <form className="space-y-3 rounded-lg border p-3" onSubmit={(event) => {
+      {(next || report) && <section className="space-y-3 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4" aria-label="Siguiente paso">
+        <h3 className="font-semibold">Siguiente paso</h3>
+        {next && <p className="text-sm">{activated
+          ? "Ya repetiste una actividad de tu propósito. Revisa lo que muestran tus registros."
+          : selectedProgress?.status === "first_value"
+            ? "Tu primer registro ya cuenta. Repite la actividad en otra jornada o ciclo para ver el avance."
+            : "Gina te propone una actividad para convertir tu propósito en un primer registro."}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          {next?.href ? <Link onClick={onNavigate} className="inline-flex min-h-12 items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)]" href={next.href}>{next.label}</Link>
+            : next && <Button type="button" touchSize="field" onClick={() => {
+              if (!next.capture) return;
+              onNavigate();
+              openQuickCapture({ mode: next.capture });
+            }}>{next.label}</Button>}
+          {next && actorKey && <Button type="button" variant="ghost" onClick={() => {
+            const until = Date.now() + 7 * 24 * 60 * 60 * 1000;
+            setSnooze({ actorKey, until });
+            void savePrivateEncryptedRecord("followup-snoozed-until", until).catch(() => undefined);
+          }}>Sugerirme después</Button>}
+          {report?.href && canAccessAppRoute(role, report.href) && <Link href={report.href} onClick={onNavigate}
+            className="inline-flex min-h-12 items-center text-sm underline">{report.label}</Link>}
+          {learning && <Link href={learning} onClick={onNavigate} className="inline-flex min-h-12 items-center text-sm underline">Ver guía breve</Link>}
+        </div>
+      </section>}
+      {draft ? <form className="space-y-4 border-t border-[var(--iw-semantic-border-default)] pt-4" onSubmit={(event) => {
         event.preventDefault();
         setMessage("");
         setSaving(true);
@@ -130,10 +142,10 @@ export default function FarmJourneyCard({ purposes, primaryPurpose, species, rol
           .catch((error) => setMessage(error instanceof Error ? error.message : "Vuelve a intentar con conexión."))
           .finally(() => setSaving(false));
       }}>
-        <fieldset className="space-y-1">
+        <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-2">
           <legend className="font-semibold">¿Qué quieres lograr ahora?</legend>
           {FARM_PURPOSE_CATALOG.map((item) => (
-            <label key={item.key} className="flex min-h-12 items-center gap-2">
+            <label key={item.key} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-[var(--iw-semantic-border-default)] p-3 text-sm has-checked:bg-[var(--iw-semantic-bg-feature)]">
               <input type="checkbox" checked={draft.purposes.includes(item.key)} onChange={(event) => {
                 const next = event.target.checked ? [...draft.purposes, item.key] : draft.purposes.filter((purpose) => purpose !== item.key);
                 setDraft({ purposes: next, primary: draft.primary && next.includes(draft.primary) ? draft.primary : null });
@@ -142,20 +154,22 @@ export default function FarmJourneyCard({ purposes, primaryPurpose, species, rol
           ))}
         </fieldset>
         {draft.purposes.length > 1 && <label className="block">¿Cuál quieres atender primero?
-          <select className="ml-2 min-h-12" value={draft.primary ?? ""} onChange={(event) =>
+          <select className="mt-1 block min-h-12 w-full rounded-lg border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-3 text-sm" disabled={saving} value={draft.primary ?? ""} onChange={(event) =>
             setDraft({ ...draft, primary: event.target.value ? event.target.value as FarmPurposeKey : null })}>
             <option value="">Por decidir</option>
             {FARM_PURPOSE_CATALOG.filter((item) => draft.purposes.includes(item.key)).map((item) =>
               <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
         </label>}
-        <button type="submit" className="min-h-12 rounded-lg border px-3" disabled={saving}>Guardar mis propósitos</button>
-        <button type="button" className="ml-3 min-h-12 underline" onClick={() => setDraft(undefined)}>Cancelar</button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={saving}>{saving ? "Guardando…" : "Guardar mis propósitos"}</Button>
+          <Button type="button" variant="secondary" disabled={saving} onClick={() => setDraft(undefined)}>Cancelar</Button>
+        </div>
         {message && <p role="alert">{message}</p>}
-      </form> : <p><button type="button" className="min-h-12 text-sm underline" onClick={() => {
+      </form> : <Button type="button" variant="secondary" onClick={() => {
         setMessage("");
         setDraft({ purposes, primary: primaryPurpose ?? null });
-      }}>{selected ? "Editar mis propósitos" : "Elegir mi propósito"}</button></p>}
-    </section>
+      }}>{selected ? "Editar mis propósitos" : "Elegir mi propósito"}</Button>}
+    </div>
   );
 }
