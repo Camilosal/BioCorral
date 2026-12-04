@@ -21,7 +21,7 @@ describe("Colección de Microlecciones BioCorral <-> Formación", () => {
     invalidateSchoolCatalogCache();
   });
 
-  it("siembra los 14 módulos y las 22 microlecciones en BD y permite consultar el catálogo sin códigos visibles", async () => {
+  it(`siembra los ${SCHOOL_CURRICULUM_ROUTES.length} módulos y las ${SCHOOL_MICROLESSONS.length} microlecciones en BD y permite consultar el catálogo sin códigos visibles`, async () => {
     await syncSchoolCatalogFromPayload({
       modules: SCHOOL_CURRICULUM_ROUTES.map((r) => ({
         moduleKey: r.moduleKey,
@@ -69,8 +69,8 @@ describe("Colección de Microlecciones BioCorral <-> Formación", () => {
     expect(snapshot.source).toBe("database");
     expect(snapshot.stages).toHaveLength(5);
     expect(snapshot.routes).toHaveLength(14);
-    expect(snapshot.lessons.length).toBeGreaterThanOrEqual(22);
-    for (const key of ["RM06.L04", "RM09.L02", "RM10.L03"]) {
+    expect(snapshot.lessons.length).toBeGreaterThanOrEqual(36);
+    for (const key of ["RM02.L01", "RM05.L04", "RM06.L04", "RM07.L02", "RM09.L02", "RM10.L03", "RM11.L03"]) {
       expect(snapshot.lessons.some((l) => l.canonicalKey === key)).toBe(true);
     }
 
