@@ -71,7 +71,6 @@ describe("Micro-insights de margen parcial, ventana de sacrificio y KPIs de adop
       forIncubation: 0,
       quantityExcedente: 88,
       unitPrice: 550,
-      quantityExcedente: 88,
       activeLayingBirds: 100,
       previousDayCollected: 84,
       todayFeedKg: 11,

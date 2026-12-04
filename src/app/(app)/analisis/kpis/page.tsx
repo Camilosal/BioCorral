@@ -520,7 +520,7 @@ export default function KpisPage() {
                     key={alert.id}
                     className="inline-flex items-center gap-1 rounded-full bg-white border border-amber-200 px-2.5 py-0.5 text-xs font-medium text-amber-900"
                   >
-                    <strong>{alert.code}</strong> · {alert.ageDays}/{alert.targetDays}d ·{" "}
+                    <strong>{alert.code}</strong> · {alert.ageDays === null ? "Edad sin confirmar" : `${alert.ageDays}/${alert.targetDays}d`} ·{" "}
                     {alert.currentQuantity} anim.
                   </span>
                 ))}

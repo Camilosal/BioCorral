@@ -23,7 +23,6 @@ describe("Micro-Insights & Nudges Engine", () => {
       quantityExcedente: 90,
       activeLayingBirds: 110,
       previousDayCollected: 90,
-      quantityExcedente: 90,
       offline: false,
     });
 

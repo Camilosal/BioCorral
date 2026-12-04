@@ -41,11 +41,13 @@ export async function loadMeasuredGrowth(batches: Batch[], asOf: string) {
 
   const result = new Map<string, NonNullable<ReturnType<typeof measuredGrowth>>>();
   for (const batch of batches) {
-    const batchFeeds = feeds.filter((row) => row.batchId === batch.id && row.date >= batch.startDate);
-    const days = Math.floor((Date.parse(asOf) - Date.parse(batch.startDate)) / 86400000) + 1;
+    const startDate = batch.startDate;
+    if (!startDate) continue;
+    const batchFeeds = feeds.filter((row) => row.batchId === batch.id && row.date >= startDate);
+    const days = Math.floor((Date.parse(asOf) - Date.parse(startDate)) / 86400000) + 1;
     if (days <= 0 || new Set(batchFeeds.map((row) => row.date)).size !== days) continue;
     const performance = measuredGrowth(batch, batchFeeds,
-      losses.filter((row) => row.batchId === batch.id && row.date >= batch.startDate));
+      losses.filter((row) => row.batchId === batch.id && row.date >= startDate));
     if (performance) result.set(batch.id, performance);
   }
   return result;

@@ -6,9 +6,10 @@ export const ADOPTION_ACTIONS = {
   "/api/finanzas/finanzas": ["ingresos"],
   "/api/finanzas/finanzas/ventas": ["ingresos"],
   "/api/finanzas/finanzas/ventas-aves": ["ingresos"],
-  "/api/sanidad/control": ["aprendizaje"],
-  "/api/produccion/reproduccion": ["reproduccion"],
-  "/api/produccion/incubacion": ["reproduccion"],
+  "/api/sanidad/control": ["aprendizaje", "sanidad_bienestar"],
+  "/api/produccion/adquisiciones": ["diversificacion"],
+  "/api/produccion/reproduccion": ["sanidad_bienestar"],
+  "/api/produccion/incubacion": ["sanidad_bienestar"],
   "/api/produccion/alimentacion/movimientos": ["sostenibilidad"],
   "/api/operaciones/compostaje": ["sostenibilidad"],
   "/api/operaciones/cierre-diario": ["proyecto"],
@@ -40,7 +41,7 @@ export function summarizeAdoption(actions: ConfirmedAction[], purposes: FarmPurp
     for (const purpose of ADOPTION_ACTIONS[action.path as ActionPath]) {
       if (purpose === "hogar" && action.path === "/api/produccion/huevos" &&
         !(Number(action.response.quantityAutoconsumo ?? 0) > 0)) continue;
-      if (purpose === "reproduccion") {
+      if (purpose === "sanidad_bienestar" && (action.path === "/api/produccion/reproduccion" || action.path === "/api/produccion/incubacion")) {
         const cycle = action.path === "/api/produccion/incubacion" || action.response.eventType === "empadre"
           ? action.recordId : action.response.parentEventId;
         if (typeof cycle === "string") periods.get(purpose)?.add(cycle);

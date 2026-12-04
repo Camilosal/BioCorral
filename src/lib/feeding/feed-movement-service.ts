@@ -148,7 +148,7 @@ export async function registerFeedMovement(
     if (batchId) {
       if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(batchId)) throw new ApiHttpError(400, "Lote inválido");
       const [batch] = await tx.select().from(broilerBatches).where(eq(broilerBatches.id, batchId));
-      if (!batch || batch.locationId !== body.locationId || body.date < batch.startDate) {
+      if (!batch || batch.locationId !== body.locationId || (batch.startDate && body.date < batch.startDate)) {
         throw new ApiHttpError(400, "El lote debe corresponder al lugar y la fecha del consumo");
       }
       species = normalizeFeedingSpecies(batch.species);

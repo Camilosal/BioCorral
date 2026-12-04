@@ -15,7 +15,8 @@ const actions: Record<FarmPurposeKey, Route> = {
   hogar: { label: "Registrar huevos y su destino", capture: "huevos" },
   ingresos: { label: "Registrar una venta", capture: "venta" },
   aprendizaje: { label: "Registrar una revisión", href: "/sanidad/control" },
-  reproduccion: { label: "Abrir mi registro de reproducción", href: "/produccion?tab=reproduccion" },
+  diversificacion: { label: "Registrar el inicio de una línea", href: "/produccion/adquisiciones" },
+  sanidad_bienestar: { label: "Registrar una revisión de salud", href: "/sanidad/control" },
   sostenibilidad: { label: "Registrar alimento servido", capture: "alimentacion" },
   proyecto: { label: "Revisar el trabajo de hoy", href: "/operaciones/cierre" },
 };
@@ -24,7 +25,8 @@ const outcomes: Record<FarmPurposeKey, Route> = {
   hogar: { label: "Ver el aporte al hogar", href: "/soberania" },
   ingresos: { label: "Revisar ingresos y gastos", href: "/finanzas" },
   aprendizaje: { label: "Ver mis revisiones", href: "/sanidad/control" },
-  reproduccion: { label: "Ver mis ciclos", href: "/produccion?tab=reproduccion" },
+  diversificacion: { label: "Revisar mis líneas productivas", href: "/animales" },
+  sanidad_bienestar: { label: "Ver el historial de salud", href: "/sanidad/control" },
   sostenibilidad: { label: "Revisar existencias", href: "/almacen" },
   proyecto: { label: "Ver jornadas cerradas", href: "/operaciones/cierre" },
 };

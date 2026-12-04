@@ -174,14 +174,14 @@ export interface BatchScopedKpiOverride {
       code: string;
       species: string;
       currentQuantity: number;
-      ageDays: number;
+      ageDays: number | null;
       targetDays: number;
       avgWeightKg: number | null;
       targetWeightKg: number;
     }>;
   };
   flock: {
-    avgAgeWeeks: number;
+    avgAgeWeeks: number | null;
     totalBirds: number;
     productiveRatio: number;
   };
@@ -596,11 +596,11 @@ export async function computeBatchScopedOverride(params: {
       .where(periodCond(mortalityRecords))
       .groupBy(mortalityRecords.cause),
     db.select().from(eggProduction).where(periodCond(eggProduction)),
-    db.select({ total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int`, records: sql<number>`count(*)::int` })
+    batch.startDate ? db.select({ total: sql<number>`coalesce(sum(${eggProduction.totalCollected}), 0)::int`, records: sql<number>`count(*)::int` })
       .from(eggProduction).where(and(
         eq(eggProduction.farmId, params.farmId), eq(eggProduction.batchId, params.batchId),
         gte(eggProduction.date, batch.startDate), lte(eggProduction.date, params.endDate),
-      )),
+      )) : [],
     db
       .select({
         qty: sql<number>`coalesce(sum(${eggSales.quantity}), 0)::int`,
@@ -657,7 +657,7 @@ export async function computeBatchScopedOverride(params: {
   const totalEggs = eggRows.reduce((sum, row) => sum + row.total, 0);
   const eligibleAnimals = batch.purpose === "postura_huevo" ? currentQty : 0;
   const cohort = cohortEggRows[0];
-  const haaRate = batch.purpose === "postura_huevo" && batch.initialQuantity > 0 && cohort?.records > 0
+  const haaRate = batch.purpose === "postura_huevo" && batch.initialQuantity > 0 && cohort && cohort.records > 0
     ? Number((cohort.total / batch.initialQuantity).toFixed(2))
     : null;
 
@@ -697,8 +697,8 @@ export async function computeBatchScopedOverride(params: {
 
   const startMs = new Date(`${batch.startDate}T00:00:00Z`).getTime();
   const endMs = new Date(`${params.endDate}T00:00:00Z`).getTime();
-  const ageDays = Math.max(1, Math.floor((endMs - startMs) / 86400000));
-  const ageWeeks = Number((ageDays / 7).toFixed(1));
+  const ageDays = batch.startDate ? Math.max(1, Math.floor((endMs - startMs) / 86400000)) : null;
+  const ageWeeks = ageDays === null ? null : Number((ageDays / 7).toFixed(1));
   const latestWeightKg = weightRows[0]?.avgWeightKg
     ? Number(weightRows[0].avgWeightKg)
     : batch.avgWeightKg
@@ -712,13 +712,13 @@ export async function computeBatchScopedOverride(params: {
   const measured = batchSpecies === "pollo" && params.endDate >= todayColombiaIso()
     ? (await loadMeasuredGrowth([batchForGrowth], params.endDate)).get(batch.id)
     : undefined;
-  const epef = measured ? calculateEpef(batchForGrowth, measured.fcr, ageDays) : null;
+  const epef = measured && ageDays !== null ? calculateEpef(batchForGrowth, measured.fcr, ageDays) : null;
 
   const targetDays = batch.targetDays ?? (batch.targetWeeks == null ? batchMaster?.cycleDays ?? 0 : batch.targetWeeks * 7);
   const targetWeightKg = batch.targetWeightKg == null ? batchMaster?.targetWeightKg ?? 0 : Number(batch.targetWeightKg);
   const warningDays = harvestSettings["kpi.harvest_warning_days"];
   const warningWeightPct = harvestSettings["kpi.harvest_weight_pct"];
-  const reachedAge = targetDays > 0 && warningDays !== null && ageDays >= targetDays - warningDays;
+  const reachedAge = targetDays > 0 && warningDays !== null && ageDays !== null && ageDays >= targetDays - warningDays;
   const reachedWeight = latestWeightKg !== null && targetWeightKg > 0 && warningWeightPct !== null &&
     latestWeightKg >= targetWeightKg * warningWeightPct / 100;
   const slaughterWindowAlerts =
