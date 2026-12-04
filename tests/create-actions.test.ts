@@ -29,7 +29,7 @@ describe("catálogo compartido de acciones", () => {
     expect(searchNavigation("comparativo fcr").some((entry) => entry.href === "/produccion?tab=alimentacion&subtab=comparativo")).toBe(true);
     expect(searchNavigation("contabilidad analitica").some((entry) => entry.href === "/analisis/reportes?tab=analitica")).toBe(true);
     expect(searchNavigation("biometria").some((entry) => entry.href === "/produccion/peso")).toBe(true);
-    expect(searchNavigation("asistente inicial").some((entry) => entry.href === "/inicio?wizard=1")).toBe(true);
+    expect(searchNavigation("asistente inicial").some((entry) => entry.href === "/inicio?wizard=1")).toBe(false);
     expect(searchNavigation("desgaste equipos").some((entry) => entry.href === "/operaciones/activos")).toBe(true);
     expect(searchNavigation("valor de animales").some((entry) => entry.href === "/inventarios/balance")).toBe(true);
     expect(searchNavigation("reportar error").some((entry) => entry.href === "/configuracion/fallas")).toBe(true);
