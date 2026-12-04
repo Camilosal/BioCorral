@@ -498,8 +498,9 @@ describe("Accesos al asistente y controles de escala", () => {
     const dashboardSrc = read("src/app/(app)/inicio/page.tsx");
     expect(dashboardSrc).toContain("OPEN_ONBOARDING_WIZARD_EVENT");
     expect(dashboardSrc).toContain("Asistente inicial: prepara tu granja en 3 pasos");
-    expect(dashboardSrc).toContain("<span>Asistente inicial</span>");
-    expect(dashboardSrc).toContain("<span>Abrir asistente inicial</span>");
+    expect(dashboardSrc).toContain('href="#farm-journey-title"');
+    expect(dashboardSrc).toContain('onboardingState?.journeyEnabled ? "Datos de arranque" : "Asistente inicial"');
+    expect(dashboardSrc).toContain('onboardingState?.journeyEnabled ? "Revisar datos de arranque" : "Abrir asistente inicial"');
 
     const sidebarSrc = read("src/components/Sidebar.tsx");
     expect(sidebarSrc).not.toContain("Asistente inicial");
