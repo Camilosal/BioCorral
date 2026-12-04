@@ -2,6 +2,21 @@
 
 > **Compatibilidad de marca (2026-12-03):** BioCorral es el nombre editorial del producto; Iwagé sigue siendo el ecosistema matriz. Se conservan literales técnicos heredados (`IWAGRANJA_*`, `app_gallinero`, `el_gallinero*`, bases, caché, rutas y dominios como `gallinero.iwage.co` y `biocorral.iwage.co`). Este cambio documental no implica que DNS o servicios externos hayan migrado.
 
+## BioCorral en producción
+
+El proyecto Compose `biocorral` contiene la app web, un programador para ciclo de vida, retención y vencimientos, y Valkey. La app publica el puerto local 4329 y usa PostgreSQL compartido en la red de Negocio. Valkey y los estados de programación reutilizan sus volúmenes existentes.
+
+Desde la raíz del repositorio:
+
+```sh
+docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env -f deploy/biocorral.production.yml ps
+docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env -f deploy/biocorral.production.yml logs --tail 40 scheduler
+```
+
+El archivo de entorno externo fija las imágenes locales y las rutas a la configuración privada. Para publicar otra imagen, actualiza `BIOCORRAL_IMAGE` y ejecuta `up -d --wait` con los mismos argumentos. Comprueba la salud pública en `https://biocorral.iwage.co/api/health` y revisa el primer ciclo del programador.
+
+Para volver al despliegue anterior del servidor, detén primero `scheduler`, `app` y `valkey` en el proyecto `biocorral`. Después arranca los contenedores conservados `gallinero_r8_valkey`, `biocorral-web` y los programadores previos de ese corte. Los volúmenes de Valkey y del programador se comparten entre ambos despliegues, por lo que se usa una sola generación a la vez.
+
 ## Inicialización limpia en una instancia nueva
 
 Para levantar cualquier instancia nueva (local, VPS o Docker) desde una base de datos PostgreSQL vacía, usa un único comando idempotente:
