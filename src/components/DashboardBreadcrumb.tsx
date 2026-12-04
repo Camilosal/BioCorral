@@ -1,15 +1,33 @@
 "use client";
 
+import { createContext, useContext, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
-import { resolveDashboardBreadcrumb } from "@/lib/breadcrumbs";
+import { resolveDashboardBreadcrumb, type BreadcrumbSchoolCatalog } from "@/lib/breadcrumbs";
+
+const SchoolBreadcrumbContext = createContext<BreadcrumbSchoolCatalog | undefined>(undefined);
+
+export function SchoolBreadcrumbProvider({
+  value,
+  children,
+}: {
+  value?: BreadcrumbSchoolCatalog;
+  children: ReactNode;
+}) {
+  return (
+    <SchoolBreadcrumbContext.Provider value={value}>
+      {children}
+    </SchoolBreadcrumbContext.Provider>
+  );
+}
 
 export default function DashboardBreadcrumb({ className = "mb-3" }: { className?: string }) {
   const pathname = usePathname() || "/inicio";
   const searchParams = useSearchParams();
+  const schoolCatalog = useContext(SchoolBreadcrumbContext);
   const query = searchParams.toString();
-  const items = resolveDashboardBreadcrumb(pathname, query);
+  const items = resolveDashboardBreadcrumb(pathname, query, schoolCatalog);
 
   return (
     <nav

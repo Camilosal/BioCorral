@@ -1,6 +1,11 @@
 import { createHash, createHmac } from "node:crypto";
 import { resolveFormacionStudentEmail } from "@/lib/formacion-sso";
-import { getSchoolMicroLessonById, resolveFormacionRouteSlug } from "@/lib/school-curriculum";
+import {
+  getSchoolMicroLessonById,
+  resolveFormacionRouteSlug,
+  type SchoolCurriculumRoute,
+  type SchoolMicroLesson,
+} from "@/lib/school-curriculum";
 
 export interface BuildIwagranjaPracticeWebhookInput {
   eventId: string;
@@ -20,6 +25,8 @@ export interface BuildIwagranjaPracticeWebhookInput {
   reflexionMetacognitiva?: string | null;
   occurredAt?: string;
   metadata?: Record<string, unknown>;
+  catalogRoutes?: readonly SchoolCurriculumRoute[];
+  catalogLessons?: readonly SchoolMicroLesson[];
 }
 
 export function sha256Hex(rawBody: string): string {
@@ -42,6 +49,8 @@ export function signFormacionCanonicalRequest(input: {
 export function resolveFormacionStationQrUrl(input: {
   recursoSlug: string;
   estacion?: string | null;
+  modulo?: string | null;
+  leccion?: string | null;
   publicBaseUrl?: string;
 }): string {
   const baseUrl = (
@@ -53,6 +62,8 @@ export function resolveFormacionStationQrUrl(input: {
   const qs = new URLSearchParams({
     ctx: "qr",
     ...(input.estacion ? { estacion: String(input.estacion).trim() } : {}),
+    ...(input.modulo ? { modulo: String(input.modulo).trim() } : {}),
+    ...(input.leccion ? { leccion: String(input.leccion).trim() } : {}),
   }).toString();
   return `${baseUrl}/r/${encodeURIComponent(cleanSlug)}?${qs}`;
 }
@@ -60,14 +71,17 @@ export function resolveFormacionStationQrUrl(input: {
 export function buildIwagranjaPracticeWebhookPayload(
   input: BuildIwagranjaPracticeWebhookInput,
 ): Record<string, unknown> {
-  const lesson = input.lessonId ? getSchoolMicroLessonById(input.lessonId) : undefined;
+  const lesson = input.lessonId
+    ? getSchoolMicroLessonById(input.lessonId, input.catalogLessons)
+    : undefined;
   const email = resolveFormacionStudentEmail({
     id: input.user.id,
     username: input.user.username,
   });
+  const derivedProgramaSlug = input.programaSlug || lesson?.formacionProgramSlug || null;
   const derivedRecursoSlug =
     input.recursoSlug ||
-    (lesson ? resolveFormacionRouteSlug(lesson.routeId) : null);
+    (lesson ? resolveFormacionRouteSlug(lesson.routeId, input.catalogRoutes) : null);
 
   return {
     eventId: input.eventId,
@@ -76,7 +90,7 @@ export function buildIwagranjaPracticeWebhookPayload(
     externalPracticeRef: input.externalPracticeRef,
     ...(input.proyectoCodigo ? { proyectoCodigo: input.proyectoCodigo } : {}),
     ...(input.hitoCodigo ? { hitoCodigo: input.hitoCodigo } : {}),
-    ...(input.programaSlug ? { programaSlug: input.programaSlug } : {}),
+    ...(derivedProgramaSlug ? { programaSlug: derivedProgramaSlug } : {}),
     ...(input.lessonId ? { leccionSlug: input.lessonId } : {}),
     ...(derivedRecursoSlug ? { recursoSlug: derivedRecursoSlug } : {}),
     evidenciaTexto: input.evidenciaTexto,

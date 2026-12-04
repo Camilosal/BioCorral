@@ -12,8 +12,8 @@ import {
 import { resolveFormacionStationQrUrl } from "@/lib/formacion-practice-bridge";
 import { resolveRouteAndLessonFromCatalog } from "@/lib/school-catalog-repository";
 import {
+  FORMACION_FLAGSHIP_PROGRAM_SLUG,
   SCHOOL_STAGES,
-  resolveFormacionRouteSlug,
   type SchoolInsightFamily,
   type SchoolNetworkCategory,
 } from "@/lib/school-curriculum";
@@ -67,10 +67,11 @@ export default async function EscuelaLeccionPage({
   const siblingLessons = catalog.lessons.filter((l) => l.routeId === route.id);
 
   const ssoLessonHref = `/api/escuela/sso?lessonKey=${encodeURIComponent(lesson.canonicalKey)}`;
-  const formacionRouteSlug = resolveFormacionRouteSlug(route.id, catalog.routes);
   const stationQrHref = resolveFormacionStationQrUrl({
-    recursoSlug: formacionRouteSlug,
+    recursoSlug: route.formacionProgramSlug || FORMACION_FLAGSHIP_PROGRAM_SLUG,
     estacion: `granja_${route.id}`,
+    modulo: route.id,
+    leccion: lesson.formacionLessonSlug || lesson.canonicalKey,
   });
 
   return (

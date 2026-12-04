@@ -11,7 +11,8 @@ import Sidebar from "@/components/Sidebar";
 import AssistantWidget from "@/components/AssistantWidget";
 import QuickCreateMenu from "@/components/QuickCreateMenu";
 import QuickCaptureModal from "@/components/QuickCaptureModal";
-import DashboardBreadcrumb from "@/components/DashboardBreadcrumb";
+import DashboardBreadcrumb, { SchoolBreadcrumbProvider } from "@/components/DashboardBreadcrumb";
+import type { BreadcrumbSchoolCatalog } from "@/lib/breadcrumbs";
 import BugReportModal from "@/components/BugReportModal";
 import OnboardingWizardModal from "@/components/OnboardingWizardModal";
 import { useOnboardingState } from "@/lib/useOnboardingState";
@@ -32,7 +33,13 @@ import {
 
 const COLLAPSED_KEY = "sidebar-collapsed";
 
-export default function ClientAppLayout({ children }: { children: React.ReactNode }) {
+export default function ClientAppLayout({
+  children,
+  schoolCatalog,
+}: {
+  children: React.ReactNode;
+  schoolCatalog?: BreadcrumbSchoolCatalog;
+}) {
   const [collapsed, setCollapsed] = useState(false);
   const [queuedBugCount, setQueuedBugCount] = useState(0);
   const [sessionChanged, setSessionChanged] = useState(false);
@@ -117,7 +124,8 @@ export default function ClientAppLayout({ children }: { children: React.ReactNod
   const marginClass = collapsed ? "md:ml-16" : "md:ml-64";
 
   return (
-    <div className="flex min-h-screen bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-primary)]">
+    <SchoolBreadcrumbProvider value={schoolCatalog}>
+      <div className="flex min-h-screen bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-primary)]">
       <Sidebar />
       <main className={`flex-1 ${marginClass} min-w-0 p-4 pb-24 md:p-6 md:pb-6 transition-all duration-300`}>
         <header className="sticky top-0 z-30 -mx-4 -mt-4 mb-5 flex items-center md:justify-end gap-1.5 sm:gap-2.5 border-b border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]/95 backdrop-blur-md pl-14 pr-3 py-2.5 shadow-xs sm:px-4 sm:pl-16 md:-mx-6 md:-mt-6 md:px-6 md:pl-6">
@@ -187,5 +195,6 @@ export default function ClientAppLayout({ children }: { children: React.ReactNod
       <BugReportModal />
       <AssistantWidget />
     </div>
+    </SchoolBreadcrumbProvider>
   );
 }

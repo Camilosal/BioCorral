@@ -1,10 +1,23 @@
 import { navigationGroups } from "./navigation";
 import { getGuide, guideModules } from "./guide-data";
-import { getSchoolMicroLessonById, getSchoolRouteById } from "./school-curriculum";
+import {
+  getSchoolMicroLessonById,
+  getSchoolRouteById,
+  type SchoolCurriculumRoute,
+  type SchoolMicroLesson,
+} from "./school-curriculum";
 
 export interface BreadcrumbItem {
   label: string;
   href?: string;
+}
+
+export interface BreadcrumbSchoolCatalog {
+  routes?: readonly Pick<SchoolCurriculumRoute, "id" | "moduleKey" | "legacyRouteSlug" | "title">[];
+  lessons?: readonly Pick<
+    SchoolMicroLesson,
+    "id" | "canonicalKey" | "legacyKey" | "formacionLessonSlug" | "title"
+  >[];
 }
 
 const PATH_OVERRIDES: Record<string, BreadcrumbItem[]> = {
@@ -175,6 +188,7 @@ function formatSegmentFallback(segment: string): string {
 export function resolveDashboardBreadcrumb(
   pathname: string,
   searchQuery = "",
+  schoolCatalog?: BreadcrumbSchoolCatalog,
 ): BreadcrumbItem[] {
   const cleanPath = (pathname || "/inicio").split("?")[0].replace(/\/+$/, "") || "/inicio";
   const params = new URLSearchParams(searchQuery.startsWith("?") ? searchQuery.slice(1) : searchQuery);
@@ -188,8 +202,12 @@ export function resolveDashboardBreadcrumb(
   // Escuela BioCorral: Inicio / Escuela BioCorral / Ruta / Microlección
   if (cleanPath.startsWith("/escuela/")) {
     const [, , routeId = "", lessonId = ""] = cleanPath.split("/");
-    const route = routeId ? getSchoolRouteById(decodeURIComponent(routeId)) : undefined;
-    const lesson = lessonId ? getSchoolMicroLessonById(decodeURIComponent(lessonId)) : undefined;
+    const route = routeId
+      ? getSchoolRouteById(decodeURIComponent(routeId), schoolCatalog?.routes)
+      : undefined;
+    const lesson = lessonId
+      ? getSchoolMicroLessonById(decodeURIComponent(lessonId), schoolCatalog?.lessons)
+      : undefined;
     const items: BreadcrumbItem[] = [
       { label: "Inicio", href: "/inicio" },
       { label: "Escuela BioCorral", href: "/escuela" },

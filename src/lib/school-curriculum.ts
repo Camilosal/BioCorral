@@ -1747,20 +1747,24 @@ export function resolveSchoolLearningBridge(params: {
   };
 }
 
-export function getSchoolRouteById(
+export function getSchoolRouteById<
+  T extends Pick<SchoolCurriculumRoute, "id" | "moduleKey" | "legacyRouteSlug"> = SchoolCurriculumRoute,
+>(
   routeId: string,
-  routes: readonly SchoolCurriculumRoute[] = SCHOOL_CURRICULUM_ROUTES,
-): SchoolCurriculumRoute | undefined {
+  routes: readonly T[] = SCHOOL_CURRICULUM_ROUTES as unknown as readonly T[],
+): T | undefined {
   const clean = String(routeId || "").trim();
   return routes.find(
     (r) => r.id === clean || r.moduleKey === clean.toUpperCase() || r.legacyRouteSlug === clean,
   );
 }
 
-export function getSchoolMicroLessonById(
+export function getSchoolMicroLessonById<
+  T extends Pick<SchoolMicroLesson, "id" | "canonicalKey" | "legacyKey" | "formacionLessonSlug"> = SchoolMicroLesson,
+>(
   lessonId: string,
-  lessons: readonly SchoolMicroLesson[] = SCHOOL_MICROLESSONS,
-): SchoolMicroLesson | undefined {
+  lessons: readonly T[] = SCHOOL_MICROLESSONS as unknown as readonly T[],
+): T | undefined {
   const clean = String(lessonId || "").trim();
   if (!clean) return undefined;
   return lessons.find(

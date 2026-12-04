@@ -130,4 +130,78 @@ describe("KH-08.3 Puente Operativo BioCorral -> Formación Hub", () => {
     expect(body.ok).toBe(true);
     expect(body.skipped).toBe(true);
   });
+
+  it("resuelve payload y URL QR con módulo/lección cuando se provee catálogo dinámico", () => {
+    const qrUrl = resolveFormacionStationQrUrl({
+      recursoSlug: "escuela-operacion-iwagranja",
+      estacion: "granja_diagnostico_mejora",
+      modulo: "diagnostico_mejora",
+      leccion: "que-me-gustaria-que-funcionara-mejor",
+      publicBaseUrl: "https://formacion.iwage.co",
+    });
+    expect(qrUrl).toBe(
+      "https://formacion.iwage.co/r/escuela-operacion-iwagranja?ctx=qr&estacion=granja_diagnostico_mejora&modulo=diagnostico_mejora&leccion=que-me-gustaria-que-funcionara-mejor",
+    );
+
+    const dynamicPayload = buildIwagranjaPracticeWebhookPayload({
+      eventId: "iwg_evt_dyn_01",
+      externalPracticeRef: "campo:RM99.L01",
+      user: { id: "u-dyn", username: "ana" },
+      lessonId: "RM99.L01",
+      evidenciaTexto: "Registro de prueba con microlección servida desde BD.",
+      catalogRoutes: [
+        {
+          id: "diagnostico_mejora",
+          moduleKey: "RM01",
+          stageKey: "tramo_inicio",
+          order: 1,
+          couplingMode: "hybrid",
+          title: "Diagnóstico",
+          objective: "Objetivo",
+          connectedModules: ["/inicio"],
+          purposes: ["hogar"],
+          defaultLevel: "L2_intro_gratis",
+          inauguralLessonId: "RM99.L01",
+          legacyRouteSlug: "iwg-ruta-diagnostico-plan",
+          formacionProgramSlug: "escuela-operacion-iwagranja",
+        },
+      ],
+      catalogLessons: [
+        {
+          id: "RM99.L01",
+          canonicalKey: "RM99.L01",
+          legacyKey: null,
+          moduleKey: "RM01",
+          routeId: "diagnostico_mejora",
+          stageKey: "tramo_inicio",
+          order: 99,
+          title: "Microlección dinámica",
+          level: "L2_intro_gratis",
+          durationMinutes: 4,
+          purposes: ["hogar"],
+          species: ["gallina"],
+          block1FieldQuestion: "¿Qué revisar?",
+          block2LearningBenefit: "Mejora control",
+          block3PlainExplanation: "Explicación",
+          block4SpeciesStageExample: "Ejemplo",
+          block5Checklist: ["Paso 1"],
+          block6PracticeTask: "Practicar",
+          block7PracticeModuleHref: "/inicio",
+          block8FollowUpInsightFamily: "registro",
+          block9NetworkCategory: "tecnicos",
+          block10EditorialMeta: {
+            version: "1.0.0",
+            sources: ["Test"],
+            reviewedBy: "Equipo BioCorral",
+            lastReviewedAt: "2026-12-03",
+            appGuideSlug: "primeros-pasos",
+          },
+          formacionLessonSlug: "leccion-dinamica-slug",
+          formacionProgramSlug: "escuela-operacion-iwagranja",
+        },
+      ],
+    });
+    expect(dynamicPayload.recursoSlug).toBe("iwg-ruta-diagnostico-plan");
+    expect(dynamicPayload.programaSlug).toBe("escuela-operacion-iwagranja");
+  });
 });

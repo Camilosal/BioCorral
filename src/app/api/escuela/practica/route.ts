@@ -39,8 +39,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let catalog: Awaited<ReturnType<typeof getSchoolCatalog>> | null = null;
   if (lessonId) {
-    const catalog = await getSchoolCatalog();
+    catalog = await getSchoolCatalog();
     if (!getSchoolMicroLessonById(lessonId, catalog.lessons)) {
       return NextResponse.json({ ok: false, error: "Lección no encontrada en el catálogo." }, { status: 400 });
     }
@@ -63,6 +64,8 @@ export async function POST(req: NextRequest) {
       evidenciaTexto,
       errorObservadoEmt,
       reflexionMetacognitiva,
+      catalogRoutes: catalog?.routes,
+      catalogLessons: catalog?.lessons,
       metadata: {
         farmId: user.farmId,
         channel: "iwagranja_escuela_api",

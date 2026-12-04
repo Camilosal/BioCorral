@@ -78,6 +78,34 @@ describe("Camino de migajas (DashboardBreadcrumb)", () => {
     ]);
   });
 
+  it("resuelve rutas dinámicas de /escuela usando catálogo personalizado inyectado", () => {
+    const items = resolveDashboardBreadcrumb("/escuela/diagnostico_mejora/RM01.L99", "", {
+      routes: [
+        {
+          id: "diagnostico_mejora",
+          moduleKey: "RM01",
+          legacyRouteSlug: "iwg-ruta-diagnostico-plan",
+          title: "Diagnóstico dinámico",
+        },
+      ],
+      lessons: [
+        {
+          id: "RM01.L99",
+          canonicalKey: "RM01.L99",
+          legacyKey: null,
+          formacionLessonSlug: "leccion-dinamica-prueba",
+          title: "Microlección dinámica de prueba",
+        },
+      ],
+    });
+    expect(items).toEqual([
+      { label: "Inicio", href: "/inicio" },
+      { label: "Escuela BioCorral", href: "/escuela" },
+      { label: "Diagnóstico dinámico", href: "/escuela" },
+      { label: "Microlección dinámica de prueba" },
+    ]);
+  });
+
   it("evita doble camino de migajas en las guías vistas dentro del dashboard", () => {
     const guideArticle = readSource("src/components/guide/GuideArticleView.tsx");
     expect(guideArticle).toContain('basePath.startsWith("/manual")');
