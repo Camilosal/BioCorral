@@ -6,8 +6,8 @@ import {
   BookOpen,
   Brain,
   Camera,
-  CheckCircle2,
   CloudOff,
+  Ellipsis,
   ExternalLink,
   FileText,
   History,
@@ -67,13 +67,9 @@ interface ConversationSummary {
 const STORAGE_KEY = "gallinero-assistant-conversation";
 
 const SUGGESTIONS = [
-  "¿Cómo está la granja hoy en ganancia real, animales y bodega?",
-  "¿Qué tareas tengo en la rutina diaria hoy?",
-  "¿Cómo va la ganancia por cada especie y galpón este mes?",
-  "¿Cuántos días de alimento quedan y cuánto rinde por kilo ganado?",
-  "¿Cómo van la reproducción de cuyes/conejos y la incubación?",
-  "¿Hay alertas de calor, amoníaco, bioseguridad o compostaje?",
-  "¿Qué vacunas, mantenimientos o vencimientos están pendientes?",
+  "¿Qué debería revisar hoy en mi granja?",
+  "¿Cuántos días de alimento me quedan?",
+  "Registra una actividad de hoy",
 ];
 
 function GinaAvatar({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
@@ -89,43 +85,43 @@ function GinaAvatar({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
       aria-hidden="true"
     >
       <svg viewBox="0 0 64 64" className="h-full w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="32" cy="32" r="32" fill="#FEF3C7" />
+        <circle cx="32" cy="32" r="32" fill="#E8EDDC" />
         {/* Cresta */}
         <path
           d="M23 18C21.5 13 26.5 10 29 14C30.5 9.5 36.5 10 36.5 15C40 12 44.5 15.5 41.5 20"
-          fill="#DC2626"
+          fill="#C66B3C"
         />
         {/* Cabeza y cuello */}
         <path
           d="M16 40C16 25 22.5 17 32 17C41.5 17 48 25 48 40C48 49 41.5 55 32 55C22.5 55 16 49 16 40Z"
           fill="#FFFFFF"
-          stroke="#E2E8F0"
+          stroke="#D8DED0"
           strokeWidth="1.5"
         />
         {/* Mejillas suaves */}
         <ellipse cx="20.5" cy="37" rx="3.2" ry="2" fill="#FDA4AF" fillOpacity="0.6" />
         <ellipse cx="43.5" cy="37" rx="3.2" ry="2" fill="#FDA4AF" fillOpacity="0.6" />
         {/* Gafas redondas */}
-        <circle cx="24" cy="31.5" r="7" fill="#E0F2FE" fillOpacity="0.45" stroke="#1E293B" strokeWidth="2.4" />
-        <circle cx="40" cy="31.5" r="7" fill="#E0F2FE" fillOpacity="0.45" stroke="#1E293B" strokeWidth="2.4" />
-        <path d="M31 31.2H33" stroke="#1E293B" strokeWidth="2.4" strokeLinecap="round" />
-        <path d="M14.5 29.5L17.2 30.8" stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
-        <path d="M49.5 29.5L46.8 30.8" stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+        <circle cx="24" cy="31.5" r="7" fill="#DCE8DC" fillOpacity="0.45" stroke="#173D32" strokeWidth="2.4" />
+        <circle cx="40" cy="31.5" r="7" fill="#DCE8DC" fillOpacity="0.45" stroke="#173D32" strokeWidth="2.4" />
+        <path d="M31 31.2H33" stroke="#173D32" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M14.5 29.5L17.2 30.8" stroke="#173D32" strokeWidth="2" strokeLinecap="round" />
+        <path d="M49.5 29.5L46.8 30.8" stroke="#173D32" strokeWidth="2" strokeLinecap="round" />
         {/* Brillo en lentes */}
         <path d="M20.5 28.5L22.5 27" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" />
         <path d="M36.5 28.5L38.5 27" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" />
         {/* Ojos tras las gafas */}
-        <circle cx="24.5" cy="31.8" r="2.2" fill="#0F172A" />
-        <circle cx="39.5" cy="31.8" r="2.2" fill="#0F172A" />
+        <circle cx="24.5" cy="31.8" r="2.2" fill="#173D32" />
+        <circle cx="39.5" cy="31.8" r="2.2" fill="#173D32" />
         <circle cx="25.2" cy="31" r="0.7" fill="#FFFFFF" />
         <circle cx="40.2" cy="31" r="0.7" fill="#FFFFFF" />
         {/* Barbilla */}
-        <path d="M29 43.5C29 47.2 35 47.2 35 43.5Z" fill="#EF4444" />
+        <path d="M29 43.5C29 47.2 35 47.2 35 43.5Z" fill="#C66B3C" />
         {/* Pico */}
         <path
           d="M27.2 38.5L32 35.2L36.8 38.5L32 43.8L27.2 38.5Z"
-          fill="#F59E0B"
-          stroke="#D97706"
+          fill="#D99A4E"
+          stroke="#B97738"
           strokeWidth="1.2"
           strokeLinejoin="round"
         />
@@ -182,6 +178,7 @@ export default function AssistantWidget() {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [memories, setMemories] = useState<Array<{ id: string; category: string; content: string; importance: number }>>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [newMemoryText, setNewMemoryText] = useState("");
@@ -378,6 +375,7 @@ export default function AssistantWidget() {
 
   const toggleHistory = () => {
     const next = !historyOpen;
+    setHeaderMenuOpen(false);
     setHistoryOpen(next);
     if (next) {
       setMemoryOpen(false);
@@ -399,6 +397,7 @@ export default function AssistantWidget() {
 
   const toggleMemory = () => {
     const next = !memoryOpen;
+    setHeaderMenuOpen(false);
     setMemoryOpen(next);
     if (next) {
       setHistoryOpen(false);
@@ -893,13 +892,13 @@ export default function AssistantWidget() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-green-700 px-3.5 py-2.5 text-sm font-semibold text-white shadow-xl transition hover:bg-green-800 focus:outline-none focus:ring-4 focus:ring-green-300"
+        className="fixed bottom-5 right-5 z-40 flex min-h-12 items-center gap-2 rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-action-primary)] px-4 py-2.5 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)] shadow-[var(--iw-shadow-popover)] transition hover:bg-[var(--iw-semantic-action-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--iw-semantic-action-primary)]"
         aria-label={open ? "Cerrar a Gina" : "Hablar con Gina, tu asistente de granja"}
       >
         {open ? <X className="w-5 h-5" /> : <GinaAvatar size="sm" />}
         <span className="hidden sm:inline">{open ? "Cerrar" : "Gina"}</span>
         {voiceNotes.length > 0 && !open && (
-          <span className="ml-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+          <span className="ml-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-[var(--iw-semantic-text-primary)]">
             {voiceNotes.length}
           </span>
         )}
@@ -915,15 +914,15 @@ export default function AssistantWidget() {
 
       {open && (
         <section
-          className="fixed bottom-20 right-3 z-40 flex h-[min(680px,78vh)] w-[calc(100vw-1.5rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:right-5"
+          className="fixed bottom-20 right-3 z-40 flex h-[min(680px,calc(100dvh-7rem))] w-[calc(100vw-1.5rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] shadow-[var(--iw-shadow-popover)] md:right-5"
           aria-label="Gina, asistente de la granja"
         >
-          <header className="flex items-center justify-between gap-2 bg-green-800 px-4 py-3 text-white">
+          <header className="flex items-center justify-between gap-2 border-b border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-4 py-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <GinaAvatar size="md" />
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold">Gina · Asistente de tu granja</h2>
-                <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-green-100">
+                <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-[var(--iw-semantic-text-secondary)]">
                   <span
                     className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
                       !isOnline
@@ -945,51 +944,31 @@ export default function AssistantWidget() {
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={toggleMemory}
-                className={`rounded-lg p-1.5 transition-colors ${memoryOpen ? "bg-green-700" : "hover:bg-green-700"}`}
-                aria-label="Memoria persistente"
-                title="Memoria de la granja"
-              >
-                <Brain className="w-4 h-4" />
+            <div className="relative flex shrink-0 items-center gap-1 text-[var(--iw-semantic-text-primary)]">
+              <button type="button" onClick={() => setHeaderMenuOpen((value) => !value)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-[var(--iw-semantic-bg-subtle)]"
+                aria-label="Más opciones de Gina" aria-expanded={headerMenuOpen}>
+                <Ellipsis className="h-5 w-5" aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                onClick={toggleHistory}
-                className="rounded-lg p-1.5 hover:bg-green-700 transition-colors"
-                aria-label="Historial de conversaciones"
-                title="Historial"
-              >
-                <History className="w-4 h-4" />
+              <button type="button" onClick={() => setOpen(false)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-[var(--iw-semantic-bg-subtle)]"
+                aria-label="Cerrar Gina">
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                onClick={newConversation}
-                className="rounded-lg p-1.5 hover:bg-green-700 transition-colors"
-                aria-label="Nueva conversación"
-                title="Nueva conversación"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="rounded-lg p-1.5 hover:bg-green-700 transition-colors"
-                aria-label="Cerrar asistente"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {headerMenuOpen && <div className="absolute right-10 top-11 z-10 min-w-52 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-1.5 text-[var(--iw-semantic-text-primary)] shadow-[var(--iw-shadow-popover)]">
+                <button type="button" onClick={toggleHistory} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-[var(--iw-semantic-bg-subtle)]"><History className="h-4 w-4" />Historial</button>
+                <button type="button" onClick={toggleMemory} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-[var(--iw-semantic-bg-subtle)]"><Brain className="h-4 w-4" />Memoria de la granja</button>
+                <button type="button" onClick={() => { newConversation(); setHeaderMenuOpen(false); }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-[var(--iw-semantic-bg-subtle)]"><Plus className="h-4 w-4" />Nueva conversación</button>
+              </div>}
             </div>
           </header>
 
           {historyOpen && (
-            <div className="max-h-56 overflow-y-auto border-b border-slate-200 bg-slate-50 p-3">
+            <div className="max-h-56 overflow-y-auto border-b border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3">
               {historyLoading ? (
-                <p className="py-3 text-center text-xs text-slate-500">Cargando historial...</p>
+                <p className="py-3 text-center text-xs text-[var(--iw-semantic-text-secondary)]">Cargando historial...</p>
               ) : conversations.length === 0 ? (
-                <p className="py-3 text-center text-xs text-slate-500">Aún no hay conversaciones.</p>
+                <p className="py-3 text-center text-xs text-[var(--iw-semantic-text-secondary)]">Aún no hay conversaciones.</p>
               ) : (
                 <div className="space-y-1">
                   {conversations.map((conversation) => (
@@ -1000,11 +979,11 @@ export default function AssistantWidget() {
                       className={`w-full rounded-lg border px-3 py-2 text-left text-xs transition ${
                         conversation.id === conversationId
                           ? "border-green-300 bg-green-50"
-                          : "border-slate-200 bg-white hover:bg-slate-100"
+                          : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] hover:bg-[var(--iw-semantic-bg-page)]"
                       }`}
                     >
-                      <span className="block truncate font-medium text-slate-700">{conversation.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-slate-500">
+                      <span className="block truncate font-medium text-[var(--iw-semantic-text-primary)]">{conversation.title}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-[var(--iw-semantic-text-secondary)]">
                         {conversation.lastMessage || "Sin mensajes"}
                       </span>
                       {conversation.pendingCount > 0 && (
@@ -1020,7 +999,7 @@ export default function AssistantWidget() {
           )}
 
           {memoryOpen && (
-            <div className="max-h-64 overflow-y-auto border-b border-slate-200 bg-emerald-50/60 p-3 space-y-2">
+            <div className="max-h-64 overflow-y-auto border-b border-[var(--iw-semantic-border-default)] bg-emerald-50/60 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-emerald-900">
                   Memoria persistente de la granja ({memories.length})
@@ -1035,21 +1014,21 @@ export default function AssistantWidget() {
                     if (e.key === "Enter") void addQuickMemory();
                   }}
                   placeholder="Ej: Proveedor principal Concentrados del Valle..."
-                  className="flex-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-green-500"
+                  className="flex-1 rounded-lg border border-emerald-200 bg-[var(--iw-semantic-bg-surface)] px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--iw-semantic-action-primary)]"
                 />
                 <button
                   type="button"
                   onClick={() => void addQuickMemory()}
                   disabled={!newMemoryText.trim()}
-                  className="rounded-lg bg-green-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-green-800 disabled:opacity-40"
+                  className="rounded-lg bg-[var(--iw-semantic-action-primary)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--iw-semantic-action-primary-hover)] disabled:opacity-40"
                 >
                   Guardar
                 </button>
               </div>
               {memoryLoading ? (
-                <p className="py-2 text-center text-xs text-slate-500">Cargando memoria...</p>
+                <p className="py-2 text-center text-xs text-[var(--iw-semantic-text-secondary)]">Cargando memoria...</p>
               ) : memories.length === 0 ? (
-                <p className="py-2 text-center text-[11px] text-slate-500">
+                <p className="py-2 text-center text-[11px] text-[var(--iw-semantic-text-secondary)]">
                   Aún no hay recuerdos guardados. Dile al asistente &quot;recuerda que...&quot;.
                 </p>
               ) : (
@@ -1057,13 +1036,13 @@ export default function AssistantWidget() {
                   {memories.map((mem) => (
                     <div
                       key={mem.id}
-                      className="flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px]"
+                      className="flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-[var(--iw-semantic-bg-surface)] px-2.5 py-1.5 text-[11px]"
                     >
                       <div className="min-w-0">
                         <span className="inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-800 mr-1.5">
                           {mem.category}
                         </span>
-                        <span className="text-slate-700">{mem.content}</span>
+                        <span className="text-[var(--iw-semantic-text-primary)]">{mem.content}</span>
                       </div>
                       <button
                         type="button"
@@ -1093,10 +1072,7 @@ export default function AssistantWidget() {
           {isOnline && configured === false && (
             <div className="border-b border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
               <p className="font-semibold">Gina aún no está activada</p>
-              <p className="mt-1">
-                Falta <code className="rounded bg-amber-100 px-1">ASSISTANT_AI_API_KEY</code> en el servidor.
-                Mientras tanto puedes consultar fichas del catálogo normativo y usar todas las pantallas de la aplicación con normalidad.
-              </p>
+                <p className="mt-1">Gina no está disponible en este momento. Puedes consultar las referencias normativas y seguir usando BioCorral.</p>
             </div>
           )}
 
@@ -1106,7 +1082,7 @@ export default function AssistantWidget() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <BookOpen className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                   <span className="font-bold text-emerald-900">{activeNormRef.code}</span>
-                  <span className="rounded bg-white/80 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                  <span className="rounded bg-[var(--iw-semantic-bg-surface)]/80 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
                     {activeNormRef.version}
                   </span>
                 </div>
@@ -1124,7 +1100,7 @@ export default function AssistantWidget() {
                   {activeNormRef.appRoute && (
                     <Link
                       href={activeNormRef.appRoute}
-                      className="text-slate-700 hover:text-emerald-800 hover:underline"
+                      className="text-[var(--iw-semantic-text-primary)] hover:text-emerald-800 hover:underline"
                     >
                       {activeNormRef.appRouteLabel || "Ir al módulo"}
                     </Link>
@@ -1142,7 +1118,7 @@ export default function AssistantWidget() {
             </div>
           )}
 
-          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-slate-50 p-4">
+          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-[var(--iw-semantic-bg-page)] p-4">
             {voiceNotes.length > 0 && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
                 <div className="flex items-center justify-between">
@@ -1153,8 +1129,8 @@ export default function AssistantWidget() {
                 </div>
                 <div className="space-y-2">
                   {voiceNotes.map((note) => (
-                    <div key={note.id} className="rounded-lg border border-amber-200 bg-white p-2.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <div key={note.id} className="rounded-lg border border-amber-200 bg-[var(--iw-semantic-bg-surface)] p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--iw-semantic-text-secondary)]">
                         <span>
                           {new Date(note.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} ·{" "}
                           {note.durationSec}s
@@ -1179,7 +1155,7 @@ export default function AssistantWidget() {
                               type="button"
                               onClick={() => handleTranscribeAndSendNote(note)}
                               disabled={processingNoteId === note.id}
-                              className="rounded-lg bg-green-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+                              className="rounded-lg bg-[var(--iw-semantic-action-primary)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--iw-semantic-action-primary-hover)] disabled:opacity-50"
                             >
                               {processingNoteId === note.id ? "Transcribiendo..." : "Transcribir y enviar"}
                             </button>
@@ -1187,7 +1163,7 @@ export default function AssistantWidget() {
                           <button
                             type="button"
                             onClick={() => inputRef.current?.focus()}
-                            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                            className="rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-page)]"
                           >
                             Escuchar y escribir abajo
                           </button>
@@ -1200,48 +1176,20 @@ export default function AssistantWidget() {
             )}
 
             {messages.length === 0 && (
-              <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600 space-y-3">
+              <div className="rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4 text-sm text-[var(--iw-semantic-text-primary)] shadow-xs space-y-4">
                 <div className="flex items-center gap-3">
                   <GinaAvatar size="lg" />
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-900">¡Hola! Soy Gina</p>
-                    <p className="text-xs text-slate-500">
-                      Tu compañera para llevar al día los animales, cultivos, cuentas y tareas.
-                    </p>
+                    <p className="font-display text-lg font-semibold">Hola, soy Gina</p>
+                    <p className="text-sm text-[var(--iw-semantic-text-secondary)]">Pregunta, registra o decide con los datos de tu granja.</p>
                   </div>
                 </div>
-
-                <div className="rounded-lg bg-emerald-50/60 border border-emerald-100 p-3 space-y-1.5 text-xs text-slate-700">
-                  <p className="font-semibold text-emerald-900">¿En qué puedo ayudarte?</p>
-                  <p className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span><strong>Anotar movimientos:</strong> huevos, alimento, gastos, ventas o traslados (siempre te pido confirmar antes de guardar).</span>
-                  </p>
-                  <p className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span><strong>Leer facturas y etiquetas:</strong> tómale foto con la cámara para cargar los datos rápido.</span>
-                  </p>
-                  <p className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span><strong>Revisar tu granja al instante:</strong> tareas de hoy, días de alimento, alertas sanitarias o balance del mes.</span>
-                  </p>
-                  <p className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span><strong>Recordar tus reglas:</strong> guarda indicaciones de tu finca en memoria (ícono del cerebro arriba).</span>
-                  </p>
-                </div>
-
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Pregúntame algo rápido</p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <p className="text-xs font-semibold text-[var(--iw-semantic-text-secondary)]">Puedes empezar por aquí</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {SUGGESTIONS.map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        onClick={() => void sendMessage(suggestion)}
-                        disabled={!isOnline}
-                        className="rounded-full border border-green-200 bg-green-50 px-3 py-1 text-left text-xs text-green-800 hover:bg-green-100 disabled:opacity-50"
-                      >
+                      <button key={suggestion} type="button" onClick={() => void sendMessage(suggestion)} disabled={!isOnline}
+                        className="min-h-10 rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] px-3 py-2 text-left text-xs font-medium text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-feature)] disabled:opacity-50">
                         {suggestion}
                       </button>
                     ))}
@@ -1258,8 +1206,8 @@ export default function AssistantWidget() {
                 <div
                   className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                     message.role === "user"
-                      ? "whitespace-pre-wrap rounded-br-md bg-green-700 text-white"
-                      : "rounded-bl-md border border-slate-200 bg-white text-slate-700"
+                      ? "whitespace-pre-wrap rounded-br-md bg-[var(--iw-semantic-action-primary)] text-white"
+                      : "rounded-bl-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
                   }`}
                 >
                   {message.role === "user" ? (
@@ -1292,7 +1240,7 @@ export default function AssistantWidget() {
                         type="button"
                         onClick={() => confirmAction(action)}
                         disabled={busyAction === action.id}
-                        className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+                        className="rounded-lg bg-[var(--iw-semantic-action-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--iw-semantic-action-primary-hover)] disabled:opacity-50"
                       >
                         {busyAction === action.id ? "Ejecutando..." : action.status === "executing" ? "Recuperar resultado" : "Confirmar"}
                       </button>
@@ -1300,7 +1248,7 @@ export default function AssistantWidget() {
                         type="button"
                         onClick={() => cancelAction(action)}
                         disabled={busyAction === action.id || action.status === "executing"}
-                        className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                        className="rounded-lg border border-amber-300 bg-[var(--iw-semantic-bg-surface)] px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                       >
                         Cancelar
                       </button>
@@ -1312,7 +1260,7 @@ export default function AssistantWidget() {
 
             {sending && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-500">
+                <div className="rounded-2xl rounded-bl-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3.5 py-2.5 text-sm text-[var(--iw-semantic-text-secondary)]">
                   Pensando...
                 </div>
               </div>
@@ -1344,9 +1292,9 @@ export default function AssistantWidget() {
             </div>
           )}
 
-          <div className="border-t border-slate-200 bg-white p-3 space-y-2">
+          <div className="border-t border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3 space-y-2">
             {ocrPickerOpen && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-2.5 py-2 text-[11px]">
                 <div className="flex flex-wrap items-center gap-1">
                   {(
                     [
@@ -1362,8 +1310,8 @@ export default function AssistantWidget() {
                       onClick={() => setOcrMode(val)}
                       className={`rounded-md px-2 py-0.5 font-medium transition ${
                         ocrMode === val
-                          ? "bg-green-700 text-white"
-                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                          ? "bg-[var(--iw-semantic-action-primary)] text-white"
+                          : "bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] border border-[var(--iw-semantic-border-default)] hover:bg-[var(--iw-semantic-bg-page)]"
                       }`}
                     >
                       {label}
@@ -1417,7 +1365,7 @@ export default function AssistantWidget() {
                 className={`rounded-xl p-2.5 transition-colors shrink-0 ${
                   isRecording
                     ? "bg-rose-600 text-white hover:bg-rose-700"
-                    : "border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    : "border border-slate-300 bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-page)]"
                 }`}
                 aria-label={isRecording ? "Detener voz" : isOnline ? "Dictar o grabar nota de voz" : "Grabar nota de voz offline"}
                 title={isOnline ? "Dictar por voz" : "Grabar nota de voz offline"}
@@ -1431,7 +1379,7 @@ export default function AssistantWidget() {
                 className={`rounded-xl p-2.5 transition-colors shrink-0 ${
                   ocrPickerOpen || pendingOcr
                     ? "border border-green-500 bg-green-50 text-green-700"
-                    : "border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    : "border border-slate-300 bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-page)]"
                 } disabled:opacity-40`}
                 aria-label="Escanear factura o etiqueta con cámara"
                 title="Escanear documento (Factura, Etiqueta ICA, Comprobante, RUT)"
@@ -1452,13 +1400,13 @@ export default function AssistantWidget() {
                     : "Ej: Recogí 140 huevos hoy..."
                 }
                 disabled={(!isOnline && !input.trim()) || (isOnline && configured === false) || sending}
-                className="min-w-0 max-h-28 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-green-500 disabled:bg-slate-100"
+                className="min-w-0 max-h-28 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--iw-semantic-action-primary)] disabled:bg-slate-100"
               />
               <button
                 type="button"
                 onClick={() => void sendMessage()}
                 disabled={!isOnline || configured === false || sending || (!input.trim() && !pendingOcr)}
-                className="rounded-xl bg-green-700 px-3.5 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40 inline-flex items-center gap-1"
+                className="rounded-xl bg-[var(--iw-semantic-action-primary)] px-3.5 py-2.5 text-sm font-semibold text-white hover:bg-[var(--iw-semantic-action-primary-hover)] disabled:cursor-not-allowed disabled:opacity-40 inline-flex items-center gap-1"
                 aria-label="Enviar mensaje"
               >
                 <Send className="w-4 h-4" />
