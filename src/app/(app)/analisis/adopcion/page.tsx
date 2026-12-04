@@ -21,6 +21,7 @@ export default function AdopcionPage() {
         <p className="font-semibold text-emerald-900">¿Cómo se calculan estos indicadores?</p>
         <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm">
           <li><strong>Arranque Día 1:</strong> duración real del wizard de configuración inicial (sin transcribir cuadernos antiguos).</li>
+          <li><strong>Primer valor:</strong> primera operación confirmada después de crear la granja. Los saldos iniciales pertenecen al arranque.</li>
           <li><strong>Captura en galpón:</strong> mediana de segundos entre abrir la captura rápida y guardar, incluyendo registros hechos sin conexión.</li>
           <li><strong>Adherencia semanal:</strong> días con cierre diario o actividad registrada sobre 7; la meta de ≥85% aplica desde la tercera semana.</li>
           <li><strong>Racha:</strong> días consecutivos con actividad, viva hasta hoy o ayer.</li>
@@ -28,7 +29,7 @@ export default function AdopcionPage() {
           <li><strong>Visibilidad financiera:</strong> centros de costo por especie/lugar activos para evitar que una especie subsidie a otra.</li>
         </ul>
         <p className="text-xs">
-          Los datos se guardan en tu granja (no se comparten con terceros). Revisa también{" "}
+          Los indicadores se guardan en tu granja. Puedes compartir evidencias puntuales de un compromiso de Formación después de revisar y confirmar cada envío. Revisa también{" "}
           <Link href="/analisis/kpis" className="font-semibold text-emerald-800 underline">KPIs productivos</Link>{" "}
           y{" "}
           <Link href="/configuracion/fallas" className="font-semibold text-emerald-800 underline">reporta fallas</Link>{" "}

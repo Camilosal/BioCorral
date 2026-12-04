@@ -38,7 +38,8 @@ function dateString(date: Date): string {
   return date.toISOString().split("T")[0];
 }
 
-function daysBetween(start: string, end: string): number {
+function daysBetween(start: string | null, end: string): number {
+  if (!start) return Number.NaN;
   const startMs = new Date(`${start}T12:00:00`).getTime();
   const endMs = new Date(`${end}T12:00:00`).getTime();
   return Math.max(0, Math.floor((endMs - startMs) / 86400000));
@@ -380,12 +381,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   let totalAgeWeeks = 0;
   let countWithAge = 0;
   for (const hen of scopedHens) {
-    if (!isHenPresent(hen.status)) continue;
+    if (!isHenPresent(hen.status) || !hen.birthDate) continue;
     totalAgeWeeks += daysBetween(hen.birthDate, todayStr) / 7;
     countWithAge++;
   }
   for (const rooster of scopedRoosters) {
-    if (!isRoosterPresent(rooster.status)) continue;
+    if (!isRoosterPresent(rooster.status) || !rooster.birthDate) continue;
     totalAgeWeeks += daysBetween(rooster.birthDate, todayStr) / 7;
     countWithAge++;
   }
@@ -415,6 +416,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     : measuredFeedKg.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
 
   for (const b of meatBatches) {
+    if (!b.startDate) continue;
     const ageDays = daysBetween(b.startDate, todayStr);
     const spParams = paramsForSpecies(speciesParams, b.species, b.breed);
     const targetDays = b.targetDays ?? (b.targetWeeks == null ? spParams?.cycleDays ?? 0 : b.targetWeeks * 7);

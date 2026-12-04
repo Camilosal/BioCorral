@@ -562,6 +562,10 @@ describe("Bloque B: API de conectores ERP (SIIGO, Alegra, Odoo, Zoho) y export J
   });
 
   it("retains the last 90 days, previews without deleting, and prunes every farm idempotently", async () => {
+    await runWithFarmContext(farmAId, () => db.insert(transactions).values([
+      { farmId: farmAId, date: "2026-01-04", type: "ingreso", category: "Otro", description: "Prueba de retención 1", amount: "1000" },
+      { farmId: farmAId, date: "2026-01-05", type: "ingreso", category: "Otro", description: "Prueba de retención 2", amount: "1500" },
+    ]));
     const [cursorState] = await runWithFarmContext(farmAId, async () =>
       db.select({ revision: farmIntegrationCursors.revision })
         .from(farmIntegrationCursors)

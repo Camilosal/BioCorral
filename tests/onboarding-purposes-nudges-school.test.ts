@@ -451,8 +451,8 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       offline: false,
     });
 
-    // Conserva el rotulo parcial validado por R5; no afirma utilidad neta.
-    expect(insight.metrics[3]?.label).toBe("Margen parcial sobre alimento");
+    expect(insight.metrics[1]?.value).toBe("Destino pendiente");
+    expect(insight.economicContract?.partialFeedMarginCOP).toBeUndefined();
     expect(insight.valueKind).toBe("estimate");
     // 104 eggs; 24 for home use and 80 without verified destination.
     expect(insight.destinationBreakdown).toEqual({
@@ -462,7 +462,7 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       pending: 80,
       unit: "huevos",
       hogarValuationCOP: 14400,
-      comercialValueCOP: 0,
+      comercialValueCOP: undefined,
     });
     expect(
       insight.destinationBreakdown!.hogar +
@@ -508,7 +508,7 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
     const guideSlug = adapted.learningAction!.appGuideHref.replace(/^\/guia\//, "");
     expect(getGuide(guideSlug)).toBeDefined();
 
-    // Sin costo de alimento diario explícito, se marca como cálculo directo ("calculated")
+    // La valorización del consumo familiar usa el precio de referencia.
     const calculatedInsight = buildEggMicroInsight({
       date: "2026-11-22",
       species: "gallina",
@@ -526,7 +526,7 @@ describe("Cadena Onboarding (Propósitos) -> 69 Nudges -> MicroInsights -> Contr
       pending: 20,
       unit: "huevos",
       hogarValuationCOP: 6000,
-      comercialValueCOP: 0,
+      comercialValueCOP: undefined,
     });
 
     // Inferencia automática de familia y recálculo de hábito/nextAction sin insightFamily explícito

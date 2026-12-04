@@ -11,6 +11,8 @@ import {
   feedMovements,
   hens,
   mortalityRecords,
+  offlineMutationReceipts,
+  onboardingPurposeProfiles,
   sanitaryCalendar,
   transactions,
 } from "@/db/schema";
@@ -19,7 +21,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";
 import { todayColombiaIso } from "@/lib/date-validation";
-import { PROGRESSIVE_CONFIG_SETTING_KEY } from "@/lib/onboarding";
+import { ADOPTION_ACTIONS, summarizeAdoption } from "@/lib/adoption-progress";
+import { normalizeFarmPurposes, PROGRESSIVE_CONFIG_SETTING_KEY } from "@/lib/onboarding";
 
 export const dynamic = "force-dynamic";
 
@@ -211,6 +214,10 @@ export const GET = withApiHandler(async () => {
     firstMortalityRows,
     firstAcquisitionRows,
     firstTransactionRows,
+    firstOperationalFeedRows,
+    firstOperationalAcquisitionRows,
+    purposeProfiles,
+    actionReceipts,
   ] = await Promise.all([
     db
       .select()
@@ -277,6 +284,21 @@ export const GET = withApiHandler(async () => {
       .from(birdAcquisitions).where(eq(birdAcquisitions.farmId, farmId)),
     db.select({ firstAt: sql<Date | string | null>`min(${transactions.createdAt})` })
       .from(transactions).where(eq(transactions.farmId, farmId)),
+    db.select({ firstAt: sql<Date | string | null>`min(${feedMovements.createdAt})` })
+      .from(feedMovements).where(and(eq(feedMovements.farmId, farmId),
+        inArray(feedMovements.movementType, ["consumo_programa", "consumo_manual", "uso_interno", "compra", "merma"]))),
+    db.select({ firstAt: sql<Date | string | null>`min(${birdAcquisitions.createdAt})` })
+      .from(birdAcquisitions).where(and(eq(birdAcquisitions.farmId, farmId),
+        sql`coalesce(${birdAcquisitions.notes}, '') <> 'Saldo vivo inicial registrado en Onboarding Día 1 (sin histórico).'`)),
+    user?.id ? db.select({ purposes: onboardingPurposeProfiles.purposes, updatedAt: onboardingPurposeProfiles.updatedAt })
+      .from(onboardingPurposeProfiles).where(and(eq(onboardingPurposeProfiles.farmId, farmId), eq(onboardingPurposeProfiles.userId, user.id))) : [],
+    user?.id ? db.select({
+      path: offlineMutationReceipts.path,
+      confirmedAt: offlineMutationReceipts.createdAt,
+      response: offlineMutationReceipts.responseBody,
+    }).from(offlineMutationReceipts).where(and(eq(offlineMutationReceipts.farmId, farmId),
+      eq(offlineMutationReceipts.actorId, user.id), eq(offlineMutationReceipts.method, "POST"),
+      eq(offlineMutationReceipts.statusCode, 201), inArray(offlineMutationReceipts.path, Object.keys(ADOPTION_ACTIONS)))) : [],
   ]);
 
   const farmCreatedAt = parseDatabaseTimestamp(farmRow?.createdAt);
@@ -331,6 +353,28 @@ export const GET = withApiHandler(async () => {
       timeToFirstValueMinutes = Math.round((elapsedMs / 60000) * 100) / 100;
     }
   }
+
+  const legacyFirstValue = { firstValueAchieved, timeToFirstValueMinutes };
+  const correctedFirstAt = [
+    firstEggRows[0]?.firstAt, firstOperationalFeedRows[0]?.firstAt, firstMortalityRows[0]?.firstAt,
+    firstOperationalAcquisitionRows[0]?.firstAt, firstTransactionRows[0]?.firstAt,
+  ].map(parseDatabaseTimestamp).filter((date): date is Date => date !== null)
+    .sort((left, right) => left.getTime() - right.getTime())[0];
+  firstValueAchieved = Boolean(farmCreatedAt && correctedFirstAt && correctedFirstAt >= farmCreatedAt);
+  timeToFirstValueMinutes = firstValueAchieved && farmCreatedAt && correctedFirstAt
+    ? Math.round((correctedFirstAt.getTime() - farmCreatedAt.getTime()) / 600) / 100 : null;
+  const profile = purposeProfiles[0];
+  const adoptionProgress = summarizeAdoption(actionReceipts.flatMap((receipt) => {
+    if (!receipt.response || typeof receipt.response !== "object") return [];
+    if (profile && receipt.confirmedAt < profile.updatedAt) return [];
+    const response = receipt.response as Record<string, unknown>;
+    const date = response.date ?? response.eventDate ?? response.closureDate ?? response.startDate;
+    return typeof response.id === "string" ? [{
+      path: receipt.path, recordId: response.id,
+      date: typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayColombiaIso(receipt.confirmedAt),
+      response,
+    }] : [];
+  }), normalizeFarmPurposes(profile?.purposes));
 
   // 2. Tiempo medio y mediano de captura en galpón
   const captureSamplesCount = telemetry.captureSamples.length;
@@ -414,6 +458,8 @@ export const GET = withApiHandler(async () => {
     timeToValueMinutes,
     timeToFirstValueMinutes,
     firstValueAchieved,
+    legacyFirstValue,
+    adoptionProgress,
     avgFieldCaptureSeconds,
     medianCaptureSec,
     captureSamplesCount,

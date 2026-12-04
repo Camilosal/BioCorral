@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import {
   eggProduction, eggProductionDetails, feedMovements, sanitaryCalendar, maintenance, farmLocations, farmAssets,
-  hens, roosters, broilerBatches, catalogos, contacts, feedPrograms, feedInventory, supplyInventory, appSettings, budgets,
+  hens, roosters, broilerBatches, catalogos, contacts, feedPrograms, feedInventory, appSettings, budgets,
 } from "@/db/schema";
 import { eq, and, sql, inArray, asc, desc, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -21,7 +21,7 @@ export const GET = withApiHandler(async () => {
   }).format(new Date());
   const [stages, henRows, roosterRows, batchRows, speciesParams, programRows, eggRows, feedRows,
     pendingSanitary, maintenanceDue, maintenanceDueCount, assetsNeedAttention,
-    locationsCount, feedStockCount, supplyStockCount, registeredAssetsCount, sanitaryCount, sanitaryReview, feedingReview,
+    locationsCount, feedStockCount, feedBalance, registeredAssetsCount, sanitaryCount, sanitaryReview, feedingReview,
     clientCount, supplierCount, contactClientCount, contactSupplierCount, farmProfileValues, budgetCount, lastEggRows, lastFeedRows] = await Promise.all([
     db.select().from(catalogos).where(and(eq(catalogos.category, "etapa_crecimiento"), eq(catalogos.isActive, true))),
     db.select({ birthDate: hens.birthDate, status: hens.status }).from(hens),
@@ -73,8 +73,8 @@ export const GET = withApiHandler(async () => {
     db.select({ total: sql<number>`count(*)::int` }).from(farmLocations).where(eq(farmLocations.status, "activa")),
     db.select({ total: sql<number>`count(*)::int` }).from(feedInventory)
       .where(sql`${feedInventory.currentStock}::numeric > 0`),
-    db.select({ total: sql<number>`count(*)::int` }).from(supplyInventory)
-      .where(sql`${supplyInventory.currentStock}::numeric > 0`),
+    db.select({ value: appSettings.value }).from(appSettings)
+      .where(eq(appSettings.key, "onboarding.feed_balance_status")).limit(1),
     db.select({ total: sql<number>`count(*)::int` }).from(farmAssets)
       .where(ne(farmAssets.status, "retirado")),
     db.select({ total: sql<number>`count(*)::int` }).from(sanitaryCalendar)
@@ -180,7 +180,7 @@ export const GET = withApiHandler(async () => {
         Boolean(farmProfileValues.find((item) => item.key === key)?.value.trim())),
       locationsConfigured: (locationsCount[0]?.total || 0) > 0,
       animalsRegistered: presentAnimals > 0,
-      starterInventoryConfigured: (feedStockCount[0]?.total || 0) > 0 && (supplyStockCount[0]?.total || 0) > 0,
+      starterInventoryConfigured: (feedStockCount[0]?.total || 0) > 0 || feedBalance[0]?.value === "zero" || feedBalance[0]?.value === "known",
       contactsConfigured:
         ((clientCount[0]?.total || 0) > 0 || (contactClientCount[0]?.total || 0) > 0) &&
         ((supplierCount[0]?.total || 0) > 0 || (contactSupplierCount[0]?.total || 0) > 0),

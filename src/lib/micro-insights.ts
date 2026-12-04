@@ -394,8 +394,12 @@ export function buildEggMicroInsight(input: {
   });
   const { household: hogarCount, saleable: comercialCount, pending: pendingCount } = eggEconomic.destinations;
   const hogarValuationCOP = eggEconomic.values.householdSubstitution;
-  const comercialValueCOP = eggEconomic.values.saleable;
-  const netProfitToday = eggEconomic.partialFeedMargin;
+  const destinationPending = comercialCount === 0 && pendingCount > 0;
+  const comercialValueCOP = destinationPending ? null : eggEconomic.values.saleable;
+  const partialFeedMargin = destinationPending ? null : eggEconomic.partialFeedMargin;
+  const hasReferenceValue = comercialValueCOP !== null || (hogarCount > 0 && hogarValuationCOP !== null);
+  const saleableValueText = destinationPending ? "Destino pendiente"
+    : comercialValueCOP === null ? "Sin precio" : `$${comercialValueCOP.toLocaleString("es-CO")}`;
 
   const hdPct =
     input.activeLayingBirds && input.activeLayingBirds > 0
@@ -422,7 +426,7 @@ export function buildEggMicroInsight(input: {
     },
     {
       label: "Valor comercializable de referencia",
-      value: comercialValueCOP === null ? "Sin precio" : `$${comercialValueCOP.toLocaleString("es-CO")}`,
+      value: saleableValueText,
       helper: `${comercialCount} para venta · ${pendingCount} sin destino; precio de referencia`,
       highlight: "good",
     },
@@ -447,7 +451,7 @@ export function buildEggMicroInsight(input: {
       },
   ];
 
-  if (netProfitToday !== null && feedCostToday !== null) {
+  if (partialFeedMargin !== null && feedCostToday !== null) {
     const qualityText = feedCostQuality === "complete" ? "completo en movimientos registrados"
       : feedCostQuality === "estimated" ? "estimado" : "parcial";
     const originText = feedCostSource === "kardex" ? "kardex histórico"
@@ -456,24 +460,20 @@ export function buildEggMicroInsight(input: {
     const feedLimitations = input.todayFeedCostContract?.limitations ?? [];
     metrics.push({
       label: "Margen parcial sobre alimento",
-      value: (netProfitToday >= 0 ? "+" : "") + "$" + netProfitToday.toLocaleString("es-CO"),
+      value: (partialFeedMargin >= 0 ? "+" : "") + "$" + partialFeedMargin.toLocaleString("es-CO"),
       helper: "Alimento " + qualityText + " · " + originText + " · $" + feedCostToday.toLocaleString("es-CO")
         + (feedLimitations.length ? " · " + feedLimitations.join(" ") : ""),
-      highlight: netProfitToday > 0 ? "good" : "bad",
+      highlight: partialFeedMargin > 0 ? "good" : "bad",
     });
   }
 
-  const monthlySavedIfLowBreakage = Math.round(input.totalCollected * 0.025 * input.unitPrice * 30);
-
-  const nudgeTitle =
-    mermaPct <= 2
-      ? "¡Excelente manejo de nido y recolección!"
-      : "Oportunidad detectada en recolección y cáscara";
-
-  const nudgeBody =
-    mermaPct <= 2
-      ? `Mantener la rotura en ${mermaPct}% (bajo el umbral del 2%) evita perder ~$${monthlySavedIfLowBreakage.toLocaleString("es-CO")}/mes en este lote y alimenta automáticamente tu inventario PEPS listo para despacho.`
-      : `Hoy la merma fue de ${mermaPct}% (${brokenAndDiscarded} huevos). Recolectar 2 veces en la mañana y revisar calcio/cama en nidos puede recuperar hasta ~$${monthlySavedIfLowBreakage.toLocaleString("es-CO")}/mes.`;
+  const nudgeTitle = mermaPct > 2 ? "Revisa la merma de esta recolección"
+    : pendingCount > 0 ? "Completa el destino de los huevos" : "Recolección registrada con baja merma";
+  const nudgeBody = mermaPct > 2
+    ? `Registraste ${brokenAndDiscarded} huevos rotos o descartados (${mermaPct}%). Anota dónde ocurrió la merma para comparar con la siguiente recolección.`
+    : pendingCount > 0
+      ? `Quedaron ${pendingCount} huevos sin destino. Indica cuántos van al hogar y cuántos quedan disponibles para venta.`
+      : `Registraste ${comercialCount} huevos para venta y ${hogarCount} para el hogar. Usa el inventario PEPS para revisar los lotes disponibles.`;
 
   const locLabel = input.locationName || "la granja";
   const qualityText = feedCostQuality === "complete" ? "completo en movimientos registrados"
@@ -494,14 +494,15 @@ export function buildEggMicroInsight(input: {
     : "";
   const whatsappText =
     "🥚 *Parte de Postura (" + input.date + ")*\n" +
+    (input.offline ? "Pendiente de sincronización.\n" : "") +
     "📍 Ubicación: " + locLabel + " (" + input.species + ")\n" +
     "✅ Total recolectado: *" + input.totalCollected + " huevos* (" + trays + " cubetas + " + loose + " sueltos útiles)\n" +
     (hdPct !== null ? "📈 Postura Ave-Día (HD%): *" + hdPct + "%*\n" : "") +
     "📉 Merma/Rotos: " + brokenAndDiscarded + " (" + mermaPct + "%)\n" +
-    "💰 Valor comercializable de referencia: *" + (comercialValueCOP === null ? "sin precio" : "$" + comercialValueCOP.toLocaleString("es-CO")) + "* (" + comercialCount + " huevos)\n" +
+    "💰 Valor comercializable de referencia: *" + saleableValueText + "* (" + comercialCount + " huevos)\n" +
     "🏠 Sustitución en hogar: " + (hogarValuationCOP === null ? "sin precio" : "$" + hogarValuationCOP.toLocaleString("es-CO")) + " (" + hogarCount + " huevos); pendientes: " + pendingCount +
-    (netProfitToday !== null && feedCostToday !== null
-      ? "\n📊 Margen parcial de referencia (valor comercializable − alimento): *" + (netProfitToday >= 0 ? "+" : "") + "$" + netProfitToday.toLocaleString("es-CO") + "* · alimento " + qualityText + " (" + originText + ")" + feedCoverageText
+    (partialFeedMargin !== null && feedCostToday !== null
+      ? "\n📊 Margen parcial de referencia (valor comercializable − alimento): *" + (partialFeedMargin >= 0 ? "+" : "") + "$" + partialFeedMargin.toLocaleString("es-CO") + "* · alimento " + qualityText + " (" + originText + ")" + feedCoverageText
       : "");
   const destinationBreakdown: MicroInsightDestinationBreakdown | undefined =
     hogarCount > 0 || pendingCount > 0
@@ -525,26 +526,22 @@ export function buildEggMicroInsight(input: {
   if (input.todayFeedCostContract) {
     assumptions.push(...input.todayFeedCostContract.limitations);
   }
-  if (netProfitToday !== null && feedCostToday !== null) {
+  if (partialFeedMargin !== null && feedCostToday !== null) {
     assumptions.push(
       "El margen parcial usa solo movimientos atribuibles y valorizados del alcance consultado; no incluye otros costos ni representa utilidad neta o punto de equilibrio.",
     );
   }
-  if (monthlySavedIfLowBreakage === 0) {
-    assumptions.push("Sin rotura significativa o sin precio unitario definido para proyectar ahorro mensual.");
-  }
-
   const economicContract: MicroInsightEconomicContract = {
     resultKind:
-      netProfitToday !== null && feedCostToday !== null
+      partialFeedMargin !== null && feedCostToday !== null
         ? "margen_parcial_alimento"
-        : input.unitPrice > 0
+        : hasReferenceValue
           ? "valor_referencia"
           : "produccion_registrada",
     costSource: feedCostToday !== null ? "parcial_alimento" : "sin_costo",
     saleableValueCOP: comercialValueCOP ?? undefined,
     householdSubstitutionCOP: hogarValuationCOP ?? undefined,
-    partialFeedMarginCOP: netProfitToday ?? undefined,
+    partialFeedMarginCOP: partialFeedMargin ?? undefined,
     feedCostDetails: input.todayFeedCostContract,
     eggDetails: eggEconomic,
   };
@@ -555,9 +552,11 @@ export function buildEggMicroInsight(input: {
     tone,
     title: `${input.totalCollected} huevos registrados en ${locLabel}`,
     subtitle:
-      deltaPrev !== null
-        ? `Comparativo inmediato: ${deltaPrev >= 0 ? `+${deltaPrev}` : deltaPrev} huevos frente a la recolección previa.`
-        : `Inventario PEPS actualizado con ${commercialEggs} huevos útiles.`,
+      input.offline
+        ? "Guardado en este dispositivo. El inventario se actualizará al confirmar el registro."
+        : deltaPrev !== null
+          ? `Comparativo inmediato: ${deltaPrev >= 0 ? `+${deltaPrev}` : deltaPrev} huevos frente a la recolección previa.`
+          : `Inventario PEPS actualizado con ${commercialEggs} huevos útiles.`,
     metrics,
     nudgeTitle,
     nudgeBody,
@@ -565,7 +564,7 @@ export function buildEggMicroInsight(input: {
     whatsappText,
     offline: input.offline,
     syncStatus: input.offline ? "queued" : "confirmed",
-    valueKind: comercialValueCOP !== null ? "estimate" : "calculated",
+    valueKind: hasReferenceValue ? "estimate" : "calculated",
     assumptions: assumptions.length > 0 ? assumptions : undefined,
     destinationBreakdown,
     economicContract,
@@ -933,7 +932,7 @@ export function buildSaleMicroInsight(input: {
     {
       label: thirdMetric.label,
       value: thirdMetric.value,
-      helper: thirdMetric.helper,
+      helper: input.offline ? "Pendiente de confirmación" : thirdMetric.helper,
       highlight: "neutral",
     },
   ];
@@ -941,9 +940,12 @@ export function buildSaleMicroInsight(input: {
   const nudgeTitle = isBelowBreakEven
     ? "Precio inferior al costo usado"
     : "Comparación con el costo usado";
-  const nudgeBody = hasProvidedCost
+  const costExplanation = hasProvidedCost
     ? `El cálculo compara la venta con el costo unitario informado ($${Math.round(estUnitCost).toLocaleString("es-CO")}/${unitSuffix}). Puede excluir otros costos; no confirma utilidad neta ni punto de equilibrio.`
     : `El cálculo usa un costo de referencia estimado ($${Math.round(estUnitCost).toLocaleString("es-CO")}/${unitSuffix}). Registra los costos completos antes de evaluar el resultado del negocio.`;
+
+  const movement = input.offline ? "La venta está pendiente de confirmación." : thirdMetric.helper + ".";
+  const nudgeBody = `${movement} ${costExplanation}`;
 
   const normativeTag =
     effectiveKind === "huevos"
@@ -968,7 +970,7 @@ export function buildSaleMicroInsight(input: {
   };
 
   const whatsappText =
-    `💵 *Comprobante Rápido de Venta (${input.date})*\n` +
+    `💵 *${input.offline ? "Venta pendiente de confirmación" : "Comprobante Rápido de Venta"} (${input.date})*\n` +
     `👤 Cliente: ${input.buyer || "Venta de contado"}\n` +
     `📦 Detalle: *${input.itemSummary}*\n` +
     `💰 Total venta: *$${saleDetails.revenue.toLocaleString("es-CO")}*\n` +
@@ -978,7 +980,7 @@ export function buildSaleMicroInsight(input: {
     id: `sale-${Date.now()}`,
     categoryLabel: "Micro-Reporte Financiero · Venta",
     tone,
-    title: `Venta registrada: $${Math.round(input.totalAmount).toLocaleString("es-CO")}`,
+    title: `${input.offline ? "Venta guardada en este dispositivo" : "Venta registrada"}: $${Math.round(input.totalAmount).toLocaleString("es-CO")}`,
     subtitle: `${input.itemSummary}${input.buyer ? ` · Cliente: ${input.buyer}` : ""}`,
     metrics,
     nudgeTitle,

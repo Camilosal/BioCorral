@@ -87,6 +87,7 @@ describe("Offline Sync Architecture", () => {
         origin: "https://gallinero.test",
         pathname: "/inicio",
         href: "https://gallinero.test/inicio",
+        pathname: "/inicio",
         assign: vi.fn(),
       },
       localStorage: localStorageMock,

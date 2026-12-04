@@ -127,6 +127,10 @@ export const PATCH = withApiHandler(async (req: NextRequest) => {
     patch.solicitaReporteFormal = body.solicitaReporteFormal;
   }
   if (typeof body.onboardingCompleted === "boolean") {
+    const current = await getProgressiveOnboardingState({ evaluateTriggers: false, userId: user.id });
+    if (current.journeyEnabled) {
+      return NextResponse.json({ error: "El arranque debe confirmarse desde el asistente." }, { status: 409 });
+    }
     patch.onboardingCompleted = body.onboardingCompleted;
   }
   if (typeof body.wizardDismissed === "boolean") {
@@ -171,6 +175,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     fechaInicioOperacion: body.fechaInicioOperacion ? String(body.fechaInicioOperacion) : undefined,
     solicitaReporteFormal: Boolean(body.solicitaReporteFormal),
     unidades,
+    feedMeasured: typeof body.feedMeasured === "boolean" ? body.feedMeasured : undefined,
     bultosConcentrado40kg: body.bultosConcentrado40kg == null ? 0 : Number(body.bultosConcentrado40kg),
     kgConcentradoAdicional: body.kgConcentradoAdicional == null ? 0 : Number(body.kgConcentradoAdicional),
     costoPorBulto40kg: body.costoPorBulto40kg == null ? undefined : Number(body.costoPorBulto40kg),

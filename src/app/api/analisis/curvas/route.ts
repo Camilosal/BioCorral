@@ -15,7 +15,8 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function ageInWeeks(start: string | Date, end: string | Date): number {
+function ageInWeeks(start: string | Date | null, end: string | Date): number {
+  if (!start) return Number.NaN;
   const startMs = new Date(`${isoDate(new Date(start))}T12:00:00`).getTime();
   const endMs = new Date(`${isoDate(new Date(end))}T12:00:00`).getTime();
   return Math.max(0, (endMs - startMs) / (7 * 86400000));

@@ -2,7 +2,7 @@ import { updateSettings } from "@/lib/settings";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { runWithFarmContext } from "@/db/tenant-context";
-import { broilerBatches, eggProduction, farmLocations, farms, transactions, users } from "@/db/schema";
+import { broilerBatches, eggProduction, farmIntegrationChanges, farmLocations, farms, transactions, users } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { buildEggMicroInsight, evaluateHarvestWindowWarning } from "@/lib/micro-insights";
 import { todayColombiaIso } from "@/lib/date-validation";
@@ -13,7 +13,7 @@ import * as authMod from "@/lib/auth";
 import { mockRequest, parseJson } from "./helpers";
 import { randomUUID } from "node:crypto";
 
-describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopción (Task B3)", () => {
+describe("Micro-insights de margen parcial, ventana de sacrificio y KPIs de adopción (Task B3)", () => {
   const farmId = randomUUID();
   const userId = randomUUID();
 
@@ -71,6 +71,7 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
       forIncubation: 0,
       quantityExcedente: 88,
       unitPrice: 550,
+      quantityExcedente: 88,
       activeLayingBirds: 100,
       previousDayCollected: 84,
       todayFeedKg: 11,
@@ -171,9 +172,16 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
     );
     expect([200, 201], await onbRes.clone().text()).toContain(onbRes.status);
 
+    const setupOnly = await kpisGET(mockRequest("http://localhost/api/analisis/kpis-adopcion"));
+    expect(setupOnly.status).toBe(200);
+    expect(await parseJson(setupOnly)).toMatchObject({
+      firstValueAchieved: false,
+      legacyFirstValue: { firstValueAchieved: true },
+    });
+
     // Registrar transacción analítica para activar centro de costos
     await runWithFarmContext(farmId, async () => {
-      await db.insert(transactions).values({
+      const [transaction] = await db.insert(transactions).values({
         farmId,
         date: todayColombiaIso(),
         type: "egreso",
@@ -181,7 +189,11 @@ describe("Micro-insights de utilidad neta, ventana de sacrificio y KPIs de adopc
         description: "Bulto concentrado B3",
         amount: "85000",
         species: "gallina",
-      });
+      }).returning({ id: transactions.id });
+      const [change] = await db.select().from(farmIntegrationChanges)
+        .where(eq(farmIntegrationChanges.transactionId, transaction.id));
+      expect(change).toMatchObject({ farmId, operation: "upsert" });
+      expect(change.revision).toBeGreaterThan(BigInt(0));
     });
 
     const p1 = await kpisPOST(

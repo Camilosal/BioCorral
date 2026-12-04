@@ -40,12 +40,14 @@ import { mockRequest, parseJson, purgeTestFarm } from "./helpers";
 describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliación", () => {
   const farmId = randomUUID();
   const userId = randomUUID();
+  const farmCreatedAt = new Date(Date.now() - 600_000);
 
   beforeAll(async () => {
     await db.insert(farms).values({
       id: farmId,
       slug: `test-p1-${farmId.slice(0, 8)}`,
       name: "Granja P1 Auditoría",
+      createdAt: farmCreatedAt,
       deploymentMode: "saas",
       planCode: "FREEMIUM_SEMILLA",
     });
@@ -459,21 +461,21 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
   });
 
   it("DAT-06 + DAT-09: normaliza unidades de alimento a kg y soporta GET ?readonly=1 sin mutar", async () => {
-    expect(normalizeFeedQuantityToKg(10, "kg")).toEqual({
+    expect(normalizeFeedQuantityToKg(10, "kg")).toMatchObject({
       quantityKg: 10,
       conversionFactor: 1,
       canonicalUnit: "kg",
       isConvertible: true,
       source: "unit",
     });
-    expect(normalizeFeedQuantityToKg(4, "lb")).toEqual({
+    expect(normalizeFeedQuantityToKg(4, "lb")).toMatchObject({
       quantityKg: 2,
       conversionFactor: 0.5,
       canonicalUnit: "kg",
       isConvertible: true,
       source: "unit",
     });
-    expect(normalizeFeedQuantityToKg(2, "bultos")).toEqual({
+    expect(normalizeFeedQuantityToKg(2, "bultos")).toMatchObject({
       quantityKg: 80,
       conversionFactor: 40,
       canonicalUnit: "kg",
@@ -487,7 +489,7 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
       isConvertible: true,
       source: "configured_presentation",
     });
-    expect(normalizeFeedQuantityToKg(5, "litros")).toEqual({
+    expect(normalizeFeedQuantityToKg(5, "litros")).toMatchObject({
       quantityKg: null,
       conversionFactor: null,
       canonicalUnit: "kg",

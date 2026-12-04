@@ -752,7 +752,7 @@ export const GET = withApiHandler(async () => {
   // 6. Active Batches: Optimal Biological Harvest Window (configurable por especie en Catálogos -> Parámetros)
   const OPTIMAL_HARVEST_DAYS = await getHarvestDaysBySpecies();
   for (const batch of batchRows) {
-    if (batch.purpose === "postura_huevo") continue;
+    if (batch.purpose === "postura_huevo" || !batch.startDate) continue;
     const cycleDays = OPTIMAL_HARVEST_DAYS[batch.species] || 45;
     const targetHarvestDate = addDaysIso(batch.startDate, cycleDays);
     if (targetHarvestDate < fromDate || targetHarvestDate > toDate) continue;

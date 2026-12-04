@@ -55,6 +55,9 @@ import {
 export interface OnboardingStatePayload {
   config: ProgressiveConfig;
   purposeVersion: number;
+  journeyEnabled?: boolean;
+  projectJourneyEnabled?: boolean;
+  feedBalanceStatus?: "unknown" | "known" | "zero";
   flags: Record<FeatureFlagKey, boolean>;
   metrics: LiveFarmMetrics;
   evaluation: AutoTriggerEvaluation;
@@ -76,7 +79,7 @@ export interface Day1SetupUnitInput {
   especie: string;
   codigoLote?: string;
   lineaGenetica?: string;
-  edadActualDias?: number;
+  edadActualDias?: number | null;
   cantidadVivaHoy: number;
   saldoConcentradoBultos40kg?: number;
   proposito?: "engorde_carne" | "postura_huevo" | "pie_cria" | "mixto";
@@ -92,6 +95,7 @@ export interface Day1SetupPayload {
   fechaInicioOperacion?: string;
   solicitaReporteFormal?: boolean;
   unidades: Day1SetupUnitInput[];
+  feedMeasured?: boolean;
   bultosConcentrado40kg?: number;
   kgConcentradoAdicional?: number;
   costoPorBulto40kg?: number;
@@ -426,6 +430,11 @@ export async function getProgressiveOnboardingState(options?: {
   return {
     config: actorConfig,
     purposeVersion: purposeProfile?.version ?? 0,
+    journeyEnabled: (process.env.IWAGRANJA_ONBOARDING_PILOT_FARMS ?? "").split(",").map((entry) => entry.trim()).includes(farmId),
+    projectJourneyEnabled: Boolean(process.env.IWAGRANJA_PROJECT_HMAC_SECRET && process.env.FORMACION_API_URL &&
+      (process.env.IWAGRANJA_PROJECT_PILOT_FARMS ?? "").split(",").map((entry) => entry.trim()).includes(farmId)),
+    feedBalanceStatus: rawByKey.get("onboarding.feed_balance_status") === "known" ? "known"
+      : rawByKey.get("onboarding.feed_balance_status") === "zero" ? "zero" : "unknown",
     flags: getEffectiveFlags(config),
     metrics,
     evaluation,
@@ -655,6 +664,7 @@ export async function executeDay1Setup(
   state: OnboardingStatePayload;
   created: {
     locationsCreated: number;
+    firstLocationId: string | null;
     animalsCreated: number;
     feedEntriesCreated: number;
     totalFeedKg: number;
@@ -698,6 +708,10 @@ export async function executeDay1Setup(
   }
 
   const currentOnboarding = await getProgressiveOnboardingState({ evaluateTriggers: false, userId });
+  if (currentOnboarding.journeyEnabled && !currentOnboarding.config.onboardingCompleted && !currentOnboarding.metrics.hasExistingOperation) {
+    if (!ciudad || !administrador) throw new Error("Confirma el municipio y la persona responsable de la finca.");
+    if (!unidades.length) throw new Error("Registra al menos una unidad con animales vivos.");
+  }
   if (
     payload.purposes !== undefined &&
     (!Number.isInteger(payload.expectedPurposeVersion) || payload.expectedPurposeVersion! < 0)
@@ -713,7 +727,7 @@ export async function executeDay1Setup(
   let totalFeedKg = 0;
   let milestonesCreated = 0;
   let sanitaryEventsCreated = 0;
-  let primaryLocationId: string | null = existingLocations[0]?.id ?? null;
+  let primaryLocationId: string | null = null;
 
   const speciesSet = new Set<string>(
     Array.isArray(payload.especies) ? payload.especies.map((s) => normalizeDay1Species(String(s))) : [],
@@ -721,6 +735,14 @@ export async function executeDay1Setup(
 
   const speciesMasters = await loadSpeciesMasterParams();
   await db.transaction(async (tx) => {
+    if (currentOnboarding.journeyEnabled) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('day1:' || ${getCurrentFarmId()}::text, 0))`);
+      const [saved] = await tx.select({ value: appSettings.value }).from(appSettings)
+        .where(eq(appSettings.key, PROGRESSIVE_CONFIG_SETTING_KEY)).limit(1);
+      if (saved && sanitizeProgressiveConfig(JSON.parse(saved.value)).onboardingCompleted) {
+        throw new Error("El arranque de esta granja ya está confirmado. Completa los ajustes desde Inicio.");
+      }
+    }
     await upsertRawAppSetting(tx, "farm.name", nombrePredio, userId);
     if (ciudad) await upsertRawAppSetting(tx, "farm.city", ciudad, userId);
     if (altitudMsnm != null) await upsertRawAppSetting(tx, "farm.altitude_meters", String(altitudMsnm), userId);
@@ -768,8 +790,9 @@ export async function executeDay1Setup(
       if (!primaryLocationId) primaryLocationId = location.id;
 
       const qty = Math.round(Number(unit.cantidadVivaHoy));
-      const ageDays = Math.round(Number(unit.edadActualDias ?? 0));
-      const birthOrStartDate = subtractDaysIso(operationStartDate, ageDays);
+      const birthOrStartDate = unit.edadActualDias == null
+        ? null
+        : subtractDaysIso(operationStartDate, Math.round(Number(unit.edadActualDias)));
       const breed = String(unit.lineaGenetica || "").trim() || speciesLabel(species);
       const birdType = species === "pollo" ? "lote_pollos" : species;
       const batchSpecies = species === "gallo" ? "gallina" : species;
@@ -925,6 +948,9 @@ export async function executeDay1Setup(
     const validBagCost = Number.isFinite(rawBagCost) && rawBagCost > 0 ? rawBagCost : 0;
     const costPerKg = (validBagCost / bag40Kg).toFixed(2);
 
+    if (payload.feedMeasured !== undefined) {
+      await upsertRawAppSetting(tx, "onboarding.feed_balance_status", totalFeedKg > 0 ? "known" : payload.feedMeasured ? "zero" : "unmeasured", userId);
+    }
     if (totalFeedKg > 0) {
       const speciesList = Array.from(speciesSet);
       const feedName =
@@ -974,7 +1000,7 @@ export async function executeDay1Setup(
     }
 
     // Guarda configuración inicial de escala para este arranque Día 1
-    const bioPreload = await seedBiologicalPreloadInTx(tx, unidades, operationStartDate);
+    const bioPreload = await seedBiologicalPreloadInTx(tx, unidades.filter((unit) => unit.edadActualDias != null), operationStartDate);
     milestonesCreated = bioPreload.milestonesCreated;
     sanitaryEventsCreated = bioPreload.sanitaryEventsCreated;
 
@@ -1020,6 +1046,7 @@ export async function executeDay1Setup(
   return {
     state,
     created: {
+      firstLocationId: primaryLocationId,
       locationsCreated,
       animalsCreated,
       feedEntriesCreated,

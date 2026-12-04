@@ -138,6 +138,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         payload: { ...item.payload, id: item.id },
       }, async () => {
         let deduplicated = false;
+        const date = item.payload?.date ?? item.payload?.eventDate;
+        let operationDetails: Record<string, unknown> = isDateOnly(date) ? { date } : {};
         if (item.entity === "huevos") {
           const res = await registerEggProduction(item.payload || {}, {
             id: item.id,
@@ -146,6 +148,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
             isOfflineSync: true,
           });
           deduplicated = res.deduplicated;
+          if (res.record) operationDetails = { date: res.record.date, quantityAutoconsumo: res.record.quantityAutoconsumo };
         } else if (item.entity === "mortalidad") {
           await processMortalidadMutation(item);
         } else if (item.entity === "alimentacion") {
@@ -154,6 +157,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
             isOfflineSync: true,
           });
           deduplicated = res.deduplicated;
+          operationDetails = { date: res.inserted.date, isEntry: res.inserted.isEntry, movementType: res.inserted.movementType };
         } else if (item.entity === "pesaje") {
           await processPesajeMutation(item);
         } else if (item.entity === "sanidad") {
@@ -175,7 +179,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
         return {
           statusCode: 201,
-          responseBody: { ok: true, id: item.id, entity: item.entity },
+          responseBody: { ok: true, id: item.id, entity: item.entity, ...operationDetails },
           deduplicated,
         };
       });
@@ -352,7 +356,7 @@ async function processPesajeMutation(item: MutationItem) {
       .limit(1);
     if (!batch) throw new Error("Lote no encontrado para pesaje");
     resolvedBreed ||= batch.breed;
-    if (resolvedWeek == null) {
+    if (resolvedWeek == null && batch.startDate) {
       resolvedWeek = Math.max(
         0,
         Math.floor(

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { and, eq, inArray, like, or } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq, inArray, like } from "drizzle-orm";
 import {
   ACTIVATION_HISTORY_SETTING_KEY,
   FEATURE_FLAG_CATALOG,
@@ -21,17 +22,16 @@ import { filterNavigationGroups, searchNavigation } from "@/lib/navigation";
 import { invalidateSettingsCache } from "@/lib/settings";
 import { GET, PATCH, POST } from "@/app/api/onboarding/route";
 import { db } from "@/db";
-import { DEFAULT_FARM_ID } from "@/db/tenant-context";
+import { runWithFarmContext } from "@/db/tenant-context";
+import * as auth from "@/lib/auth";
 import {
-  animalLocationMovements,
   appSettings,
-  birdAcquisitions,
   broilerBatches,
   farmLocations,
+  farms,
+  farmSubscriptions,
   feedInventory,
-  feedMovements,
-  hens,
-  roosters,
+  users,
 } from "@/db/schema";
 import { mockRequest, parseJson } from "./helpers";
 
@@ -268,101 +268,56 @@ describe("Onboarding progresivo — lógica de dominio, feature flags y auto-tri
   });
 });
 
-describe("API /api/onboarding integración contra el_gallinero_test", () => {
+describe("API /api/onboarding con una granja de prueba aislada", () => {
   const TEST_PREFIX = "TEST-ONB-";
-  const settingsSnapshot = new Map<string, string | null>();
-  const watchedKeys = [
-    PROGRESSIVE_CONFIG_SETTING_KEY,
-    ACTIVATION_HISTORY_SETTING_KEY,
-    "farm.name",
-    "farm.city",
-    "farm.altitude_meters",
-    "farm.admin_name",
-    "farm.operation_start_date",
-  ];
-
-  async function cleanupTestEntities() {
-    const testLocs = await db
-      .select({ id: farmLocations.id })
-      .from(farmLocations)
-      .where(like(farmLocations.name, `${TEST_PREFIX}%`));
-    const locIds = testLocs.map((l) => l.id);
-
-    if (locIds.length > 0) {
-      await db
-        .delete(animalLocationMovements)
-        .where(
-          or(
-            inArray(animalLocationMovements.toLocationId, locIds),
-            inArray(animalLocationMovements.fromLocationId, locIds),
-          ),
-        );
-      await db.delete(hens).where(inArray(hens.locationId, locIds));
-      await db.delete(roosters).where(inArray(roosters.locationId, locIds));
-      await db.delete(broilerBatches).where(inArray(broilerBatches.locationId, locIds));
-      await db.delete(birdAcquisitions).where(inArray(birdAcquisitions.destinationLocationId, locIds));
-      await db.delete(farmLocations).where(inArray(farmLocations.id, locIds));
-    }
-
-    const testFeeds = await db
-      .select({ id: feedInventory.id })
-      .from(feedInventory)
-      .where(like(feedInventory.name, `${TEST_PREFIX}%`));
-    const feedIds = testFeeds.map((f) => f.id);
-
-    if (feedIds.length > 0) {
-      await db.delete(feedMovements).where(inArray(feedMovements.feedId, feedIds));
-      await db.delete(feedInventory).where(inArray(feedInventory.id, feedIds));
-    }
-  }
-
-  async function restoreSettings() {
-    for (const key of watchedKeys) {
-      const prev = settingsSnapshot.get(key);
-      if (prev === undefined || prev === null) {
-        await db.delete(appSettings).where(and(eq(appSettings.farmId, DEFAULT_FARM_ID), eq(appSettings.key, key)));
-      } else {
-        await db
-          .insert(appSettings)
-          .values({ farmId: DEFAULT_FARM_ID, key, value: prev })
-          .onConflictDoUpdate({
-            target: [appSettings.farmId, appSettings.key],
-            set: { value: prev, updatedAt: new Date() },
-          });
-      }
-    }
-    invalidateSettingsCache();
-  }
+  const farmId = randomUUID();
+  const userId = randomUUID();
 
   beforeAll(async () => {
-    const existing = await db
-      .select()
-      .from(appSettings)
-      .where(and(eq(appSettings.farmId, DEFAULT_FARM_ID), inArray(appSettings.key, watchedKeys)));
-    for (const key of watchedKeys) {
-      const row = existing.find((r) => r.key === key);
-      settingsSnapshot.set(key, row ? row.value : null);
-    }
-    await cleanupTestEntities();
+    await db.insert(farms).values({
+      id: farmId,
+      slug: `test-onb-${farmId.slice(0, 8)}`,
+      name: "Granja de prueba de onboarding",
+      deploymentMode: "saas",
+      planCode: "MEDIANO_MENSUAL",
+    });
+    await db.insert(farmSubscriptions).values({
+      farmId,
+      planCode: "MEDIANO_MENSUAL",
+      status: "active",
+      maxUsers: 15,
+      currentPeriodEnd: new Date(Date.now() + 86_400_000),
+    });
+    await runWithFarmContext(farmId, () => db.insert(users).values({
+      id: userId,
+      farmId,
+      username: `onb_${userId.slice(0, 8)}`,
+      passwordHash: "hash",
+      name: "Productor Prueba",
+      role: "propietario",
+    }));
+    vi.mocked(auth.getSessionUser).mockResolvedValue({
+      id: userId,
+      farmId,
+      username: `onb_${userId.slice(0, 8)}`,
+      name: "Productor Prueba",
+      role: "propietario",
+    });
   });
 
   beforeEach(async () => {
-    // Solo la granja de la sesión: el guard de ciclo de vida rechaza tocar configuraciones
-    // cuya granja ya no existe, y esas filas ajenas no interesan aquí.
-    await db
-      .delete(appSettings)
-      .where(
-        and(
-          eq(appSettings.farmId, DEFAULT_FARM_ID),
-          inArray(appSettings.key, [PROGRESSIVE_CONFIG_SETTING_KEY, ACTIVATION_HISTORY_SETTING_KEY]),
-        ),
-      );
+    await runWithFarmContext(farmId, () => db.delete(appSettings).where(and(
+      eq(appSettings.farmId, farmId),
+      inArray(appSettings.key, [PROGRESSIVE_CONFIG_SETTING_KEY, ACTIVATION_HISTORY_SETTING_KEY]),
+    )));
     invalidateSettingsCache();
   });
 
   afterAll(async () => {
-    await cleanupTestEntities();
-    await restoreSettings();
+    await runWithFarmContext(farmId, () => db.delete(appSettings).where(eq(appSettings.farmId, farmId)));
+    await db.delete(farmSubscriptions).where(eq(farmSubscriptions.farmId, farmId));
+    await db.delete(farms).where(eq(farms.id, farmId));
+    invalidateSettingsCache();
   });
 
   it("GET /api/onboarding retorna estado completo, métricas vivas y catálogo", async () => {
@@ -494,8 +449,8 @@ describe("API /api/onboarding integración contra el_gallinero_test", () => {
       }),
     );
 
-    expect(res.status).toBe(201);
     const body = await parseJson(res);
+    expect(res.status, body.error).toBe(201);
 
     expect(body.created.locationsCreated).toBe(2);
     expect(body.created.animalsCreated).toBe(37);
@@ -512,7 +467,7 @@ describe("API /api/onboarding integración contra el_gallinero_test", () => {
     const createdFeedRows = await db
       .select()
       .from(feedInventory)
-      .where(and(eq(feedInventory.name, `${TEST_PREFIX}Concentrado Arranque`)));
+      .where(and(eq(feedInventory.farmId, farmId), eq(feedInventory.name, `${TEST_PREFIX}Concentrado Arranque`)));
     expect(createdFeedRows).toHaveLength(1);
     expect(Number(createdFeedRows[0].currentStock)).toBe(215);
     expect(Number(createdFeedRows[0].costPerUnit)).toBe(2000);
@@ -520,13 +475,13 @@ describe("API /api/onboarding integración contra el_gallinero_test", () => {
     const createdLocs = await db
       .select()
       .from(farmLocations)
-      .where(like(farmLocations.name, `${TEST_PREFIX}%`));
+      .where(and(eq(farmLocations.farmId, farmId), like(farmLocations.name, `${TEST_PREFIX}%`)));
     expect(createdLocs).toHaveLength(2);
 
     const createdBatches = await db
       .select()
       .from(broilerBatches)
-      .where(inArray(broilerBatches.locationId, createdLocs.map((l) => l.id)));
+      .where(and(eq(broilerBatches.farmId, farmId), inArray(broilerBatches.locationId, createdLocs.map((l) => l.id))));
     expect(createdBatches.some((b) => b.species === "cuy" && b.currentQuantity === 25)).toBe(true);
 
     // Como tiene >= 2 especies (gallina + cuy), centros_costo_prorrateo debe quedar activo tras la evaluación automática
@@ -534,6 +489,9 @@ describe("API /api/onboarding integración contra el_gallinero_test", () => {
     expect(body.state.flags.centros_costo_prorrateo).toBe(true);
   });
 
+});
+
+describe("Accesos al asistente y controles de escala", () => {
   it("expone accesos visibles al Asistente inicial desde Inicio, Configuración y Creación rápida, manteniendo el Sidebar limpio", () => {
     const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
@@ -558,7 +516,7 @@ describe("API /api/onboarding integración contra el_gallinero_test", () => {
     const wizardSrc = read("src/components/OnboardingWizardModal.tsx");
     expect(wizardSrc).toContain('key="wizard-next"');
     expect(wizardSrc).toContain('key="wizard-submit"');
-    expect(wizardSrc).toContain("if (step === 2) {");
+    expect(wizardSrc).toContain("step === 2 && validateStep2()");
 
     const createSrc = read("src/lib/create-actions.ts");
     expect(createSrc).toContain('/inicio?wizard=1');

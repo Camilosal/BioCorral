@@ -12,7 +12,14 @@ interface TenantStore {
   enforceRls: boolean;
 }
 
-const farmStorage = new AsyncLocalStorage<TenantStore>();
+const globalForTenant = globalThis as typeof globalThis & {
+  __iwagranjaDevelopmentFarmStorage?: AsyncLocalStorage<TenantStore>;
+};
+
+// The development pool survives route reloads and must read the same tenant context.
+const farmStorage = process.env.NODE_ENV === "development"
+  ? (globalForTenant.__iwagranjaDevelopmentFarmStorage ??= new AsyncLocalStorage<TenantStore>())
+  : new AsyncLocalStorage<TenantStore>();
 
 export function getCurrentFarmId(): string {
   return farmStorage.getStore()?.farmId ?? DEFAULT_FARM_ID;

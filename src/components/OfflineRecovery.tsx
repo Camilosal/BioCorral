@@ -9,6 +9,7 @@ import { unlockRecovery } from "@/lib/offline/recovery-access";
 import { getRecoveryIdentity, lockRecovery, RECOVERY_GRANT_KEY, type RecoveryIdentity } from "@/lib/offline/recovery-scope";
 import { syncManager, type SyncStatusEventDetail } from "@/lib/offline/syncManager";
 import { openQuickCapture } from "@/lib/quick-capture-events";
+import { useOnboardingState } from "@/lib/useOnboardingState";
 import { canPerformAction } from "@/lib/rbac";
 
 const CAPTURE_MODES = ["huevos", "alimentacion", "mortalidad"] as const;
@@ -20,6 +21,12 @@ export default function OfflineRecovery() {
   const [message, setMessage] = useState("");
   const [wizard, setWizard] = useState(false);
   const [status, setStatus] = useState<SyncStatusEventDetail | null>(null);
+  const { state: onboarding, refresh: refreshOnboarding } = useOnboardingState();
+  const requiresSetup = Boolean(onboarding?.journeyEnabled && !onboarding.config.onboardingCompleted && !onboarding.metrics.hasExistingOperation);
+
+  useEffect(() => {
+    if (identity) void refreshOnboarding();
+  }, [identity, refreshOnboarding]);
 
   useEffect(() => {
     if (!identity) return;
@@ -82,7 +89,9 @@ export default function OfflineRecovery() {
             {canPerformAction(identity.role, "settings:manage") && (
               <Button touchSize="field" onClick={() => setWizard(true)}>Asistente inicial</Button>
             )}
-            <Button touchSize="field" onClick={() => openQuickCapture({ mode: "huevos" })}>Registro rápido</Button>
+            {onboarding && !requiresSetup && (
+              <Button touchSize="field" onClick={() => openQuickCapture({ mode: "huevos" })}>Registro rápido</Button>
+            )}
             <Button touchSize="field" variant="secondary" disabled={!status?.isOnline || status.isSyncing} onClick={() => void syncManager.syncPending()}>
               Sincronizar
             </Button>

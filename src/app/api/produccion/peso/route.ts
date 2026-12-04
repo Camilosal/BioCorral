@@ -135,7 +135,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     if (requestedSpecies !== batch.species) return NextResponse.json({ error: "La especie no coincide con el lote seleccionado" }, { status: 400 });
     if (batch.locationId && batch.locationId !== body.locationId) return NextResponse.json({ error: "El lugar debe coincidir con el alojamiento actual del lote" }, { status: 400 });
     resolvedBreed ||= batch.breed;
-    if (resolvedWeek == null) {
+    if (resolvedWeek == null && batch.startDate) {
       resolvedWeek = Math.max(0, Math.floor((new Date(`${date}T12:00:00`).getTime() - new Date(`${batch.startDate}T12:00:00`).getTime()) / (7 * 86400000)));
     }
   } else if (body.species && body.species !== "gallina") {

@@ -72,6 +72,7 @@ interface UnitDraft {
 
 interface CompletedSummary {
   locationsCreated: number;
+  firstLocationId?: string | null;
   animalsCreated: number;
   feedEntriesCreated: number;
   totalFeedKg: number;
@@ -102,7 +103,7 @@ const AGE_UNIT_MULTIPLIER: Record<AgeUnit, number> = {
 };
 
 interface OnboardingDraftPayload {
-  step: 1 | 2 | 3;
+  step: 0 | 1 | 2 | 3;
   nombrePredio?: string;
   ciudad?: string;
   altitudMsnm?: string;
@@ -118,6 +119,7 @@ interface OnboardingDraftPayload {
   bultos40kg: string;
   kgAdicional: string;
   costoPorBulto40kg: string;
+  feedMeasured?: boolean;
 }
 
 interface WizardActorScope {
@@ -259,11 +261,11 @@ function makeUnitDraftForSpecies(speciesKey: string, idx: number): UnitDraft {
     tipoInstalacion: info.defaultLocType,
     especie: info.key,
     codigoLote: "",
-    lineaGenetica: info.defaultBreed,
-    edadValor: info.defaultAgeVal,
+    lineaGenetica: "",
+    edadValor: "",
     edadUnidad: info.defaultAgeUnit,
-    edadActualDias: computeAgeDays(info.defaultAgeVal, info.defaultAgeUnit),
-    cantidadVivaHoy: info.key === "gallina" ? "30" : "25",
+    edadActualDias: "",
+    cantidadVivaHoy: "",
     saldoConcentradoBultos40kg: "0",
     proposito: info.defaultPurpose,
   };
@@ -488,6 +490,7 @@ export default function OnboardingWizardModal({
           initialFormalReport={Boolean(state.config.solicitaReporteFormal)}
           initialPurposes={state.config.purposes ?? []}
           initialPrimaryPurpose={state.config.primaryPurpose ?? null}
+          journeyEnabled={Boolean(state.journeyEnabled)}
           initialPurposeVersion={state.purposeVersion}
           onPurposeConflict={() => void refresh()}
           onClose={handleClose}
@@ -673,6 +676,7 @@ function WizardBody({
   initialPurposes,
   initialPrimaryPurpose,
   initialPurposeVersion,
+  journeyEnabled,
   onPurposeConflict,
   onClose,
   onCompleted,
@@ -690,12 +694,12 @@ function WizardBody({
   initialPurposes: FarmPurposeKey[];
   initialPrimaryPurpose: FarmPurposeKey | null;
   initialPurposeVersion: number;
+  journeyEnabled: boolean;
   onPurposeConflict: () => void;
   onClose: () => void;
   onCompleted: () => void;
 }) {
-  const [step, setStep] = useState<1 | 2 | 3>(() =>
-    initialDraft?.step === 2 || initialDraft?.step === 3 ? initialDraft.step : 1,
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(() => initialDraft?.step || (journeyEnabled ? 0 : 1),
   );
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const wizardOpenedAtRef = useRef<number>(0);
@@ -766,11 +770,13 @@ function WizardBody({
   const [nombreAlimento, setNombreAlimento] = useState(
     () => initialDraft?.nombreAlimento || "Concentrado Inicial en Bodega",
   );
-  const [bultos40kg, setBultos40kg] = useState(() => initialDraft?.bultos40kg ?? "2");
-  const [kgAdicional, setKgAdicional] = useState(() => initialDraft?.kgAdicional ?? "0");
+  const [bultos40kg, setBultos40kg] = useState(() => initialDraft?.bultos40kg ?? "");
+  const [kgAdicional, setKgAdicional] = useState(() => initialDraft?.kgAdicional ?? "");
   const [costoPorBulto40kg, setCostoPorBulto40kg] = useState(
-    () => initialDraft?.costoPorBulto40kg ?? "78000",
+    () => initialDraft?.costoPorBulto40kg ?? "",
   );
+
+  const [feedMeasured, setFeedMeasured] = useState(initialDraft?.feedMeasured ?? Boolean(initialDraft?.bultos40kg || initialDraft?.kgAdicional));
 
   // Envío, confirmación y errores
   const [error, setError] = useState("");
@@ -800,6 +806,7 @@ function WizardBody({
       bultos40kg,
       kgAdicional,
       costoPorBulto40kg,
+      feedMeasured,
     };
     const snapshot = JSON.stringify(payload);
     const previous = draftSnapshotRef.current;
@@ -837,6 +844,7 @@ function WizardBody({
     bultos40kg,
     kgAdicional,
     costoPorBulto40kg,
+    feedMeasured,
     completedSummary,
   ]);
 
@@ -868,6 +876,7 @@ function WizardBody({
       setCompletedSummary((previous) => previous ? ({
         ...previous,
         locationsCreated: Number(created.locationsCreated ?? 0),
+        firstLocationId: typeof created.firstLocationId === "string" ? created.firstLocationId : null,
         animalsCreated: Number(created.animalsCreated ?? 0),
         feedEntriesCreated: Number(created.feedEntriesCreated ?? 0),
         totalFeedKg: Number(created.totalFeedKg ?? 0),
@@ -917,7 +926,7 @@ function WizardBody({
     } : previous);
   };
 
-  const moveToStep = (nextStep: 1 | 2 | 3) => {
+  const moveToStep = (nextStep: 0 | 1 | 2 | 3) => {
     setError("");
     setStep(nextStep);
     window.requestAnimationFrame(() => {
@@ -1114,6 +1123,10 @@ function WizardBody({
       setError("Ingresa el nombre del predio o finca para continuar.");
       return false;
     }
+    if (journeyEnabled && (!ciudad.trim() || !administrador.trim())) {
+      setError("Confirma el municipio y la persona responsable para continuar.");
+      return false;
+    }
     if (altitudMsnm.trim() !== "") {
       const alt = Number(altitudMsnm);
       if (!Number.isInteger(alt) || alt < 0 || alt > 5500) {
@@ -1125,6 +1138,10 @@ function WizardBody({
   };
 
   const validateStep2 = (): boolean => {
+    if (journeyEnabled && unidades.length === 0) {
+      setError("Registra al menos una unidad con animales vivos.");
+      return false;
+    }
     for (const unit of unidades) {
       if (!unit.nombreInstalacion.trim()) {
         setError("Todas las unidades activas necesitan un nombre de instalación.");
@@ -1153,6 +1170,10 @@ function WizardBody({
     e.preventDefault();
     if (!sameWizardActor(draftActor, readWizardActorScope())) {
       setError("La cuenta o granja activa cambió. Cierra y vuelve a abrir el asistente antes de continuar.");
+      return;
+    }
+    if (step === 0) {
+      moveToStep(1);
       return;
     }
     if (step === 1) {
@@ -1203,7 +1224,7 @@ function WizardBody({
           altitudMsnm: altitudMsnm.trim() === "" ? null : Number(altitudMsnm),
           administrador: administrador.trim(),
           escala,
-          especies: selectedSpecies,
+          especies: Array.from(new Set(unidades.map((unit) => unit.especie))),
           fechaInicioOperacion: fechaInicio,
           solicitaReporteFormal,
           purposes,
@@ -1215,11 +1236,12 @@ function WizardBody({
             especie: u.especie,
             codigoLote: u.codigoLote.trim(),
             lineaGenetica: u.lineaGenetica.trim(),
-            edadActualDias: Math.max(0, Math.round(Number(u.edadActualDias) || 0)),
+            edadActualDias: u.edadValor.trim() === "" ? null : Math.max(0, Math.round(Number(u.edadActualDias))),
             cantidadVivaHoy: Math.round(Number(u.cantidadVivaHoy)),
             saldoConcentradoBultos40kg: Math.max(0, Number(u.saldoConcentradoBultos40kg) || 0),
             proposito: u.proposito,
           })),
+          feedMeasured,
           bultosConcentrado40kg: Math.max(0, Number(bultos40kg) || 0),
           kgConcentradoAdicional: Math.max(0, Number(kgAdicional) || 0),
           costoPorBulto40kg: Math.max(0, Number(costoPorBulto40kg) || 0),
@@ -1261,6 +1283,7 @@ function WizardBody({
 
       setCompletedSummary({
         locationsCreated: Number(json.created?.locationsCreated ?? unidades.length),
+        firstLocationId: json.created?.firstLocationId ?? null,
         animalsCreated: Number(json.created?.animalsCreated ?? 0),
         feedEntriesCreated: Number(json.created?.feedEntriesCreated ?? 0),
         totalFeedKg: Number(json.created?.totalFeedKg ?? 0),
@@ -1286,9 +1309,73 @@ function WizardBody({
     (sum, u) => sum + Math.max(0, Math.round(Number(u.cantidadVivaHoy) || 0)),
     0,
   );
-  const canCompactPredio = initialFarmName.trim().length > 0 && !showPredioDetails;
-  const hasLayingSpecies = selectedSpecies.includes("gallina") || selectedSpecies.includes("codorniz");
+  const canCompactPredio = initialFarmName.trim().length > 0 && ciudad.trim().length > 0 && !showPredioDetails;
+  const layingSpecies = unidades.find((unit) => unit.especie === "gallina" || unit.especie === "codorniz")?.especie;
+  const hasLayingSpecies = Boolean(layingSpecies);
   const estimatedCostPerKg = Math.round((Math.max(0, Number(costoPorBulto40kg) || 0) / 40));
+
+  const purposeFields = (
+            <fieldset className="space-y-2.5 rounded-xl border border-[var(--iw-semantic-border-default)] p-3.5 bg-[var(--iw-semantic-bg-feature)]">
+              <legend className="px-1 text-sm font-bold text-[var(--iw-semantic-text-primary)]">
+                ¿Para qué quieres criar tus animales? (Mis propósitos · opcional)
+              </legend>
+              <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
+                Puedes elegir varias opciones (p. ej. hogar y venta), dejarlo para después o cambiarlo cuando quieras sin perder tu historial.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {FARM_PURPOSE_CATALOG.map((p) => {
+                  const checked = purposes.includes(p.key);
+                  return (
+                    <label
+                      key={p.key}
+                      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 min-h-[44px] cursor-pointer transition-colors ${
+                        checked
+                          ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
+                          : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]/80 text-[var(--iw-semantic-text-secondary)] hover:bg-[var(--iw-semantic-bg-surface)]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => togglePurpose(p.key)}
+                        className="mt-1 h-4 w-4 accent-[var(--iw-semantic-action-primary)] shrink-0"
+                      />
+                      <span>
+                        <span className="block text-xs sm:text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
+                          {p.label}
+                        </span>
+                        <span className="block text-[11px] text-[var(--iw-semantic-text-secondary)] leading-snug">
+                          {p.description}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {purposes.length >= 2 && (
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <label htmlFor="ob-primary-purpose" className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">
+                    ¿Qué te gustaría lograr primero?
+                  </label>
+                  <select
+                    id="ob-primary-purpose"
+                    value={primaryPurpose ?? ""}
+                    onChange={(e) => setPrimaryPurpose((e.target.value || null) as FarmPurposeKey | null)}
+                    className="rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--iw-semantic-text-primary)]"
+                  >
+                    {purposes.map((key) => {
+                      const def = FARM_PURPOSE_CATALOG.find((item) => item.key === key);
+                      return (
+                        <option key={key} value={key}>
+                          {def ? def.label : key}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+            </fieldset>
+  );
 
   return (
     <div className="flex flex-col max-h-[92dvh]">
@@ -1364,8 +1451,36 @@ function WizardBody({
                 {nombrePredio || "Tu granja"} quedó configurada con los datos de hoy
               </p>
               <p className="text-xs text-emerald-900 mt-1 leading-relaxed">
-                Ya no tienes que transcribir cuadernos viejos. Desde este momento cada huevo o bulto de concentrado que registres actualizará tu bodega y tu utilidad neta del día.
+                Ya no tienes que transcribir cuadernos viejos. Tus próximos registros te ayudarán a conocer la producción y el alimento de tu granja.
               </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+            <p className="text-xs font-bold text-slate-800">
+              Haz tu primer registro cuando tengas un dato de hoy.
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onCompleted();
+                  window.setTimeout(() => openQuickCapture({ mode: hasLayingSpecies ? "huevos" : "alimentacion",
+                    locationId: unidades.length === 1 ? completedSummary.firstLocationId ?? undefined : undefined,
+                    species: layingSpecies ?? unidades[0]?.especie }), 250);
+                }}
+                className="inline-flex items-center gap-2 rounded-lg bg-green-700 px-5 py-2.5 min-h-[48px] text-sm font-semibold text-white hover:bg-green-800 shadow-sm cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+                <span>{hasLayingSpecies ? "Registrar huevos de hoy" : "Registrar alimento servido"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onCompleted}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 min-h-[48px] text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <span>Ir al tablero principal</span>
+              </button>
             </div>
           </div>
 
@@ -1387,7 +1502,7 @@ function WizardBody({
                 Bodega inicial
               </span>
               <strong className="text-lg font-bold text-slate-900 mt-1 block">
-                {completedSummary.totalFeedKg.toLocaleString("es-CO")} kg
+                {feedMeasured ? `${completedSummary.totalFeedKg.toLocaleString("es-CO")} kg` : "Por medir"}
               </strong>
               <span className="text-xs text-slate-600">
                 {completedSummary.costPerKg > 0
@@ -1409,31 +1524,7 @@ function WizardBody({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-            <p className="text-xs font-bold text-slate-800">
-              Da el primer paso ahora mismo (toma 15 segundos):
-            </p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onCompleted();
-                  openQuickCapture({ mode: hasLayingSpecies ? "huevos" : "alimentacion" });
-                }}
-                className="inline-flex items-center gap-2 rounded-lg bg-green-700 px-5 py-2.5 min-h-[48px] text-sm font-semibold text-white hover:bg-green-800 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" aria-hidden="true" />
-                <span>Hacer mi primer registro de hoy (15 seg)</span>
-              </button>
-              <button
-                type="button"
-                onClick={onCompleted}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 min-h-[48px] text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <span>Ir al tablero principal</span>
-              </button>
-            </div>
-          </div>
+
         </div>
         )
       ) : (
@@ -1441,12 +1532,13 @@ function WizardBody({
 
           {/* Stepper semantic nav */}
           <nav aria-label="Progreso de arranque" className="border-b border-slate-200 bg-slate-50 px-5 py-3">
-            <ol className="grid grid-cols-3 gap-2 text-xs">
+            <ol className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
               {[
-                { num: 1 as const, label: "1. Predio y Escala" },
-                { num: 2 as const, label: "2. Animales Hoy" },
-                { num: 3 as const, label: "3. Bodega y Listo" },
-              ].map((item) => {
+                { num: 0 as const, label: "Propósito" },
+                { num: 1 as const, label: "Finca" },
+                { num: 2 as const, label: "Animales" },
+                { num: 3 as const, label: "Bodega" },
+              ].filter((item) => journeyEnabled || item.num !== 0).map((item) => {
                 const active = step === item.num;
                 const done = step > item.num;
                 return (
@@ -1468,7 +1560,7 @@ function WizardBody({
                             : "bg-slate-200 text-slate-600"
                         }`}
                     >
-                      {done ? "✓" : item.num}
+                      {done ? "✓" : item.num + 1}
                     </span>
                     <span className="truncate">{item.label}</span>
                   </li>
@@ -1494,10 +1586,24 @@ function WizardBody({
               </div>
             )}
 
+            {journeyEnabled && <section hidden={step !== 0} className="space-y-4">
+              <h3 ref={step === 0 ? stepHeadingRef : undefined} tabIndex={-1} className="text-lg font-bold">
+                ¿Qué quieres lograr con tu granja?
+              </h3>
+              {purposeFields}
+              <p className="rounded-lg bg-[var(--iw-semantic-bg-feature)] p-3 text-sm">
+                <strong>Gina</strong> · {primaryPurpose === "hogar"
+                  ? "Empecemos con tus animales. Después podrás registrar qué parte de la producción va al hogar."
+                  : primaryPurpose === "ingresos"
+                    ? "Primero organizaremos tu inventario. Así podrás registrar lo que produces y lo que vendes."
+                    : "Empecemos por lo que tienes hoy. Puedes elegir tu propósito más adelante."}
+              </p>
+            </section>}
+
             {/* PASO 1 */}
             <section hidden={step !== 1} className="space-y-4">
               <h3 ref={step === 1 ? stepHeadingRef : undefined} tabIndex={-1} className="text-base font-bold text-slate-900 outline-none">
-                Paso 1 · Tu finca, animales y forma de trabajo
+                Paso 1 · Mi finca
               </h3>
               <p className="text-xs text-slate-600">
                 No necesitas cargar facturas pasadas ni bajas anteriores. Empezamos desde la fotografía viva de hoy.
@@ -1660,67 +1766,10 @@ function WizardBody({
             </div>
           )}
 
-            <fieldset className="space-y-2.5 rounded-xl border border-[var(--iw-semantic-border-default)] p-3.5 bg-[var(--iw-semantic-bg-feature)]">
-              <legend className="px-1 text-sm font-bold text-[var(--iw-semantic-text-primary)]">
-                ¿Para qué quieres criar tus animales? (Mis propósitos · opcional)
-              </legend>
-              <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
-                Puedes elegir varias opciones (p. ej. hogar y venta), dejarlo para después o cambiarlo cuando quieras sin perder tu historial.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {FARM_PURPOSE_CATALOG.map((p) => {
-                  const checked = purposes.includes(p.key);
-                  return (
-                    <label
-                      key={p.key}
-                      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 min-h-[44px] cursor-pointer transition-colors ${
-                        checked
-                          ? "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
-                          : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]/80 text-[var(--iw-semantic-text-secondary)] hover:bg-[var(--iw-semantic-bg-surface)]"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => togglePurpose(p.key)}
-                        className="mt-1 h-4 w-4 accent-[var(--iw-semantic-action-primary)] shrink-0"
-                      />
-                      <span>
-                        <span className="block text-xs sm:text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
-                          {p.label}
-                        </span>
-                        <span className="block text-[11px] text-[var(--iw-semantic-text-secondary)] leading-snug">
-                          {p.description}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-              {purposes.length >= 2 && (
-                <div className="pt-1 flex flex-wrap items-center gap-2">
-                  <label htmlFor="ob-primary-purpose" className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">
-                    ¿Qué te gustaría lograr primero?
-                  </label>
-                  <select
-                    id="ob-primary-purpose"
-                    value={primaryPurpose ?? ""}
-                    onChange={(e) => setPrimaryPurpose((e.target.value || null) as FarmPurposeKey | null)}
-                    className="rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--iw-semantic-text-primary)]"
-                  >
-                    {purposes.map((key) => {
-                      const def = FARM_PURPOSE_CATALOG.find((item) => item.key === key);
-                      return (
-                        <option key={key} value={key}>
-                          {def ? def.label : key}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
-            </fieldset>
 
+
+            {!journeyEnabled && purposeFields}
+            <details className="rounded-lg border border-slate-200 p-3"><summary className="font-semibold">Opciones adicionales de configuración</summary>
             <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3.5 bg-slate-50/70">
               <legend className="px-1 text-sm font-bold text-slate-800">
                 ¿Cómo prefieres empezar? (puedes cambiarlo después sin perder datos)
@@ -1800,6 +1849,7 @@ function WizardBody({
                 <span className="block text-slate-500 mt-0.5">Habilita presupuestos y reportes financieros listos para descargar.</span>
               </span>
             </label>
+            </details>
           </section>
 
           {/* PASO 2 */}
@@ -1937,14 +1987,7 @@ function WizardBody({
                                 ? {
                                   ...row,
                                   especie: nextSp,
-                                  nombreInstalacion: info?.defaultUnitName ?? row.nombreInstalacion,
                                   tipoInstalacion: info?.defaultLocType ?? row.tipoInstalacion,
-                                  lineaGenetica: info?.defaultBreed ?? row.lineaGenetica,
-                                  edadValor: info?.defaultAgeVal ?? row.edadValor,
-                                  edadUnidad: info?.defaultAgeUnit ?? row.edadUnidad,
-                                  edadActualDias: info
-                                    ? computeAgeDays(info.defaultAgeVal, info.defaultAgeUnit)
-                                    : row.edadActualDias,
                                   proposito: info?.defaultPurpose ?? row.proposito,
                                 }
                                 : row,
@@ -2008,7 +2051,7 @@ function WizardBody({
                     <div>
                       <div className="flex items-center gap-1 mb-1">
                         <label htmlFor={`unit-age-${u.id}`} className="block text-xs font-semibold text-slate-700">
-                          Edad aprox. ({u.edadActualDias} días)
+                          Edad aproximada (opcional)
                         </label>
                         <Tooltip text="Edad estimada del grupo hoy en semanas, días o meses; sirve para calcular su meta de peso o postura." />
                       </div>
@@ -2163,7 +2206,7 @@ function WizardBody({
                   min={0}
                   step="any"
                   value={bultos40kg}
-                  onChange={(e) => setBultos40kg(e.target.value)}
+                  onChange={(e) => { setBultos40kg(e.target.value); setFeedMeasured(true); }}
                   className="w-full min-h-[48px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
                 />
               </div>
@@ -2180,7 +2223,7 @@ function WizardBody({
                   min={0}
                   step="any"
                   value={kgAdicional}
-                  onChange={(e) => setKgAdicional(e.target.value)}
+                  onChange={(e) => { setKgAdicional(e.target.value); setFeedMeasured(true); }}
                   className="w-full min-h-[48px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
@@ -2260,11 +2303,11 @@ function WizardBody({
 
           {/* Footer actions */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
-            {step > 1 ? (
+            {step > (journeyEnabled ? 0 : 1) ? (
               <button
                 key="wizard-prev"
                 type="button"
-                onClick={() => moveToStep(step === 3 ? 2 : 1)}
+                onClick={() => moveToStep(step === 3 ? 2 : step === 2 ? 1 : 0)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 min-h-[48px] text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -2287,12 +2330,13 @@ function WizardBody({
                 type="button"
                 onClick={(e) => {
                   e.preventDefault();
-                  if (step === 1 && validateStep1()) moveToStep(2);
+                  if (step === 0) moveToStep(1);
+                  else if (step === 1 && validateStep1()) moveToStep(2);
                   else if (step === 2 && validateStep2()) moveToStep(3);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-5 py-2.5 min-h-[48px] text-sm font-semibold text-white hover:bg-green-800"
               >
-                <span>Continuar</span>
+                <span>{step === 0 && !purposes.length ? "Todavía lo estoy definiendo" : "Continuar"}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             ) : (

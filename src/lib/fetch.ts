@@ -8,6 +8,7 @@ import { getPaymentReturnLoginUrl } from "./billing-return";
 
 const NON_CACHEABLE_GET_PREFIXES = ["/api/health", "/api/auth/", "/api/asistente/cuota", "/api/billing/", "/api/superadmin/", "/api/farm/lifecycle"];
 const NON_QUEUEABLE_MUTATION_PREFIXES = [
+  "/api/onboarding/proyecto",
   "/api/auth/",
   "/api/farm/lifecycle",
   "/api/asistente",
@@ -134,7 +135,8 @@ export async function apiFetch(url: string, options?: RequestInit, cookies?: str
     headers.set("X-Client-Mutation-Id", clientMutationId);
   }
   const wantsCachedGet = Boolean(isSameOriginApi && method === "GET" && parsedUrl && shouldCacheApiGet(parsedUrl.pathname));
-  const scopedRequest = wantsCachedGet || (isSameOriginApi && parsedUrl?.pathname === "/api/onboarding" && method === "PATCH");
+  const scopedRequest = wantsCachedGet || (isSameOriginApi && (parsedUrl?.pathname === "/api/onboarding/proyecto" ||
+    (parsedUrl?.pathname === "/api/onboarding" && method === "PATCH")));
   if (scopedRequest && offlineActorChangedInTab()) {
     return buildJsonResponse({ error: "La sesión de esta pestaña cambió. Vuelve a abrirla para consultar datos." }, 409);
   }

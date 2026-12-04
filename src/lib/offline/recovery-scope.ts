@@ -16,7 +16,7 @@ export type RecoveryIdentity = {
 let unlocked: { identity: RecoveryIdentity; envelope: string } | null = null;
 
 export function isRecoveryPage(): boolean {
-  return typeof window !== "undefined" && window.location.pathname.replace(/\/$/, "") === RECOVERY_PATH;
+  return typeof window !== "undefined" && window.location?.pathname.replace(/\/$/, "") === RECOVERY_PATH;
 }
 
 export function readRecoveryGrant(): string | null {

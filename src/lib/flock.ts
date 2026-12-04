@@ -19,7 +19,7 @@ export function assignMales(males: number, activeRoosters: number, required: num
 }
 
 export interface BatchLike {
-  startDate: string;
+  startDate: string | null;
   targetWeeks: number | null;
   targetDays?: number | null;
   targetWeightKg: string | number | null;

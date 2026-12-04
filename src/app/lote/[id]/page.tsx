@@ -51,8 +51,8 @@ export default async function LoteTraceabilityPage({ params }: Props) {
       ? ((totalMortality / batch.initialQuantity) * 100).toFixed(1)
       : "0";
 
-  const ageDays = daysSince(batch.startDate);
-  const ageWeeks = Math.floor(ageDays / 7);
+  const ageDays = batch.startDate ? daysSince(batch.startDate) : null;
+  const ageWeeks = ageDays == null ? null : Math.floor(ageDays / 7);
 
   const statusLabel = (s: string) => {
     switch (s) {
@@ -94,7 +94,7 @@ export default async function LoteTraceabilityPage({ params }: Props) {
             </div>
             <div>
               <p className="text-xs text-[var(--iw-semantic-text-secondary)] uppercase tracking-wide">Edad actual</p>
-              <p className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">{ageWeeks} semanas ({ageDays} dias)</p>
+              <p className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">{ageWeeks == null ? "Edad por confirmar" : `${ageWeeks} semanas (${ageDays} días)`}</p>
             </div>
             <div>
               <p className="text-xs text-[var(--iw-semantic-text-secondary)] uppercase tracking-wide">Estado</p>

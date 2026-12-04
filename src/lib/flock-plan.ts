@@ -13,7 +13,7 @@ const MS_DAY = 24 * 60 * 60 * 1000;
 
 export interface FlockPlanHen {
   code?: string;
-  birthDate: string;
+  birthDate: string | null;
   status: string;
 }
 
@@ -212,10 +212,13 @@ export function buildFlockPlanLive(input: BuildFlockPlanInput): FlockPlanLive {
   let expectedPerDay = 0;
   let dailyFeedG = 0;
   let totalAgeWeeks = 0;
+  let knownAgeCount = 0;
 
   for (const hen of presentHens) {
     const age = ageInWeeks(hen.birthDate, today);
+    if (!Number.isFinite(age)) continue;
     totalAgeWeeks += age;
+    knownAgeCount++;
     const stage = stageForHen(hen, today, input.stages);
     if (stage) stageMap.set(stage.value, (stageMap.get(stage.value) || 0) + 1);
     if (age < input.finPosturaWeeks) {
@@ -236,7 +239,7 @@ export function buildFlockPlanLive(input: BuildFlockPlanInput): FlockPlanLive {
 
   const expectedPerWeek = Math.round(expectedPerDay * 7);
   const compliancePct = pct(input.last7Eggs, expectedPerWeek);
-  const dueNow = presentHens.filter((hen) => !isInCycle(hen, today, input.finPosturaWeeks)).length;
+  const dueNow = presentHens.filter((hen) => ageInWeeks(hen.birthDate, today) >= input.finPosturaWeeks).length;
   const nextWeeks = presentHens
     .filter((hen) => isInCycle(hen, today, input.finPosturaWeeks))
     .reduce<number | null>((min, hen) => {
@@ -324,7 +327,7 @@ export function buildFlockPlanLive(input: BuildFlockPlanInput): FlockPlanLive {
       sick: henSummary.sick,
       recommended: henSummary.recommendedForSlaughter,
       inCycle: inCycleHens.length,
-      avgAgeWeeks: presentHens.length > 0 ? round1(totalAgeWeeks / presentHens.length) : 0,
+      avgAgeWeeks: knownAgeCount > 0 ? round1(totalAgeWeeks / knownAgeCount) : 0,
       phase,
       stageCounts,
     },
@@ -377,7 +380,7 @@ export function buildFlockPlanProjection(input: BuildFlockPlanInput): FlockPlanP
     let feedGrams = 0;
 
     for (const hen of presentHens) {
-      if (ageInWeeks(hen.birthDate, weekStart) >= input.finPosturaWeeks) continue;
+      if (!isInCycle(hen, weekStart, input.finPosturaWeeks)) continue;
       const stage = stageForHen(hen, weekStart, input.stages);
       expectedHens++;
       expectedEggs += Number(stage?.expectedEggsPerHen || 0) * 7;

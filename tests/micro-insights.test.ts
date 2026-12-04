@@ -20,6 +20,7 @@ describe("Micro-Insights & Nudges Engine", () => {
       broken: 1,
       forIncubation: 4,
       unitPrice: 600,
+      quantityExcedente: 90,
       activeLayingBirds: 110,
       previousDayCollected: 90,
       quantityExcedente: 90,
@@ -33,6 +34,31 @@ describe("Micro-Insights & Nudges Engine", () => {
     expect(insight.metrics[2]?.helper).toContain("+5 vs. ayer");
     expect(insight.nudgeBody).toContain("inventario PEPS");
     expect(insight.whatsappText).toContain("Galpón 1");
+  });
+
+  it("mantiene pendiente el destino y no presenta la postura como resultado económico", () => {
+    const insight = buildEggMicroInsight({
+      date: "2026-11-13", species: "gallina", totalCollected: 12, broken: 0,
+      unitPrice: 600, todayFeedCostCOP: 2500, offline: true,
+    });
+    expect(insight.metrics[1]?.value).toBe("Destino pendiente");
+    expect(insight.economicContract?.resultKind).toBe("produccion_registrada");
+    expect(insight.economicContract?.saleableValueCOP).toBeUndefined();
+    expect(insight.economicContract?.partialFeedMarginCOP).toBeUndefined();
+    expect(insight.subtitle).toContain("Guardado en este dispositivo");
+    expect(insight.whatsappText).toContain("Pendiente de sincronización");
+    expect(insight.nudgeBody).toContain("12 huevos sin destino");
+    expect(insight.whatsappText).not.toContain("Margen parcial");
+  });
+
+  it("distingue una venta offline de una salida de inventario confirmada", () => {
+    const insight = buildSaleMicroInsight({
+      date: "2026-11-13", itemSummary: "30 huevos", totalUnits: 30,
+      unitPrice: 500, totalAmount: 15000, offline: true,
+    });
+    expect(insight.title).toContain("guardada en este dispositivo");
+    expect(insight.metrics[2]?.helper).toBe("Pendiente de confirmación");
+    expect(insight.whatsappText).not.toContain("Comprobante");
   });
 
   it("evaluates 40kg bag equivalence and critical (<4 days) feed coverage alert", () => {
@@ -56,7 +82,7 @@ describe("Micro-Insights & Nudges Engine", () => {
     expect(insight.nudgeTitle).toContain("< 4 días");
   });
 
-  it("detects below-break-even sales vs. profitable PEPS sales", () => {
+  it("compares the sale price with the recorded cost", () => {
     const lossSale = buildSaleMicroInsight({
       date: "2026-11-13",
       itemSummary: "30 huevos AA",

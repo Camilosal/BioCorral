@@ -40,7 +40,7 @@ export interface StageRange {
 }
 
 export interface HenLike {
-  birthDate: string;
+  birthDate: string | null;
   weight: string | null;
   status: string;
 }
@@ -67,7 +67,8 @@ export function isAvailableForExit(status: string): boolean {
 }
 
 /** Edad en semanas (con decimales) a partir de la fecha de nacimiento */
-export function ageInWeeks(birthDate: string, today: Date = new Date()): number {
+export function ageInWeeks(birthDate: string | null, today: Date = new Date()): number {
+  if (!birthDate) return Number.NaN;
   const birth = new Date(birthDate + "T12:00:00");
   return (today.getTime() - birth.getTime()) / (7 * 24 * 60 * 60 * 1000);
 }

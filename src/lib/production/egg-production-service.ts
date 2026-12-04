@@ -1,5 +1,5 @@
 import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   autoconsumoLogs,
@@ -349,12 +349,15 @@ export async function validateAndNormalizeEggProductionInput(
   if (species === "gallina" && totalCollected > 0) {
     const expected = await getExpectedDailyProduction(body.date, locationId);
     if (expected <= 0) {
-      throw new ApiHttpError(
-        400,
-        "Solo se pueden registrar huevos cuando hay gallinas activas en etapa productiva",
-      );
+      // La recolección observada es un hecho. Una edad sin registrar no genera
+      // una proyección ni excluye a las aves activas del registro operativo.
+      const [activeWithUnknownAge] = await db.select({ id: hens.id }).from(hens)
+        .where(and(eq(hens.locationId, locationId), eq(hens.status, "activa"), isNull(hens.birthDate))).limit(1);
+      if (!activeWithUnknownAge) {
+        throw new ApiHttpError(400, "Solo se pueden registrar huevos cuando hay gallinas activas en etapa productiva");
+      }
     }
-    if (!body.overrideValidation) {
+    if (expected > 0 && !body.overrideValidation) {
       const threshold = await getEggValidationThreshold();
       const limit = Math.ceil(expected * threshold);
       if (totalCollected > limit) {

@@ -13,6 +13,10 @@ import QuickCreateMenu from "@/components/QuickCreateMenu";
 import QuickCaptureModal from "@/components/QuickCaptureModal";
 import DashboardBreadcrumb from "@/components/DashboardBreadcrumb";
 import BugReportModal from "@/components/BugReportModal";
+import OnboardingWizardModal from "@/components/OnboardingWizardModal";
+import { useOnboardingState } from "@/lib/useOnboardingState";
+import { canPerformAction } from "@/lib/rbac";
+import { useAppRole } from "@/lib/useAppRole";
 import OfflineSyncStatus from "@/components/OfflineSyncStatus";
 import GlobalSearch from "@/components/GlobalSearch";
 import { ScaleModeControl } from "@/components/ScaleModeControl";
@@ -32,6 +36,10 @@ export default function ClientAppLayout({ children }: { children: React.ReactNod
   const [collapsed, setCollapsed] = useState(false);
   const [queuedBugCount, setQueuedBugCount] = useState(0);
   const [sessionChanged, setSessionChanged] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const { state: onboarding } = useOnboardingState();
+  const role = useAppRole();
+  const requiresSetup = Boolean(onboarding?.journeyEnabled && !onboarding.config.onboardingCompleted && !onboarding.metrics.hasExistingOperation);
 
   useEffect(() => {
     let active = true;
@@ -84,6 +92,24 @@ export default function ClientAppLayout({ children }: { children: React.ReactNod
         <h1 className="text-lg font-semibold">La sesión de esta pestaña cambió</h1>
         <p className="mt-2">Los registros pendientes quedaron guardados para su cuenta y granja de origen.</p>
         <a href="/login" className="mt-4 inline-block underline">Volver a iniciar sesión</a>
+      </main>
+    );
+  }
+
+  if (requiresSetup || setupOpen) {
+    const canConfigure = canPerformAction(role, "settings:manage");
+    return (
+      <main className="mx-auto max-w-lg space-y-5 p-5 text-[var(--iw-semantic-text-primary)] sm:p-8">
+        <OfflineSyncStatus />
+        <h1 className="font-display text-3xl font-semibold">Pon tu granja en marcha</h1>
+        <p>{canConfigure
+          ? "Cuéntanos qué quieres lograr y confirma el inventario con el que trabajas hoy."
+          : "Pide al responsable que confirme los datos iniciales de la granja para empezar a registrar."}</p>
+        {canConfigure && <button type="button" onClick={() => setSetupOpen(true)}
+          className="min-h-12 rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 font-semibold text-[var(--iw-semantic-action-primary-text)]">
+          Retomar mi arranque
+        </button>}
+        <OnboardingWizardModal open={setupOpen} onClose={() => setSetupOpen(false)} onCompleted={() => setSetupOpen(false)} />
       </main>
     );
   }

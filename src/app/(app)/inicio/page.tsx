@@ -27,6 +27,8 @@ import {
 } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { HeroActionButton, HeroBanner } from "@/components/HeroBanner";
+import FarmProjectCommitments from "@/components/FarmProjectCommitments";
+import FarmJourneyCard from "@/components/FarmJourneyCard";
 import BehavioralNudgeBanner from "@/components/BehavioralNudgeBanner";
 import BriefingInboxCard from "@/components/BriefingInboxCard";
 import { Card } from "@/components/ui";
@@ -312,6 +314,13 @@ export default function Dashboard() {
     );
   }
 
+  const farmJourney = onboardingState?.journeyEnabled && (
+    <FarmJourneyCard purposes={onboardingState.config.purposes ?? []}
+      primaryPurpose={onboardingState.config.primaryPurpose}
+      species={onboardingState.config.selectedSpecies ?? []} role={role}
+      onSavePurpose={(purposes, primaryPurpose) => patchOnboarding({ purposes, primaryPurpose })} />
+  );
+
   if (!data) {
     const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
     return (
@@ -332,6 +341,7 @@ export default function Dashboard() {
             Asistente inicial
           </button>
         )}
+        {farmJourney}
         <OnboardingWizardModal open={wizardOpen} onClose={() => setWizardOpen(false)} onCompleted={loadHomeData} />
       </div>
     );
@@ -658,12 +668,16 @@ export default function Dashboard() {
               <RefreshCw className={`w-3.5 h-3.5 ${syncingExternal ? "animate-spin" : ""}`} aria-hidden="true" />
               <span>{syncingExternal ? "Sincronizando..." : "Sincronizar fuentes externas"}</span>
             </HeroActionButton>}
+            {onboardingState?.journeyEnabled && <a href="#farm-journey-title"
+              className="inline-flex min-h-12 items-center rounded-lg bg-[var(--iw-semantic-action-primary)] px-4 font-semibold text-[var(--iw-semantic-action-primary-text)]">
+              Mi plan de granja
+            </a>}
             {canManageSetup && <HeroActionButton
               tone={showWizardCta ? "accent" : "glass"}
               onClick={() => setWizardOpen(true)}
             >
               <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Asistente inicial</span>
+              <span>{onboardingState?.journeyEnabled ? "Datos de arranque" : "Asistente inicial"}</span>
             </HeroActionButton>}
           </>
         }
@@ -671,12 +685,16 @@ export default function Dashboard() {
         help={`• Arriba ves las 4 cifras clave del día y el botón Asistente inicial.\n• En «Tareas de hoy» ejecutas o confirmas las labores pendientes según tu rutina.\n• En «Accesos directos» entras directo a registrar o consultar cada área.`}
       />
 
+      {farmJourney}
+
+      {onboardingState?.projectJourneyEnabled && <FarmProjectCommitments key={farmId} />}
+
       {/* C2: inbox del agente proactivo (briefing del día con no-leídos) */}
       {!isExecutive && canManageSetup && <BriefingInboxCard />}
 
       {/* Mensaje conductual y tarjetas adjuntas debajo del hero en una sola fila */}
       <div className={`mb-5 grid grid-cols-1 ${topStripGridCols} gap-3 items-stretch`}>
-        <BehavioralNudgeBanner compact className="mb-0 h-full" />
+        {!onboardingState?.journeyEnabled && <BehavioralNudgeBanner compact className="mb-0 h-full" />}
 
         {hasExternalCard && (
           <div
@@ -1137,7 +1155,7 @@ export default function Dashboard() {
               className="flex flex-1 min-w-0 items-center gap-2 text-left text-sm font-semibold text-slate-800 hover:text-emerald-900 transition-colors cursor-pointer"
             >
               <ChevronRight className={`w-4 h-4 text-emerald-700 shrink-0 transition-transform ${showSetup ? "rotate-90" : ""}`} aria-hidden="true" />
-              <span className="truncate">Completar configuración de finca ({completedVisibleSetupSteps} de {visibleSetupTrackerSteps.length})</span>
+              <span className="truncate">{onboardingState?.journeyEnabled ? "Configura lo que vas a usar" : `Completar configuración de finca (${completedVisibleSetupSteps} de ${visibleSetupTrackerSteps.length})`}</span>
             </button>
             <button
               type="button"
@@ -1145,7 +1163,7 @@ export default function Dashboard() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors shrink-0 cursor-pointer"
             >
               <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Abrir asistente inicial</span>
+              <span>{onboardingState?.journeyEnabled ? "Revisar datos de arranque" : "Abrir asistente inicial"}</span>
             </button>
           </div>
           {showSetup && (
