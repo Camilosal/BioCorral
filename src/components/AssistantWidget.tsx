@@ -270,12 +270,15 @@ export default function AssistantWidget() {
       setTimeout(() => inputRef.current?.focus(), 60);
     };
 
+    const onOpenAssistant = () => setOpen(true);
+    window.addEventListener("biocorral-open-assistant", onOpenAssistant);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener(VOICE_NOTES_CHANGED_EVENT, onVoiceChange);
     window.addEventListener(OPEN_ASSISTANT_VOICE_EVENT, onOpenVoice);
     return () => {
       active = false;
+      window.removeEventListener("biocorral-open-assistant", onOpenAssistant);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener(VOICE_NOTES_CHANGED_EVENT, onVoiceChange);

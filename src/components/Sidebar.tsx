@@ -15,7 +15,6 @@ import {
 } from "@/lib/navigation";
 import { useOnboardingState } from "@/lib/useOnboardingState";
 import { clearCachedAppRole, useAppRole } from "@/lib/useAppRole";
-import { canAccessAppRoute } from "@/lib/rbac";
 import { BrandLogo } from "@/components/BrandLogo";
 import { APP_BRAND } from "@/lib/branding";
 import { DeveloperCredit } from "@/components/DeveloperCredit";
@@ -29,7 +28,6 @@ import {
   GraduationCap,
   LogOut,
   Menu,
-  QrCode,
   X,
 } from "lucide-react";
 
@@ -345,20 +343,6 @@ export default function Sidebar() {
             <BarChart3 className="w-4 h-4 flex-shrink-0 text-[var(--iw-color-sage)]" />
             {!collapsed && <span>Inicio</span>}
           </Link>
-
-          {/* QR Scanner */}
-          {canAccessAppRoute(role, "/escanear") && <Link
-            href="/escanear"
-            className={`flex items-center gap-3 py-3 text-sm transition-all hover:bg-[var(--iw-color-forest)]/70 ${collapsed ? "justify-center px-2" : "px-5"
-              } ${pathname === "/escanear" || pathname.startsWith("/escanear")
-                ? "bg-[var(--iw-color-forest)] border-r-4 border-[var(--iw-color-ochre)] font-semibold"
-                : ""
-              }`}
-            title={collapsed ? "Escanear" : undefined}
-          >
-            <QrCode className="w-4 h-4 flex-shrink-0 text-[var(--iw-color-sage)]" />
-            {!collapsed && <span>Escanear</span>}
-          </Link>}
 
           {/* Progressive navigation groups (single-codebase feature flags) */}
           {visibleGroups.map((group) => (

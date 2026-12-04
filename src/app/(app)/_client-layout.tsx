@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import {
   ACTIVE_FARM_META_STORAGE_KEY,
   FARM_META_CHANGED_EVENT,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/active-farm-client";
 import { Bug, Mic, Plus } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import FarmToolbox from "@/components/FarmToolbox";
 import AssistantWidget from "@/components/AssistantWidget";
 import QuickCreateMenu from "@/components/QuickCreateMenu";
 import QuickCaptureModal from "@/components/QuickCaptureModal";
@@ -46,6 +48,7 @@ export default function ClientAppLayout({
   const [setupOpen, setSetupOpen] = useState(false);
   const { state: onboarding } = useOnboardingState();
   const role = useAppRole();
+  const pathname = usePathname();
   const requiresSetup = Boolean(onboarding?.journeyEnabled && !onboarding.config.onboardingCompleted && !onboarding.metrics.hasExistingOperation);
 
   useEffect(() => {
@@ -191,6 +194,7 @@ export default function ClientAppLayout({
         </button>
       </div>
 
+      <FarmToolbox key={pathname} />
       <QuickCaptureModal />
       <BugReportModal />
       <AssistantWidget />
