@@ -57,11 +57,11 @@ export default async function EscuelaPage() {
   function cards(items: typeof routes, ordered = false) {
     const List = ordered ? "ol" : "ul";
     return (
-      <List className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
+      <List className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
         {items.map((item, index) => (
           <li key={item.id} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">
             <Image src={item.image} alt="" width={720} height={320}
-              sizes="(min-width: 1536px) 22vw, (min-width: 1024px) 28vw, 45vw"
+              sizes="(min-width: 1024px) 22vw, (min-width: 768px) 30vw, 45vw"
               className="h-20 w-full object-cover sm:h-24" />
             <div className="flex flex-1 flex-col items-start gap-2 p-3">
               <h3 className="font-display text-sm font-semibold sm:text-base">{ordered && `${index + 1}. `}{item.title}</h3>
