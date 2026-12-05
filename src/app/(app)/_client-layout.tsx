@@ -194,7 +194,7 @@ export default function ClientAppLayout({
         </button>
       </div>
 
-      <FarmToolbox key={pathname} />
+      <FarmToolbox key={pathname} sidebarCollapsed={collapsed} />
       <QuickCaptureModal />
       <BugReportModal />
       <AssistantWidget />

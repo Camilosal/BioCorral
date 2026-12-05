@@ -13,7 +13,7 @@ import { useAppRole } from "@/lib/useAppRole";
 
 const toolStyle = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[var(--iw-semantic-bg-subtle)]";
 
-export default function FarmToolbox() {
+export default function FarmToolbox({ sidebarCollapsed }: { sidebarCollapsed: boolean }) {
   const [open, setOpen] = useState(false);
   const [scanner, setScanner] = useState(false);
   const pathname = usePathname();
@@ -29,7 +29,7 @@ export default function FarmToolbox() {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label="Abrir caja de herramientas"
-        className="fixed bottom-20 left-4 z-40 flex min-h-12 items-center gap-2 rounded-full bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)] shadow-lg md:bottom-5">
+        className={`fixed bottom-20 left-4 z-40 flex min-h-12 items-center gap-2 rounded-full bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)] shadow-lg md:bottom-5 ${sidebarCollapsed ? "md:left-20" : "md:left-[17rem]"}`}>
         <Wrench className="h-4 w-4" aria-hidden="true" /><span>Herramientas</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Caja de herramientas" size="md">
