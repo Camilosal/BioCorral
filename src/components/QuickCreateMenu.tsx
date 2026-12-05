@@ -157,10 +157,11 @@ export default function QuickCreateMenu() {
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label="Crear"
         className="inline-flex h-9 min-h-[36px] sm:h-10 sm:min-h-[40px] items-center gap-1 sm:gap-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] px-2.5 sm:px-4 py-0 text-xs sm:text-sm font-semibold text-[var(--iw-semantic-action-primary-text)] shadow-xs transition-colors hover:bg-[var(--iw-semantic-action-primary-hover)] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)] focus-visible:ring-offset-2"
       >
         <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-        <span>Crear</span>
+        <span className="hidden sm:inline">Crear</span>
       </button>}
 
       <PortalDialog open={open} onClose={close} ariaLabelledBy="quick-create-title" size="xl">

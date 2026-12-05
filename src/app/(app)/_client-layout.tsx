@@ -181,7 +181,7 @@ export default function ClientAppLayout({
           aria-label="Abrir registro rápido"
         >
           <Plus className="h-4 w-4" strokeWidth={2.75} aria-hidden="true" />
-          <span>Registrar</span>
+          <span className="sr-only">Registrar</span>
         </button>
         <button
           type="button"

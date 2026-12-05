@@ -49,7 +49,7 @@ export default function FarmToolbox({ sidebarCollapsed }: { sidebarCollapsed: bo
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label="Abrir caja de herramientas"
         className={`fixed bottom-20 left-4 z-40 flex min-h-12 items-center gap-2 rounded-full bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary-text)] shadow-lg md:bottom-5 ${sidebarCollapsed ? "md:left-20" : "md:left-[17rem]"}`}>
-        <Wrench className="h-4 w-4" aria-hidden="true" /><span>Herramientas</span>
+        <Wrench className="h-4 w-4" aria-hidden="true" /><span className="hidden md:inline">Herramientas</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={`Herramientas · ${context.label}`} size="md">
         <div className="space-y-1">
