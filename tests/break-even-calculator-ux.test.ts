@@ -9,13 +9,17 @@ import {
   EXAMPLE_VALUES,
   FIELDS,
   GROUP_TITLES,
+  MEAT_BREAKDOWN_LABELS,
   buildPeriodModel,
+  breakdownLabelsFor,
   caretForDigits,
   collapseDeletion,
   digitsBeforeCaret,
   formatCop,
   formatNumber,
   formatQty,
+  formatSignedCop,
+  formatSignedPct,
   toCanonical,
   type RawValues,
 } from "@/app/recursos/herramientas/punto-de-equilibrio/calculator-model";
@@ -33,6 +37,7 @@ const read = (relative: string) => fs.readFileSync(path.join(process.cwd(), rela
 const calculatorSource = read(`${ROUTE_DIR}/BreakEvenCalculator.tsx`);
 const modelSource = read(`${ROUTE_DIR}/calculator-model.ts`);
 const visualsSource = read(`${ROUTE_DIR}/CalculatorVisuals.tsx`);
+const pageSource = read(`${ROUTE_DIR}/page.tsx`);
 const indexSource = read("src/app/recursos/herramientas/page.tsx");
 const resourcesSource = read("src/app/recursos/page.tsx");
 const cardSource = read("src/components/ResourceVisualCard.tsx");
@@ -95,7 +100,7 @@ const contentWords = (text: string): string[] =>
     .filter((word) => word.length >= 5 && !STOP.has(word));
 
 describe("el formulario arranca del plantel y clasifica el gasto", () => {
-  it("los dieciséis campos tienen ayuda larga que no repite su etiqueta", () => {
+  it("los veinte campos tienen ayuda larga que no repite su etiqueta", () => {
     expect(FIELDS.map((field) => field.key).sort()).toEqual(Object.keys(BLANK_VALUES).sort());
     expect(Object.keys(BLANK_VALUES).sort()).toEqual(Object.keys(EXAMPLE_VALUES).sort());
     for (const field of FIELDS) {
@@ -103,6 +108,24 @@ describe("el formulario arranca del plantel y clasifica el gasto", () => {
       expect(overlap, `La ayuda de «${field.key}» repite ${overlap.join(", ")}`).toEqual([]);
       expect(field.help.length, `La ayuda de «${field.key}» quedó muy corta`).toBeGreaterThanOrEqual(60);
     }
+  });
+
+  it("el plantel pregunta qué parte sale realmente a la venta", () => {
+    const campo = FIELDS.find((f) => f.key === "comercializadoPct");
+    expect(campo?.group).toBe("plantel");
+    expect(campo?.suffix).toBe("%");
+    expect(campo?.help).toMatch(/casa/);
+    expect(campo?.help).toMatch(/vacío/);
+  });
+
+  it("el alimento se escribe en dos fuentes, cada una con su precio", () => {
+    const keys = FIELDS.filter((f) => f.group === "alimento").map((f) => f.key);
+    expect(keys).toEqual([
+      "gramosCompradosPorAveDia",
+      "precioKgConcentrado",
+      "gramosPropiosPorAveDia",
+      "precioKgPropio",
+    ]);
   });
 
   it("cada grupo tiene un título corto y una explicación que aporta algo", () => {
@@ -121,7 +144,7 @@ describe("el formulario arranca del plantel y clasifica el gasto", () => {
   it("distingue lo que cambia con las aves de lo que paga el galpón entero", () => {
     const porAves = FIELDS.filter((f) => f.group === "gastoAves").map((f) => f.key);
     const delPeriodo = FIELDS.filter((f) => f.group === "gastoPeriodo").map((f) => f.key);
-    expect(porAves).toEqual(["insumos", "empaque"]);
+    expect(porAves).toEqual(["insumos", "empaqueHuevoUnidad", "empaqueCarneUnidad"]);
     expect(delPeriodo).toEqual(["manoObra", "galpon", "ruta", "depreciacion"]);
     expect(GROUP_TITLES.gastoPeriodo.title).toMatch(/período/i);
     expect(GROUP_TITLES.gastoAves.detail).toMatch(/no se reparte/i);
@@ -133,31 +156,48 @@ describe("el formulario arranca del plantel y clasifica el gasto", () => {
       if (field.kind === "cop") expect(field.suffix, field.key).toMatch(/^\$/);
       else expect(field.suffix, field.key).not.toMatch(/^\$/);
     }
-    expect(FIELDS.filter((f) => f.kind === "cop").length).toBe(9);
-    expect(FIELDS.filter((f) => f.kind === "qty").length).toBe(7);
+    expect(FIELDS.filter((f) => f.kind === "cop").length).toBe(11);
+    expect(FIELDS.filter((f) => f.kind === "qty").length).toBe(9);
+  });
+
+  it("el empaque se cobra por unidad vendida, no como un total adivinado", () => {
+    const huevera = FIELDS.find((f) => f.key === "empaqueHuevoUnidad");
+    const carne = FIELDS.find((f) => f.key === "empaqueCarneUnidad");
+    expect(huevera?.kind).toBe("cop");
+    expect(huevera?.suffix).toBe("$/cubeta");
+    expect(carne?.kind).toBe("cop");
+    expect(carne?.suffix).toBe("$/kg");
+    expect(GROUP_TITLES.gastoAves.detail).toMatch(/por unidad/);
   });
 });
 
 describe("las cantidades salen del plantel, no de un total escrito", () => {
   const model = example();
 
-  it("huevos del período: aves × postura × días, y su cubeta de 30", () => {
+  it("huevos del período: aves × postura × días, y solo una parte sale a la venta", () => {
     expect(model.flock.huevosDia).toBe(170);
     expect(model.flock.huevos).toBe(5100);
     expect(model.flock.cubetas).toBe(170);
+    expect(model.flock.comercializadoPct).toBe(90);
+    expect(model.flock.huevosComerciales).toBe(4590);
+    expect(model.flock.cubetasComerciales).toBe(153);
     expect(EGGS_PER_CUBETA).toBe(30);
   });
 
-  it("el alimento come de todas las aves del galpón, incluidas las de carne", () => {
+  it("el alimento suma las dos fuentes y cada una lleva su precio", () => {
     expect(model.flock.avesComiendo).toBe(210);
+    expect(model.flock.kgComprado).toBe(567);
+    expect(model.flock.kgPropio).toBe(138.6);
     expect(model.flock.kgAlimento).toBe(705.6);
-    expect(model.flock.costoAlimento).toBe(1_305_360);
-    expect(model.expenses.alimento).toBe(1_305_360);
+    expect(model.expenses.alimentoComprado).toBe(1_587_600);
+    expect(model.expenses.alimentoPropio).toBe(62_370);
+    expect(model.expenses.alimento).toBe(1_649_970);
   });
 
   it("la carne es aves × peso en canal, y esa multiplicación se muestra", () => {
     expect(model.flock.kgCanal).toBe(18);
-    expect(calculatorSource).toMatch(/avesCarne[\s\S]{0,220}pesoCanalAve/);
+    expect(model.flock.kgCanalComercial).toBe(16.2);
+    expect(calculatorSource).toMatch(/avesCarne[\s\S]{0,260}pesoCanalAve/);
   });
 
   it("los aves-día de cada línea son la base del reparto automático", () => {
@@ -172,16 +212,23 @@ describe("las cantidades salen del plantel, no de un total escrito", () => {
 describe("el gasto se reparte centavo a centavo y nunca se pierde", () => {
   it("el ejemplo reparte 4,76% a la carne y el resto al huevo", () => {
     const model = example();
-    expect(model.meat.poolCost).toBe(107_831.14);
-    expect(model.egg.poolCost).toBe(2_247_528.86);
-    expect(model.totalExpenses).toBe(2_355_360);
-    expect(model.egg.costPerUnit).toBe(440.69);
-    expect(model.egg.costPerTrade).toBe(13_220.7);
-    expect(model.meat.costPerUnit).toBe(5990.62);
+    expect(model.meat.poolCost).toBe(130_714.57);
+    expect(model.egg.poolCost).toBe(2_623_435.43);
+    expect(model.totalExpenses).toBe(2_754_150);
+    expect(model.egg.costPerUnit).toBe(571.55);
+    expect(model.egg.costPerTrade).toBe(17_146.5);
+    expect(model.meat.costPerUnit).toBe(8_068.8);
   });
 
   it("las dos cubetas suman exactamente el total del período", () => {
-    for (const changes of [{}, { repartoCarnePct: "20" }, { avesCarne: "0" }, { avesPonedoras: "0" }]) {
+    for (const changes of [
+      {},
+      { repartoCarnePct: "20" },
+      { comercializadoPct: "0" },
+      { comercializadoPct: "100" },
+      { avesCarne: "0" },
+      { avesPonedoras: "0" },
+    ]) {
       const model = example(changes);
       expect(
         model.egg.poolCost + model.meat.poolCost,
@@ -190,21 +237,58 @@ describe("el gasto se reparte centavo a centavo y nunca se pierde", () => {
     }
   });
 
-  it("el empaque es el único gasto que no se reparte: siempre queda entero en el huevo", () => {
-    expect(example({ repartoCarnePct: "100" }).egg.poolCost).toBe(90_000);
-    expect(example().egg.breakdown.find((e) => e.key === "directExpenses")?.amount).toBe(90_000);
-    expect(example().meat.breakdown.find((e) => e.key === "directExpenses")?.amount ?? 0).toBe(0);
+  it("cada empaque carga solo su línea: la huevera al huevo, la bolsa a la carne", () => {
+    expect(example().egg.breakdown.find((e) => e.key === "directExpenses")?.amount).toBe(137_700);
+    expect(example().meat.breakdown.find((e) => e.key === "directExpenses")?.amount).toBe(6_480);
+    expect(example({ repartoCarnePct: "100" }).egg.poolCost).toBe(137_700);
     expect(BREAKDOWN_LABELS.directExpenses).toMatch(/huevo/i);
+    expect(MEAT_BREAKDOWN_LABELS.directExpenses).toMatch(/carne/i);
     expect(BREAKDOWN_LABELS.proratedSharedCost).toMatch(/Generales del período/i);
+  });
+
+  it("la lista cruda nombra el empaque de cada línea en vez de heredar el del huevo", () => {
+    expect(breakdownLabelsFor("huevos").directExpenses).toMatch(/huevo/i);
+    expect(breakdownLabelsFor("carne").directExpenses).toMatch(/carne/i);
+    // Las dos superficies que muestran el desglose eligen etiquetas por línea, no por tabla fija.
+    expect(calculatorSource).toContain("breakdownLabelsFor(line.key)");
+    expect(calculatorSource).not.toMatch(/[^_]BREAKDOWN_LABELS\[/);
+  });
+
+  it("el empaque sigue a las unidades vendidas, no a las producidas", () => {
+    expect(example().expenses.empaqueHuevo).toBe(137_700);
+    expect(example({ comercializadoPct: "100" }).expenses.empaqueHuevo).toBe(153_000);
+    expect(example({ comercializadoPct: "0" }).expenses.empaqueHuevo).toBe(0);
+    expect(example({ avesCarne: "0" }).expenses.empaqueCarne).toBe(0);
+  });
+
+  it("retener producción sube el equilibrio: lo que se queda en la casa lo paga lo que se vende", () => {
+    const todo = example({ comercializadoPct: "100" });
+    expect(todo.egg.units).toBe(5100);
+    expect(todo.egg.costPerUnit).toBe(517.4);
+    expect(todo.egg.costPerTrade).toBe(15_522);
+    expect(todo.meat.costPerUnit).toBe(7_301.92);
+    expect(costo(todo.egg.costPerTrade)).toBeLessThan(costo(example().egg.costPerTrade));
+  });
+
+  it("dejar el porcentaje vacío significa vender todo, no no vender nada", () => {
+    expect(example({ comercializadoPct: "" })).toEqual(example({ comercializadoPct: "100" }));
+  });
+
+  it("sin unidades comercializadas no se inventa un equilibrio", () => {
+    const nada = example({ comercializadoPct: "0" });
+    expect(nada.flock.cubetasComerciales).toBe(0);
+    expect(nada.egg.costPerUnit).toBeNull();
+    expect(nada.egg.revenue).toBe(0);
+    expect(nada.egg.poolCost).toBeGreaterThan(0);
   });
 
   it("subir la parte de la carne abarata el huevo: el subsidio cruzado se ve", () => {
     const auto = example();
     const escrito = example({ repartoCarnePct: "20" });
-    expect(escrito.meat.poolCost).toBe(453_072);
-    expect(escrito.egg.poolCost).toBe(1_902_288);
-    expect(escrito.meat.costPerUnit).toBe(25_170.67);
-    expect(escrito.egg.costPerUnit).toBe(373);
+    expect(escrito.meat.poolCost).toBe(528_474);
+    expect(escrito.egg.poolCost).toBe(2_225_676);
+    expect(escrito.meat.costPerUnit).toBe(32_621.85);
+    expect(escrito.egg.costPerUnit).toBe(484.9);
     expect(costo(escrito.meat.costPerUnit)).toBeGreaterThan(costo(auto.meat.costPerUnit));
     expect(costo(escrito.egg.costPerUnit)).toBeLessThan(costo(auto.egg.costPerUnit));
     expect(escrito.flock.repartoEscrito).toBe(true);
@@ -214,26 +298,26 @@ describe("el gasto se reparte centavo a centavo y nunca se pierde", () => {
     const sinCarne = example({ avesCarne: "0", repartoCarnePct: "30" });
     expect(sinCarne.meat.active).toBe(false);
     expect(sinCarne.meat.poolCost).toBe(0);
-    expect(sinCarne.egg.poolCost).toBe(2_293_200);
+    expect(sinCarne.egg.poolCost).toBe(2_669_100);
     expect(sinCarne.flock.repartoPct).toBe(0);
 
     const sinHuevos = example({ avesPonedoras: "0" });
     expect(sinHuevos.egg.active).toBe(false);
     expect(sinHuevos.egg.costPerUnit).toBeNull();
-    expect(sinHuevos.meat.poolCost).toBe(1_022_160);
+    expect(sinHuevos.meat.poolCost).toBe(1_045_050);
     expect(sinHuevos.flock.repartoPct).toBe(100);
   });
 
   it("un galpón solo de postura sigue dando equilibrio por huevo", () => {
     const model = example({ avesCarne: "0", pesoCanalAve: "", precioKgCanal: "" });
     expect(model.meat.active).toBe(false);
-    expect(model.egg.costPerUnit).toBe(449.65);
+    expect(model.egg.costPerUnit).toBe(581.5);
     // Quitar la línea de carne baja el gasto total pero sube el equilibrio del huevo:
     // el alimento de esas aves se paga con huevo si no hay otra línea que lo cargue.
     expect(model.totalExpenses).toBeLessThan(example().totalExpenses);
     expect(costo(model.egg.costPerUnit)).toBeGreaterThan(costo(example().egg.costPerUnit));
     expect(model.linesWithoutPrice).toEqual([]);
-    expect(model.totalRevenue).toBe(2_295_000);
+    expect(model.totalRevenue).toBe(2_448_000);
   });
 });
 
@@ -251,14 +335,15 @@ describe("el precio de venta lo escribe la persona, no se inventa", () => {
 
   it("sin precios escritos hay costo, pero no ingreso ni resultado", () => {
     const model = example({ precioCubeta: "", precioKgCanal: "" });
-    expect(model.egg.costPerUnit).toBe(440.69);
-    expect(model.meat.costPerUnit).toBe(5990.62);
+    expect(model.egg.costPerUnit).toBe(571.55);
+    expect(model.meat.costPerUnit).toBe(8_068.8);
     expect(model.egg.hasPrice).toBe(false);
     expect(model.egg.marginPerTrade).toBeNull();
     expect(model.meat.marginPerTrade).toBeNull();
     expect(model.totalRevenue).toBeNull();
     expect(model.result).toBeNull();
     expect(model.coveragePct).toBeNull();
+    expect(model.marginPct).toBeNull();
     expect(model.linesWithoutPrice).toEqual(["huevos", "carne"]);
   });
 
@@ -268,28 +353,46 @@ describe("el precio de venta lo escribe la persona, no se inventa", () => {
 
   it("el ingreso del período suma las dos líneas en la misma vista", () => {
     const model = example();
-    expect(model.egg.revenue).toBe(2_295_000);
-    expect(model.meat.revenue).toBe(135_000);
-    expect(model.totalRevenue).toBe(2_430_000);
-    expect(model.result).toBe(74_640);
-    expect(model.coveragePct).toBe(103.17);
+    expect(model.egg.revenue).toBe(2_448_000);
+    expect(model.meat.revenue).toBe(170_100);
+    expect(model.totalRevenue).toBe(2_618_100);
+    expect(model.result).toBe(-136_050);
+    expect(model.coveragePct).toBe(95.06);
+    expect(model.marginPct).toBe(-4.94);
     expect(calculatorSource).toMatch(/LineBlock line=\{model\.egg\}/);
     expect(calculatorSource).toMatch(/LineBlock line=\{model\.meat\}/);
   });
 
+  it("el margen sobre el costo es la misma resta medida sobre los egresos", () => {
+    for (const changes of [{}, { comercializadoPct: "100" }, { precioCubeta: "10000" }]) {
+      const model = example(changes);
+      expect(model.marginPct, JSON.stringify(changes)).toBeCloseTo((model.coveragePct ?? 0) - 100, 2);
+    }
+    const verde = example({ comercializadoPct: "100" });
+    expect(verde.result).toBe(138_830);
+    expect(verde.marginPct).toBe(5.01);
+  });
+
+  it("el precio de la cubeta y del kilo parten de la base del mercado", () => {
+    expect(EXAMPLE_VALUES.precioCubeta).toBe("16000");
+    expect(EXAMPLE_VALUES.precioKgCanal).toBe("10500");
+    expect(EXAMPLE_VALUES.precioKgConcentrado).toBe("2800");
+    expect(EXAMPLE_VALUES.precioKgPropio).toBe("450");
+  });
+
   it("si falta un precio, el ingreso queda incompleto y se nombra la línea que falta", () => {
     const model = example({ precioKgCanal: "" });
-    expect(model.totalRevenue).toBe(2_295_000);
+    expect(model.totalRevenue).toBe(2_448_000);
     expect(model.linesWithoutPrice).toEqual(["carne"]);
     expect(visualsSource).toMatch(/incompleto/);
   });
 
   it("un precio por debajo del equilibrio se marca, no se esconde", () => {
     const bajo = example({ precioCubeta: "10000" });
-    expect(bajo.egg.marginPerTrade).toBe(-3220.7);
+    expect(bajo.egg.marginPerTrade).toBe(-7_146.5);
     expect(bajo.egg.belowBreakEven).toBe(true);
     expect(bajo.meat.belowBreakEven).toBe(false);
-    expect(bajo.result).toBe(-520_360);
+    expect(bajo.result).toBe(-1_054_050);
   });
 });
 
@@ -303,13 +406,13 @@ describe("la calculadora pública usa la fórmula de la app", () => {
   it("llega al mismo número llamando al motor con el mismo reparto", () => {
     const model = example();
     const engine = computeUnitBreakEven({
-      directExpenses: 90_000,
-      accruedFeedCost: 1_243_224.86,
+      directExpenses: 137_700,
+      accruedFeedCost: 1_571_431.43,
       accruedSupplyCost: 76_192,
       proratedSharedCost: 400_008,
       imputedOwnerLabor: 380_960,
       depreciationCost: 57_144,
-      usefulUnits: model.flock.huevos,
+      usefulUnits: model.flock.huevosComerciales,
     });
     expect(model.egg.costPerUnit).toBe(engine.costPerUnit);
     expect(model.egg.costPerTrade).toBe(engine.costPerTray30);
@@ -382,6 +485,17 @@ describe("formato de números colombianos", () => {
     expect(modelSource).toMatch(/minimumFractionDigits: 0/);
   });
 
+  it("el margen se lee con signo, no como un cubrimiento", () => {
+    expect(formatSignedPct(5.01)).toBe("+5,01%");
+    expect(formatSignedPct(-4.94)).toBe("-4,94%");
+    expect(formatSignedPct(0)).toBe("0%");
+    expect(formatSignedPct(null)).toBe("—");
+    expect(formatSignedCop(-136_050)).toBe("-$ 136.050");
+    expect(formatSignedCop(138_830)).toBe("$ 138.830");
+    expect(formatSignedCop(null)).toBe("—");
+    expect(calculatorSource).toContain("formatSignedCop(model.result)");
+  });
+
   it("borrar una cifra de los miles baja el número, no lo vuelve decimal", () => {
     expect(collapseDeletion("1.250", "1.25", 4)).toBe("125");
     expect(toCanonical(collapseDeletion("1.250", "1.25", 4), "qty")).toBe("125");
@@ -410,19 +524,55 @@ describe("formato de números colombianos", () => {
 });
 
 describe("la vista de resultados", () => {
-  it("presenta egresos, ingresos, la resta y el cubrimiento", () => {
+  it("presenta egresos, ingresos, la resta y el margen sobre el costo", () => {
     const uiSource = `${calculatorSource}\n${visualsSource}`;
     for (const label of [
       "Egresos del período",
       "Ingresos del período",
       "Ingresos menos egresos",
-      "Gastos cubiertos",
+      "Margen sobre el costo",
       "Punto de equilibrio por huevo",
       "Equilibrio por kilo de canal",
     ]) {
       expect(uiSource, label).toContain(label);
     }
-    expect(calculatorSource).toMatch(/no es la utilidad del negocio/);
+    expect(uiSource).toMatch(/no es la utilidad del negocio/);
+    expect(calculatorSource).not.toContain("Gastos cubiertos");
+  });
+
+  it("cada resultado trae su propia explicación en un tooltip", () => {
+    const tiles = calculatorSource.match(/<ResultTile\b/g) ?? [];
+    expect(tiles.length).toBe(4);
+    // Se acepta literal o expresión: lo que se garantiza es que ningún tile quede sin frase explicativa.
+    const conAyuda = calculatorSource.match(/<ResultTile\b[\s\S]{0,520}?tip=(?:\{|"[A-ZÁÉÍÓÚ])/g) ?? [];
+    expect(conAyuda.length).toBe(tiles.length);
+    expect(calculatorSource).toMatch(/function ResultTile[\s\S]{0,1200}<Tooltip text=\{tip\}/);
+  });
+
+  it("la ficha de resultados queda quieta, no sigue el desplazamiento", () => {
+    expect(calculatorSource).not.toMatch(/\bsticky\b/);
+  });
+
+  it("la tarjeta del reparto cierra la explicación, después de las dos líneas", () => {
+    const carne = calculatorSource.indexOf("<LineBlock line={model.meat} model={model} />");
+    const tabla = calculatorSource.indexOf("Ver los números sin formato");
+    const reparto = calculatorSource.indexOf("<SharedCostSplit model={model} />");
+    const llamado = calculatorSource.indexOf('href="/planes"');
+    expect([carne, tabla, reparto, llamado]).toEqual(
+      [carne, tabla, reparto, llamado].slice().sort((a, b) => a - b),
+    );
+    expect(reparto).toBeGreaterThan(-1);
+    expect(llamado).toBeGreaterThan(reparto);
+  });
+
+  it("el reparto explica el porcentaje comercializado que usó", () => {
+    expect(visualsSource).toMatch(/comercializad/);
+  });
+
+  it("la hoja de la calculadora no habla en códigos internos", () => {
+    expect(pageSource).not.toMatch(/FIN-\d/);
+    expect(pageSource).toContain("Cómo se calcula cada línea");
+    expect(pageSource).toMatch(/comercializad/);
   });
 
   it("las cifras del resultado no se recortan con truncate", () => {
@@ -435,6 +585,11 @@ describe("la vista de resultados", () => {
     expect(calculatorSource).toMatch(/aves-día/);
     expect(visualsSource).toMatch(/aves-día/);
     expect(calculatorSource).toContain("Volver al porcentaje de aves-día");
+  });
+
+  it("el resumen del cálculo muestra las dos fuentes de alimento y el paso comercializado", () => {
+    expect(calculatorSource).toMatch(/kg de concentrado[\s\S]{0,160}kg de la granja/);
+    expect(calculatorSource).toMatch(/sale a la venta/);
   });
 
   it("los gráficos llevan los números fuera del color y su resumen accesible", () => {

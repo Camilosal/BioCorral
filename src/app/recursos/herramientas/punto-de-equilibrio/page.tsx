@@ -5,7 +5,7 @@ import { BreakEvenCalculator } from "./BreakEvenCalculator";
 const path = "/recursos/herramientas/punto-de-equilibrio";
 const title = "Calculadora de punto de equilibrio por huevo y por kilo de canal · BioCorral";
 const description =
-  "Parte de tus aves: cuántas están en postura, cuánto comen y cuánto cuesta el kilo de alimento. La calculadora reparte los gastos del período entre huevos y carne con los aves-día y te da el precio de equilibrio por huevo, por cubeta de 30 y por kilo de canal.";
+  "Parte de tus aves: cuántas están en postura, cuánto comen y cuánto cuesta el kilo de alimento. La calculadora reparte los gastos del período entre huevos y carne con los aves-día, descuenta lo que se queda en la casa y te da el precio de equilibrio por huevo, por cubeta de 30 y por kilo de canal.";
 
 export const metadata = buildPageMetadata({ title, description, path });
 
@@ -13,17 +13,17 @@ const STEPS = [
   {
     name: "Cuenta el plantel",
     detail:
-      "aves en postura, postura promedio y días del período. De ahí salen los huevos del período y los aves-día de cada línea.",
+      "aves en postura, postura promedio, días del período y qué parte de lo producido sale realmente a la venta. De ahí salen los huevos, las cubetas vendidas y los aves-día de cada línea.",
   },
   {
     name: "Registra el alimento",
     detail:
-      "gramos por ave y día y el precio real del kilo. La calculadora multiplica aves por consumo por días y te muestra el paso.",
+      "el concentrado que compras y el que produces en la granja, cada uno con sus gramos por ave y día y su precio por kilo. La calculadora multiplica aves por consumo por días y te muestra el paso.",
   },
   {
     name: "Clasifica los egresos",
     detail:
-      "lo que cambia con las aves —alimento, insumos, empaque— y lo que paga el galpón —mano de obra, arriendo y servicios, ruta y desgaste—, que es general del período y se reparte.",
+      "lo que cambia con las aves —alimento, insumos y el empaque, que se cobra por unidad vendida— y lo que paga el galpón —mano de obra, arriendo y servicios, ruta y desgaste—, que es general del período y se reparte.",
   },
   {
     name: "Escribe lo que sale de la granja",
@@ -33,7 +33,7 @@ const STEPS = [
   {
     name: "Lee las dos líneas juntas",
     detail:
-      "equilibrio por huevo, por cubeta y por kilo de canal, egresos e ingresos del período y qué porcentaje de lo gastado quedó cubierto.",
+      "equilibrio por huevo, por cubeta y por kilo de canal, egresos e ingresos del período y el margen sobre el costo de lo que vendiste.",
   },
 ];
 
@@ -80,22 +80,26 @@ export default function BreakEvenPage() {
         </ol>
       </section>
       <BreakEvenCalculator />
-      <section aria-label="Fórmula y límites" className="mt-6 space-y-3">
+      <section aria-label="Cómo se calcula y sus límites" className="mt-6 space-y-3">
         <div className={CARD}>
           <p className="font-semibold text-[var(--iw-semantic-text-primary)]">
-            Fórmula FIN-05 (huevos) y FIN-06 (carne) · contabilidad analítica
+            Cómo se calcula cada línea · contabilidad analítica
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            punto de equilibrio por unidad = gasto del período imputado a la línea ÷ unidades útiles que esa línea
-            produjo. El huevo se divide entre los huevos recolectados y la carne entre los kilos en canal despachados.
+            punto de equilibrio por unidad = gasto del período imputado a la línea ÷ unidades comercializadas de esa
+            línea. El huevo se divide entre los huevos que salen a la venta y la carne entre los kilos en canal
+            vendidos: lo que se queda en la casa no tiene precio, así que su parte del gasto la carga lo que sí se
+            vende.
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
             El gasto que sirve a las dos líneas se reparte con los aves-día: aves de postura por días frente a aves de
-            carne por días. Puedes escribir tu propio porcentaje si sabes que la carne consumió otra proporción.
+            carne por días. Puedes escribir tu propio porcentaje si sabes que la carne consumió otra proporción. El
+            empaque no entra en ese reparto: cada cubeta y cada kilo cargan el suyo.
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            Los ingresos suman las dos ventas del período: cubetas × precio de la cubeta, más kilos en canal × precio
-            del kilo. Tú escribes los precios; la calculadora no los deduce de totales ni de promedios anuales.
+            Los ingresos suman las dos ventas del período: cubetas comercializadas × precio de la cubeta, más kilos
+            vendidos × precio del kilo. Tú escribes los precios; la calculadora no los deduce de totales ni de promedios
+            anuales.
           </p>
         </div>
         <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
@@ -104,8 +108,8 @@ export default function BreakEvenPage() {
             negocio.
           </li>
           <li>
-            El costo se reparte entre lo producido. El ingreso asume que vendiste esa producción: si algo quedó sin
-            vender, el resultado mostrado es optimista.
+            El costo se divide entre lo comercializado, no entre lo producido. Si retienes huevo o carne, el equilibrio
+            sube: menos unidades cargan el mismo gasto del galpón.
           </li>
           <li>
             Si una línea no produjo, todo el gasto carga sobre la otra. Un galpón solo de postura o solo de aves de

@@ -9,14 +9,17 @@ import { NumericField } from "./NumericField";
 import { PoolComposition, PriceVsBreakEven, RevenueVsExpenses, SharedCostSplit } from "./CalculatorVisuals";
 import {
   BLANK_VALUES,
-  BREAKDOWN_LABELS,
   EGGS_PER_CUBETA,
   EXAMPLE_VALUES,
   FIELDS,
   GROUP_TITLES,
   buildPeriodModel,
+  breakdownLabelsFor,
   formatCop,
   formatQty,
+  formatSignedCop,
+  formatSignedPct,
+  toNumber,
   type FieldGroup,
   type LineResult,
   type PeriodModel,
@@ -52,12 +55,15 @@ function ResultTile({
   label,
   value,
   note,
+  tip,
   tone = "neutral",
   size = "body",
 }: {
   label: string;
   value: string;
   note?: string;
+  /** Cada cifra se entiende sola solo si dice de dónde salió: sin esto, un equilibrio parece un precio. */
+  tip: string;
   tone?: "neutral" | "good" | "bad";
   size?: "head" | "body";
 }) {
@@ -69,7 +75,10 @@ function ResultTile({
         : "text-[var(--iw-semantic-text-primary)]";
   return (
     <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2.5">
-      <p className="text-xs font-semibold leading-tight text-[var(--iw-semantic-text-secondary)]">{label}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-semibold leading-tight text-[var(--iw-semantic-text-secondary)]">{label}</p>
+        <Tooltip text={tip} />
+      </div>
       <p
         className={`mt-1 font-bold leading-tight tabular-nums ${size === "head" ? "text-2xl" : "text-lg"} ${toneClass}`}
       >
@@ -82,11 +91,16 @@ function ResultTile({
 
 function LineBlock({ line, model }: { line: LineResult; model: PeriodModel }) {
   if (!line.active) return null;
+  const { comercializadoPct } = model.flock;
   const unitLabel = `${formatQty(line.units)} ${line.unitPlural}`;
   const origin =
     line.key === "huevos"
-      ? `${formatQty(model.flock.huevosDia)} huevos al día × ${formatQty(model.flock.dias)} días = ${unitLabel} · ${formatQty(line.tradeUnits)} cubetas`
-      : `${formatQty(model.flock.avesCarne)} aves × ${formatQty(model.flock.pesoCanalAve)} kg = ${unitLabel}`;
+      ? `${formatQty(model.flock.huevosDia)} huevos al día × ${formatQty(model.flock.dias)} días = ${formatQty(
+          model.flock.huevos,
+        )} huevos · ${formatQty(comercializadoPct)}% vendidos = ${unitLabel} · ${formatQty(line.tradeUnits)} cubetas`
+      : `${formatQty(model.flock.avesCarne)} aves × ${formatQty(model.flock.pesoCanalAve)} kg = ${formatQty(
+          model.flock.kgCanal,
+        )} kg · ${formatQty(comercializadoPct)}% vendidos = ${unitLabel}`;
   return (
     <section aria-label={`Línea de ${line.unitPlural}`} className={CARD}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -97,8 +111,17 @@ function LineBlock({ line, model }: { line: LineResult; model: PeriodModel }) {
       </div>
       <div className="mt-4 space-y-4">
         <PriceVsBreakEven line={line} />
-        <PoolComposition line={line} labels={BREAKDOWN_LABELS} unitLabel={unitLabel} />
-        {line.marginPerTrade !== null ? (
+        <PoolComposition
+          line={line}
+          labels={breakdownLabelsFor(line.key)}
+          unitLabel={unitLabel}
+        />
+        {line.units === 0 ? (
+          <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
+            El porcentaje comercializado no deja ninguna unidad de esta línea a la venta: el gasto queda en el período,
+            sin equilibrio que dividir.
+          </p>
+        ) : line.marginPerTrade !== null ? (
           <p
             className={`rounded-[var(--iw-radius-control)] border px-3 py-2 text-sm font-bold ${
               line.belowBreakEven
@@ -190,20 +213,27 @@ export function BreakEvenCalculator() {
                 <Derivation>
                   {formatQty(flock.avesPonedoras)} aves × {formatQty(flock.posturaPct)}% ={" "}
                   {formatQty(flock.huevosDia)} huevos al día × {formatQty(flock.dias)} días ={" "}
-                  {formatQty(flock.huevos)} huevos = {formatQty(flock.cubetas)} cubetas de {EGGS_PER_CUBETA}
+                  {formatQty(flock.huevos)} huevos ({formatQty(flock.cubetas)} cubetas de {EGGS_PER_CUBETA}). De eso sale
+                  a la venta {formatQty(flock.comercializadoPct)}% = {formatQty(flock.huevosComerciales)} huevos ={" "}
+                  {formatQty(flock.cubetasComerciales)} cubetas
                 </Derivation>
               )}
               {group === "alimento" && flock.kgAlimento > 0 && (
                 <Derivation>
-                  {formatQty(flock.avesComiendo)} aves comiendo × {formatQty(flock.gramosPorAveDia)} g ×{" "}
-                  {formatQty(flock.dias)} días = {formatQty(flock.kgAlimento)} kg ×{" "}
-                  {formatCop(flock.precioKgAlimento)} = {formatCop(expenses.alimento)}
+                  {formatQty(flock.avesComiendo)} aves comiendo × {formatQty(flock.dias)} días ={" "}
+                  {formatQty(flock.kgComprado)} kg de concentrado + {formatQty(flock.kgPropio)} kg de la granja ={" "}
+                  {formatQty(flock.kgAlimento)} kg. A {formatCop(flock.precioKgConcentrado)} y{" "}
+                  {formatCop(flock.precioKgPropio)} el kilo: {formatCop(expenses.alimentoComprado)} +{" "}
+                  {formatCop(expenses.alimentoPropio)} = {formatCop(expenses.alimento)}.
                 </Derivation>
               )}
-              {group === "gastoAves" && expenses.empaque > 0 && (
+              {group === "gastoAves" && expenses.empaqueHuevo + expenses.empaqueCarne > 0 && (
                 <Derivation>
-                  {formatCop(expenses.empaque)} de empaque queda completo en el huevo; {formatCop(expenses.alimento)} de
-                  alimento y {formatCop(expenses.insumos)} de insumos se reparten con los aves-día.
+                  {formatQty(flock.cubetasComerciales)} cubetas vendidas ×{" "}
+                  {formatCop(toNumber(raw.empaqueHuevoUnidad))} de huevera = {formatCop(expenses.empaqueHuevo)};{" "}
+                  {formatQty(flock.kgCanalComercial)} kg vendidos × {formatCop(toNumber(raw.empaqueCarneUnidad))} de
+                  bolsa = {formatCop(expenses.empaqueCarne)}. Cada empaque se queda en su línea: el alimento y los
+                  insumos sí se reparten con los aves-día.
                 </Derivation>
               )}
               {group === "gastoPeriodo" && expenses.generales > 0 && (
@@ -212,7 +242,8 @@ export function BreakEvenCalculator() {
               {group === "ventas" && flock.kgCanal > 0 && (
                 <Derivation>
                   {formatQty(flock.avesCarne)} aves × {formatQty(flock.pesoCanalAve)} kg = {formatQty(flock.kgCanal)} kg
-                  de canal × {formatCop(model.meat.pricePerTrade)} = {formatCop(model.meat.revenue)}
+                  de canal; {formatQty(flock.comercializadoPct)}% salen a la venta = {formatQty(flock.kgCanalComercial)}{" "}
+                  kg × {formatCop(model.meat.pricePerTrade)} = {formatCop(model.meat.revenue)}
                 </Derivation>
               )}
               {group === "reparto" && (
@@ -250,7 +281,7 @@ export function BreakEvenCalculator() {
             </div>
           ) : (
             <>
-              <div className="rounded-[var(--iw-radius-card)] border-2 border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] px-4 py-4 sm:px-5 lg:sticky lg:top-24">
+              <div className="rounded-[var(--iw-radius-card)] border-2 border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] px-4 py-4 sm:px-5">
                 <p className="sr-only" role="status">
                   El equilibrio es {formatCop(model.egg.costPerUnit)} por huevo y {formatCop(model.meat.costPerUnit)} por
                   kilo de canal. Los egresos del período suman {formatCop(model.totalExpenses)}; los ingresos{" "}
@@ -260,28 +291,40 @@ export function BreakEvenCalculator() {
                   <ResultTile
                     size="head"
                     label="Punto de equilibrio por huevo"
+                    tip="El gasto que le toca a la línea del huevo, dividido entre los huevos que salen a la venta. No es un precio de mercado: es el piso por debajo del cual cada cubeta pierde plata."
                     value={formatCop(model.egg.costPerUnit)}
-                    note={`Por cubeta de ${EGGS_PER_CUBETA}: ${formatCop(model.egg.costPerTrade)}`}
+                    note={
+                      model.egg.units > 0
+                        ? `Por cubeta de ${EGGS_PER_CUBETA}: ${formatCop(model.egg.costPerTrade)}`
+                        : "Ningún huevo sale a la venta, así que no hay unidades que dividan el gasto."
+                    }
                   />
                   <ResultTile
                     size="head"
                     label="Equilibrio por kilo de canal"
+                    tip="Lo mismo con la carne: su parte del gasto del período entre los kilos de canal que se venden. Si no hay aves de carne, la línea no existe."
                     value={model.meat.active ? formatCop(model.meat.costPerUnit) : "Sin aves de carne"}
                     note={
-                      model.meat.active ? `${formatQty(model.meat.units)} kg en canal en el período` : "Escribe cuántas aves salieron para carne."
+                      !model.meat.active
+                        ? "Escribe cuántas aves salieron para carne."
+                        : model.meat.units > 0
+                          ? `${formatQty(model.meat.units)} kg en canal vendidos`
+                          : "Los kilos se quedaron en la casa: no hay unidades que dividan el gasto."
                     }
                   />
                 </div>
-                <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <ResultTile
                     label="Ingresos menos egresos"
-                    value={model.result === null ? "Falta un precio" : formatCop(model.result)}
+                    tip="La resta de lo que entró por las dos líneas contra todo lo que salió en el período. Solo cuenta lo que tú escribiste: no es la utilidad del negocio."
+                    value={model.result === null ? "Falta un precio" : formatSignedCop(model.result)}
                     tone={model.result === null ? "neutral" : model.result < 0 ? "bad" : "good"}
                   />
                   <ResultTile
-                    label="Gastos cubiertos"
-                    value={model.coveragePct === null ? "Falta un precio" : `${formatQty(model.coveragePct)}%`}
-                    tone={model.coveragePct === null ? "neutral" : model.coveragePct < 100 ? "bad" : "good"}
+                    label="Margen sobre el costo"
+                    tip="La misma resta medida en porcentaje de los egresos. Cero significa que el precio paga exactamente lo que cuesta producir; negativo, que cada peso vendido cubre menos de su costo."
+                    value={model.marginPct === null ? "Falta un precio" : formatSignedPct(model.marginPct)}
+                    tone={model.marginPct === null ? "neutral" : model.marginPct < 0 ? "bad" : "good"}
                   />
                 </div>
                 <div className="mt-4">
@@ -289,15 +332,15 @@ export function BreakEvenCalculator() {
                 </div>
               </div>
 
-              <SharedCostSplit model={model} />
               <LineBlock line={model.egg} model={model} />
               <LineBlock line={model.meat} model={model} />
 
               {model.egg.hasPrice && (
                 <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
-                  Ingreso de huevos = {formatQty(flock.cubetas)} cubetas × {formatCop(model.egg.pricePerTrade)} ={" "}
-                  {formatCop(model.egg.revenue)}. Los gastos cubren toda la producción del período, se venda o no: la
-                  diferencia entre ingresos y egresos no es la utilidad del negocio.
+                  Ingreso de huevos = {formatQty(flock.cubetasComerciales)} cubetas vendidas ×{" "}
+                  {formatCop(model.egg.pricePerTrade)} = {formatCop(model.egg.revenue)}. Los gastos cubren toda la
+                  producción del período, se venda o no: la diferencia entre ingresos y egresos no es la utilidad del
+                  negocio.
                 </p>
               )}
 
@@ -326,7 +369,7 @@ export function BreakEvenCalculator() {
                           .filter((entry) => entry.amount > 0)
                           .map((entry) => (
                             <tr key={entry.key} className="border-t border-[var(--iw-semantic-border-default)]">
-                              <td className="py-1">{BREAKDOWN_LABELS[entry.key as PoolComponentKey]}</td>
+                              <td className="py-1">{breakdownLabelsFor(line.key)[entry.key as PoolComponentKey]}</td>
                               <td className="py-1 tabular-nums">{formatCop(entry.amount)}</td>
                               <td className="py-1 tabular-nums">{formatQty(entry.sharePct)}%</td>
                             </tr>
@@ -343,6 +386,8 @@ export function BreakEvenCalculator() {
                   ) : null,
                 )}
               </details>
+
+              <SharedCostSplit model={model} />
 
               <div className="flex flex-wrap gap-3 pt-1">
                 <Link

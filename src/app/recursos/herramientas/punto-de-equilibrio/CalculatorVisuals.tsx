@@ -1,7 +1,7 @@
 "use client";
 
 import type { PoolComponentKey } from "@/lib/analytics/unit-break-even";
-import { formatCop, formatQty, type LineResult, type PeriodModel } from "./calculator-model";
+import { formatCop, formatQty, round2, type LineResult, type PeriodModel } from "./calculator-model";
 
 // Cada componente del pool conserva su color en toda la página; los números nunca van sobre el color.
 const SEGMENT_TONE: Record<PoolComponentKey, string> = {
@@ -177,6 +177,9 @@ export function SharedCostSplit({ model }: { model: PeriodModel }) {
   const { flock, egg, meat } = model;
   if (!meat.active) return null;
   const carnePct = Math.min(Math.max(flock.repartoPct, 0), 100);
+  // El empaque no pasa por el reparto, así que se nombra aparte: si se sumara al porcentaje, la
+  // multiplicación que se muestra dejaría de dar el número que está al lado.
+  const carneCompartida = round2(meat.poolCost - model.expenses.empaqueCarne);
   return (
     <div
       role="group"
@@ -193,8 +196,13 @@ export function SharedCostSplit({ model }: { model: PeriodModel }) {
       <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
         {formatQty(flock.avesDiaHuevos)} aves-día de postura y {formatQty(flock.avesDiaCarne)} de carne ·{" "}
         {formatQty(carnePct)}% de {formatCop(model.expenses.compartidos)} ={" "}
-        <strong className="text-[var(--iw-semantic-text-primary)]">{formatCop(meat.poolCost)}</strong> para la carne.
+        <strong className="text-[var(--iw-semantic-text-primary)]">{formatCop(carneCompartida)}</strong> para la carne,{" "}
+        más {formatCop(model.expenses.empaqueCarne)} de empaque que no se reparte.
         {flock.repartoEscrito ? " El porcentaje lo escribiste tú." : " Sacado de los aves-día."}
+      </p>
+      <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
+        La división es sobre lo comercializado — {formatQty(flock.comercializadoPct)}% de {formatQty(flock.huevos)} huevos
+        y de {formatQty(flock.kgCanal)} kg de canal — porque lo que se queda en la casa no tiene a quién venderse.
       </p>
     </div>
   );

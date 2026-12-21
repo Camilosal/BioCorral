@@ -14,18 +14,22 @@ export type FieldKey =
   | "avesPonedoras"
   | "posturaPct"
   | "dias"
-  | "gramosPorAveDia"
-  | "precioKgAlimento"
-  | "precioCubeta"
-  | "avesCarne"
-  | "pesoCanalAve"
-  | "precioKgCanal"
+  | "comercializadoPct"
+  | "gramosCompradosPorAveDia"
+  | "precioKgConcentrado"
+  | "gramosPropiosPorAveDia"
+  | "precioKgPropio"
   | "insumos"
-  | "empaque"
+  | "empaqueHuevoUnidad"
+  | "empaqueCarneUnidad"
   | "manoObra"
   | "galpon"
   | "ruta"
   | "depreciacion"
+  | "avesCarne"
+  | "pesoCanalAve"
+  | "precioCubeta"
+  | "precioKgCanal"
   | "repartoCarnePct";
 
 export type RawValues = Record<FieldKey, string>;
@@ -44,23 +48,23 @@ export interface FieldDef {
 export const GROUP_TITLES: Record<FieldGroup, { title: string; detail: string }> = {
   plantel: {
     title: "El plantel y el período",
-    detail: "De aquí salen los huevos del período y los aves-día con los que se reparten los gastos.",
+    detail: "De aquí salen los huevos del período, las unidades que salen a la venta y los aves-día del reparto.",
   },
   alimento: {
     title: "Lo que comieron",
-    detail: "El alimento se calcula con las aves que estuvieron en el galpón, incluidas las que salieron para carne.",
-  },
-  ventas: {
-    title: "Lo que sale de la granja",
-    detail: "Huevos y carne se cobran en unidades distintas: cada precio va con su medida.",
+    detail: "Balanceado comprado y alimento de la granja, cada kilo con su precio. Comen todas las aves del galpón.",
   },
   gastoAves: {
     title: "Gastos que cambian con las aves",
-    detail: "Salieron por estas aves en estos días. El empaque es el único que no se reparte: lo carga solo el huevo.",
+    detail: "Salieron por estas aves en estos días. El empaque se cobra por unidad vendida y no se reparte: cada línea carga el suyo.",
   },
   gastoPeriodo: {
     title: "Gastos generales del período",
     detail: "Los paga el galpón, no un huevo: se reparten entre las dos líneas con los aves-día.",
+  },
+  ventas: {
+    title: "Lo que sale de la granja",
+    detail: "Huevos y carne se cobran en unidades distintas: cada precio va con su medida.",
   },
   reparto: {
     title: "Reparto entre huevos y carne",
@@ -81,7 +85,7 @@ export const FIELDS: FieldDef[] = [
     key: "posturaPct",
     group: "plantel",
     label: "Postura promedio",
-    help: "De cada cien aves, cuántas pusieron un huevo al día. Si recoges 170 entre 200, escribe 85. Ya deben salir rotos y descartes.",
+    help: "De cada cien aves, cuántas pusieron un huevo al día. Si recoges 170 entre 200, escribe 85. El conteo es lo que salió del nido.",
     suffix: "%",
     kind: "qty",
   },
@@ -94,50 +98,42 @@ export const FIELDS: FieldDef[] = [
     kind: "qty",
   },
   {
-    key: "gramosPorAveDia",
+    key: "comercializadoPct",
+    group: "plantel",
+    label: "Porcentaje comercializado",
+    help: "De lo producido, lo que de verdad sale del portón: el huevo que se queda en la casa, el regalado y las pérdidas no traen dinero pero costaron. Déjalo vacío y la cuenta asume que vendiste todo.",
+    suffix: "%",
+    kind: "qty",
+  },
+  {
+    key: "gramosCompradosPorAveDia",
     group: "alimento",
-    label: "Alimento por ave y día",
-    help: "Lo que baja del comedero por cada ave en 24 horas. Una ponedora en producción ronda los 110 gramos; anota lo que pesaste.",
+    label: "Concentrado comprado por ave y día",
+    help: "Lo que baja del costal cada 24 horas por ave, contadas también las que salieron para carne. Una ponedora en producción ronda los 90 gramos de balanceado.",
     suffix: "g",
     kind: "qty",
   },
   {
-    key: "precioKgAlimento",
+    key: "precioKgConcentrado",
     group: "alimento",
-    label: "Precio del kilo de alimento",
-    help: "Toma el bulto de 40 kg y divide lo pagado entre sus kilos: el consumo se mide así, no por saco completo.",
+    label: "Precio del kilo comprado",
+    help: "Divide lo que pagaste por el costal entre los kilos que trae: así el consumo queda en kilo real y no por saco completo. El bulto de 40 kg es la presentación más común.",
     suffix: "$/kg",
     kind: "cop",
   },
   {
-    key: "avesCarne",
-    group: "ventas",
-    label: "Aves que salieron para carne",
-    help: "Descarte de postura o excedente que salió del galpón con destino al comprador de animales en pie. Cero si no despachaste ninguna.",
-    suffix: "aves",
+    key: "gramosPropiosPorAveDia",
+    group: "alimento",
+    label: "Alimento de la granja por ave y día",
+    help: "Maíz, grano partido, cosecha del predio o sobradera de la casa que también baja al comedero. Pésalo aparte: vale aunque no haya factura.",
+    suffix: "g",
     kind: "qty",
   },
   {
-    key: "pesoCanalAve",
-    group: "ventas",
-    label: "Peso en canal por ave",
-    help: "Cuántos kilos quedan del animal limpio, sin plumas ni vísceras. Por esa medida se cobra, no por lo que pesaba en pie.",
-    suffix: "kg/ave",
-    kind: "qty",
-  },
-  {
-    key: "precioCubeta",
-    group: "ventas",
-    label: "Precio de la cubeta",
-    help: "Lo que te pagan por la fila llena de 30. La calculadora lo parte entre 30 para compararlo con el costo por huevo y te muestra el paso.",
-    suffix: "$",
-    kind: "cop",
-  },
-  {
-    key: "precioKgCanal",
-    group: "ventas",
-    label: "Precio del kilo en canal",
-    help: "Lo que pagaron por cada unidad ya beneficiada. Si te compraron en pie, ajusta el peso: el rendimiento del beneficio no se estima aquí.",
+    key: "precioKgPropio",
+    group: "alimento",
+    label: "Costo del kilo propio",
+    help: "Tasa lo cosechado en el predio a lo que cuesta comprarlo, o a lo invertido en semilla, abono y cosecha. Dejarlo en cero es el hueco más grande de la cuenta.",
     suffix: "$/kg",
     kind: "cop",
   },
@@ -150,11 +146,19 @@ export const FIELDS: FieldDef[] = [
     kind: "cop",
   },
   {
-    key: "empaque",
+    key: "empaqueHuevoUnidad",
     group: "gastoAves",
-    label: "Hueveras y empaque",
-    help: "Cartones, canastillas y bolsas que protegieron lo recolectado. Es el único gasto que no se reparte: lo carga solo el huevo.",
-    suffix: "$",
+    label: "Empaque por cubeta",
+    help: "Huevera, cartón y bolsa que protegen los treinta antes de salir del portón. Se multiplica por las cubetas que vendes.",
+    suffix: "$/cubeta",
+    kind: "cop",
+  },
+  {
+    key: "empaqueCarneUnidad",
+    group: "gastoAves",
+    label: "Empaque por kilo de canal",
+    help: "Bolsa, amarre, hielo y etiqueta que acompañan cada kilo beneficiado. Se multiplica por los kilos que despachas.",
+    suffix: "$/kg",
     kind: "cop",
   },
   {
@@ -190,6 +194,38 @@ export const FIELDS: FieldDef[] = [
     kind: "cop",
   },
   {
+    key: "avesCarne",
+    group: "ventas",
+    label: "Aves que salieron para carne",
+    help: "Descarte de postura o excedente que salió del galpón con destino al comprador de animales en pie. Cero si no despachaste ninguna.",
+    suffix: "aves",
+    kind: "qty",
+  },
+  {
+    key: "pesoCanalAve",
+    group: "ventas",
+    label: "Peso en canal por ave",
+    help: "Cuántos kilos quedan del animal limpio, sin plumas ni vísceras. Por esa medida se cobra, no por lo que pesaba en pie.",
+    suffix: "kg/ave",
+    kind: "qty",
+  },
+  {
+    key: "precioCubeta",
+    group: "ventas",
+    label: "Precio de la cubeta",
+    help: "Lo que te pagan por la fila llena de 30. La calculadora lo parte entre 30 para compararlo con el costo por huevo y te muestra el paso.",
+    suffix: "$",
+    kind: "cop",
+  },
+  {
+    key: "precioKgCanal",
+    group: "ventas",
+    label: "Precio del kilo en canal",
+    help: "Lo que pagaron por cada unidad ya beneficiada. Si te compraron en pie, ajusta el peso: el rendimiento del beneficio no se estima aquí.",
+    suffix: "$/kg",
+    kind: "cop",
+  },
+  {
     key: "repartoCarnePct",
     group: "reparto",
     label: "Parte que se le imputa a la carne",
@@ -208,22 +244,36 @@ export const BREAKDOWN_LABELS: Record<PoolComponentKey, string> = {
   depreciationCost: "Desgaste de equipos",
 };
 
+/** El único componente cuyo nombre cambia de línea: en carne el gasto directo es la bolsa, no la huevera. */
+export const MEAT_BREAKDOWN_LABELS: Record<PoolComponentKey, string> = {
+  ...BREAKDOWN_LABELS,
+  directExpenses: "Empaque de la carne",
+};
+
+/** Una sola regla para nombrar el gasto directo: si cada consumidor eligiera su tabla, la lista cruda volvería a decir "empaque del huevo" en la carne. */
+export const breakdownLabelsFor = (line: LineKey): Record<PoolComponentKey, string> =>
+  line === "huevos" ? BREAKDOWN_LABELS : MEAT_BREAKDOWN_LABELS;
+
 export const BLANK_VALUES: RawValues = {
   avesPonedoras: "",
   posturaPct: "",
   dias: "",
-  gramosPorAveDia: "",
-  precioKgAlimento: "",
-  precioCubeta: "",
-  avesCarne: "",
-  pesoCanalAve: "",
-  precioKgCanal: "",
+  comercializadoPct: "",
+  gramosCompradosPorAveDia: "",
+  precioKgConcentrado: "",
+  gramosPropiosPorAveDia: "",
+  precioKgPropio: "",
   insumos: "",
-  empaque: "",
+  empaqueHuevoUnidad: "",
+  empaqueCarneUnidad: "",
   manoObra: "",
   galpon: "",
   ruta: "",
   depreciacion: "",
+  avesCarne: "",
+  pesoCanalAve: "",
+  precioCubeta: "",
+  precioKgCanal: "",
   repartoCarnePct: "",
 };
 
@@ -231,22 +281,27 @@ export const EXAMPLE_VALUES: RawValues = {
   avesPonedoras: "200",
   posturaPct: "85",
   dias: "30",
-  gramosPorAveDia: "112",
-  precioKgAlimento: "1850",
-  precioCubeta: "13500",
-  avesCarne: "10",
-  pesoCanalAve: "1.8",
-  precioKgCanal: "7500",
+  comercializadoPct: "90",
+  gramosCompradosPorAveDia: "90",
+  precioKgConcentrado: "2800",
+  gramosPropiosPorAveDia: "22",
+  precioKgPropio: "450",
   insumos: "80000",
-  empaque: "90000",
+  empaqueHuevoUnidad: "900",
+  empaqueCarneUnidad: "400",
   manoObra: "400000",
   galpon: "300000",
   ruta: "120000",
   depreciacion: "60000",
+  avesCarne: "10",
+  pesoCanalAve: "1.8",
+  precioCubeta: "16000",
+  precioKgCanal: "10500",
   repartoCarnePct: "",
 };
 
-const round2 = (n: number) => Number(n.toFixed(2));
+/** Redondeo centavo: toda cifra que se muestra o se suma por separado pasa por aquí. */
+export const round2 = (n: number) => Number(n.toFixed(2));
 const positive = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
 
 export const toNumber = (canonical: string): number => positive(Number(canonical));
@@ -328,6 +383,16 @@ export const formatCop = (value: number | null): string =>
 export const formatQty = (value: number | null): string =>
   value === null || !Number.isFinite(value) ? "—" : quantity.format(value);
 
+/** Un margen se lee con signo: sin él, "-4,94" parece un faltante de conteo y no una pérdida. */
+export const formatSignedPct = (value: number | null): string =>
+  value === null || !Number.isFinite(value) ? "—" : `${value > 0 ? "+" : ""}${quantity.format(value)}%`;
+
+/** El signo de un monto va antes de la moneda: "$ -136.050" se lee como un dato roto, no como pérdida. */
+export const formatSignedCop = (value: number | null): string =>
+  value === null || !Number.isFinite(value)
+    ? "—"
+    : `${value < 0 ? "-" : ""}$ ${money.format(Math.abs(value))}`;
+
 export interface FlockModel {
   avesPonedoras: number;
   posturaPct: number;
@@ -335,14 +400,21 @@ export interface FlockModel {
   huevosDia: number;
   huevos: number;
   cubetas: number;
+  comercializadoPct: number;
+  huevosComerciales: number;
+  cubetasComerciales: number;
   avesCarne: number;
   pesoCanalAve: number;
   kgCanal: number;
+  kgCanalComercial: number;
   avesComiendo: number;
-  gramosPorAveDia: number;
-  precioKgAlimento: number;
+  gramosCompradosPorAveDia: number;
+  gramosPropiosPorAveDia: number;
+  kgComprado: number;
+  kgPropio: number;
   kgAlimento: number;
-  costoAlimento: number;
+  precioKgConcentrado: number;
+  precioKgPropio: number;
   avesDiaHuevos: number;
   avesDiaCarne: number;
   repartoAutoPct: number;
@@ -352,8 +424,12 @@ export interface FlockModel {
 
 export interface ExpenseAmounts {
   alimento: number;
+  /** Las dos fuentes del comedero se tasan por separado: el balanceado factura y lo propio no. */
+  alimentoComprado: number;
+  alimentoPropio: number;
   insumos: number;
-  empaque: number;
+  empaqueHuevo: number;
+  empaqueCarne: number;
   manoObra: number;
   galpon: number;
   ruta: number;
@@ -393,6 +469,7 @@ export interface PeriodModel {
   totalRevenue: number | null;
   result: number | null;
   coveragePct: number | null;
+  marginPct: number | null;
   linesWithoutPrice: LineKey[];
   hasAnything: boolean;
 }
@@ -428,18 +505,33 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
   const aves = toNumber(raw.avesPonedoras);
   const postura = toNumber(raw.posturaPct);
   const dias = toNumber(raw.dias);
-  const gramos = toNumber(raw.gramosPorAveDia);
-  const precioKgAlimento = toNumber(raw.precioKgAlimento);
   const avesCarne = toNumber(raw.avesCarne);
   const pesoCanalAve = toNumber(raw.pesoCanalAve);
+
+  // Vacío significa "todo lo que produje lo vendí", no "no vendí nada": es el supuesto neutro.
+  const comercializadoPct =
+    raw.comercializadoPct === "" ? 100 : Math.min(toNumber(raw.comercializadoPct), 100);
 
   const huevosDia = round2((aves * postura) / 100);
   const huevos = round2(huevosDia * dias);
   const cubetas = huevos > 0 ? round2(huevos / EGGS_PER_CUBETA) : 0;
+  const huevosComerciales = round2((huevos * comercializadoPct) / 100);
+  const cubetasComerciales = huevosComerciales > 0 ? round2(huevosComerciales / EGGS_PER_CUBETA) : 0;
+
   const avesComiendo = aves + avesCarne;
-  const kgAlimento = round2(((avesComiendo * gramos) / 1000) * dias);
-  const costoAlimento = round2(kgAlimento * precioKgAlimento);
+  const gramosCompradosPorAveDia = toNumber(raw.gramosCompradosPorAveDia);
+  const gramosPropiosPorAveDia = toNumber(raw.gramosPropiosPorAveDia);
+  const kgComprado = round2(((avesComiendo * gramosCompradosPorAveDia) / 1000) * dias);
+  const kgPropio = round2(((avesComiendo * gramosPropiosPorAveDia) / 1000) * dias);
+  const kgAlimento = round2(kgComprado + kgPropio);
+  const precioKgConcentrado = toNumber(raw.precioKgConcentrado);
+  const precioKgPropio = toNumber(raw.precioKgPropio);
+  const alimentoComprado = round2(kgComprado * precioKgConcentrado);
+  const alimentoPropio = round2(kgPropio * precioKgPropio);
+  const costoAlimento = round2(alimentoComprado + alimentoPropio);
+
   const kgCanal = round2(avesCarne * pesoCanalAve);
+  const kgCanalComercial = round2((kgCanal * comercializadoPct) / 100);
 
   const avesDiaHuevos = round2(aves * dias);
   const avesDiaCarne = round2(avesCarne * dias);
@@ -452,7 +544,6 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
   const repartoEfectivo = huevos <= 0 ? 100 : kgCanal <= 0 ? 0 : repartoPct;
 
   const insumos = toNumber(raw.insumos);
-  const empaque = toNumber(raw.empaque);
   const manoObra = toNumber(raw.manoObra);
   const galpon = toNumber(raw.galpon);
   const ruta = toNumber(raw.ruta);
@@ -464,29 +555,35 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
   const generales = splitCop(galpon + ruta, repartoEfectivo);
   const desgaste = splitCop(depreciacion, repartoEfectivo);
 
+  // El empaque no se reparte: se compra por unidad que realmente sale, y esa unidad ya sabe a qué línea va.
+  const empaqueHuevo = round2(toNumber(raw.empaqueHuevoUnidad) * cubetasComerciales);
+  const empaqueCarne = round2(toNumber(raw.empaqueCarneUnidad) * kgCanalComercial);
+
   const sharedBase = round2(costoAlimento + insumos + manoObra + galpon + ruta + depreciacion);
-  const totalExpenses = round2(sharedBase + empaque);
+  const totalExpenses = round2(sharedBase + empaqueHuevo + empaqueCarne);
 
   const precioCubeta = toNumber(raw.precioCubeta);
   const precioKgCanal = toNumber(raw.precioKgCanal);
 
+  // El denominador son las unidades comercializadas: el huevo que se queda en la casa no tiene
+  // a quién venderse, así que su parte del gasto la carga lo que sí sale del portón.
   const eggEngine = computeUnitBreakEven({
-    directExpenses: empaque,
+    directExpenses: empaqueHuevo,
     accruedFeedCost: alimento.egg,
     accruedSupplyCost: suministros.egg,
     proratedSharedCost: generales.egg,
     imputedOwnerLabor: trabajo.egg,
     depreciationCost: desgaste.egg,
-    usefulUnits: huevos,
+    usefulUnits: huevosComerciales,
   });
   const meatEngine = computeUnitBreakEven({
-    directExpenses: 0,
+    directExpenses: empaqueCarne,
     accruedFeedCost: alimento.meat,
     accruedSupplyCost: suministros.meat,
     proratedSharedCost: generales.meat,
     imputedOwnerLabor: trabajo.meat,
     depreciationCost: desgaste.meat,
-    usefulUnits: kgCanal,
+    usefulUnits: kgCanalComercial,
   });
 
   const eggMargin =
@@ -501,8 +598,8 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
   const egg: LineResult = {
     ...baseLine("huevos"),
     active: huevos > 0,
-    units: huevos,
-    tradeUnits: cubetas,
+    units: huevosComerciales,
+    tradeUnits: cubetasComerciales,
     poolCost: eggEngine.poolCost,
     breakdown: eggEngine.poolBreakdown,
     costPerUnit: eggEngine.costPerUnit,
@@ -511,13 +608,13 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
     hasPrice: precioCubeta > 0,
     marginPerTrade: eggMargin,
     belowBreakEven: eggMargin !== null && eggMargin < 0,
-    revenue: precioCubeta > 0 ? round2(cubetas * precioCubeta) : 0,
+    revenue: precioCubeta > 0 ? round2(cubetasComerciales * precioCubeta) : 0,
   };
   const meat: LineResult = {
     ...baseLine("carne"),
     active: kgCanal > 0,
-    units: kgCanal,
-    tradeUnits: kgCanal,
+    units: kgCanalComercial,
+    tradeUnits: kgCanalComercial,
     poolCost: meatEngine.poolCost,
     breakdown: meatEngine.poolBreakdown,
     costPerUnit: meatEngine.costPerUnit,
@@ -526,7 +623,7 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
     hasPrice: precioKgCanal > 0,
     marginPerTrade: meatMargin,
     belowBreakEven: meatMargin !== null && meatMargin < 0,
-    revenue: precioKgCanal > 0 ? round2(kgCanal * precioKgCanal) : 0,
+    revenue: precioKgCanal > 0 ? round2(kgCanalComercial * precioKgCanal) : 0,
   };
 
   const priced = [egg, meat].filter((line) => line.active && line.hasPrice);
@@ -540,14 +637,21 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
       huevosDia,
       huevos,
       cubetas,
+      comercializadoPct,
+      huevosComerciales,
+      cubetasComerciales,
       avesCarne,
       pesoCanalAve,
       kgCanal,
+      kgCanalComercial,
       avesComiendo,
-      gramosPorAveDia: gramos,
-      precioKgAlimento,
+      gramosCompradosPorAveDia,
+      gramosPropiosPorAveDia,
+      kgComprado,
+      kgPropio,
       kgAlimento,
-      costoAlimento,
+      precioKgConcentrado,
+      precioKgPropio,
       avesDiaHuevos,
       avesDiaCarne,
       repartoAutoPct,
@@ -558,8 +662,11 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
     meat,
     expenses: {
       alimento: costoAlimento,
+      alimentoComprado,
+      alimentoPropio,
       insumos,
-      empaque,
+      empaqueHuevo,
+      empaqueCarne,
       manoObra,
       galpon,
       ruta,
@@ -572,6 +679,10 @@ export function buildPeriodModel(raw: RawValues): PeriodModel {
     result: totalRevenue === null ? null : round2(totalRevenue - totalExpenses),
     coveragePct:
       totalRevenue === null || totalExpenses <= 0 ? null : round2((totalRevenue / totalExpenses) * 100),
+    marginPct:
+      totalRevenue === null || totalExpenses <= 0
+        ? null
+        : round2(((totalRevenue - totalExpenses) / totalExpenses) * 100),
     linesWithoutPrice: [egg, meat].filter((line) => line.active && !line.hasPrice).map((line) => line.key),
     hasAnything: totalExpenses > 0 || huevos > 0 || kgCanal > 0,
   };
