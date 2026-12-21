@@ -444,6 +444,13 @@ describe("descubribilidad desde el índice de herramientas", () => {
     expect(indexSource).toContain('badge: "Acceso público"');
   });
 
+  it("el índice muestra cuatro herramientas abiertas y un solo puntero al manual", () => {
+    expect(indexSource.match(/badge: "Acceso público"/g) ?? []).toHaveLength(4);
+    expect(indexSource, "las guías ya viven en /guia").not.toMatch(/href: "\/guia\//);
+    expect(indexSource.match(/href="\/guia"/g) ?? []).toHaveLength(1);
+    expect(indexSource).toMatch(/xl:grid-cols-4/);
+  });
+
   it("usa ilustraciones que existen en public/", () => {
     const assets = [...indexSource.matchAll(/image: "(\/media\/[^"]+)"/g)].map((match) => match[1]);
     expect(assets.length).toBeGreaterThanOrEqual(3);

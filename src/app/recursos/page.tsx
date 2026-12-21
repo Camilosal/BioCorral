@@ -32,7 +32,7 @@ const RESOURCE_GROUPS = [
     href: "/recursos/herramientas",
     category: "Proyectos rurales",
     title: "Herramientas y calculadoras",
-    summary: "Una herramienta para diseñar proyectos rurales con producción animal y funciones operativas disponibles dentro de BioCorral.",
+    summary: "Presupuesto, costo por huevo, punto de equilibrio y el formulador de proyectos: todas abren sin cuenta.",
     image: "/media/recorridos/proyecto.webp",
     imageAlt: "Ilustración de una gestora conversando con una familia en la finca",
     actionLabel: "Ver herramientas",
