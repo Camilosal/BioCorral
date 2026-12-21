@@ -508,7 +508,8 @@ describe("descubribilidad desde el índice de herramientas", () => {
 
   it("el índice de recursos abre calculadoras y formulador por separado", () => {
     expect(resourcesSource).toContain('title: "Calculadoras abiertas"');
-    expect(resourcesSource).toContain('title: "Formulador de proyectos P1–P7"');
+    expect(resourcesSource).toContain('title: "Formulador de proyectos rurales"');
+    expect(resourcesSource).not.toMatch(/P1–P7/);
     expect(resourcesSource).toMatch(/xl:grid-cols-4/);
   });
 });

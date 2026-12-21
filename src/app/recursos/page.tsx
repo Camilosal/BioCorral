@@ -40,7 +40,7 @@ const RESOURCE_GROUPS = [
   {
     href: "/recursos/herramientas/p1",
     category: "Diseño de proyectos",
-    title: "Formulador de proyectos P1–P7",
+    title: "Formulador de proyectos rurales",
     summary: "Siete modelos para integrar producción animal en intervenciones rurales, abierto sin cuenta.",
     image: "/media/recorridos/proyecto.webp",
     imageAlt: "Ilustración de una gestora conversando con una familia en la finca",
