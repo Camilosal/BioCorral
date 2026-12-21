@@ -423,7 +423,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
     expect(memoryStorage.getItem(draftKey)).not.toBeNull();
   });
 
-  it("INT-04: online y /api/sync/batch usan el mismo servicio para alimento (stock insuficiente y unitCost)", async () => {
+  it("INT-04: online y /api/sync/batch usan el mismo servicio para alimento (deuda de stock y unitCost)", async () => {
     cleanupData = createCleanup();
     const loc = await createTestFarmLocation();
     cleanupData.locationIds.push(loc.id);
@@ -435,8 +435,8 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
     cleanupData.feedIds.push(feed.id);
     const today = todayColombiaIso();
 
-    // 1. Online intenta consumir 10 kg cuando hay 5 kg -> 400 Stock insuficiente
-    const onlineFail = await movimientosPOST(
+    // 1. Online consume 10 kg con stock de 5 kg → permitido, deja deuda (-5)
+    const onlineOk = await movimientosPOST(
       mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
         method: "POST",
         body: {
@@ -449,13 +449,17 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
         },
       }),
     );
-    expect(onlineFail.status).toBe(400);
-    const onlineErr = await parseJson(onlineFail);
-    expect(onlineErr.error).toContain("Stock insuficiente");
+    expect(onlineOk.status).toBe(201);
+    const onlineMov = await parseJson(onlineOk);
+    cleanupData.movementIds.push(onlineMov.id);
 
-    // 2. Batch intenta exactamente el mismo consumo de 10 kg -> rechazado igual, sin dejar stock negativo
+    const [feedAfterOnline] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
+    expect(Number(feedAfterOnline.currentStock)).toBe(-5);
+
+    // 2. Batch envía exactamente el mismo consumo de 10 kg → también succeeds, deuda acumulada (-15)
     const overBatchId = crypto.randomUUID();
-    const batchFail = await syncBatchPOST(
+    cleanupData.movementIds.push(overBatchId);
+    const batchOk = await syncBatchPOST(
       mockRequest("http://localhost/api/sync/batch", {
         method: "POST",
         body: {
@@ -479,18 +483,17 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
         },
       }),
     );
-    expect(batchFail.status).toBe(200);
-    const batchFailJson = await parseJson(batchFail);
-    expect(batchFailJson.results[0].status).toBe("error");
-    expect(batchFailJson.results[0].error).toContain("Stock insuficiente");
+    expect(batchOk.status).toBe(200);
+    const batchOkJson = await parseJson(batchOk);
+    expect(batchOkJson.results[0].status).toBe("synced");
 
-    const [feedUnchanged] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
-    expect(Number(feedUnchanged.currentStock)).toBe(5);
+    const [feedAfterBatch] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
+    expect(Number(feedAfterBatch.currentStock)).toBe(-15);
 
-    // 3. Batch válido de 3 kg conserva unitCost = 2500.00 igual que online
+    // 3. Batch válido de 3 kg conserva unitCost = 2500.00 igual que online, deuda final -18
     const validBatchId = crypto.randomUUID();
     extraMutationIds.push(validBatchId);
-    const batchOk = await syncBatchPOST(
+    const validBatchRes = await syncBatchPOST(
       mockRequest("http://localhost/api/sync/batch", {
         method: "POST",
         body: {
@@ -514,15 +517,15 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
         },
       }),
     );
-    const batchOkJson = await parseJson(batchOk);
-    expect(batchOkJson.results[0].status).toBe("synced");
+    const validBatchJson = await parseJson(validBatchRes);
+    expect(validBatchJson.results[0].status).toBe("synced");
     cleanupData.movementIds.push(validBatchId);
 
     const [movRow] = await db.select().from(feedMovements).where(eq(feedMovements.id, validBatchId));
     expect(movRow).toBeDefined();
     expect(Number(movRow.unitCost)).toBe(2500);
     const [feedAfter] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
-    expect(Number(feedAfter.currentStock)).toBe(2);
+    expect(Number(feedAfter.currentStock)).toBe(-18);
   });
 
   it("INT-02 + DAT-01 + DAT-02 + DAT-04: paridad huevos online/batch, autoconsumo sin precio y conciliación Soberanía", async () => {

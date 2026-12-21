@@ -428,7 +428,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     expect(Number(updatedFeed.currentStock)).toBe(50); // 80 - 30
   });
 
-  it("POST consumption rejects if stock is insufficient", async () => {
+  it("POST consumption permits withdrawal beyond stock as debt (201, stock negativo)", async () => {
     cleanupData = createCleanup();
     const locationId = await ensureTestLocation();
     const feed = await createTestFeed({ currentStock: "10" });
@@ -440,9 +440,13 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
       body: { feedId: feed.id, quantity: "50", isEntry: false, date: today, locationId },
     }));
 
-    expect(res.status).toBe(400);
-    const data = await parseJson(res);
-    expect(data.error).toContain("Stock insuficiente");
+    expect(res.status).toBe(201);
+    const mov = await parseJson(res);
+    cleanupData.movementIds.push(mov.id);
+
+    // Verify stock went negative (deuda de alimento): 10 - 50 = -40
+    const [updatedFeed] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
+    expect(Number(updatedFeed.currentStock)).toBe(-40);
   });
 
   it("DELETE movement reverses stock change correctly", async () => {
