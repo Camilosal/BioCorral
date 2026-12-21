@@ -291,13 +291,6 @@ export const SETTING_DEFS: SettingDef[] = [
     max: 10000,
   },
   {
-    key: "feeding.auto_consume_programs",
-    label: "Descontar alimento automáticamente según el programa",
-    description: "Actívalo si estimas el consumo con las raciones. Desactívalo para registrar consumos medidos por lote o para postura.",
-    group: "Alimentación",
-    type: "boolean",
-  },
-  {
     key: "feeding.comparison_variance_warning_pct",
     label: "Aviso por diferencia entre ración y consumo",
     description: "Porcentaje de diferencia usado para destacar el consumo medido frente al plan.",

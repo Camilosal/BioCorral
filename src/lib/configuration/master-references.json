@@ -177,7 +177,6 @@
   "finance.biomass_rooster_reference_kg": "2.5",
   "finance.biomass_hen_reference_kg": "1.8",
   "finance.shared_layer_fallback_pct": "50",
-  "feeding.auto_consume_programs": "false",
   "feeding.comparison_variance_warning_pct": "10",
   "feeding.stock_critical_days": "3",
   "curve.empirical_prior_strength": "4",

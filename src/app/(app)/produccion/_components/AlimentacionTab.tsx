@@ -2,7 +2,6 @@
 
 import { useMasterSettings } from "@/lib/use-master-settings";
 import { useEffect, useState, useCallback, useMemo } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, BookOpen, ClipboardList, Image as ImageIcon, Lightbulb, Package, Pencil, Search, ShoppingCart, Sparkles, TrendingDown, TrendingUp, Upload, X } from "lucide-react";
 import { PageHeader, HeroActionButton, Button, Card, Table, Badge, Modal, Input, Select, Textarea, EmptyState, StatCard, Tooltip as FieldTooltip } from "@/components/ui";
@@ -390,6 +389,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   const [movementBatches, setMovementBatches] = useState<{ id: string; code: string; locationId: string | null; status: string }[]>([]);
   const [movForm, setMovForm] = useState({ feedId: "", quantity: "", isEntry: true, movementType: "compra", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
   const [movementError, setMovementError] = useState("");
+  const [movementWarning, setMovementWarning] = useState<string | null>(null);
   const [lastInsight, setLastInsight] = useState<MicroInsightPayload | null>(null);
   const [prediccion, setPrediccion] = useState<PredictionData | null>(null);
   const [prediccionDays, setPrediccionDays] = useState<number>(14);
@@ -782,6 +782,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
 
   const saveMovement = async () => {
     setMovementError("");
+    setMovementWarning(null);
     if (!movForm.isEntry && !movForm.locationId) return setMovementError("Selecciona el lugar al que se suministró el alimento");
     const payload: Record<string, unknown> = { ...movForm };
     delete payload.stageCatalogoId;
@@ -850,6 +851,10 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     if (!result.ok) {
       setMovementError(result.error || "No se pudo guardar el movimiento");
       return;
+    }
+
+    if (typeof result.data?.warning === "string" && result.data.warning) {
+      setMovementWarning(result.data.warning);
     }
 
     setMovModalOpen(false);
@@ -1277,10 +1282,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
 
       {catalogView === "programs" && (
         <p className="mb-4 text-sm text-[var(--iw-semantic-text-secondary)]">
-          {masterValues["feeding.auto_consume_programs"] === "true"
-            ? "Los programas descuentan alimento automáticamente."
-            : "Las salidas medidas se registran desde Alimentación."}{" "}
-          <Link href="/configuracion/catalogos?tab=parametros" className="font-semibold underline">Ajustar descuento de alimento</Link>
+          Los programas descuentan alimento automáticamente según las raciones; el ingreso manual queda como corrección.
         </p>
       )}
       {catalogOnly && reviewNotice && <p role="alert" className="mb-3 text-sm">{reviewNotice}</p>}
@@ -1298,6 +1300,13 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             onDismiss={() => setLastInsight(null)}
             doneLabel="Entendido"
           />
+        </div>
+      )}
+
+      {movementWarning && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+          <span>{movementWarning}</span>
+          <button type="button" onClick={() => setMovementWarning(null)} className="shrink-0 font-semibold underline">Cerrar</button>
         </div>
       )}
 
