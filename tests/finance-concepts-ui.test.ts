@@ -166,3 +166,18 @@ describe("Fix-round 1 (review Task 9) — defectos corregidos", () => {
     expect(hook).toContain("useRef");
   });
 });
+
+describe("Fix-round 1 (review Task 10) — defectos corregidos", () => {
+  it("ConceptLocalForm envía family junto a newFamily al crear familia nueva (contrato API Task 5)", () => {
+    const form = readSource("src/app/(app)/configuracion/catalogos/_components/ConceptLocalForm.tsx");
+    // Critical #1: la API POST exige `family` siempre (route.ts:254-256) incluso
+    // cuando procesa `newFamily`. Sin `body.family = familyValue` en la rama
+    // useNewFamily, el submit de "➕ Nueva familia" devuelve 400. La rama debe
+    // enviar ambos campos con el mismo nombre; familyCode/familyLabel se derivan
+    // server-side vía ensureLocalFamily (route.ts:260-267), igual que el test
+    // Task-5 (conceptos-propios.test.ts:365-372) que envía family+newFamily.
+    expect(form).toContain(
+      "if (useNewFamily) {\n        body.family = familyValue;\n        body.newFamily = familyValue;",
+    );
+  });
+});

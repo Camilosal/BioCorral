@@ -114,6 +114,7 @@ export default function ConceptLocalForm({
       const body: Record<string, unknown> = { kind, name: trimmedName };
       if (editing) body.code = editing.code;
       if (useNewFamily) {
+        body.family = familyValue;
         body.newFamily = familyValue;
       } else {
         body.family = familyValue;
