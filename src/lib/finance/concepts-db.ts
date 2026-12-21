@@ -6,6 +6,7 @@ import { getCurrentFarmId } from "@/db/tenant-context";
 import {
   buildExpenseFamilies,
   buildExpenseItem,
+  resolveExpenseClassificationFrom,
   type ExpenseCsvState,
   type ExpenseDriverType,
   type ExpensePriority,
@@ -18,6 +19,7 @@ import {
   buildCapexFamilies,
   buildCapexItem,
   buildCapexSubfamilies,
+  resolveCapexClassificationFrom,
   type CapexClassificationType,
   type CapexCsvState,
   type CapexDestinationType,
@@ -156,6 +158,34 @@ export async function findConceptByCode(
     .orderBy(sql`${financeCapexItems.farmId} IS NULL`)
     .limit(1);
   return rows[0] ?? null;
+}
+
+// ─── Clasificación DB-aware (misma heurística pura, datos de BD: maestro + LOC) ───
+
+/**
+ * Clasifica un egreso contra el catálogo cargado de BD (maestro global + LOC activos
+ * de la granja). Para bucles, cargar la fuente una vez con `loadExpenseCatalog` y
+ * usar `resolveExpenseClassificationFrom` para evitar N queries.
+ */
+export async function resolveExpenseClassificationFromDb(
+  input: Parameters<typeof resolveExpenseClassificationFrom>[0],
+  farmId: string = getCurrentFarmId(),
+) {
+  const { items, families } = await loadExpenseCatalog(farmId);
+  return resolveExpenseClassificationFrom(input, { items, families });
+}
+
+/**
+ * Clasifica un activo CAPEX contra el catálogo cargado de BD (maestro global + LOC
+ * activos de la granja). Para bucles, cargar la fuente una vez con `loadCapexCatalog`
+ * y usar `resolveCapexClassificationFrom` para evitar N queries.
+ */
+export async function resolveCapexClassificationFromDb(
+  input: Parameters<typeof resolveCapexClassificationFrom>[0],
+  farmId: string = getCurrentFarmId(),
+) {
+  const { items, families } = await loadCapexCatalog(farmId);
+  return resolveCapexClassificationFrom(input, { items, families });
 }
 
 // ─── Validación de códigos de concepto en escrituras ───

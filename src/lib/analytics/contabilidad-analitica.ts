@@ -22,10 +22,12 @@ import {
   isNonOperatingCatalogueExpense,
 } from "@/lib/analytics/biological-valuation";
 import {
-  resolveExpenseClassification,
+  resolveExpenseClassificationFrom,
   TREATMENT_LABELS,
+  type ExpenseCatalogSource,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
 import { loadFeedEconomicConsumptions } from "@/lib/analytics/feed-consumption";
 import {
   computeAssetsDepreciationSummary,
@@ -110,6 +112,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     payrollSuppliesCtx,
     closureRows,
     configuredNumbers,
+    expenseCatalog,
   ] = await Promise.all([
     db.select().from(transactions).where(and(gte(transactions.date, from), lte(transactions.date, to))),
     db
@@ -146,11 +149,14 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
       "kpi.monthly_projection_days",
       "kpi.annualization_days",
     ]),
+    loadExpenseCatalog(),
   ]);
 
   const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
     operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to,
   });
+  // Catálogo de egresos (maestro + LOC) cargado una vez para la clasificación por fila.
+  const expenseSource: ExpenseCatalogSource = { items: expenseCatalog.items, families: expenseCatalog.families };
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -269,7 +275,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
       locBucket.directRevenue += amt;
     } else {
       totalCashOutflow += amt;
-      const resolvedExp = resolveExpenseClassification({
+      const resolvedExp = resolveExpenseClassificationFrom({
         type: tx.type,
         category: tx.category,
         expenseCatalogId: tx.expenseCatalogId,
@@ -279,7 +285,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         expenseDriver: tx.expenseDriver,
         description: tx.description,
         sourceType: tx.sourceType,
-      });
+      }, expenseSource);
       const famKey = resolvedExp.expenseFamily || tx.category || "Sin clasificar";
       const treatment = String(resolvedExp.expenseTreatment || "VARIABLE");
       let famRow = expensesByFamilyMap.get(famKey);

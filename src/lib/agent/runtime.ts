@@ -21,6 +21,7 @@ import {
   type DelegationPolicy,
 } from "./delegation";
 import {
+  AGENT_TOOLS,
   getAgentTool,
   llmToolDefinitions,
   truncate,
@@ -740,6 +741,9 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
     };
   }
 
+  // Definiciones LLM con familias de BD (maestro + LOC): se resuelven antes del
+  // Promise.all porque llmToolDefinitions es async (Task 7).
+  const llmToolDefs = await llmToolDefinitions();
   const [historyRows, convSummaryRow, recalledMemories, situationalSnapshot, routing, delegationPolicy] = await Promise.all([
     db
       .select()
@@ -756,7 +760,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
       .catch(() => null),
     recallRelevantMemories(input.userId, text, 6),
     getLiveSituationalSnapshot(),
-    routeAgentTools(text, llmToolDefinitions()),
+    routeAgentTools(text, llmToolDefs),
     getDelegationPolicy(),
   ]);
 
@@ -949,6 +953,6 @@ export function agentStatus(config: AgentConfig | null) {
     baseUrl: config?.baseUrl || null,
     jevRouting: isJevRoutingEnabled(),
     knowledgeCount: getKnowledgeCorpus().length,
-    toolCount: llmToolDefinitions().length,
+    toolCount: AGENT_TOOLS.length,
   };
 }

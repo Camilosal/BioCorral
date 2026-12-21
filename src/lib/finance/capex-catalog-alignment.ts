@@ -1,10 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { catalogos, farmAssets } from "@/db/schema";
+import { loadCapexCatalog } from "./concepts-db";
 import {
-  findStandardCapexFamily,
-  PRODUCTIVE_CAPEX_FAMILIES,
-  resolveCapexClassification,
+  buildCapexCatalogIndex,
+  resolveCapexClassificationFrom,
+  type CapexCatalogSource,
 } from "./standard-capex-catalog";
 
 type DbClient = Pick<typeof db, "select" | "update" | "insert">;
@@ -25,6 +26,11 @@ export async function alignFarmCapexCatalog(
   client: DbClient = db,
   options: { syncCatalogosList?: boolean } = {},
 ): Promise<AlignCapexCatalogResult> {
+  // El catálogo (maestro + LOC de la granja) se carga UNA sola vez por operación
+  // y se pasa por referencia a la clasificación (índices cacheados por fuente).
+  const catalogSource: CapexCatalogSource = await loadCapexCatalog(farmId);
+  const catalogIndex = buildCapexCatalogIndex(catalogSource);
+  const productiveFamilies = catalogSource.families.filter((f) => !f.isFrontierFamily);
   const assetRows = await client
     .select()
     .from(farmAssets)
@@ -32,7 +38,7 @@ export async function alignFarmCapexCatalog(
 
   let updatedAssets = 0;
   for (const asset of assetRows) {
-    const resolved = resolveCapexClassification({
+    const resolved = resolveCapexClassificationFrom({
       capexCatalogId: asset.capexCatalogId,
       capexFamily: asset.capexFamily,
       capexSubfamily: asset.capexSubfamily,
@@ -43,7 +49,7 @@ export async function alignFarmCapexCatalog(
       category: asset.category,
       description: asset.description,
       usefulLifeMonths: asset.usefulLifeMonths,
-    });
+    }, catalogSource);
 
     const nextCatalogId = asset.capexCatalogId ?? resolved.capexCatalogId ?? null;
     const nextFamily = asset.capexFamily ?? resolved.capexFamily ?? null;
@@ -84,9 +90,9 @@ export async function alignFarmCapexCatalog(
       .where(and(eq(catalogos.farmId, farmId), eq(catalogos.category, "categoria_capex")));
 
     const existingSet = new Set(existing.map((e) => e.value.trim()));
-    for (let idx = 0; idx < PRODUCTIVE_CAPEX_FAMILIES.length; idx++) {
-      const fam = PRODUCTIVE_CAPEX_FAMILIES[idx];
-      const metaFam = findStandardCapexFamily(fam.name) ?? fam;
+    for (let idx = 0; idx < productiveFamilies.length; idx++) {
+      const fam = productiveFamilies[idx];
+      const metaFam = catalogIndex.findFamily(fam.name) ?? fam;
       if (existingSet.has(metaFam.name)) continue;
       await client
         .insert(catalogos)
