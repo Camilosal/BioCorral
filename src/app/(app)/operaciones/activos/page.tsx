@@ -592,7 +592,7 @@ export default function ActivosPage() {
                   onChange={(event) => setForm({ ...form, recordCashPurchase: event.target.checked })}
                   className="mt-0.5 rounded border-[var(--iw-semantic-border-default)]"
                 />
-                <span>Anotar salida en Caja (Familia 22 Activos / inversión CapEx; solo descuenta desgaste en utilidad real).</span>
+                <span>Anotar salida en Caja (CAPEX centralizado en el catálogo CAP-###; solo descuenta desgaste en utilidad real).</span>
               </label>
             )}
           </div>

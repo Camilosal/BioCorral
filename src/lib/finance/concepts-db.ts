@@ -408,7 +408,8 @@ export async function createLocalConcept(
       driver: typed.driver,
       costUnit: typed.costUnit ?? "",
       measurementEvidence: typed.measurementEvidence ?? "",
-      csvState: "PENDIENTE",
+      // Ruling 17: los conceptos nacen sin banderas de migración (csv_state vacío).
+      csvState: "",
       poultryAllocationPct: String(typed.poultryAllocationPct ?? 100),
       controlNote: typed.controlNote ?? "",
       noDuplicateWith: typed.noDuplicateWith ?? "",
@@ -434,7 +435,8 @@ export async function createLocalConcept(
       suggestedResidualRate: String(typed.suggestedResidualRate ?? 0),
       driver: typed.driver ?? "",
       priority: typed.priority ?? "P2",
-      csvState: "CANDIDATO",
+      // Ruling 17: los conceptos nacen sin banderas de migración (csv_state vacío).
+      csvState: "",
       classificationNote: typed.classificationNote ?? "",
       sourceUrl: typed.sourceUrl ?? "",
       noDuplicateWith: typed.noDuplicateWith ?? "",

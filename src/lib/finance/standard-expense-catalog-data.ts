@@ -13,7 +13,8 @@ export type ExpenseTreatmentType =
   | "NO_COSTO";
 
 export type ExpenseDriverType = "UNIDAD_MENSUAL" | "EVENTO" | "MES" | "HUEVO_VENDIDO";
-export type ExpenseCsvState = "PENDIENTE" | "YA_MODELO_V4" | "NO_OPEX";
+// "" = maestro limpio sin banderas de migración (Ruling 17).
+export type ExpenseCsvState = "" | "PENDIENTE" | "YA_MODELO_V4" | "NO_OPEX";
 export type ExpensePriority = "P1" | "P2";
 
 export interface RawStandardExpenseEntry {

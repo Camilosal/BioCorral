@@ -192,7 +192,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Datos del activo inválidos" }, { status: 400 });
   }
-  const { values, suggestedExpenseCatalogId } = validated;
+  const { values } = validated;
   const [created] = await db.transaction(async (tx) => {
     const code = await nextAssetCode(tx);
     const [inserted] = await tx.insert(farmAssets).values({ ...values, code }).returning();
@@ -207,8 +207,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         date: txDate,
         sourceType: "farm_asset",
         sourceId: inserted.id,
-        expenseCatalogId: suggestedExpenseCatalogId,
-        expenseFamily: "22 Activos / inversión",
+        // Ruling 17: sin expenseCatalogId/expenseFamily — la familia 22 "Activos /
+        // inversión" se retiró del maestro (sus duplicados viven en el catálogo CAPEX);
+        // el CAPEX queda centralizado en capexCatalogId/capexFamily + farm_assets.
         expenseConcept: `Adquisición: ${inserted.capexFamily ? `${inserted.capexFamily} · ` : ""}${inserted.name}`,
         expenseTreatment: "CAPEX",
         expenseDriver: "EVENTO",

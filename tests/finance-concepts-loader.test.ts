@@ -1,13 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { financeConcepts, farms } from "@/db/schema";
 import { runWithFarmContext, DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
-import { STANDARD_EXPENSE_CATALOG, STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
-import { seedFinanceMasters } from "../scripts/seed-finance-masters";
+import {
+  FINANCE_MASTER_DUMP_FILE,
+  seedFinanceMasters,
+  splitDumpStatements,
+} from "../scripts/seed-finance-masters";
 
 describe("Loader de conceptos desde BD", () => {
   const createdFarmIds: string[] = [];
@@ -22,17 +27,32 @@ describe("Loader de conceptos desde BD", () => {
     await pool.end();
   });
 
-  it("con cero conceptos propios reproduce el catálogo estático legacy", async () => {
+  it("con cero conceptos propios reproduce el catálogo canónico del dump (Rulings 15-17)", async () => {
     const { items, families } = await loadExpenseCatalog(DEFAULT_FARM_ID);
-    expect(items.length).toBe(STANDARD_EXPENSE_CATALOG.length);
-    expect(items.map((i) => i.id)).toEqual(STANDARD_EXPENSE_CATALOG.map((i) => i.id));
-    expect(families.map((f) => f.code)).toEqual(STANDARD_EXPENSE_FAMILIES.map((f) => f.code));
-    const sample = items[0];
-    const legacy = STANDARD_EXPENSE_CATALOG[0];
-    expect(sample.treatment).toBe(legacy.treatment);
-    expect(sample.isOpex).toBe(legacy.isOpex);
-    expect(sample.defaultLegacyCategory).toBe(legacy.defaultLegacyCategory);
-    expect(sample.recommendedProrationBasis).toBe(legacy.recommendedProrationBasis);
+    // El dump canónico es la fuente ÚNICA del seed: el loader debe reproducirlo exacto.
+    const conceptsStmt = splitDumpStatements(
+      fs.readFileSync(path.resolve(process.cwd(), FINANCE_MASTER_DUMP_FILE), "utf8"),
+    ).find((s) => s.startsWith("INSERT INTO finance_concepts ("));
+    expect(conceptsStmt).toBeDefined();
+    // Cada tupla del INSERT empieza `(NULL, '<code>'` (farm_id NULL explícito, code primera columna).
+    const canonicalCodes = [...conceptsStmt!.matchAll(/\(NULL,\s*'([^']+)'/g)].map((m) => m[1]);
+    expect(canonicalCodes).toHaveLength(289);
+    expect(items.filter((i) => i.id.startsWith("CST-")).map((i) => i.id)).toEqual(canonicalCodes);
+    expect(items.length).toBe(canonicalCodes.length);
+    // Familia 22 "Activos / inversión" retirada (sus duplicados viven en el catálogo CAPEX).
+    expect(families.some((f) => f.code === "22")).toBe(false);
+    // Familia 24 = Alimentación integrada (compra Y producción propia en finca).
+    // La fila DB tiene is_opex=true (verificado en finance-concepts-seed.test), pero el
+    // meta derivado de buildExpenseFamilies marca el tratamiento ALIMENTO como no-OPEX:
+    // divergencia transitoria que se reconcilia en el incremento 2 (consumidores de
+    // familias estáticas → familias DB).
+    const feed = families.find((f) => f.code === "24");
+    expect(feed?.name).toContain("Alimentación");
+    expect(feed?.isNonFeedExpense).toBe(false);
+    expect(items.some((i) => i.id === "CST-283")).toBe(true); // costo de producción de forraje
+    expect(items.some((i) => i.id === "CST-284")).toBe(true); // procesamiento de alimento propio
+    // Maestro limpio: sin banderas de migración (csv_state vacío en todo el catálogo).
+    expect(items.every((i) => (i.csvState ?? "") === "")).toBe(true);
   });
 
   it("incluye LOC propios de la granja y los aísla entre tenants", async () => {

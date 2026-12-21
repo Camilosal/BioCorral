@@ -18,7 +18,8 @@ export type CapexDestinationType =
   | "Gallinaza/compost";
 
 export type CapexPriority = "P1" | "P2" | "P3";
-export type CapexCsvState = "CANDIDATO";
+// "" = maestro limpio sin banderas de migración (Ruling 17).
+export type CapexCsvState = "" | "CANDIDATO";
 
 export interface RawStandardCapexEntry {
   id: string;

@@ -114,7 +114,7 @@ describe("CRUD maestro super-admin de conceptos financieros", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.items.length).toBeGreaterThanOrEqual(303);
+    expect(body.items.length).toBeGreaterThanOrEqual(289);
     const cst001 = body.items.find((item: { code: string }) => item.code === "CST-001");
     expect(cst001).toBeDefined();
     expect(typeof cst001.usos).toBe("number");

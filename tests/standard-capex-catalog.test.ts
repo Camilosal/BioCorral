@@ -258,7 +258,9 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       );
       expect(badCodeRes.status).toBe(400);
 
-      // 3. Crear estructura estándar CAP-001 con recordCashPurchase = true -> vincula CST-255 + residual 10% + 72 meses
+      // 3. Crear estructura estándar CAP-001 con recordCashPurchase = true -> transacción
+      // CAPEX centralizada (capexCatalogId/capexFamily; sin vínculo a familia 22 retirada,
+      // Ruling 17) + residual 10% + 72 meses
       const capexRes = await activosPost(
         new NextRequest("http://localhost:3000/api/operaciones/activos", {
           method: "POST",
@@ -288,8 +290,10 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
         .where(and(eq(transactions.farmId, DEFAULT_FARM_ID), eq(transactions.sourceId, createdStruct.id)));
       expect(linkedTx).toBeDefined();
       createdTxIds.push(linkedTx.id);
-      expect(linkedTx.expenseFamily).toBe("22 Activos / inversión");
-      expect(linkedTx.expenseCatalogId).toBe("CST-255");
+      // Ruling 17: la compra cash ya no vincula un concepto CST de la familia 22
+      // (retirada); el CAPEX se centraliza vía capexCatalogId/capexFamily.
+      expect(linkedTx.expenseFamily).toBeNull();
+      expect(linkedTx.expenseCatalogId).toBeNull();
       expect(linkedTx.expenseTreatment).toBe("CAPEX");
       expect(linkedTx.capexCatalogId).toBe("CAP-001");
       expect(linkedTx.capexFamily).toBe("01 Estructuras avícolas");
