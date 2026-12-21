@@ -1,0 +1,447 @@
+import "server-only";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { budgetItems, farmAssets, financeCapexItems, financeConcepts, transactions } from "@/db/schema";
+import { getCurrentFarmId } from "@/db/tenant-context";
+import {
+  buildExpenseFamilies,
+  buildExpenseItem,
+  type ExpenseCsvState,
+  type ExpenseDriverType,
+  type ExpensePriority,
+  type ExpenseTreatmentType,
+  type RawStandardExpenseEntry,
+  type StandardExpenseFamilyMeta,
+  type StandardExpenseItem,
+} from "./standard-expense-catalog";
+import {
+  buildCapexFamilies,
+  buildCapexItem,
+  buildCapexSubfamilies,
+  type CapexClassificationType,
+  type CapexCsvState,
+  type CapexDestinationType,
+  type CapexPriority,
+  type RawStandardCapexEntry,
+  type StandardCapexFamilyMeta,
+  type StandardCapexItem,
+  type StandardCapexSubfamilyMeta,
+} from "./standard-capex-catalog";
+import { loadConceptCustomizations } from "./concept-customizations-db";
+import { applyConceptCustomizations } from "./concept-customizations";
+
+export { seedFinanceMasters, type SeedSummary } from "../../../scripts/seed-finance-masters";
+
+export type ConceptKind = "egresos" | "capex";
+
+// ─── Mappers fila → entrada cruda del maestro (los builders derivan todo lo demás) ───
+
+function rowToRawExpense(row: typeof financeConcepts.$inferSelect): RawStandardExpenseEntry {
+  return {
+    id: row.code,
+    family: row.family,
+    familyCode: row.familyCode,
+    familyLabel: row.familyLabel,
+    concept: row.name,
+    treatment: row.treatment as ExpenseTreatmentType,
+    driver: row.driver as ExpenseDriverType,
+    costUnit: row.costUnit,
+    measurementEvidence: row.measurementEvidence,
+    csvState: row.csvState as ExpenseCsvState,
+    poultryAllocationPct: Number(row.poultryAllocationPct),
+    controlNote: row.controlNote,
+    noDuplicateWith: row.noDuplicateWith,
+    sourceUrl: row.sourceUrl,
+    priority: row.priority as ExpensePriority,
+  };
+}
+
+function rowToRawCapex(row: typeof financeCapexItems.$inferSelect): RawStandardCapexEntry {
+  return {
+    id: row.code,
+    family: row.family,
+    familyCode: row.familyCode,
+    familyLabel: row.familyLabel,
+    subfamily: row.subfamily,
+    concept: row.name,
+    classification: row.classification as CapexClassificationType,
+    destination: row.destination as CapexDestinationType,
+    unit: row.unit,
+    suggestedLifeMonths: row.suggestedLifeMonths,
+    suggestedResidualRate: Number(row.suggestedResidualRate),
+    driver: row.driver,
+    priority: row.priority as CapexPriority,
+    csvState: row.csvState as CapexCsvState,
+    classificationNote: row.classificationNote,
+    sourceUrl: row.sourceUrl,
+    noDuplicateWith: row.noDuplicateWith,
+    evidence: row.evidence,
+    priceHint: row.priceHint,
+  };
+}
+
+/** Orden del catálogo: maestro primero (farm_id NULL), luego sortOrder y, a igualdad, código. */
+function compareCatalogRows(a: { farmId: string | null; sortOrder: number; code: string }, b: { farmId: string | null; sortOrder: number; code: string }): number {
+  return (a.farmId === null ? 0 : 1) - (b.farmId === null ? 0 : 1)
+    || a.sortOrder - b.sortOrder
+    || a.code.localeCompare(b.code, "es");
+}
+
+// ─── Loaders de catálogo (maestro + LOC activos de la granja) ───
+
+export async function loadExpenseCatalog(
+  farmId: string = getCurrentFarmId(),
+): Promise<{ items: StandardExpenseItem[]; families: StandardExpenseFamilyMeta[] }> {
+  const rows = await db
+    .select()
+    .from(financeConcepts)
+    .where(and(
+      eq(financeConcepts.isActive, true),
+      or(isNull(financeConcepts.farmId), eq(financeConcepts.farmId, farmId)),
+    ));
+  rows.sort(compareCatalogRows);
+  const customizations = await loadConceptCustomizations("egresos");
+  const items = applyConceptCustomizations(
+    rows.map((row) => buildExpenseItem(rowToRawExpense(row))),
+    customizations,
+  );
+  return { items, families: buildExpenseFamilies(items) };
+}
+
+export async function loadCapexCatalog(
+  farmId: string = getCurrentFarmId(),
+): Promise<{ items: StandardCapexItem[]; families: StandardCapexFamilyMeta[]; subfamilies: StandardCapexSubfamilyMeta[] }> {
+  const rows = await db
+    .select()
+    .from(financeCapexItems)
+    .where(and(
+      eq(financeCapexItems.isActive, true),
+      or(isNull(financeCapexItems.farmId), eq(financeCapexItems.farmId, farmId)),
+    ));
+  rows.sort(compareCatalogRows);
+  const customizations = await loadConceptCustomizations("capex");
+  const items = applyConceptCustomizations(
+    rows.map((row) => buildCapexItem(rowToRawCapex(row))),
+    customizations,
+  );
+  return { items, families: buildCapexFamilies(items), subfamilies: buildCapexSubfamilies(items) };
+}
+
+// ─── Lookup por código ───
+
+export async function findConceptByCode(
+  farmId: string,
+  code: string,
+  kind: ConceptKind,
+): Promise<{ name: string; isActive: boolean } | null> {
+  if (kind === "egresos") {
+    const rows = await db
+      .select({ name: financeConcepts.name, isActive: financeConcepts.isActive })
+      .from(financeConcepts)
+      .where(and(
+        eq(financeConcepts.code, code),
+        or(isNull(financeConcepts.farmId), eq(financeConcepts.farmId, farmId)),
+      ))
+      .orderBy(sql`${financeConcepts.farmId} IS NULL`) // la fila del tenant gana sobre el maestro
+      .limit(1);
+    return rows[0] ?? null;
+  }
+  const rows = await db
+    .select({ name: financeCapexItems.name, isActive: financeCapexItems.isActive })
+    .from(financeCapexItems)
+    .where(and(
+      eq(financeCapexItems.code, code),
+      or(isNull(financeCapexItems.farmId), eq(financeCapexItems.farmId, farmId)),
+    ))
+    .orderBy(sql`${financeCapexItems.farmId} IS NULL`)
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+// ─── Numeración LOC-### por granja y tipo (los inactivos siguen ocupando su número) ───
+
+export async function nextLocalConceptCode(farmId: string, kind: ConceptKind): Promise<string> {
+  if (kind === "egresos") {
+    const rows = await db
+      .select({ code: financeConcepts.code })
+      .from(financeConcepts)
+      .where(and(eq(financeConcepts.farmId, farmId), sql`${financeConcepts.code} LIKE 'LOC-%'`))
+      .orderBy(sql`CAST(SUBSTRING(${financeConcepts.code} FROM 5) AS INTEGER) DESC`)
+      .limit(1);
+    const current = rows[0] ? Number(rows[0].code.slice(4)) : 0;
+    return `LOC-${String(current + 1).padStart(3, "0")}`;
+  }
+  const rows = await db
+    .select({ code: financeCapexItems.code })
+    .from(financeCapexItems)
+    .where(and(eq(financeCapexItems.farmId, farmId), sql`${financeCapexItems.code} LIKE 'LOC-%'`))
+    .orderBy(sql`CAST(SUBSTRING(${financeCapexItems.code} FROM 5) AS INTEGER) DESC`)
+    .limit(1);
+  const current = rows[0] ? Number(rows[0].code.slice(4)) : 0;
+  return `LOC-${String(current + 1).padStart(3, "0")}`;
+}
+
+// ─── Uso del concepto (para bloquear borrados con historia) ───
+
+export async function countConceptUsage(farmId: string, code: string, kind: ConceptKind): Promise<number> {
+  if (kind === "egresos") {
+    const [txRows, budgetRows] = await Promise.all([
+      db.select({ n: sql<number>`count(*)::int` }).from(transactions)
+        .where(and(eq(transactions.farmId, farmId), eq(transactions.expenseCatalogId, code))),
+      db.select({ n: sql<number>`count(*)::int` }).from(budgetItems)
+        .where(and(eq(budgetItems.farmId, farmId), eq(budgetItems.expenseCatalogId, code))),
+    ]);
+    return Number(txRows[0]?.n ?? 0) + Number(budgetRows[0]?.n ?? 0);
+  }
+  const rows = await db.select({ n: sql<number>`count(*)::int` }).from(farmAssets)
+    .where(and(eq(farmAssets.farmId, farmId), eq(farmAssets.capexCatalogId, code)));
+  return Number(rows[0]?.n ?? 0);
+}
+
+// ─── Mutaciones de conceptos propios (LOC) de la granja ───
+
+export interface CreateExpenseConceptInput {
+  name: string;
+  family: string;
+  familyCode?: string;
+  familyLabel?: string;
+  treatment: ExpenseTreatmentType;
+  driver: ExpenseDriverType;
+  costUnit?: string;
+  measurementEvidence?: string;
+  controlNote?: string;
+  noDuplicateWith?: string;
+  sourceUrl?: string;
+  priority?: ExpensePriority;
+  poultryAllocationPct?: number;
+  isActive?: boolean;
+}
+
+export interface CreateCapexConceptInput {
+  name: string;
+  family: string;
+  familyCode?: string;
+  familyLabel?: string;
+  subfamily?: string;
+  classification: CapexClassificationType;
+  destination?: CapexDestinationType;
+  unit?: string;
+  suggestedLifeMonths?: number;
+  suggestedResidualRate?: number;
+  driver?: string;
+  priority?: CapexPriority;
+  classificationNote?: string;
+  sourceUrl?: string;
+  noDuplicateWith?: string;
+  evidence?: string;
+  priceHint?: string;
+  isActive?: boolean;
+}
+
+export interface UpdateExpenseConceptPatch {
+  name?: string;
+  family?: string;
+  familyCode?: string;
+  familyLabel?: string;
+  treatment?: ExpenseTreatmentType;
+  driver?: ExpenseDriverType;
+  costUnit?: string;
+  measurementEvidence?: string;
+  controlNote?: string;
+  noDuplicateWith?: string;
+  sourceUrl?: string;
+  priority?: ExpensePriority;
+  poultryAllocationPct?: number;
+  isActive?: boolean;
+}
+
+export interface UpdateCapexConceptPatch {
+  name?: string;
+  family?: string;
+  familyCode?: string;
+  familyLabel?: string;
+  subfamily?: string;
+  classification?: CapexClassificationType;
+  destination?: CapexDestinationType;
+  unit?: string;
+  suggestedLifeMonths?: number;
+  suggestedResidualRate?: number;
+  driver?: string;
+  priority?: CapexPriority;
+  classificationNote?: string;
+  sourceUrl?: string;
+  noDuplicateWith?: string;
+  evidence?: string;
+  priceHint?: string;
+  isActive?: boolean;
+}
+
+function defined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+export async function createLocalConcept(
+  farmId: string,
+  kind: "egresos",
+  input: CreateExpenseConceptInput,
+): Promise<string>;
+export async function createLocalConcept(
+  farmId: string,
+  kind: "capex",
+  input: CreateCapexConceptInput,
+): Promise<string>;
+export async function createLocalConcept(
+  farmId: string,
+  kind: ConceptKind,
+  input: CreateExpenseConceptInput | CreateCapexConceptInput,
+): Promise<string> {
+  const code = await nextLocalConceptCode(farmId, kind);
+  if (kind === "egresos") {
+    const typed = input as CreateExpenseConceptInput;
+    await db.insert(financeConcepts).values({
+      farmId,
+      code,
+      name: typed.name,
+      family: typed.family,
+      familyCode: typed.familyCode ?? "",
+      familyLabel: typed.familyLabel ?? "",
+      treatment: typed.treatment,
+      driver: typed.driver,
+      costUnit: typed.costUnit ?? "",
+      measurementEvidence: typed.measurementEvidence ?? "",
+      csvState: "PENDIENTE",
+      poultryAllocationPct: String(typed.poultryAllocationPct ?? 100),
+      controlNote: typed.controlNote ?? "",
+      noDuplicateWith: typed.noDuplicateWith ?? "",
+      sourceUrl: typed.sourceUrl ?? "",
+      priority: typed.priority ?? "P2",
+      isActive: typed.isActive ?? true,
+      sortOrder: 0,
+    });
+  } else {
+    const typed = input as CreateCapexConceptInput;
+    await db.insert(financeCapexItems).values({
+      farmId,
+      code,
+      name: typed.name,
+      family: typed.family,
+      familyCode: typed.familyCode ?? "",
+      familyLabel: typed.familyLabel ?? "",
+      subfamily: typed.subfamily ?? "",
+      classification: typed.classification,
+      destination: typed.destination ?? "",
+      unit: typed.unit ?? "",
+      suggestedLifeMonths: typed.suggestedLifeMonths ?? 0,
+      suggestedResidualRate: String(typed.suggestedResidualRate ?? 0),
+      driver: typed.driver ?? "",
+      priority: typed.priority ?? "P2",
+      csvState: "CANDIDATO",
+      classificationNote: typed.classificationNote ?? "",
+      sourceUrl: typed.sourceUrl ?? "",
+      noDuplicateWith: typed.noDuplicateWith ?? "",
+      evidence: typed.evidence ?? "",
+      priceHint: typed.priceHint ?? "",
+      isActive: typed.isActive ?? true,
+      sortOrder: 0,
+    });
+  }
+  return code;
+}
+
+export async function updateLocalConcept(
+  farmId: string,
+  kind: "egresos",
+  code: string,
+  patch: UpdateExpenseConceptPatch,
+): Promise<void>;
+export async function updateLocalConcept(
+  farmId: string,
+  kind: "capex",
+  code: string,
+  patch: UpdateCapexConceptPatch,
+): Promise<void>;
+export async function updateLocalConcept(
+  farmId: string,
+  kind: ConceptKind,
+  code: string,
+  patch: UpdateExpenseConceptPatch | UpdateCapexConceptPatch,
+): Promise<void> {
+  if (kind === "egresos") {
+    const typed = patch as UpdateExpenseConceptPatch;
+    const values = defined({
+      name: typed.name,
+      family: typed.family,
+      familyCode: typed.familyCode,
+      familyLabel: typed.familyLabel,
+      treatment: typed.treatment,
+      driver: typed.driver,
+      costUnit: typed.costUnit,
+      measurementEvidence: typed.measurementEvidence,
+      controlNote: typed.controlNote,
+      noDuplicateWith: typed.noDuplicateWith,
+      sourceUrl: typed.sourceUrl,
+      priority: typed.priority,
+      poultryAllocationPct: typed.poultryAllocationPct !== undefined ? String(typed.poultryAllocationPct) : undefined,
+      isActive: typed.isActive,
+      updatedAt: new Date(),
+    });
+    const updated = await db.update(financeConcepts)
+      .set(values as Partial<typeof financeConcepts.$inferInsert>)
+      .where(and(eq(financeConcepts.farmId, farmId), eq(financeConcepts.code, code)))
+      .returning({ code: financeConcepts.code });
+    if (!updated.length) throw new Error("Concepto no encontrado");
+  } else {
+    const typed = patch as UpdateCapexConceptPatch;
+    const values = defined({
+      name: typed.name,
+      family: typed.family,
+      familyCode: typed.familyCode,
+      familyLabel: typed.familyLabel,
+      subfamily: typed.subfamily,
+      classification: typed.classification,
+      destination: typed.destination,
+      unit: typed.unit,
+      suggestedLifeMonths: typed.suggestedLifeMonths,
+      suggestedResidualRate: typed.suggestedResidualRate !== undefined ? String(typed.suggestedResidualRate) : undefined,
+      driver: typed.driver,
+      priority: typed.priority,
+      classificationNote: typed.classificationNote,
+      sourceUrl: typed.sourceUrl,
+      noDuplicateWith: typed.noDuplicateWith,
+      evidence: typed.evidence,
+      priceHint: typed.priceHint,
+      isActive: typed.isActive,
+      updatedAt: new Date(),
+    });
+    const updated = await db.update(financeCapexItems)
+      .set(values as Partial<typeof financeCapexItems.$inferInsert>)
+      .where(and(eq(financeCapexItems.farmId, farmId), eq(financeCapexItems.code, code)))
+      .returning({ code: financeCapexItems.code });
+    if (!updated.length) throw new Error("Concepto no encontrado");
+  }
+}
+
+/**
+ * Borra un concepto propio (LOC). Rechaza borrar conceptos con historia
+ * (la API de tenant traduce este error a 409). Nunca toca filas maestro:
+ * el filtro `farm_id = farmId` garantiza que solo se borran LOC de la granja.
+ */
+export async function deleteLocalConcept(farmId: string, kind: ConceptKind, code: string): Promise<void> {
+  if (code.startsWith("LOC-")) {
+    const usage = await countConceptUsage(farmId, code, kind);
+    if (usage > 0) {
+      throw new Error(`El concepto ${code} tiene ${usage} uso(s) registrados y no puede eliminarse`);
+    }
+  }
+  if (kind === "egresos") {
+    const deleted = await db.delete(financeConcepts)
+      .where(and(eq(financeConcepts.farmId, farmId), eq(financeConcepts.code, code)))
+      .returning({ code: financeConcepts.code });
+    if (!deleted.length) throw new Error("Concepto no encontrado");
+  } else {
+    const deleted = await db.delete(financeCapexItems)
+      .where(and(eq(financeCapexItems.farmId, farmId), eq(financeCapexItems.code, code)))
+      .returning({ code: financeCapexItems.code });
+    if (!deleted.length) throw new Error("Concepto no encontrado");
+  }
+}
