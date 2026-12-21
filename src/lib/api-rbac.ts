@@ -126,6 +126,8 @@ export function getApiPermission(
     if (pathname === "/api/configuracion/catalogos") return "catalogs:write";
     // Los pickers de gasto/CapEx leen estas etiquetas personalizadas al registrar un egreso.
     if (pathname === "/api/configuracion/conceptos") return "finance:read";
+    // Conceptos propios (LOC) de la granja: lectura para quien consulta gasto/CapEx o gestiona catálogos.
+    if (pathname === "/api/configuracion/conceptos-propios") return ["finance:read", "catalogs:write"];
     if (pathname === "/api/configuracion/parametros" || startsWithPath(pathname, "/api/configuracion/plan") || pathname === "/api/configuracion/modulos") {
       return "settings:manage";
     }
@@ -231,6 +233,7 @@ export function getApiPermission(
   if (
     pathname === "/api/configuracion/catalogos" ||
     pathname === "/api/configuracion/conceptos" ||
+    pathname === "/api/configuracion/conceptos-propios" ||
     startsWithPath(pathname, "/api/configuracion/estandares-peso") ||
     startsWithPath(pathname, "/api/configuracion/factores-gallinaza") ||
     startsWithPath(pathname, "/api/configuracion/vacunas") ||
