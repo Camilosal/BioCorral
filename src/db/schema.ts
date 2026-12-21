@@ -7,6 +7,7 @@ import {
   integer,
   bigint,
   decimal,
+  numeric,
   date,
   timestamp,
   boolean,
@@ -1899,6 +1900,27 @@ export const normativeCatalogItems = pgTable("normative_catalog_items", {
   complianceChecklistJson: jsonb("compliance_checklist_json").$type<string[]>().notNull(),
   ginaPromptsJson: jsonb("gina_prompts_json").$type<string[]>().notNull(),
   isMaster: boolean("is_master").notNull().default(true),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Catálogo DIVIPOLA de referencia geográfico/climático global; la constante TS
+// COLOMBIA_DIVIPOLA_CATALOG queda como seed_fallback. `numeric` devuelve string en
+// node-postgres: el mapeo del repositorio convierte con Number(...).
+export const divipolaMunicipalities = pgTable("divipola_municipalities", {
+  daneCode: varchar("dane_code", { length: 5 }).primaryKey(),
+  departmentCode: varchar("department_code", { length: 2 }).notNull(),
+  department: text("department").notNull(),
+  municipality: text("municipality").notNull(),
+  region: varchar("region", { length: 16 }).notNull(),
+  latitude: numeric("latitude", { precision: 9, scale: 4 }).notNull(),
+  longitude: numeric("longitude", { precision: 9, scale: 4 }).notNull(),
+  altitudeMeters: integer("altitude_meters").notNull(),
+  thermalFloor: varchar("thermal_floor", { length: 8 }).notNull(),
+  avgTempC: numeric("avg_temp_c", { precision: 4, scale: 1 }).notNull(),
+  avgHumidityPct: integer("avg_humidity_pct").notNull(),
+  nearestMarketHub: text("nearest_market_hub").notNull(),
   status: varchar("status", { length: 16 }).notNull().default("published"),
   syncedAt: timestamp("synced_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -1,7 +1,25 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
-import { icaVademecumItems, epidemiologicalAlerts, normativeCatalogItems } from "@/db/schema";
+import { icaVademecumItems, epidemiologicalAlerts, normativeCatalogItems, divipolaMunicipalities } from "@/db/schema";
+
+const divipolaRow = {
+  daneCode: "99999",
+  departmentCode: "99",
+  department: "Prueba",
+  municipality: "Municipio Prueba",
+  region: "Andina",
+  // numeric se inserta como string (node-postgres devuelve string; el repositorio convierte con Number(...))
+  latitude: "4.5",
+  longitude: "-75.1",
+  altitudeMeters: 1000,
+  thermalFloor: "Templado",
+  avgTempC: "22.5",
+  avgHumidityPct: 70,
+  nearestMarketHub: "Hub",
+  status: "published",
+  syncedAt: null,
+};
 
 const normativeRow = {
   id: "mig-test-norm-1",
@@ -41,6 +59,7 @@ const normativeRow = {
 describe("Migraciones de catálogos de referencia (controlDb)", () => {
   afterAll(async () => {
     await controlDb.delete(normativeCatalogItems).where(eq(normativeCatalogItems.id, normativeRow.id));
+    await controlDb.delete(divipolaMunicipalities).where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode));
   });
 
   it("expone las tablas ica_vademecum_items y epidemiological_alerts con round-trip básico", async () => {
@@ -104,5 +123,22 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     expect(found?.keyReferencesJson).toEqual([]);
     expect(found?.isMaster).toBe(true);
     expect(found?.status).toBe("published");
+  });
+
+  it("expone la tabla divipola_municipalities con round-trip básico", async () => {
+    await controlDb.insert(divipolaMunicipalities).values(divipolaRow);
+
+    const [found] = await controlDb
+      .select()
+      .from(divipolaMunicipalities)
+      .where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode));
+    expect(found?.department).toBe("Prueba");
+    expect(found?.municipality).toBe("Municipio Prueba");
+    expect(found?.thermalFloor).toBe("Templado");
+    expect(found?.status).toBe("published");
+    // numeric devuelve string en node-postgres; el mapeo del repositorio convierte con Number(...)
+    expect(Number(found?.latitude)).toBe(4.5);
+    expect(Number(found?.longitude)).toBe(-75.1);
+    expect(Number(found?.avgTempC)).toBe(22.5);
   });
 });
