@@ -5,7 +5,8 @@ import { getCurrentFarmId } from "@/db/tenant-context";
 import { ALL_BREED_STANDARD_DEFS } from "@/lib/breed-standards";
 import { VACCINATION_SCHEDULES, VACCINATION_SCHEDULE_SPECIES } from "@/lib/vaccination-schedules";
 import { getSettings, invalidateSettingsCache } from "@/lib/settings";
-import { resolveZoneWithFallback, type ZoneCoverageScope } from "@/lib/divipola-catalog";
+import { type ZoneCoverageScope } from "@/lib/divipola-catalog";
+import { resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import {
   NORMATIVE_CATALOG,
   NORMATIVE_CATALOG_VERSION,
@@ -657,7 +658,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
       getExternalSnapshot<IcaVademecumSnapshotPayload>("ica_vademecum_alerts"),
     ]);
 
-      const zone = resolveZoneWithFallback({
+      const zone = await resolveZoneWithFallbackAsync({
         daneCode: settings["farm.dane_municipality_code"],
         city: settings["farm.city"],
         department: settings["farm.department"],

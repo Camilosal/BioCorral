@@ -7,9 +7,9 @@ import { requirePermission } from "@/lib/rbac-server";
 import { getSessionUser } from "@/lib/auth";
 import { getConfiguredNumbers, getExternalSyncConfig, getSettings, updateSettings } from "@/lib/settings";
 import {
-  COLOMBIA_DIVIPOLA_CATALOG,
   resolveZoneWithFallback,
 } from "@/lib/divipola-catalog";
+import { getDivipolaSnapshot, resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import {
   NORMATIVE_CATALOG_VERSION,
   type NormativeCatalogItem,
@@ -479,7 +479,7 @@ async function buildStateResponse(options?: {
 }) {
   const syncResult = await ensureMissingOrRefresh(Boolean(options?.forceRefresh));
 
-  const [snapshots, settings, syncConfig, taxDefaults, marketHistory, banrepHistory, sipsaIHistory, daneIndexHistory, daneLaborHistory, icaVadeSnapshot] = await Promise.all([
+  const [snapshots, settings, syncConfig, taxDefaults, marketHistory, banrepHistory, sipsaIHistory, daneIndexHistory, daneLaborHistory, icaVadeSnapshot, divipolaSnapshot] = await Promise.all([
     listExternalSnapshots(),
     getSettings(),
     getExternalSyncConfig(),
@@ -492,6 +492,7 @@ async function buildStateResponse(options?: {
     listExternalObservations("dane_price_indices", 300),
     listExternalObservations("dane_labor_geih", 300),
     getIcaVademecumSnapshot(),
+    getDivipolaSnapshot(),
   ]);
   const uvtCop = taxDefaults["external.tax_uvt_cop"];
   const retaCompras = taxDefaults["tax.retefuente_compras_threshold_uvt"];
@@ -534,7 +535,7 @@ async function buildStateResponse(options?: {
     null,
   );
 
-  const activeZoneResolution = resolveZoneWithFallback({
+  const activeZoneResolution = await resolveZoneWithFallbackAsync({
     daneCode: settings["farm.dane_municipality_code"],
     city: settings["farm.city"],
     department: settings["farm.department"],
@@ -631,7 +632,8 @@ async function buildStateResponse(options?: {
       pendingCount: normativeMeta.pendingCount,
       countsByKind: normativeMeta.countsByKind,
     },
-    divipolaCatalog: COLOMBIA_DIVIPOLA_CATALOG,
+    divipolaCatalog: divipolaSnapshot.municipalities,
+    divipolaSource: divipolaSnapshot.source,
     icaVademecum: icaVadeSnapshot.items,
     icaVademecumSource: icaVadeSnapshot.source,
     epidemiologicalAlerts: icaSnap?.payload?.alerts || icaVadeSnapshot.alerts,
