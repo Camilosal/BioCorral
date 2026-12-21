@@ -67,6 +67,7 @@ services:
       FARM_LIFECYCLE_PURGE_URL: http://app:3000/api/cron/farm-lifecycle-purge
       INTEGRATION_FEED_RETENTION_URL: http://app:3000/api/cron/integration-feed-retention
       SUBSCRIPTION_EXPIRY_URL: http://app:3000/api/cron/suscripciones-vencidas
+      FEED_PROGRAM_URL: http://app:3000/api/cron/feed-program-catchup
     entrypoint: ["node", "/usr/local/lib/biocorral-scheduler.mjs"]
     command: []
     volumes:

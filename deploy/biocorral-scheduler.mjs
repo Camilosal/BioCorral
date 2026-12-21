@@ -4,6 +4,7 @@ const scripts = [
   "farm-lifecycle-purge-scheduler.mjs",
   "integration-feed-retention-scheduler.mjs",
   "subscription-expiry-scheduler.mjs",
+  "feed-program-scheduler.mjs",
 ];
 
 const children = new Set();
