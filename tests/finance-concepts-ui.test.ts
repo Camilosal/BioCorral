@@ -90,3 +90,39 @@ describe("Catálogos estáticos permanecen como semilla", () => {
     );
   });
 });
+
+describe("Fix-round 1 (review Task 9) — defectos corregidos", () => {
+  it("QuickCaptureModal resuelve el concepto enviado desde los items DB del hook, no desde el índice estático", () => {
+    const modal = readSource("src/components/QuickCaptureModal.tsx");
+    // findStandardExpenseById solo indexa el catálogo estático: con LOC-### el
+    // submit enviaba expenseCatalogId/expenseConcept null y evadía la validación Task 6.
+    expect(modal).not.toContain("findStandardExpenseById");
+    expect(modal).toContain("farmExpenseConcepts.find((item) => item.id === expCatalogId)");
+  });
+
+  it("StandardExpensePicker deriva origin del item DB y marca el fallback estático como maestro sin cast global", () => {
+    const picker = readSource("src/components/finance/StandardExpensePicker.tsx");
+    expect(picker).not.toContain("as ExpenseFinanceConcept | null");
+    expect(picker).toContain('origin: "maestro"');
+  });
+
+  it("las pestañas de catálogos indican carga en vez del empty state mientras loading", () => {
+    for (const relPath of [
+      "src/app/(app)/configuracion/catalogos/_components/EgresosCatalogTab.tsx",
+      "src/app/(app)/configuracion/catalogos/_components/CapexCatalogTab.tsx",
+    ]) {
+      const tab = readSource(relPath);
+      const loadingIdx = tab.indexOf("Cargando");
+      const emptyIdx = tab.indexOf("<EmptyState");
+      expect(loadingIdx).toBeGreaterThan(-1);
+      expect(emptyIdx).toBeGreaterThan(-1);
+      expect(loadingIdx).toBeLessThan(emptyIdx);
+    }
+  });
+
+  it("el hook no deja loading en true cuando enabled=false y descarta respuestas obsoletas", () => {
+    const hook = readSource(HOOK_PATH);
+    expect(hook).not.toContain("if (!enabled) return;");
+    expect(hook).toContain("useRef");
+  });
+});

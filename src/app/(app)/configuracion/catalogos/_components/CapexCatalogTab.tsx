@@ -204,7 +204,11 @@ export default function CapexCatalogTab() {
           Mostrando <strong>{filtered.length}</strong> de {items.length} conceptos del catálogo.
         </p>
 
-        {filtered.length === 0 ? (
+        {loading ? (
+          <p className="py-8 text-center text-xs text-[var(--iw-semantic-text-secondary)]">
+            Cargando conceptos del catálogo…
+          </p>
+        ) : filtered.length === 0 ? (
           <EmptyState icon="wrench" message="No hay conceptos de CapEx que coincidan con los filtros." />
         ) : (
           <Table

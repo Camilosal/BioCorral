@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/fetch";
 import type { StandardExpenseFamilyMeta, StandardExpenseItem } from "./standard-expense-catalog";
 import type {
@@ -60,13 +60,20 @@ export function useFinanceConcepts(
   const [items, setItems] = useState<ExpenseFinanceConcept[]>([]);
   const [families, setFamilies] = useState<StandardExpenseFamilyMeta[]>([]);
   const [subfamilies, setSubfamilies] = useState<StandardCapexSubfamilyMeta[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Estado interno del fetch; `loading` expuesto se deriva abajo para que
+  // deshabilitado reporte false de inmediato (antes quedaba colgado en true).
+  const [fetching, setFetching] = useState(enabled);
   const [error, setError] = useState("");
+  // Secuencia de peticiones: solo la última respuesta puede escribir estado
+  // (evita que un fetch obsoleto pise a uno posterior al alternar `enabled`).
+  const requestSeq = useRef(0);
 
   const reload = useCallback(async () => {
-    setLoading(true);
+    const seq = ++requestSeq.current;
+    setFetching(true);
     try {
       const res = await apiFetch(endpoint, { cache: "no-store" });
+      if (seq !== requestSeq.current) return; // respuesta obsoleta
       if (!res.ok) throw new Error("No se pudo cargar el catálogo");
       const data = await res.json();
       setItems(data.items ?? []);
@@ -74,16 +81,26 @@ export function useFinanceConcepts(
       setSubfamilies(data.subfamilies ?? []);
       setError("");
     } catch (cause) {
+      if (seq !== requestSeq.current) return; // respuesta obsoleta
       setError((cause as Error).message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setFetching(false);
     }
   }, [endpoint]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // Deshabilitado: invalida cualquier fetch en vuelo; `loading` derivado
+      // abajo ya reporta false sin necesidad de setState en el efecto.
+      requestSeq.current += 1;
+      return;
+    }
     void Promise.resolve().then(reload);
   }, [enabled, reload]);
+
+  // Honesto: deshabilitado nunca hay fetch propio → false; habilitado refleja
+  // el fetch en vuelo (incluido el inicial diferido por microtask).
+  const loading = enabled && fetching;
 
   return {
     items,

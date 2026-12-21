@@ -132,7 +132,11 @@ export default function EgresosCatalogTab() {
           Mostrando <strong>{filtered.length}</strong> de {items.length} conceptos del catálogo.
         </p>
 
-        {filtered.length === 0 ? (
+        {loading ? (
+          <p className="py-8 text-center text-xs text-[var(--iw-semantic-text-secondary)]">
+            Cargando conceptos del catálogo…
+          </p>
+        ) : filtered.length === 0 ? (
           <EmptyState icon="outgoing" message="No hay conceptos de egreso que coincidan con los filtros." />
         ) : (
           <Table headers={["Código", "Familia / centro", "Concepto individual", "Tratamiento", "Driver y unidad", "Control / no duplicar"]}>

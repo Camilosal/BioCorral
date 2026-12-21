@@ -74,10 +74,17 @@ export default function StandardExpensePicker({
     [value],
   );
 
-  const selectedStandardItem = useMemo(
-    () =>
-      (items.find((item) => item.id === value.expenseCatalogId) ??
-        resolvedCurrent.standardItem) as ExpenseFinanceConcept | null,
+  const selectedStandardItem = useMemo<ExpenseFinanceConcept | null>(
+    () => {
+      const found = items.find((item) => item.id === value.expenseCatalogId);
+      if (found) return found;
+      // El fallback proviene del índice estático, que solo contiene conceptos del
+      // maestro: su origen es "maestro" por construcción. El cast global a
+      // ExpenseFinanceConcept era no sonoro (origin quedaba undefined).
+      return resolvedCurrent.standardItem
+        ? { ...resolvedCurrent.standardItem, origin: "maestro" }
+        : null;
+    },
     [items, value.expenseCatalogId, resolvedCurrent.standardItem],
   );
 
