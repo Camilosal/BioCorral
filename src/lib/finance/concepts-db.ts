@@ -55,6 +55,7 @@ function rowToRawExpense(row: typeof financeConcepts.$inferSelect): RawStandardE
     noDuplicateWith: row.noDuplicateWith,
     sourceUrl: row.sourceUrl,
     priority: row.priority as ExpensePriority,
+    isActive: row.isActive,
   };
 }
 
@@ -79,6 +80,7 @@ function rowToRawCapex(row: typeof financeCapexItems.$inferSelect): RawStandardC
     noDuplicateWith: row.noDuplicateWith,
     evidence: row.evidence,
     priceHint: row.priceHint,
+    isActive: row.isActive,
   };
 }
 

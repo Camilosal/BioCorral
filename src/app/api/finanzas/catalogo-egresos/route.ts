@@ -13,6 +13,12 @@ export const dynamic = "force-dynamic";
  * Forma retrocompatible ampliada: cada item agrega `origin` ("maestro" | "propio")
  * y las familias se construyen desde los items cargados de BD (con customizations
  * aplicadas por el loader).
+ *
+ * Query param aditivo `includeInactive=true` (Ruling 11, solo UI de Configuración):
+ * resultado = maestros ACTIVOS + TODOS los LOC de la granja (activos e inactivos),
+ * para poder reactivar/editar conceptos propios desactivados. Sin el param el
+ * comportamiento es active-only exacto. Los LOC inactivos ya son solo de la
+ * granja del caller (filtro farm_id del loader): sin fuga cross-tenant.
  */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -22,8 +28,18 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const priority = searchParams.get("priority") || "all";
   const opexOnly = searchParams.get("opexOnly") === "true";
   const excludeFood = searchParams.get("excludeFood") === "true";
+  const includeInactive = searchParams.get("includeInactive") === "true";
 
-  const { items: catalogItems, families } = await loadExpenseCatalog();
+  const { items: loadedItems, families } = await loadExpenseCatalog(
+    undefined,
+    includeInactive ? { includeInactive: true } : {},
+  );
+  // Con includeInactive se piden todas las filas, pero los maestros globales
+  // desactivados siguen excluidos: el universo de gestión = maestros activos +
+  // todos los LOC de la granja.
+  const catalogItems = includeInactive
+    ? loadedItems.filter((item) => item.id.startsWith("LOC-") || item.isActive !== false)
+    : loadedItems;
   const items = searchStandardExpenseCatalog(q, {
     family,
     treatment,

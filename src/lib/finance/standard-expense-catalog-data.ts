@@ -32,6 +32,12 @@ export interface RawStandardExpenseEntry {
   noDuplicateWith: string;
   sourceUrl: string;
   priority: ExpensePriority;
+  /**
+   * Estado de activación de la fila de BD (solo presente en items cargados desde
+   * BD; ausente en las entradas del CSV estático, que se tratan como activas).
+   * Permite a la UI de Configuración (Ruling 11) marcar LOC inactivos.
+   */
+  isActive?: boolean;
 }
 
 export const RAW_STANDARD_EXPENSE_CATALOG: ReadonlyArray<RawStandardExpenseEntry> = [

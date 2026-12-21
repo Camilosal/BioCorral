@@ -16,6 +16,10 @@ export const dynamic = "force-dynamic";
  * `origin` ("maestro" | "propio") y familias/subfamilias se derivan de los items
  * cargados de BD. `destinations` sigue siendo vocabulario controlado estático
  * (fuera de alcance editable según el spec §11).
+ *
+ * Query param aditivo `includeInactive=true` (Ruling 11, solo UI de Configuración):
+ * resultado = maestros ACTIVOS + TODOS los LOC de la granja (activos e inactivos).
+ * Sin el param el comportamiento es active-only exacto. Sin fuga cross-tenant.
  */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -26,8 +30,18 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const destination = searchParams.get("destination") || "all";
   const priority = searchParams.get("priority") || "all";
   const excludeFrontier = searchParams.get("excludeFrontier") === "true";
+  const includeInactive = searchParams.get("includeInactive") === "true";
 
-  const { items: catalogItems, families, subfamilies } = await loadCapexCatalog();
+  const { items: loadedItems, families, subfamilies } = await loadCapexCatalog(
+    undefined,
+    includeInactive ? { includeInactive: true } : {},
+  );
+  // Con includeInactive se piden todas las filas, pero los maestros globales
+  // desactivados siguen excluidos: el universo de gestión = maestros activos +
+  // todos los LOC de la granja.
+  const catalogItems = includeInactive
+    ? loadedItems.filter((item) => item.id.startsWith("LOC-") || item.isActive !== false)
+    : loadedItems;
   const items = searchStandardCapexCatalog(q, {
     family,
     subfamily,

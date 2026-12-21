@@ -23,19 +23,59 @@ describe("Hook useFinanceConcepts — fuente DB sin overlay local", () => {
 describe("Pestañas de Configuración > Catálogos consumen catálogo DB", () => {
   it("EgresosCatalogTab usa useFinanceConcepts(\"egresos\") y ya no importa el catálogo estático", () => {
     const tab = readSource("src/app/(app)/configuracion/catalogos/_components/EgresosCatalogTab.tsx");
-    expect(tab).toContain('useFinanceConcepts("egresos")');
+    expect(tab).toContain('useFinanceConcepts("egresos"');
     expect(tab).not.toContain("STANDARD_EXPENSE_CATALOG");
     expect(tab).not.toContain("useCustomizedConcepts");
-    // El overlay "Editar" queda restringido al maestro (LOC se edita en Task 10)
+    // El overlay "Editar" queda restringido al maestro (LOC se gestiona en Task 10)
     expect(tab).toContain('origin === "maestro"');
   });
 
   it("CapexCatalogTab usa useFinanceConcepts(\"capex\") y ya no importa el catálogo estático", () => {
     const tab = readSource("src/app/(app)/configuracion/catalogos/_components/CapexCatalogTab.tsx");
-    expect(tab).toContain('useFinanceConcepts("capex")');
+    expect(tab).toContain('useFinanceConcepts("capex"');
     expect(tab).not.toContain("STANDARD_CAPEX_CATALOG");
     expect(tab).not.toContain("useCustomizedConcepts");
     expect(tab).toContain('origin === "maestro"');
+  });
+});
+
+describe("Task 10 — UI de tenant gestiona conceptos propios (LOC)", () => {
+  it("las pestañas de egresos y CAPEX ofrecen gestión de conceptos propios", () => {
+    const egresos = readSource("src/app/(app)/configuracion/catalogos/_components/EgresosCatalogTab.tsx");
+    const capex = readSource("src/app/(app)/configuracion/catalogos/_components/CapexCatalogTab.tsx");
+    expect(egresos).toContain("Nuevo concepto");
+    expect(egresos).toContain("conceptos-propios");
+    expect(capex).toContain("Nuevo concepto");
+    expect(capex).toContain("conceptos-propios");
+  });
+
+  it("las pestañas de configuración piden includeInactive y marcan los LOC inactivos (Ruling 11)", () => {
+    for (const relPath of [
+      "src/app/(app)/configuracion/catalogos/_components/EgresosCatalogTab.tsx",
+      "src/app/(app)/configuracion/catalogos/_components/CapexCatalogTab.tsx",
+    ]) {
+      const tab = readSource(relPath);
+      // La pestaña de gestión necesita ver LOC inactivos para poder reactivarlos.
+      expect(tab).toContain("includeInactive: true");
+      expect(tab).toContain("Inactivo");
+      // Las acciones de gestión (crear/editar/desactivar/eliminar) exigen catalogs:write.
+      expect(tab).toContain('"catalogs:write"');
+    }
+  });
+
+  it("el hook acepta la opción includeInactive sin alterar el endpoint por defecto", () => {
+    const hook = readSource(HOOK_PATH);
+    expect(hook).toContain("includeInactive");
+    expect(hook).toContain("includeInactive=true");
+  });
+
+  it("ConceptLocalForm consume la API de conceptos propios y usa vocabularios controlados", () => {
+    const form = readSource("src/app/(app)/configuracion/catalogos/_components/ConceptLocalForm.tsx");
+    expect(form).toContain("/api/configuracion/conceptos-propios");
+    expect(form).toContain("TREATMENT_LABELS");
+    expect(form).toContain("DRIVER_LABELS");
+    expect(form).toContain("CAPEX_CLASSIFICATION_LABELS");
+    expect(form).toContain("role=\"alert\"");
   });
 });
 

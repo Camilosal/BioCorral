@@ -35,28 +35,45 @@ export interface FinanceConceptsResult<TItem, TFamilies, TSubfamilies> {
   reload: () => Promise<void>;
 }
 
+export interface FinanceConceptsOptions {
+  /**
+   * Pide al endpoint el universo de gestión (Ruling 11): maestros activos + TODOS
+   * los LOC de la granja (activos e inactivos), para que la UI de Configuración
+   * pueda reactivar/editar conceptos propios desactivados. Los pickers y el
+   * resto de consumidores NO usan esta opción: siguen con universo activo.
+   */
+  includeInactive?: boolean;
+}
+
 /**
  * Carga el universo ACTIVO de conceptos desde BD (maestro CST/CAP + propios
  * LOC) vía las rutas de Task 8. `items` llega con customizations aplicadas
  * por el loader server-side; `enabled` permite diferir la carga (p. ej.
- * QuickCaptureModal solo cuando está abierto).
+ * QuickCaptureModal solo cuando está abierto). Con
+ * `{ includeInactive: true }` se solicita el universo de gestión de la pestaña
+ * de Configuración (ver FinanceConceptsOptions).
  */
 export function useFinanceConcepts(
   kind: "egresos",
   enabled?: boolean,
+  options?: FinanceConceptsOptions,
 ): FinanceConceptsResult<ExpenseFinanceConcept, StandardExpenseFamilyMeta, never>;
 export function useFinanceConcepts(
   kind: "capex",
   enabled?: boolean,
+  options?: FinanceConceptsOptions,
 ): FinanceConceptsResult<CapexFinanceConcept, StandardCapexFamilyMeta, StandardCapexSubfamilyMeta>;
 export function useFinanceConcepts(
   kind: "egresos" | "capex",
   enabled = true,
+  options?: FinanceConceptsOptions,
 ):
   | FinanceConceptsResult<ExpenseFinanceConcept, StandardExpenseFamilyMeta, never>
   | FinanceConceptsResult<CapexFinanceConcept, StandardCapexFamilyMeta, StandardCapexSubfamilyMeta> {
   const endpoint =
     kind === "egresos" ? "/api/finanzas/catalogo-egresos" : "/api/operaciones/activos/catalogo-capex";
+  const includeInactive = options?.includeInactive === true;
+  const url = includeInactive ? `${endpoint}?includeInactive=true` : endpoint;
   const [items, setItems] = useState<ExpenseFinanceConcept[]>([]);
   const [families, setFamilies] = useState<StandardExpenseFamilyMeta[]>([]);
   const [subfamilies, setSubfamilies] = useState<StandardCapexSubfamilyMeta[]>([]);
@@ -72,7 +89,7 @@ export function useFinanceConcepts(
     const seq = ++requestSeq.current;
     setFetching(true);
     try {
-      const res = await apiFetch(endpoint, { cache: "no-store" });
+      const res = await apiFetch(url, { cache: "no-store" });
       if (seq !== requestSeq.current) return; // respuesta obsoleta
       if (!res.ok) throw new Error("No se pudo cargar el catálogo");
       const data = await res.json();
@@ -86,7 +103,7 @@ export function useFinanceConcepts(
     } finally {
       if (seq === requestSeq.current) setFetching(false);
     }
-  }, [endpoint]);
+  }, [url]);
 
   useEffect(() => {
     if (!enabled) {

@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import crypto from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "@/db";
-import { transactions } from "@/db/schema";
+import { financeCapexItems, financeConcepts, transactions } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import * as authMod from "@/lib/auth";
@@ -174,6 +175,100 @@ describe("Rutas de catálogo/conceptos leen de BD con forma ampliada (Task 8)", 
     const body = await res.json();
     expect(body.items.some((i: { id: string }) => i.id === "LOC-001")).toBe(false);
     expect(body.total).toBe(body.items.length);
+  });
+
+  it("Ruling 11: includeInactive=true en catalogo-egresos muestra LOC inactivos pero nunca maestros inactivos", async () => {
+    const farmId = await registerTestFarm();
+    await runWithFarmContext(farmId, () =>
+      createLocalConcept(farmId, "egresos", {
+        name: "Concepto propio desactivado",
+        family: LOC_FAMILY,
+        treatment: "VARIABLE",
+        driver: "EVENTO",
+      }),
+    );
+    await runWithFarmContext(farmId, () =>
+      updateLocalConcept(farmId, "egresos", "LOC-001", { isActive: false }),
+    );
+    // Desactiva un maestro global (CST-001) para verificar que NUNCA se filtra.
+    await db
+      .update(financeConcepts)
+      .set({ isActive: false })
+      .where(and(isNull(financeConcepts.farmId), eq(financeConcepts.code, "CST-001")));
+    try {
+      vi.mocked(authMod.getSessionUser).mockResolvedValue(ownerSession(farmId));
+
+      // Sin flag: comportamiento active-only intacto (LOC inactivo y maestro inactivo ausentes).
+      const activeOnly = await catalogoEgresosGET(getRequest("/api/finanzas/catalogo-egresos"));
+      const activeBody = await activeOnly.json();
+      expect(activeBody.items.some((i: { id: string }) => i.id === "LOC-001")).toBe(false);
+      expect(activeBody.items.some((i: { id: string }) => i.id === "CST-001")).toBe(false);
+
+      // Con flag: el LOC inactivosigue visible (con isActive false) y el maestro inactivo NO aparece.
+      const withFlag = await catalogoEgresosGET(getRequest("/api/finanzas/catalogo-egresos?includeInactive=true"));
+      expect(withFlag.status).toBe(200);
+      const body = await withFlag.json();
+      const loc = body.items.find((i: { id: string }) => i.id === "LOC-001");
+      expect(loc).toBeDefined();
+      expect(loc.origin).toBe("propio");
+      expect(loc.isActive).toBe(false);
+      expect(body.items.some((i: { id: string }) => i.id === "CST-001")).toBe(false);
+      // Los maestros activos siguen presentes.
+      expect(body.items.some((i: { id: string; origin: string }) => i.origin === "maestro" && i.id !== "CST-001")).toBe(true);
+
+      // Sin fuga cross-tenant: el LOC inactivos de otra granja no aparece con el flag.
+      const otherFarm = await registerTestFarm();
+      vi.mocked(authMod.getSessionUser).mockResolvedValue(ownerSession(otherFarm));
+      const otherRes = await catalogoEgresosGET(getRequest("/api/finanzas/catalogo-egresos?includeInactive=true"));
+      const otherBody = await otherRes.json();
+      expect(otherBody.items.some((i: { id: string }) => i.id === "LOC-001")).toBe(false);
+    } finally {
+      await db
+        .update(financeConcepts)
+        .set({ isActive: true })
+        .where(and(isNull(financeConcepts.farmId), eq(financeConcepts.code, "CST-001")));
+    }
+  });
+
+  it("Ruling 11: includeInactive=true en catalogo-capex muestra LOC inactivos pero nunca maestros inactivos", async () => {
+    const farmId = await registerTestFarm();
+    await runWithFarmContext(farmId, () =>
+      createLocalConcept(farmId, "capex", {
+        name: "Activo propio desactivado",
+        family: "22 Equipos y maquinaria",
+        classification: "CAPEX_DEPRECIABLE",
+      }),
+    );
+    await runWithFarmContext(farmId, () =>
+      updateLocalConcept(farmId, "capex", "LOC-001", { isActive: false }),
+    );
+    await db
+      .update(financeCapexItems)
+      .set({ isActive: false })
+      .where(and(isNull(financeCapexItems.farmId), eq(financeCapexItems.code, "CAP-001")));
+    try {
+      vi.mocked(authMod.getSessionUser).mockResolvedValue(ownerSession(farmId));
+
+      const activeOnly = await catalogoCapexGET(getRequest("/api/operaciones/activos/catalogo-capex"));
+      const activeBody = await activeOnly.json();
+      expect(activeBody.items.some((i: { id: string }) => i.id === "LOC-001")).toBe(false);
+      expect(activeBody.items.some((i: { id: string }) => i.id === "CAP-001")).toBe(false);
+
+      const withFlag = await catalogoCapexGET(getRequest("/api/operaciones/activos/catalogo-capex?includeInactive=true"));
+      expect(withFlag.status).toBe(200);
+      const body = await withFlag.json();
+      const loc = body.items.find((i: { id: string }) => i.id === "LOC-001");
+      expect(loc).toBeDefined();
+      expect(loc.origin).toBe("propio");
+      expect(loc.isActive).toBe(false);
+      expect(body.items.some((i: { id: string }) => i.id === "CAP-001")).toBe(false);
+      expect(body.items.some((i: { id: string; origin: string }) => i.origin === "maestro" && i.id !== "CAP-001")).toBe(true);
+    } finally {
+      await db
+        .update(financeCapexItems)
+        .set({ isActive: true })
+        .where(and(isNull(financeCapexItems.farmId), eq(financeCapexItems.code, "CAP-001")));
+    }
   });
 
   it("POST prorrateo resuelve la familia del LOC desde BD (no heurística estática)", async () => {
