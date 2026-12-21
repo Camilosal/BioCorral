@@ -1,0 +1,152 @@
+# Plan de contenido — BioCorral
+
+Documento de trabajo para la web pública y el contenido de captación. Se apoya en los activos reales del repositorio y en el [plan integral](plan-integral-biocorral.md); no duplica decisiones ya tomadas, las referencia.
+
+Fecha de corte: 2026-12-21. Cada pieza publicada se registra en el [registro de cambios](#10-registro-de-cambios) de este mismo documento.
+
+## 1. Diagnóstico (con números, verificado el 2026-12-21)
+
+| Activo | Estado real | Medida |
+| --- | --- | --- |
+| `/recursos/herramientas/costo-por-huevo` | Regular | 82 líneas de componente |
+| `/recursos/herramientas/presupuesto-seguimiento` | Regular | 62 líneas de componente |
+| `/recursos/herramientas/p1` (formulación de proyectos) | **Avanzada** | Reutiliza `ProjectFormulator`, dentro de los ~1.500 líneas de `/planeacion` |
+| `/funcionalidades` | Una sola página narrativa | 239 líneas, 12 subtítulos, sin página por módulo |
+| `/guia` | Casi vacía | 34 líneas, sin subtítulos ni enlaces |
+| `/ayuda` | Casi vacía | 65 líneas, 4 enlaces |
+| `/planes` | Enxuta | 41 líneas |
+| `/bitacora` | Sólida | 8 artículos publicados en `src/lib/bitacora-content.ts` |
+| `/recursos/novedades`, `/realidad-campo`, `/open-source` | Existentes | 208 líneas en open-source; el resto fino |
+
+**Lección de P1**: lo que funciona es publicar un componente real del producto en la web, no escribir una página alrededor de un producto que no se ve. Ese es el patrón que se replica a partir de ahora.
+
+## 2. Regla de oro
+
+**Ninguna página nueva sin un dato propio, una captura real, una fórmula del repositorio o un caso verificable.** Si una página se puede escribir sin eso, se elimina del plan. Lo no verificado no se afirma: ni precios de terceros, ni reseñas, ni cifras de pilotos sin evidencia con período y consentimiento.
+
+## 3. Posicionamiento
+
+**BioCorral es la app de granja mixta colombiana que sabe calcular**: seis especies (gallina, pollo, codorniz, pato, conejo, cuy), parámetros zootécnicos reales, contabilidad analítica por especie y lote, y cumplimiento del marco sanitario ICA/MADR.
+
+| Diferenciador | Evidencia verificable | Qué NO prometemos |
+| --- | --- | --- |
+| Especialidad, no inventario de especies | [Fórmulas y cálculos](formulas-y-calculos.md), 16 secciones de parámetros | Manejar "1.200 especies" ni fauna ajena al trópico colombiano |
+| Gina en los canales del productor | Telegram (parte diario) y WhatsApp (distribución editorial), decisión D3 | Un asistente que decide por el productor |
+| Campo real: sin señal, QR y normativa | PWA offline-first con caché `gallinero-app-*`, QR por estación, bloqueos por tiempo de retiro | Funcionar sin electricidad ni sin el cierre diario |
+
+## 4. Superficie de contenido
+
+Cuatro capas con intención de búsqueda distinta. "Estado" usa tres valores: **existe**, **fino** (existe pero insuficiente), **nuevo**.
+
+### A · Producto: describir lo que la app hace
+
+| Pieza | Objetivo | Estado |
+| --- | --- | --- |
+| Hub de funcionalidades | Ordenar y enlazar | existe (una sola página) |
+| **Una página por módulo** — registros por especie, alimentación y cobertura, sanidad y bloqueos de retiro, inventarios y PEPS, finanzas y contabilidad analítica, incubación y reproducción, compostaje y gallinaza, offline y QR, multi-usuario y permisos, Torre de Control y cohortes, escuela, exportaciones | Cada página: qué resuelve, captura real, flujo en 3 pasos, enlace a su guía y su calculadora, y qué **no** hace | nuevo |
+| Tour del producto (primera semana) | Mostrar el producto real en secuencia, aprovechando el hilo ya escrito en `/funcionalidades` | nuevo |
+| Demo con datos de ejemplo | Probar sin crear cuenta, patrón de P1 | nuevo |
+| Páginas por especie (6) y por perfil de comprador | Reunir módulo + guía + calculadora por caso de uso | nuevo |
+
+### B · Cómo se hacer: centro de ayuda
+
+| Pieza | Objetivo | Estado |
+| --- | --- | --- |
+| How-to con capturas paso a paso | FarmKeep publica 15 artículos de ayuda; nosotros casi nada | nuevo (hoy `/guia` y `/ayuda` son casi vacías) |
+| Glosario técnico | FCR, HD%, HAA, PEPS, NTC 1240, gallinaza, punto de equilibrio, subsidio cruzado | nuevo |
+| FAQ ampliada con lo que llega a soporte | Recuperación de cuenta, cierre diario, offline, QR | fino |
+| Página de borrado de cuenta y tratamiento de datos | Obligación legal y señal de confianza | nuevo |
+
+### C · Autoridad y confianza
+
+| Pieza | Objetivo | Estado |
+| --- | --- | --- |
+| **Metodología y fuentes** | Cómo calculamos, contra qué norma (ICA, NTC, AGROSAVIA), límites del cálculo. Lo que FarmKeep no tiene | nuevo |
+| Pilar de normativa | Res. 3650-3652/2014, 12486/2023, MADR 205/2022, ICA 16409/2024, 8452/2025, Res. 30292/2017, NTC 1240; enlaza las guías ya escritas y advierte que es guía operativa, no asesoría legal | nuevo |
+| Open-core y API | Conectar `/open-source` con el uso real y el estándar de datos CC BY-SA 4.0 | existe |
+| Novedades por versión | Qué cambió, para quién, fecha; alimenta el JSON-LD `SoftwareApplication` | fino |
+| Kit de prensa | Logo, descripción corta, datos verificables, contacto — para que las menciones externas sean fáciles | nuevo |
+| Transparencia comercial | Precios idénticos a `/planes`, cómo se factura, condiciones de la prueba | fino |
+
+### D · Conversión y distribución
+
+| Pieza | Objetivo | Estado |
+| --- | --- | --- |
+| Comparativas honestas | "BioCorral vs planilla de Excel"; "app de granja mixta en Colombia: qué revisar", reconociendo la amplitud de especies de productos como FarmKeep y dónde gana la especialidad. Citar precios de terceros solo con fecha de verificación | nuevo |
+| Casos y testimonios | Nombre, lugar, período, cifra verificable, foto real | **bloqueado por consentimiento (D7)** |
+| Instituciones y cohortes | Torre de Control, seis meses o más (D2), para escuelas, proyectos y gremios | nuevo |
+| Aliados | Fichas de alianzas reales (tipo `/partners` de FarmKeep) | nuevo |
+| Descargables | Planilla de registro diario y checklist de bioseguridad ICA en PDF | nuevo |
+| Escuela y Formación | Extracto público de una microlección por semana, con enlace a la app y sincronización con Formación | existe (app) |
+
+## 5. Calculadoras: rehacer con el patrón P1
+
+Las dos existentes se rehacen publicando el componente real de la app (como P1 con `ProjectFormulator`), no un formulario simplificado. Cada una cita su fórmula del [documento de fórmulas](formulas-y-calculos.md) por código.
+
+| # | Herramienta | Fuente | Estado |
+| --- | --- | --- | --- |
+| H04 | Costo por huevo y por cubeta | Finanzas y contabilidad analítica | rehacer; añadir calibres NTC 1240 |
+| H05 | Punto de equilibrio unitario | Finanzas y contabilidad analítica | rehacer con la lógica real de la app |
+| H06 | Cobertura de alimento en días por lote | Alimentación + INV-06 | rehacer |
+| H07 | Conversión alimenticia (FCR) | Zootecnia y Alimentación | nuevo |
+| H08 | Mortalidad y ajuste de parvada | Ciclo de vida y parvada | nuevo |
+| H09 | Saldo PEPS de huevo | INV-02, HUE-08 | nuevo |
+| H10 | Valor comercial del día | HUE-07 | nuevo |
+| H11 | Incubación y gestación por especie (6) | Reproducción e incubación | nuevo |
+| H12 | Días de retiro farmacológico y bloqueo de venta | Sanidad y bioseguridad | nuevo; marcar apoyo, no asesoría legal |
+| H13 | Madurez del compost y plan de vueltas | Gallinaza y compostaje | **pendiente de parámetros del productor**; no publicar con valores inventados |
+
+Criterio de aceptación por calculadora: resultado en menos de 4 interacciones, fórmula citada, alto contraste para luz solar, ningún dato de granja sale del navegador, y la llamada a la app aparece después del resultado, no antes.
+
+## 6. Entidad, marcado y accesibilidad
+
+- **JSON-LD por plantilla**: `SoftwareApplication` (con `featureList`, capturas y ofertas reales), `Article` con autor y fechas reales, `HowTo` para calculadoras, `FAQPage` solo con preguntas visibles en la página, `Organization`/`WebSite` con `@id` estables compartidos con el ecosistema Iwagé.
+- Nada de marcado que la página no muestre. Sin reseñas, precios ni horarios inventados.
+- **Texto principal legible en el HTML sin JavaScript**; Open Graph 1200×630 y `alt` descriptivo; una sola H1 por página.
+- Sitemap e IndexNow al publicar; ninguna URL del sitemap puede redirigir, dar 404 ni llevar `noindex`. Diagnosticar los 403 en clientes automatizados antes de atribuirlos al rastreo.
+- Sin duplicación entre marcas hermanas sin canónica ni adaptación real.
+
+## 7. Distribución
+
+| Canal | Uso |
+| --- | --- |
+| Gina en Telegram | Parte diario de la granja (decisión D3) |
+| Gina en WhatsApp | Distribución de la pieza semanal (decisión D3) |
+| IndexNow + sitemap | Indexación al publicar |
+| Search Console y Bing | Detectar "descubierta sin indexar" y medir |
+| Escuela/Formación | Circuito de aprendizaje hacia la app |
+
+## 8. Medición y cadencia
+
+- **Línea base de 2 semanas antes de fijar metas** (decisión del plan integral).
+- Indicadores: visitas que pasan de página de producto a herramienta, cálculos completados, demos iniciadas, primeros registros atribuidos, continuidad a 7 días.
+- Cadencia: una pieza principal semanal como objetivo interno (decisión D5); derivados según canal disponible.
+- Revisión mensual de conversiones y enlaces rotos; revisión trimestral de la arquitectura.
+
+## 9. Riesgos y bloqueos
+
+| Riesgo | Tratamiento |
+| --- | --- |
+| Casos sin consentimiento (D7) | Bloqueado; ningún caso con cifras hasta tener autorización expresa |
+| Kit QR sin alcance confirmado (D8) | No prometerlo como servicio |
+| H13 sostenibilidad en pausa (D6) | Dejar el compost fuera del primer corte |
+| Parámetros de compost y KPI sin valor en producción | Registrarlos en Configuración › Catálogos › Parámetros antes de publicar H13 y los KPI |
+| 403 en clientes automatizados | Diagnosticar antes de publicar el pilar normativo |
+| Páginas sin dato propio | Se eliminan; es la regla de oro |
+
+## 10. Registro de cambios
+
+Cada publicación o cambio mayor se registra con fecha de publicación y fecha de verificación. Sin registro no se puede atribuir causa a efecto.
+
+| Fecha | Pieza | Acción | Verificado por |
+| --- | --- | --- | --- |
+| (vacío) | — | Plan replanteado con diagnóstico y superficie completa | — |
+
+## 11. Primer corte (2 semanas)
+
+1. **Rehacer H05 (punto de equilibrio) y H06 (cobertura de alimento)** con el patrón P1: componente real, fórmula citada.
+2. **Dos páginas de módulo** como modelo de la capa A (contabilidad analítica y sanidad/bloqueos de retiro), con captura real y enlace a guía y calculadora.
+3. **Pilar de normativa** que enlace las guías normativas ya escritas en bitácora.
+4. Medir línea base y registrar cada pieza en la tabla de cambios.
+
+Criterios de aceptación del corte: las dos calculadoras responden en menos de 4 interacciones en móvil y muestran la fórmula, las páginas de módulo incluyen captura real y declaran sus límites, el pilar enlaza sin duplicar texto, y todo queda en el sitemap y en el registro de cambios.
