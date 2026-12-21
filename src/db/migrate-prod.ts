@@ -96,6 +96,9 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   LIFECYCLE_PURGE_MOVEMENT_CHECKS_MIGRATION_FILE,
   SCHOOL_MICROLESSONS_COLLECTION_MIGRATION_FILE,
   LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE,
+  "drizzle/0048_finance_concepts.sql",
+  "drizzle/0049_finance_master_control_access.sql",
+  "drizzle/0050_finance_purger_access.sql",
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
