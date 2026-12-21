@@ -13,9 +13,11 @@ import {
 import {
   OPEX_TREATMENTS,
   TREATMENT_LABELS,
-  resolveExpenseClassification,
+  resolveExpenseClassificationFrom,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import {
   computeAssetsDepreciationSummary,
   computeFeedWarehouseValuation,
@@ -45,7 +47,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   if (locationId) conditions.push(eq(transactions.locationId, locationId));
   if (batchId) conditions.push(eq(transactions.batchId, batchId));
 
-  const [txs, feedMovRows, bioCtx, payrollSuppliesCtx] = await Promise.all([
+  const [txs, feedMovRows, bioCtx, payrollSuppliesCtx, expenseCatalog] = await Promise.all([
     db.select().from(transactions).where(and(...conditions)).orderBy(transactions.date),
     db
       .select({
@@ -70,6 +72,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       speciesFilter: species,
       locationIdFilter: locationId || null,
     }),
+    // Universo de historia (reporte = historia escrita): maestro + LOC, con inactivos.
+    loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true }),
   ]);
 
   const incomeMap = new Map<string, number>();
@@ -93,7 +97,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       incomeMap.set(t.category, (incomeMap.get(t.category) || 0) + amount);
     } else {
       expenseMap.set(t.category, (expenseMap.get(t.category) || 0) + amount);
-      const resolved = resolveExpenseClassification({
+      const resolved = resolveExpenseClassificationFrom({
         type: t.type,
         category: t.category,
         expenseCatalogId: t.expenseCatalogId,
@@ -103,7 +107,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
         expenseDriver: t.expenseDriver,
         description: t.description,
         sourceType: t.sourceType,
-      });
+      }, expenseCatalog);
       const famKey = resolved.expenseFamily || t.category || "Sin clasificar";
       const treatment = resolved.expenseTreatment || "VARIABLE";
       const isOpex = resolved.isOpex;
@@ -191,7 +195,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
     0,
   );
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to });
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to });
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -203,7 +207,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
     referenceDate: to,
   });
-  const threeLayer = computeThreeLayerFinancials({
+  const threeLayer = await computeThreeLayerFinancials({
     transactions: txs.map((t) => ({
       type: t.type,
       category: t.category,

@@ -1,10 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { budgetItems, catalogos, costAllocations, purchaseProducts, transactions } from "@/db/schema";
+import { loadExpenseCatalog } from "./concepts-db";
 import {
-  findStandardExpenseFamily,
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  resolveExpenseClassification,
+  buildExpenseCatalogIndex,
+  resolveExpenseClassificationFrom,
+  type ExpenseCatalogSource,
 } from "./standard-expense-catalog";
 
 type DbClient = Pick<typeof db, "select" | "update" | "insert">;
@@ -28,6 +29,11 @@ export async function alignFarmExpenseCatalog(
   client: DbClient = db,
   options: { syncCatalogosList?: boolean } = {},
 ): Promise<AlignExpenseCatalogResult> {
+  // El catálogo (maestro + LOC de la granja, incluidos inactivos — la alineación
+  // reescribe HISTORIA transaccional) se carga UNA sola vez por operación y se pasa
+  // por referencia a la clasificación (índices cacheados por fuente).
+  const catalogSource: ExpenseCatalogSource = await loadExpenseCatalog(farmId, { includeInactive: true });
+  const catalogIndex = buildExpenseCatalogIndex(catalogSource);
   const [txRows, bItems, products, allocations] = await Promise.all([
     client.select().from(transactions).where(eq(transactions.farmId, farmId)),
     client.select().from(budgetItems).where(eq(budgetItems.farmId, farmId)),
@@ -38,7 +44,7 @@ export async function alignFarmExpenseCatalog(
   let updatedTransactions = 0;
   for (const row of txRows) {
     if (row.type !== "egreso") continue;
-    const resolved = resolveExpenseClassification({
+    const resolved = resolveExpenseClassificationFrom({
       type: row.type,
       category: row.category,
       expenseCatalogId: row.expenseCatalogId,
@@ -48,7 +54,7 @@ export async function alignFarmExpenseCatalog(
       expenseDriver: row.expenseDriver,
       description: row.description,
       sourceType: row.sourceType,
-    });
+    }, catalogSource);
 
     const nextCatalogId = row.expenseCatalogId ?? resolved.expenseCatalogId ?? null;
     const nextFamily = row.expenseFamily ?? resolved.expenseFamily ?? null;
@@ -79,14 +85,14 @@ export async function alignFarmExpenseCatalog(
 
   let updatedBudgetItems = 0;
   for (const item of bItems) {
-    const resolved = resolveExpenseClassification({
+    const resolved = resolveExpenseClassificationFrom({
       type: "egreso",
       category: item.category,
       expenseCatalogId: item.expenseCatalogId,
       expenseFamily: item.expenseFamily,
       description: item.description,
-    });
-    const fam = findStandardExpenseFamily(item.category)?.name ?? item.expenseFamily ?? resolved.expenseFamily;
+    }, catalogSource);
+    const fam = catalogIndex.findFamily(item.category)?.name ?? item.expenseFamily ?? resolved.expenseFamily;
     const catId = item.expenseCatalogId ?? resolved.expenseCatalogId;
     if ((fam && fam !== item.expenseFamily) || (catId && catId !== item.expenseCatalogId)) {
       await client
@@ -103,13 +109,13 @@ export async function alignFarmExpenseCatalog(
 
   let updatedPurchaseProducts = 0;
   for (const prod of products) {
-    const resolved = resolveExpenseClassification({
+    const resolved = resolveExpenseClassificationFrom({
       type: "egreso",
       category: prod.expenseCategory,
       expenseCatalogId: prod.expenseCatalogId,
       expenseFamily: prod.expenseFamily,
       description: prod.name,
-    });
+    }, catalogSource);
     const nextFamily = prod.expenseFamily ?? resolved.expenseFamily ?? null;
     const nextCatalogId = prod.expenseCatalogId ?? resolved.expenseCatalogId ?? null;
     if (nextFamily !== prod.expenseFamily || nextCatalogId !== prod.expenseCatalogId) {
@@ -128,13 +134,13 @@ export async function alignFarmExpenseCatalog(
   let updatedAllocations = 0;
   for (const alloc of allocations) {
     if (alloc.expenseFamily && alloc.expenseCatalogId) continue;
-    const resolved = resolveExpenseClassification({
+    const resolved = resolveExpenseClassificationFrom({
       type: "egreso",
       category: alloc.expenseCategory || alloc.title,
       expenseCatalogId: alloc.expenseCatalogId,
       expenseFamily: alloc.expenseFamily,
       description: alloc.title,
-    });
+    }, catalogSource);
     const nextFamily = alloc.expenseFamily ?? resolved.expenseFamily ?? null;
     const nextCatalogId = alloc.expenseCatalogId ?? resolved.expenseCatalogId ?? null;
     if (nextFamily !== alloc.expenseFamily || nextCatalogId !== alloc.expenseCatalogId) {
@@ -159,7 +165,7 @@ export async function alignFarmExpenseCatalog(
     const existingSet = new Set(existingCats.map((c) => c.value.trim()));
     let nextSort = existingCats.reduce((max, c) => Math.max(max, Number(c.sortOrder || 0)), -1) + 1;
 
-    for (const fam of NON_FEED_STANDARD_EXPENSE_FAMILIES) {
+    for (const fam of catalogSource.families.filter((f) => f.isNonFeedExpense)) {
       if (existingSet.has(fam.name)) continue;
       await client.insert(catalogos).values({
         farmId,

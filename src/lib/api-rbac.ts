@@ -93,6 +93,7 @@ export function getApiPermission(
     if (pathname === "/api/billing/checkout") return "settings:manage";
     if (pathname === "/api/telegram/vincular") return "integrations:manage";
     if (pathname === "/api/superadmin/granjas") return "settings:manage";
+    if (startsWithPath(pathname, "/api/superadmin/conceptos-maestros")) return "settings:manage";
 
     // Financial summaries are available to management and executives, while
     // raw ledgers, accounts, payroll, and supplier prices stay finance-only.
@@ -125,6 +126,8 @@ export function getApiPermission(
     if (pathname === "/api/configuracion/catalogos") return "catalogs:write";
     // Los pickers de gasto/CapEx leen estas etiquetas personalizadas al registrar un egreso.
     if (pathname === "/api/configuracion/conceptos") return "finance:read";
+    // Conceptos propios (LOC) de la granja: lectura para quien consulta gasto/CapEx o gestiona catálogos.
+    if (pathname === "/api/configuracion/conceptos-propios") return ["finance:read", "catalogs:write"];
     if (pathname === "/api/configuracion/parametros" || startsWithPath(pathname, "/api/configuracion/plan") || pathname === "/api/configuracion/modulos") {
       return "settings:manage";
     }
@@ -196,6 +199,9 @@ export function getApiPermission(
   if (pathname === "/api/superadmin/divipola/sync" && verb === "POST") {
     return "settings:manage";
   }
+  if (startsWithPath(pathname, "/api/superadmin/conceptos-maestros")) {
+    return "settings:manage";
+  }
 
   // Sales are separate from the general ledger, payroll, and supplier payments.
   if (isSalesEndpoint(pathname)) return "sales:write";
@@ -236,6 +242,7 @@ export function getApiPermission(
   if (
     pathname === "/api/configuracion/catalogos" ||
     pathname === "/api/configuracion/conceptos" ||
+    pathname === "/api/configuracion/conceptos-propios" ||
     startsWithPath(pathname, "/api/configuracion/estandares-peso") ||
     startsWithPath(pathname, "/api/configuracion/factores-gallinaza") ||
     startsWithPath(pathname, "/api/configuracion/vacunas") ||

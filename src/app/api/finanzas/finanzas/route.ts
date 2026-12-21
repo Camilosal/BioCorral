@@ -1,6 +1,7 @@
 import { resolveDimensions } from "@/lib/analytics-dimensions";
 import { isDateOnly } from "@/lib/date-validation";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFrom } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 import { db } from "@/db";
 import {
   transactions,
@@ -37,6 +38,8 @@ import {
 } from "@/lib/analytics/payroll-tax-supplies";
 import { loadPeriodPayrollAndSupplies } from "@/lib/analytics/payroll-tax-supplies-db";
 import { getTaxAndPayrollConfig } from "@/lib/settings";
+import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { learnFromExpenseAction, learnFromSaleAction } from "@/lib/agent/ui-memory-bridge";
 
 export const dynamic = "force-dynamic";
@@ -80,7 +83,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const todayStr = new Date().toISOString().split("T")[0];
   const periodFilter = and(gte(transactions.date, dateStr), lte(transactions.date, todayStr));
 
-  const [data, summary, byCategory, paymentRows, feedMovRows, bioCtx, payrollSuppliesCtx] = await Promise.all([
+  const [data, summary, byCategory, paymentRows, feedMovRows, bioCtx, payrollSuppliesCtx, expenseCatalog] = await Promise.all([
     db.select().from(transactions).where(periodFilter).orderBy(desc(transactions.date)),
     db.select({
       type: transactions.type,
@@ -104,6 +107,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       .where(and(eq(feedMovements.isEntry, false), gte(feedMovements.date, dateStr), lte(feedMovements.date, todayStr))),
     loadFarmBiologicalContext({ referenceDate: todayStr }),
     loadPeriodPayrollAndSupplies({ from: dateStr, to: todayStr }),
+    // Universo de historia: la clasificación enriquece transacciones ya escritas,
+    // y desactivar un concepto no invalida la historia de códigos (includeInactive).
+    loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true }),
   ]);
 
   // Enriquecer compras de alimento con el feedId del movimiento vinculado y fechas de vencimiento CxC/CxP
@@ -126,7 +132,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const enriched = await Promise.all(
     data.map(async (t) => {
       const dueDate = dueDateByTx.get(t.id) ?? null;
-      const resolved = resolveExpenseClassification({
+      const resolved = resolveExpenseClassificationFrom({
         type: t.type,
         category: t.category,
         expenseCatalogId: t.expenseCatalogId,
@@ -136,7 +142,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
         expenseDriver: t.expenseDriver,
         description: t.description,
         sourceType: t.sourceType,
-      });
+      }, expenseCatalog);
       if (t.type === "egreso") {
         const famKey = resolved.expenseFamily || t.category || "Sin clasificar";
         const curFam = byFamilyMap.get(famKey) || {
@@ -190,7 +196,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
     0,
   );
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: dateStr, toDate: todayStr });
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: dateStr, toDate: todayStr });
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -203,7 +209,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     referenceDate: todayStr,
   });
   const operatingContext = {
-    ...computeThreeLayerFinancials({
+    ...(await computeThreeLayerFinancials({
       transactions: data.map((t) => ({
         type: t.type,
         category: t.category,
@@ -224,7 +230,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       assetsSummary,
       warehouseSummary,
       biologicalSummary,
-    }),
+    })),
     taxAndDeductions: payrollSuppliesCtx.summarizeTaxes(
       data,
       data.filter((t) => t.type === "egreso").reduce((s, t) => s + Number(t.amount || 0), 0),
@@ -406,8 +412,16 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   if (!amount) {
     return NextResponse.json({ error: "Defina el monto o cantidad y valor unitario" }, { status: 400 });
   }
+  if (body.expenseCatalogId) {
+    const expenseCodeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+    if (!expenseCodeCheck.ok) return NextResponse.json({ error: expenseCodeCheck.error }, { status: 400 });
+  }
+  if (body.capexCatalogId) {
+    const capexCodeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.capexCatalogId, "capex");
+    if (!capexCodeCheck.ok) return NextResponse.json({ error: capexCodeCheck.error }, { status: 400 });
+  }
   const txType = body.type || "egreso";
-  const resolvedExpense = resolveExpenseClassification({
+  const resolvedExpense = await resolveExpenseClassificationFromDb({
     type: txType,
     category: body.category,
     expenseCatalogId: body.expenseCatalogId,
@@ -670,7 +684,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   // Legacy path: no presentation data
   const isCapexCategory = txType === "egreso" && resolvedExpense.accountingNature === "capex";
   const capexCatalogId =
-    isCapexCategory && typeof body.capexCatalogId === "string" && /^CAP-\d{3}$/i.test(body.capexCatalogId.trim())
+    isCapexCategory && typeof body.capexCatalogId === "string" && /^(CAP|LOC)-\d{3}$/i.test(body.capexCatalogId.trim())
       ? body.capexCatalogId.trim().toUpperCase()
       : null;
   const capexFamily =
@@ -751,6 +765,10 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Tipo de transacción inválido" }, { status: 400 });
   }
   if (body.dueDate && !isDateOnly(body.dueDate)) return NextResponse.json({ error: "Fecha de vencimiento inválida" }, { status: 400 });
+  if (body.expenseCatalogId) {
+    const expenseCodeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+    if (!expenseCodeCheck.ok) return NextResponse.json({ error: expenseCodeCheck.error }, { status: 400 });
+  }
 
   const [existing] = await db.select().from(transactions).where(eq(transactions.id, body.id));
   if (!existing) {
@@ -818,7 +836,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     if ((current.sourceType || current.sourceId) && !(current.sourceType === "alimento" && current.sourceId)) {
       throw new Error("Transacción vinculada: debe editarse desde el módulo que la creó");
     }
-    const resolvedPutExpense = resolveExpenseClassification({
+    const resolvedPutExpense = await resolveExpenseClassificationFromDb({
       type: body.type ?? current.type,
       category: body.category ?? current.category,
       expenseCatalogId: body.expenseCatalogId !== undefined ? body.expenseCatalogId : current.expenseCatalogId,

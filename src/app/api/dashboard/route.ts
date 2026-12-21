@@ -402,7 +402,7 @@ export const GET = withApiHandler(async () => {
       (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
       0,
     );
-    const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+    const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, {
       operationalSettings: bioCtx.operationalSettings,
       fromDate: dateStr,
       toDate: todayStr,
@@ -419,7 +419,7 @@ export const GET = withApiHandler(async () => {
       referenceDate: todayStr,
     });
     const operatingContext = {
-      ...computeThreeLayerFinancials({
+      ...(await computeThreeLayerFinancials({
         transactions: txDetailRows,
         accruedFeedConsumedCostCop: accruedFeedCost30d,
         hasFeedConsumptionRecords: feedCostRows.length > 0 && accruedFeedCost30d > 0,
@@ -430,7 +430,7 @@ export const GET = withApiHandler(async () => {
         assetsSummary,
         warehouseSummary,
         biologicalSummary,
-      }),
+      })),
       capexRecoveryPct: assetsSummary.capexRecoveryPct,
       lifecycleMode: biologicalSummary.lifecycleMode,
       lifecycleLabel: biologicalSummary.lifecycleLabel,

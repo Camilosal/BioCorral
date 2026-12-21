@@ -4,23 +4,34 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Input, Select, StatCard, Table } from "@/components/ui";
 import ConceptCustomizationForm, { type EditableConcept } from "./ConceptCustomizationForm";
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import ConceptLocalForm, { type ConceptLocalEditing } from "./ConceptLocalForm";
+import { useFinanceConcepts, type CapexFinanceConcept } from "@/lib/finance/use-finance-concepts";
 import { apiFetch } from "@/lib/fetch";
+import { canPerformAction } from "@/lib/rbac";
+import { useAppRole } from "@/lib/useAppRole";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   CAPEX_DESTINATION_LABELS,
-  STANDARD_CAPEX_CATALOG,
-  STANDARD_CAPEX_FAMILIES,
   capexPriorityBadgeColor,
   searchStandardCapexCatalog,
   type CapexClassificationType,
   type CapexDestinationType,
 } from "@/lib/finance/standard-capex-catalog";
 
+const CONCEPTOS_PROPIOS_API = "/api/configuracion/conceptos-propios";
+
 export default function CapexCatalogTab() {
-  const { items, reload, error, loaded } = useCustomizedConcepts("capex", STANDARD_CAPEX_CATALOG);
+  // La pestaña de gestión necesita ver LOC inactivos para poder reactivarlos
+  // (Ruling 11); los pickers siguen con universo activo.
+  const { items, families, reload, loading, error } = useFinanceConcepts("capex", true, { includeInactive: true });
+  // El permiso real lo aplica la API (requirePermission "catalogs:write"); el rol
+  // de sesión solo oculta las acciones cuando se sabe que no aplican (patrón del
+  // repo: useAppRole + canPerformAction, p. ej. inventarios/insumos).
+  const canManageConcepts = canPerformAction(useAppRole(), "catalogs:write");
   const [editing, setEditing] = useState<EditableConcept | null>(null);
+  const [localForm, setLocalForm] = useState<{ editing?: ConceptLocalEditing } | null>(null);
+  const [actionError, setActionError] = useState("");
   const [search, setSearch] = useState("");
   const [familyFilter, setFamilyFilter] = useState("all");
   const [subfamilyFilter, setSubfamilyFilter] = useState("all");
@@ -33,12 +44,12 @@ export default function CapexCatalogTab() {
   const subfamilies = useMemo(() => {
     const source =
       familyFilter === "all"
-        ? STANDARD_CAPEX_CATALOG
-        : STANDARD_CAPEX_CATALOG.filter((item) => item.family === familyFilter);
+        ? items
+        : items.filter((item) => item.family === familyFilter);
     return Array.from(new Set(source.map((i) => i.subfamily))).sort((a, b) =>
       a.localeCompare(b, "es"),
     );
-  }, [familyFilter]);
+  }, [items, familyFilter]);
 
   const filtered = useMemo(
     () =>
@@ -48,18 +59,18 @@ export default function CapexCatalogTab() {
         classification: classificationFilter,
         destination: destinationFilter,
         priority: priorityFilter,
-      }, items),
+      }, items) as CapexFinanceConcept[],
     [items, search, familyFilter, subfamilyFilter, classificationFilter, destinationFilter, priorityFilter],
   );
 
   const p1Count = useMemo(
-    () => STANDARD_CAPEX_CATALOG.filter((item) => item.priority === "P1").length,
-    [],
+    () => items.filter((item) => item.priority === "P1").length,
+    [items],
   );
 
   const capexCount = useMemo(
-    () => STANDARD_CAPEX_CATALOG.filter((item) => item.isPhysicalOrIntangibleCapex).length,
-    [],
+    () => items.filter((item) => item.isPhysicalOrIntangibleCapex).length,
+    [items],
   );
 
   const runAlignment = async () => {
@@ -84,20 +95,63 @@ export default function CapexCatalogTab() {
     }
   };
 
+  const toLocalEditing = (item: CapexFinanceConcept): ConceptLocalEditing => ({
+    code: item.id,
+    name: item.concept,
+    family: item.family,
+    classification: item.classification,
+    destination: item.destination,
+    priority: item.priority,
+    costUnit: item.unit,
+    note: item.classificationNote,
+    isActive: item.isActive !== false,
+  });
+
+  const setLocalActive = async (item: CapexFinanceConcept) => {
+    setActionError("");
+    const res = await apiFetch(CONCEPTOS_PROPIOS_API, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "capex", code: item.id, isActive: item.isActive === false }),
+    });
+    if (!res.ok) {
+      setActionError((await res.json().catch(() => null))?.error || "No se pudo cambiar el estado del concepto");
+      return;
+    }
+    await reload();
+  };
+
+  const removeLocal = async (item: CapexFinanceConcept) => {
+    if (!confirm(`¿Eliminar el concepto ${item.id} (${item.concept})? Solo es posible si no tiene historia registrada.`)) return;
+    setActionError("");
+    const res = await apiFetch(CONCEPTOS_PROPIOS_API, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "capex", code: item.id }),
+    });
+    if (!res.ok) {
+      // 409 con historia: se muestra tal cual el mensaje del body (D2: desactivar en vez de borrar).
+      setActionError((await res.json().catch(() => null))?.error || "No se pudo eliminar el concepto");
+      return;
+    }
+    await reload();
+  };
+
   return (
     <div className="space-y-5">
       {error && <p role="alert">{error}</p>}
+      {actionError && <p role="alert" className="text-sm text-[var(--iw-semantic-status-danger)]">{actionError}</p>}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-4">
         <StatCard
           icon="book-open"
-          label="Conceptos estándar"
-          value={String(STANDARD_CAPEX_CATALOG.length)}
+          label="Conceptos del catálogo"
+          value={String(items.length)}
           color="green"
         />
         <StatCard
           icon="folder"
           label="Familias CapEx"
-          value={String(STANDARD_CAPEX_FAMILIES.length)}
+          value={String(families.length)}
           color="blue"
         />
         <StatCard icon="tag" label="Prioridad P1" value={String(p1Count)} color="yellow" />
@@ -150,8 +204,8 @@ export default function CapexCatalogTab() {
               setSubfamilyFilter("all");
             }}
           >
-            <option value="all">Todas ({STANDARD_CAPEX_FAMILIES.length})</option>
-            {STANDARD_CAPEX_FAMILIES.map((f) => (
+            <option value="all">Todas ({families.length})</option>
+            {families.map((f) => (
               <option key={f.code} value={f.name}>
                 {f.name} ({f.conceptsCount})
               </option>
@@ -202,11 +256,22 @@ export default function CapexCatalogTab() {
           </Select>
         </div>
 
-        <p className="mb-3 text-xs text-[var(--iw-semantic-text-secondary)]">
-          Mostrando <strong>{filtered.length}</strong> de {STANDARD_CAPEX_CATALOG.length} conceptos estandarizados.
-        </p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
+            Mostrando <strong>{filtered.length}</strong> de {items.length} conceptos del catálogo.
+          </p>
+          {canManageConcepts && (
+            <Button type="button" onClick={() => setLocalForm({})}>
+              Nuevo concepto
+            </Button>
+          )}
+        </div>
 
-        {filtered.length === 0 ? (
+        {loading ? (
+          <p className="py-8 text-center text-xs text-[var(--iw-semantic-text-secondary)]">
+            Cargando conceptos del catálogo…
+          </p>
+        ) : filtered.length === 0 ? (
           <EmptyState icon="wrench" message="No hay conceptos de CapEx que coincidan con los filtros." />
         ) : (
           <Table
@@ -236,7 +301,23 @@ export default function CapexCatalogTab() {
                 <td className="px-4 py-3 text-sm font-medium text-[var(--iw-semantic-text-primary)]">
                   <div>{item.concept}</div>
                   {item.localNote && <p className="mt-1 text-xs text-[var(--iw-semantic-text-secondary)]">{item.localNote}</p>}
-                  <Button type="button" variant="ghost" disabled={!loaded} aria-expanded={editing?.id === item.id} onClick={() => setEditing(editing?.id === item.id ? null : item)} aria-label={`Editar ${item.concept}`}>Editar</Button>
+                  {item.origin === "maestro" ? (
+                    <Button type="button" variant="ghost" disabled={loading} aria-expanded={editing?.id === item.id} onClick={() => setEditing(editing?.id === item.id ? null : item)} aria-label={`Editar ${item.concept}`}>Editar</Button>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <Badge color="blue">Propio</Badge>
+                      {item.isActive === false && <Badge color="gray">Inactivo</Badge>}
+                      {canManageConcepts && (
+                        <>
+                          <Button type="button" variant="ghost" aria-label={`Editar ${item.concept}`} onClick={() => setLocalForm({ editing: toLocalEditing(item) })}>Editar</Button>
+                          <Button type="button" variant="ghost" aria-label={`${item.isActive === false ? "Reactivar" : "Desactivar"} ${item.concept}`} onClick={() => void setLocalActive(item)}>
+                            {item.isActive === false ? "Reactivar" : "Desactivar"}
+                          </Button>
+                          <Button type="button" variant="ghost" aria-label={`Eliminar ${item.concept}`} onClick={() => void removeLocal(item)}>Eliminar</Button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {editing?.id === item.id && <ConceptCustomizationForm key={item.id} catalog="capex" item={editing} onClose={() => setEditing(null)} onSave={reload} />}
                   {item.evidence && (
                     <div className="mt-0.5 text-[11px] font-normal text-[var(--iw-semantic-text-secondary)]">
@@ -283,6 +364,15 @@ export default function CapexCatalogTab() {
           </Table>
         )}
       </Card>
+
+      {localForm && (
+        <ConceptLocalForm
+          kind="capex"
+          editing={localForm.editing ?? null}
+          onClose={() => setLocalForm(null)}
+          onSaved={() => void reload()}
+        />
+      )}
     </div>
   );
 }

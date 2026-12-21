@@ -1,6 +1,8 @@
 import { db } from "@/db";
 import { budgets, budgetItems, transactions } from "@/db/schema";
-import { findStandardExpenseById, findStandardExpenseFamily } from "@/lib/finance/standard-expense-catalog";
+import { buildExpenseCatalogIndex, type ExpenseCatalogIndex } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { eq, gte, lte, and } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
@@ -11,6 +13,7 @@ function getBudgetItemMatchSpecificity(
   tx: { category: string; type: string; expenseCatalogId: string | null; expenseFamily: string | null },
   item: { category: string; expenseCatalogId: string | null; expenseFamily: string | null },
   budgetType: string,
+  index: ExpenseCatalogIndex,
 ): number {
   if (budgetType === "ingreso" && tx.type !== "ingreso") return 0;
   if (budgetType !== "ingreso" && tx.type !== "egreso") return 0;
@@ -20,7 +23,7 @@ function getBudgetItemMatchSpecificity(
       return 3;
     }
     if (!item.expenseCatalogId && !item.expenseFamily) {
-      const std = findStandardExpenseById(item.category);
+      const std = index.findItem(item.category);
       if (std && tx.expenseCatalogId === std.id) {
         return 3;
       }
@@ -37,7 +40,7 @@ function getBudgetItemMatchSpecificity(
         return 1;
       }
     } else if (!item.expenseCatalogId) {
-      const fam = findStandardExpenseFamily(item.category);
+      const fam = index.findFamily(item.category);
       if (fam && tx.expenseFamily === fam.name) {
         return 1;
       }
@@ -59,7 +62,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Presupuesto no encontrado" }, { status: 404 });
   }
 
-  const [items, periodTransactions] = await Promise.all([
+  const [items, periodTransactions, expenseCatalog] = await Promise.all([
     db
       .select()
       .from(budgetItems)
@@ -81,7 +84,10 @@ export const GET = withApiHandler(async (req: NextRequest) => {
           lte(transactions.date, budget.periodEnd),
         ),
       ),
+    // Universo de historia para emparejar transacciones ya escritas (maestro + LOC).
+    loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true }),
   ]);
+  const catalogIndex = buildExpenseCatalogIndex(expenseCatalog);
 
   // DAT-07: Imputación exclusiva por transacción (prioriza criterio más específico)
   // y advertencia explícita cuando dos partidas tienen reglas superpuestas.
@@ -92,7 +98,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   for (const tx of periodTransactions) {
     const matches: Array<{ item: (typeof items)[number]; specificity: number }> = [];
     for (const item of items) {
-      const spec = getBudgetItemMatchSpecificity(tx, item, budget.type);
+      const spec = getBudgetItemMatchSpecificity(tx, item, budget.type, catalogIndex);
       if (spec > 0) {
         matches.push({ item, specificity: spec });
       }

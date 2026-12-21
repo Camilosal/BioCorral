@@ -63,7 +63,7 @@ export const GET = withApiHandler(async () => {
       (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
       0,
     );
-    const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+    const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, {
       operationalSettings: bioCtx.operationalSettings,
       fromDate: hace30DiasStr,
       toDate: hoyStr,
@@ -79,7 +79,7 @@ export const GET = withApiHandler(async () => {
       targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
       referenceDate: hoyStr,
     });
-    const threeLayer = computeThreeLayerFinancials({
+    const threeLayer = await computeThreeLayerFinancials({
       transactions: txRows,
       accruedFeedConsumedCostCop: accruedFeedCost,
       hasFeedConsumptionRecords: feedMovRows.length > 0 && accruedFeedCost > 0,

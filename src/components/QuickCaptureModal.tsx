@@ -2,7 +2,7 @@
 
 import { SchoolLessonAction } from "@/components/SchoolLessonAction";
 import { resolveSchoolLearningBridge } from "@/lib/school-curriculum";
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 import { useMasterSettings } from "@/lib/use-master-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -56,8 +56,6 @@ import { syncManager } from "@/lib/offline/syncManager";
 import {
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
   QUICK_CAPTURE_STANDARD_FAMILY_NAMES,
-  STANDARD_EXPENSE_CATALOG,
-  findStandardExpenseById,
   findStandardExpenseFamily,
 } from "@/lib/finance/standard-expense-catalog";
 import { getCachedCatalog, getCachedRecords } from "@/lib/offline/db";
@@ -844,7 +842,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
     () => findStandardExpenseFamily(expCategory),
     [expCategory],
   );
-  const { items: farmExpenseConcepts } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG, open);
+  const { items: farmExpenseConcepts } = useFinanceConcepts("egresos", open);
   const quickFamilyConcepts = useMemo(
     () =>
       selectedQuickFamilyMeta
@@ -1231,7 +1229,11 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
 
     setSaving(true);
     try {
-      const selectedStd = findStandardExpenseById(expCatalogId);
+      // El select de conceptos se alimenta del universo DB (maestro + LOC propios),
+      // así que la resolución debe venir de los mismos items del hook: resolver
+      // contra el índice estático devolvía null para LOC-### y el POST enviaba
+      // expenseCatalogId/expenseConcept nulos (linkage silencioso perdido).
+      const selectedStd = farmExpenseConcepts.find((item) => item.id === expCatalogId) ?? null;
       const selectedFam = findStandardExpenseFamily(expCategory);
       const effectiveCat = selectedFam?.name || expCategory || "16 Administración y TIC";
       const res = await apiFetch("/api/finanzas/finanzas", {

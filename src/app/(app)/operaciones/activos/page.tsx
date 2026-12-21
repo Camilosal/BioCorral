@@ -13,13 +13,13 @@ import { useActionQuery } from "@/lib/useActionQuery";
 import AttachmentPanel from "@/components/attachments/AttachmentPanel";
 import { bindDraftAttachments, createDraftEntityId } from "@/lib/attachments-shared";
 import StandardCapexPicker, { type CapexPickerSelectionPatch } from "@/components/finance/StandardCapexPicker";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   LEGACY_ASSET_CATEGORY_LABELS,
   PRODUCTIVE_CAPEX_FAMILIES,
   computeSuggestedResidualCop,
-  findStandardCapexById,
   type CapexClassificationType,
 } from "@/lib/finance/standard-capex-catalog";
 
@@ -89,6 +89,7 @@ export default function ActivosPage() {
   const [error, setError] = useState("");
   const [qrAsset, setQrAsset] = useState<FarmAsset | null>(null);
   const { locations } = useFarmLocations();
+  const { items: capexConcepts } = useFinanceConcepts("capex");
 
   const load = useCallback(async () => {
     try {
@@ -199,7 +200,7 @@ export default function ActivosPage() {
 
   const handleAcquisitionCostChange = (nextCost: string) => {
     setForm((prev) => {
-      const selected = findStandardCapexById(prev.capexCatalogId);
+      const selected = capexConcepts.find((item) => item.id === prev.capexCatalogId) ?? null;
       const shouldSuggestResidual =
         selected &&
         !editing &&
@@ -591,7 +592,7 @@ export default function ActivosPage() {
                   onChange={(event) => setForm({ ...form, recordCashPurchase: event.target.checked })}
                   className="mt-0.5 rounded border-[var(--iw-semantic-border-default)]"
                 />
-                <span>Anotar salida en Caja (Familia 22 Activos / inversión CapEx; solo descuenta desgaste en utilidad real).</span>
+                <span>Anotar salida en Caja (CAPEX centralizado en el catálogo CAP-###; solo descuenta desgaste en utilidad real).</span>
               </label>
             )}
           </div>

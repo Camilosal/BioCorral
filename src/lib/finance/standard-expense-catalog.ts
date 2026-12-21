@@ -179,37 +179,43 @@ function inferProrationBasis(familyCode: string): "head_count" | "biomass" | "fe
   return "manual";
 }
 
-export const STANDARD_EXPENSE_CATALOG: ReadonlyArray<StandardExpenseItem> = RAW_STANDARD_EXPENSE_CATALOG.map((entry) => ({
-  ...entry,
-  isOpex: OPEX_TREATMENTS.has(entry.treatment),
-  isSharedProrationCandidate: entry.poultryAllocationPct === 0,
-  isFeedModuleConcept: entry.treatment === "ALIMENTO",
-  isCapexConcept: entry.treatment === "CAPEX",
-  isBiologicalConcept: entry.treatment === "BIOLOGICO",
-  isNonAttributableCost: entry.treatment === "NO_COSTO" || entry.treatment === "MERMA",
-  isFinancialConcept: entry.treatment === "FINANCIERO",
-  defaultLegacyCategory: inferDefaultLegacyCategory(entry),
-  defaultSystemUnit: inferSystemUnit(entry.costUnit),
-  defaultTaxProfile: inferDefaultTaxProfile(entry),
-  isPurchaseWorkflow: inferPurchaseWorkflow(entry),
-  supportsSupplyInventoryLink: inferSupportsSupplyLink(entry),
-  recommendedProrationBasis: inferProrationBasis(entry.familyCode),
-}));
+/** Builder puro: enriquece una entrada cruda del maestro con los flags/defaults derivados. */
+export function buildExpenseItem(entry: RawStandardExpenseEntry): StandardExpenseItem {
+  return {
+    ...entry,
+    isOpex: OPEX_TREATMENTS.has(entry.treatment),
+    isSharedProrationCandidate: entry.poultryAllocationPct === 0,
+    isFeedModuleConcept: entry.treatment === "ALIMENTO",
+    isCapexConcept: entry.treatment === "CAPEX",
+    isBiologicalConcept: entry.treatment === "BIOLOGICO",
+    isNonAttributableCost: entry.treatment === "NO_COSTO" || entry.treatment === "MERMA",
+    isFinancialConcept: entry.treatment === "FINANCIERO",
+    defaultLegacyCategory: inferDefaultLegacyCategory(entry),
+    defaultSystemUnit: inferSystemUnit(entry.costUnit),
+    defaultTaxProfile: inferDefaultTaxProfile(entry),
+    isPurchaseWorkflow: inferPurchaseWorkflow(entry),
+    supportsSupplyInventoryLink: inferSupportsSupplyLink(entry),
+    recommendedProrationBasis: inferProrationBasis(entry.familyCode),
+  };
+}
+
+export const STANDARD_EXPENSE_CATALOG: ReadonlyArray<StandardExpenseItem> = RAW_STANDARD_EXPENSE_CATALOG.map(buildExpenseItem);
 
 const ITEM_BY_ID = new Map(STANDARD_EXPENSE_CATALOG.map((item) => [item.id.toUpperCase(), item]));
 
-export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta> = (() => {
+/** Builder puro: agrupa items por familia y deriva los metadatos de familia. */
+export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): StandardExpenseFamilyMeta[] {
   const byFamily = new Map<string, StandardExpenseItem[]>();
-  for (const item of STANDARD_EXPENSE_CATALOG) {
+  for (const item of items) {
     const list = byFamily.get(item.family) || [];
     list.push(item);
     byFamily.set(item.family, list);
   }
-  return Array.from(byFamily.entries()).map(([family, items]) => {
-    const first = items[0];
-    const p1Count = items.filter((i) => i.priority === "P1").length;
-    const sharedConceptsCount = items.filter((i) => i.isSharedProrationCandidate).length;
-    const hasOpex = items.some((i) => i.isOpex);
+  return Array.from(byFamily.entries()).map(([family, familyItems]) => {
+    const first = familyItems[0];
+    const p1Count = familyItems.filter((i) => i.priority === "P1").length;
+    const sharedConceptsCount = familyItems.filter((i) => i.isSharedProrationCandidate).length;
+    const hasOpex = familyItems.some((i) => i.isOpex);
     return {
       code: first.familyCode,
       name: family,
@@ -218,16 +224,18 @@ export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta>
       defaultDriver: first.driver,
       isOpex: hasOpex,
       isNonFeedExpense: first.familyCode !== "24",
-      conceptsCount: items.length,
+      conceptsCount: familyItems.length,
       p1Count,
       sharedConceptsCount,
       defaultLegacyCategory: first.defaultLegacyCategory,
       defaultTaxProfile: first.defaultTaxProfile,
-      isPurchaseWorkflow: items.some((i) => i.isPurchaseWorkflow),
+      isPurchaseWorkflow: familyItems.some((i) => i.isPurchaseWorkflow),
       recommendedProrationBasis: first.recommendedProrationBasis,
     };
   });
-})();
+}
+
+export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta> = buildExpenseFamilies(STANDARD_EXPENSE_CATALOG);
 
 const FAMILY_BY_NORMALIZED_NAME = new Map<string, StandardExpenseFamilyMeta>();
 for (const fam of STANDARD_EXPENSE_FAMILIES) {
@@ -317,35 +325,91 @@ export const LEGACY_EXPENSE_CATEGORY_TO_FAMILY: Record<string, { family: string;
   "otros gastos": { family: "16 Administración y TIC", treatment: "FIJO" },
 };
 
-function inferConceptByDescription(description: string, family?: string | null): StandardExpenseItem | null {
+function inferConceptByDescription(
+  description: string,
+  family?: string | null,
+  lookup: (code: string) => StandardExpenseItem | null = (code) => ITEM_BY_ID.get(code) || null,
+): StandardExpenseItem | null {
   const desc = normalizeText(description);
   if (!desc) return null;
 
-  if (/(vacuna|vacunaci)/.test(desc)) return ITEM_BY_ID.get("CST-001") || null;
-  if (/(jeringa|aguja)/.test(desc)) return ITEM_BY_ID.get("CST-002") || null;
-  if (/(desinfectante|pediluvio|amonio)/.test(desc)) return ITEM_BY_ID.get("CST-024") || null;
-  if (/(viruta)/.test(desc)) return ITEM_BY_ID.get("CST-038") || null;
-  if (/(cascarilla)/.test(desc)) return ITEM_BY_ID.get("CST-039") || null;
-  if (/(cubeta|carton)/.test(desc) && /(huevo|empaque|cubeta)/.test(desc)) return ITEM_BY_ID.get("CST-090") || null;
-  if (/(veterinari|consulta)/.test(desc)) return ITEM_BY_ID.get("CST-010") || null;
-  if (/(laboratorio|diagnostico|prueba)/.test(desc)) return ITEM_BY_ID.get("CST-012") || null;
-  if (/(agua|acueducto)/.test(desc)) return ITEM_BY_ID.get("CST-053") || null;
-  if (/(luz|energ|electricidad|kwh)/.test(desc)) return ITEM_BY_ID.get("CST-064") || null;
-  if (/(gas|propano|calefacci)/.test(desc)) return ITEM_BY_ID.get("CST-068") || null;
-  if (/(combustible|gasolina|acpm|peaje|flete|domicilio)/.test(desc)) return ITEM_BY_ID.get("CST-178") || null;
-  if (/(internet|datos|software|aplicacion|plan)/.test(desc)) return ITEM_BY_ID.get("CST-191") || null;
-  if (/(seguro|poliza)/.test(desc)) return ITEM_BY_ID.get("CST-204") || null;
-  if (/(predial)/.test(desc)) return ITEM_BY_ID.get("CST-210") || null;
-  if (/(interes|prestamo)/.test(desc)) return ITEM_BY_ID.get("CST-245") || null;
-  if (/(bancari|comision|gmf|4x1000)/.test(desc)) return ITEM_BY_ID.get("CST-246") || null;
+  if (/(vacuna|vacunaci)/.test(desc)) return lookup("CST-001");
+  if (/(jeringa|aguja)/.test(desc)) return lookup("CST-002");
+  if (/(desinfectante|pediluvio|amonio)/.test(desc)) return lookup("CST-024");
+  if (/(viruta)/.test(desc)) return lookup("CST-038");
+  if (/(cascarilla)/.test(desc)) return lookup("CST-039");
+  if (/(cubeta|carton)/.test(desc) && /(huevo|empaque|cubeta)/.test(desc)) return lookup("CST-090");
+  if (/(veterinari|consulta)/.test(desc)) return lookup("CST-010");
+  if (/(laboratorio|diagnostico|prueba)/.test(desc)) return lookup("CST-012");
+  if (/(agua|acueducto)/.test(desc)) return lookup("CST-053");
+  if (/(luz|energ|electricidad|kwh)/.test(desc)) return lookup("CST-064");
+  if (/(gas|propano|calefacci)/.test(desc)) return lookup("CST-068");
+  if (/(combustible|gasolina|acpm|peaje|flete|domicilio)/.test(desc)) return lookup("CST-178");
+  if (/(internet|datos|software|aplicacion|plan)/.test(desc)) return lookup("CST-191");
+  if (/(seguro|poliza)/.test(desc)) return lookup("CST-204");
+  if (/(predial)/.test(desc)) return lookup("CST-210");
+  if (/(interes|prestamo)/.test(desc)) return lookup("CST-245");
+  if (/(bancari|comision|gmf|4x1000)/.test(desc)) return lookup("CST-246");
   if (/(bebedero|comedero|cerca|malla|puerta|techo|reparaci|mantenimiento)/.test(desc) && (!family || family.startsWith("07") || normalizeText(family) === "mantenimiento")) {
-    if (/bebedero/.test(desc)) return ITEM_BY_ID.get("CST-077") || null;
-    if (/comedero/.test(desc)) return ITEM_BY_ID.get("CST-076") || null;
-    return ITEM_BY_ID.get("CST-078") || null;
+    if (/bebedero/.test(desc)) return lookup("CST-077");
+    if (/comedero/.test(desc)) return lookup("CST-076");
+    return lookup("CST-078");
   }
 
   return null;
 }
+
+/**
+ * Fuente de datos del catálogo de egresos para la clasificación: items y familias
+ * ya cargados (maestro estático o maestro+LOC desde BD vía `loadExpenseCatalog`).
+ */
+export interface ExpenseCatalogSource {
+  items: readonly StandardExpenseItem[];
+  families: readonly StandardExpenseFamilyMeta[];
+}
+
+export interface ExpenseCatalogIndex {
+  findItem(id: string | null | undefined): StandardExpenseItem | null;
+  findFamily(familyOrCode: string | null | undefined): StandardExpenseFamilyMeta | null;
+  inferByDescription(description: string, family?: string | null): StandardExpenseItem | null;
+}
+
+/** Construye índices de lookup sobre una fuente arbitraria (misma semántica que los finders estáticos). */
+export function buildExpenseCatalogIndex(source: ExpenseCatalogSource): ExpenseCatalogIndex {
+  const byId = new Map<string, StandardExpenseItem>();
+  for (const item of source.items) byId.set(item.id.toUpperCase(), item);
+  const byFamilyKey = new Map<string, StandardExpenseFamilyMeta>();
+  for (const fam of source.families) {
+    byFamilyKey.set(normalizeText(fam.name), fam);
+    byFamilyKey.set(normalizeText(fam.label), fam);
+    byFamilyKey.set(normalizeText(fam.code), fam);
+  }
+  return {
+    findItem: (id) => (id ? byId.get(id.trim().toUpperCase()) || null : null),
+    findFamily: (familyOrCode) => (familyOrCode ? byFamilyKey.get(normalizeText(familyOrCode)) || null : null),
+    inferByDescription: (description, family) =>
+      inferConceptByDescription(description, family, (code) => byId.get(code) || null),
+  };
+}
+
+// Cache de índices por objeto de fuente: los bucles que reutilizan la misma fuente
+// (alignment, exports, contabilidad) no reconstruyen los mapas por fila.
+const EXPENSE_INDEX_CACHE = new WeakMap<ExpenseCatalogSource, ExpenseCatalogIndex>();
+
+function expenseIndexFor(source: ExpenseCatalogSource): ExpenseCatalogIndex {
+  let index = EXPENSE_INDEX_CACHE.get(source);
+  if (!index) {
+    index = buildExpenseCatalogIndex(source);
+    EXPENSE_INDEX_CACHE.set(source, index);
+  }
+  return index;
+}
+
+/** Índice estático del maestro, construido una sola vez por módulo. */
+const STATIC_EXPENSE_INDEX: ExpenseCatalogIndex = expenseIndexFor({
+  items: STANDARD_EXPENSE_CATALOG,
+  families: STANDARD_EXPENSE_FAMILIES,
+});
 
 export interface ResolvedExpenseClassification {
   category: string;
@@ -364,6 +428,8 @@ export interface ResolvedExpenseClassification {
 /**
  * Resuelve de manera unificada la clasificación estándar de cualquier egreso,
  * presupuesto, prorrateo o transacción histórica sin romper categorías legadas.
+ * Usa el maestro estático (compatibilidad cliente/seed); en runtime server-side
+ * usar `resolveExpenseClassificationFrom` / `resolveExpenseClassificationFromDb`.
  */
 export function resolveExpenseClassification(input: {
   type?: string | null;
@@ -376,6 +442,35 @@ export function resolveExpenseClassification(input: {
   description?: string | null;
   sourceType?: string | null;
 }): ResolvedExpenseClassification {
+  return resolveExpenseClassificationImpl(input, STATIC_EXPENSE_INDEX);
+}
+
+/**
+ * Variante DB-aware: misma heurística que `resolveExpenseClassification` pero sobre
+ * una fuente de catálogo inyectada (maestro + LOC cargados con `loadExpenseCatalog`).
+ * Los índices se cachean por objeto de fuente (WeakMap) para llamadas por fila.
+ */
+export function resolveExpenseClassificationFrom(
+  input: Parameters<typeof resolveExpenseClassification>[0],
+  source: ExpenseCatalogSource,
+): ResolvedExpenseClassification {
+  return resolveExpenseClassificationImpl(input, expenseIndexFor(source));
+}
+
+function resolveExpenseClassificationImpl(
+  input: {
+    type?: string | null;
+    category?: string | null;
+    expenseCatalogId?: string | null;
+    expenseFamily?: string | null;
+    expenseConcept?: string | null;
+    expenseTreatment?: string | null;
+    expenseDriver?: string | null;
+    description?: string | null;
+    sourceType?: string | null;
+  },
+  index: ExpenseCatalogIndex,
+): ResolvedExpenseClassification {
   const txType = String(input.type || "egreso").toLowerCase();
   if (txType === "ingreso") {
     return {
@@ -396,12 +491,12 @@ export function resolveExpenseClassification(input: {
   // 1. Coincidencia exacta por código CST-xxx explícito o embebido en categoría/descripción
   const embeddedCodeMatch = String(input.category || "").match(/\b(CST-\d{3})\b/i);
   const directStd =
-    findStandardExpenseById(input.expenseCatalogId) ||
-    findStandardExpenseById(embeddedCodeMatch?.[1]);
+    index.findItem(input.expenseCatalogId) ||
+    index.findItem(embeddedCodeMatch?.[1]);
 
   if (directStd) {
     const category =
-      input.category && input.category.trim() && !findStandardExpenseById(input.category.trim())
+      input.category && input.category.trim() && !index.findItem(input.category.trim())
         ? input.category.trim()
         : directStd.family;
     return {
@@ -427,10 +522,10 @@ export function resolveExpenseClassification(input: {
 
   // 2. Coincidencia exacta por nombre o código de Familia / centro ("01 Sanidad preventiva", "01", "Sanidad preventiva")
   const explicitFamilyMeta =
-    findStandardExpenseFamily(input.expenseFamily) ||
-    findStandardExpenseFamily(input.category);
+    index.findFamily(input.expenseFamily) ||
+    index.findFamily(input.category);
 
-  const normalizedDescItem = inferConceptByDescription(input.description || "", explicitFamilyMeta?.name || input.category);
+  const normalizedDescItem = index.inferByDescription(input.description || "", explicitFamilyMeta?.name || input.category);
 
   if (explicitFamilyMeta) {
     const matchedInFamily =
@@ -526,8 +621,8 @@ export function resolveExpenseClassification(input: {
     inferredTreatment = normalizedDescItem.treatment;
   }
 
-  const resolvedItem = findStandardExpenseById(inferredCatalogId);
-  const resolvedFamMeta = findStandardExpenseFamily(inferredFamily);
+  const resolvedItem = index.findItem(inferredCatalogId);
+  const resolvedFamMeta = index.findFamily(inferredFamily);
   const finalTreatment = (inferredTreatment || resolvedItem?.treatment || resolvedFamMeta?.defaultTreatment || "VARIABLE") as ExpenseTreatmentType;
 
   return {

@@ -22,10 +22,12 @@ import {
   isNonOperatingCatalogueExpense,
 } from "@/lib/analytics/biological-valuation";
 import {
-  resolveExpenseClassification,
+  resolveExpenseClassificationFrom,
   TREATMENT_LABELS,
+  type ExpenseCatalogSource,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
+import { loadCapexCatalog, loadExpenseCatalog } from "@/lib/finance/concepts-db";
 import { loadFeedEconomicConsumptions } from "@/lib/analytics/feed-consumption";
 import {
   computeAssetsDepreciationSummary,
@@ -111,6 +113,8 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     payrollSuppliesCtx,
     closureRows,
     configuredNumbers,
+    expenseCatalog,
+    capexCatalog,
   ] = await Promise.all([
     db.select().from(transactions).where(and(gte(transactions.date, from), lte(transactions.date, to))),
     db
@@ -147,11 +151,17 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
       "kpi.monthly_projection_days",
       "kpi.annualization_days",
     ]),
+    // Historia: maestro + LOC INCLUDING inactive concepts (la desactivación no
+    // invalida códigos ya escritos en transactions/farm_assets).
+    loadExpenseCatalog(undefined, { includeInactive: true }),
+    loadCapexCatalog(undefined, { includeInactive: true }),
   ]);
 
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, {
     operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to,
-  });
+  }, capexCatalog);
+  // Catálogo de egresos (maestro + LOC) cargado una vez para la clasificación por fila.
+  const expenseSource: ExpenseCatalogSource = { items: expenseCatalog.items, families: expenseCatalog.families };
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -270,7 +280,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
       locBucket.directRevenue += amt;
     } else {
       totalCashOutflow += amt;
-      const resolvedExp = resolveExpenseClassification({
+      const resolvedExp = resolveExpenseClassificationFrom({
         type: tx.type,
         category: tx.category,
         expenseCatalogId: tx.expenseCatalogId,
@@ -280,7 +290,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         expenseDriver: tx.expenseDriver,
         description: tx.description,
         sourceType: tx.sourceType,
-      });
+      }, expenseSource);
       const famKey = resolvedExp.expenseFamily || tx.category || "Sin clasificar";
       const treatment = String(resolvedExp.expenseTreatment || "VARIABLE");
       let famRow = expensesByFamilyMap.get(famKey);
@@ -324,7 +334,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         supplyPurchasesExcluded += amt;
         continue;
       }
-      if (isNonOperatingCatalogueExpense(tx)) {
+      if (await isNonOperatingCatalogueExpense(tx, expenseSource)) {
         nonOperatingExcluded += amt;
         continue;
       }
@@ -543,21 +553,22 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     (sum, sc) => sum + Number(sc.quantity || 0) * Number(sc.unitCost ?? sc.fallbackCost ?? 0),
     0,
   );
-  const layerDirectExpenses = txRows
-    .filter((t) => {
-      if (t.type !== "egreso") return false;
-      if (includeProrated && allocatedTxIds.has(t.id)) return false;
-      if (speciesFilter && t.species !== speciesFilter) return false;
-      if (locationIdFilter && t.locationId !== locationIdFilter) return false;
-      if (batchIdFilter && t.batchId !== batchIdFilter) return false;
-      const nature = classifyTransactionNature(t);
-      if (nature === "capex") return false;
-      if (nature === "feed_inventory_purchase" && hasFeedConsumptionBasis) return false;
-      if (nature === "supply_inventory_purchase" && hasSupplyConsumptionBasis) return false;
-      if (isNonOperatingCatalogueExpense(t)) return false;
-      return isEggRelatedTx(t) || t.species === "gallina" || t.species === "codorniz";
-    })
-    .reduce((s, t) => s + Number(t.amount || 0), 0);
+  let layerDirectExpenses = 0;
+  for (const t of txRows) {
+    if (t.type !== "egreso") continue;
+    if (includeProrated && allocatedTxIds.has(t.id)) continue;
+    if (speciesFilter && t.species !== speciesFilter) continue;
+    if (locationIdFilter && t.locationId !== locationIdFilter) continue;
+    if (batchIdFilter && t.batchId !== batchIdFilter) continue;
+    const nature = classifyTransactionNature(t);
+    if (nature === "capex") continue;
+    if (nature === "feed_inventory_purchase" && hasFeedConsumptionBasis) continue;
+    if (nature === "supply_inventory_purchase" && hasSupplyConsumptionBasis) continue;
+    if (await isNonOperatingCatalogueExpense(t, expenseSource)) continue;
+    if (isEggRelatedTx(t) || t.species === "gallina" || t.species === "codorniz") {
+      layerDirectExpenses += Number(t.amount || 0);
+    }
+  }
   const layerProratedShare = includeProrated
     ? allocationRows.reduce(
         (s, r) =>
@@ -708,21 +719,22 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
       meatAccruedSupplyCost += Number(sc.quantity || 0) * Number(sc.unitCost ?? sc.fallbackCost ?? 0);
     }
   }
-  const meatDirectExpenses = txRows
-    .filter((t) => {
-      if (t.type !== "egreso") return false;
-      if (includeProrated && allocatedTxIds.has(t.id)) return false;
-      if (speciesFilter && t.species !== speciesFilter) return false;
-      if (locationIdFilter && t.locationId !== locationIdFilter) return false;
-      if (batchIdFilter && t.batchId !== batchIdFilter) return false;
-      const nature = classifyTransactionNature(t);
-      if (nature === "capex") return false;
-      if (nature === "feed_inventory_purchase" && hasFeedConsumptionBasis) return false;
-      if (nature === "supply_inventory_purchase" && hasSupplyConsumptionBasis) return false;
-      if (isNonOperatingCatalogueExpense(t)) return false;
-      return isMeatRelatedTx(t) || (t.species && ["pollo", "pato", "conejo", "cuy"].includes(t.species));
-    })
-    .reduce((s, t) => s + Number(t.amount || 0), 0);
+  let meatDirectExpenses = 0;
+  for (const t of txRows) {
+    if (t.type !== "egreso") continue;
+    if (includeProrated && allocatedTxIds.has(t.id)) continue;
+    if (speciesFilter && t.species !== speciesFilter) continue;
+    if (locationIdFilter && t.locationId !== locationIdFilter) continue;
+    if (batchIdFilter && t.batchId !== batchIdFilter) continue;
+    const nature = classifyTransactionNature(t);
+    if (nature === "capex") continue;
+    if (nature === "feed_inventory_purchase" && hasFeedConsumptionBasis) continue;
+    if (nature === "supply_inventory_purchase" && hasSupplyConsumptionBasis) continue;
+    if (await isNonOperatingCatalogueExpense(t, expenseSource)) continue;
+    if (isMeatRelatedTx(t) || (t.species && ["pollo", "pato", "conejo", "cuy"].includes(t.species))) {
+      meatDirectExpenses += Number(t.amount || 0);
+    }
+  }
   const meatProratedShare = includeProrated
     ? allocationRows.reduce(
         (s, r) =>
@@ -777,7 +789,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
   const roiPercent = totalAssetCapex > 0 && annualizedProfit !== null ? round2((annualizedProfit / totalAssetCapex) * 100) : null;
   const paybackMonths = totalAssetCapex > 0 && monthlyProfit !== null && monthlyProfit > 0 ? round2(totalAssetCapex / monthlyProfit) : null;
 
-  const threeLayer = computeThreeLayerFinancials({
+  const threeLayer = await computeThreeLayerFinancials({
     transactions: filteredTxs.map((t) => ({
       type: t.type,
       category: t.category,
@@ -798,6 +810,7 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
     assetsSummary,
     warehouseSummary,
     biologicalSummary,
+    expenseSource,
   });
 
   const taxAndDeductions = payrollSuppliesCtx.summarizeTaxes(filteredTxs, totalCashOutflow);

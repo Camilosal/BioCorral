@@ -112,8 +112,8 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
     expect(huevos.every((i) => i.destination === "Huevos")).toBe(true);
   });
 
-  it("calcula depreciación $0 para Terrenos (CAPEX_NO_DEPRECIABLE) y agrupa por Familia, Subfamilia, Clasificación y Destino", () => {
-    const summary = computeAssetsDepreciationSummary(
+  it("calcula depreciación $0 para Terrenos (CAPEX_NO_DEPRECIABLE) y agrupa por Familia, Subfamilia, Clasificación y Destino", async () => {
+    const summary = await computeAssetsDepreciationSummary(
       [
         {
           id: "land-1",
@@ -153,6 +153,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
         },
       ],
       { operationalSettings: { "kpi.monthly_projection_days": 30.4375 }, fromDate: "2026-06-01", toDate: "2026-06-30" },
+      { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
     );
 
     expect(summary.totalAcquisitionCostCop).toBe(62_000_000);
@@ -172,7 +173,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
     );
 
     // Three-layer financials preserva el patrimonio neto incluyendo terreno + equipo sin inflar gasto con OPEX falso
-    const threeLayer = computeThreeLayerFinancials({
+    const threeLayer = await computeThreeLayerFinancials({
       transactions: [],
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,
@@ -257,7 +258,9 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       );
       expect(badCodeRes.status).toBe(400);
 
-      // 3. Crear estructura estándar CAP-001 con recordCashPurchase = true -> vincula CST-255 + residual 10% + 72 meses
+      // 3. Crear estructura estándar CAP-001 con recordCashPurchase = true -> transacción
+      // CAPEX centralizada (capexCatalogId/capexFamily; sin vínculo a familia 22 retirada,
+      // Ruling 17) + residual 10% + 72 meses
       const capexRes = await activosPost(
         new NextRequest("http://localhost:3000/api/operaciones/activos", {
           method: "POST",
@@ -287,8 +290,10 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
         .where(and(eq(transactions.farmId, DEFAULT_FARM_ID), eq(transactions.sourceId, createdStruct.id)));
       expect(linkedTx).toBeDefined();
       createdTxIds.push(linkedTx.id);
-      expect(linkedTx.expenseFamily).toBe("22 Activos / inversión");
-      expect(linkedTx.expenseCatalogId).toBe("CST-255");
+      // Ruling 17: la compra cash ya no vincula un concepto CST de la familia 22
+      // (retirada); el CAPEX se centraliza vía capexCatalogId/capexFamily.
+      expect(linkedTx.expenseFamily).toBeNull();
+      expect(linkedTx.expenseCatalogId).toBeNull();
       expect(linkedTx.expenseTreatment).toBe("CAPEX");
       expect(linkedTx.capexCatalogId).toBe("CAP-001");
       expect(linkedTx.capexFamily).toBe("01 Estructuras avícolas");

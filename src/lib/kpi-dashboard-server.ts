@@ -493,7 +493,7 @@ export async function computeFinanceSummary(params: {
     movements: feedMovRows, modelCost: null,
   });
   const accruedFeedConsumedCostCop = financeFeedCost.amount ?? 0;
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, {
     operationalSettings: bioCtx.operationalSettings,
     fromDate: params.startDate,
     toDate: params.endDate,
@@ -510,7 +510,7 @@ export async function computeFinanceSummary(params: {
     referenceDate: params.endDate,
   });
 
-  const threeLayer = computeThreeLayerFinancials({
+  const threeLayer = await computeThreeLayerFinancials({
     transactions: txRows,
     accruedFeedConsumedCostCop,
     hasFeedConsumptionRecords: feedMovRows.length > 0 && accruedFeedConsumedCostCop > 0,
@@ -1345,7 +1345,7 @@ export async function buildKpiEnrichment(params: {
     }),
   ]);
 
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, {
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, {
     operationalSettings: bioCtx.operationalSettings,
     fromDate: params.startDate,
     toDate: params.endDate,

@@ -4,7 +4,7 @@ import { broilerBatches, farmLocations, feedInventory, feedMovements, transactio
 import { ApiHttpError } from "@/lib/api-handler";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { isPurchasedFeedCategory } from "@/lib/feed-classification";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 import { normalizeFeedingSpecies } from "@/lib/species";
 import { runFeedProgramCatchup } from "./runProgram";
 
@@ -194,7 +194,7 @@ export async function registerFeedMovement(
       const description = options.isOfflineSync
         ? `Compra de ${body.quantity} ${feed.unit} de ${feed.name} (offline sync)`
         : `Compra de ${body.quantity} ${feed.unit} de ${feed.name}`;
-      const resolvedFeedTx = resolveExpenseClassification({
+      const resolvedFeedTx = await resolveExpenseClassificationFromDb({
         type: "egreso",
         category: "Compra de alimento",
         sourceType: "alimento",

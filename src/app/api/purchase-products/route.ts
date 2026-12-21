@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { purchaseProducts } from "@/db/schema";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { assertConceptCodeAllowed, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { eq, and, desc, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
@@ -13,7 +14,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const family = req.nextUrl.searchParams.get("family");
 
   if (category || family) {
-    const resolved = resolveExpenseClassification({
+    const resolved = await resolveExpenseClassificationFromDb({
       type: "egreso",
       category,
       expenseFamily: family,
@@ -46,7 +47,10 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Nombre y categoría son requeridos" }, { status: 400 });
   }
 
-  const resolved = resolveExpenseClassification({
+  const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+  if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
+
+  const resolved = await resolveExpenseClassificationFromDb({
     type: "egreso",
     category: body.expenseCategory,
     expenseCatalogId: body.expenseCatalogId,
@@ -79,7 +83,10 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "ID requerido" }, { status: 400 });
   }
 
-  const resolved = resolveExpenseClassification({
+  const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+  if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
+
+  const resolved = await resolveExpenseClassificationFromDb({
     type: "egreso",
     category: body.expenseCategory,
     expenseCatalogId: body.expenseCatalogId,

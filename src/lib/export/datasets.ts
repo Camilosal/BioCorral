@@ -33,9 +33,11 @@ import { feedTypeLabel, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from 
 import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
 import {
   CAPEX_CLASSIFICATION_LABELS,
-  resolveCapexClassification,
+  resolveCapexClassificationFrom,
+  type CapexCatalogSource,
 } from "@/lib/finance/standard-capex-catalog";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { loadCapexCatalog, loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { resolveExpenseClassificationFrom, type ExpenseCatalogSource } from "@/lib/finance/standard-expense-catalog";
 import type { CellValue } from "./xlsx";
 
 /** Tope de filas por dataset para proteger memoria y tiempos de respuesta. */
@@ -723,14 +725,20 @@ async function loadFinanzas(range: ExportRange): Promise<ExportDatasetResult> {
       .orderBy(desc(transactions.date))
       .limit(limit),
   );
-  const locations = await locationNames();
+  // Exports = historia: el catálogo incluye conceptos inactivos para no degradar
+  // la clasificación de transacciones ya escritas.
+  const [locations, expenseCatalog] = await Promise.all([
+    locationNames(),
+    loadExpenseCatalog(undefined, { includeInactive: true }),
+  ]);
+  const expenseSource: ExpenseCatalogSource = { items: expenseCatalog.items, families: expenseCatalog.families };
 
   return {
     headers: FINANZAS_HEADERS,
     truncated,
     rows: rows.map((row) => {
       const resolved = row.type === "egreso"
-        ? resolveExpenseClassification({
+        ? resolveExpenseClassificationFrom({
             type: row.type,
             category: row.category,
             expenseCatalogId: row.expenseCatalogId,
@@ -740,7 +748,7 @@ async function loadFinanzas(range: ExportRange): Promise<ExportDatasetResult> {
             expenseDriver: row.expenseDriver,
             description: row.description,
             sourceType: row.sourceType,
-          })
+          }, expenseSource)
         : null;
       return [
         row.date,
@@ -1107,13 +1115,19 @@ async function loadActivosCapex(): Promise<ExportDatasetResult> {
       .orderBy(asc(farmAssets.capexFamily), asc(farmAssets.code))
       .limit(limit),
   );
-  const locations = await locationNames();
+  // Exports = historia: el catálogo incluye conceptos inactivos para no degradar
+  // la clasificación de activos ya escritos.
+  const [locations, capexCatalog] = await Promise.all([
+    locationNames(),
+    loadCapexCatalog(undefined, { includeInactive: true }),
+  ]);
+  const capexSource: CapexCatalogSource = { items: capexCatalog.items, families: capexCatalog.families };
 
   return {
     headers: ACTIVOS_CAPEX_HEADERS,
     truncated,
     rows: rows.map((row) => {
-      const resolved = resolveCapexClassification({
+      const resolved = resolveCapexClassificationFrom({
         capexCatalogId: row.capexCatalogId,
         capexFamily: row.capexFamily,
         capexSubfamily: row.capexSubfamily,
@@ -1123,7 +1137,7 @@ async function loadActivosCapex(): Promise<ExportDatasetResult> {
         name: row.name,
         category: row.category,
         description: row.description,
-      });
+      }, capexSource);
       const classKey = row.capexClassification ?? resolved.capexClassification;
       return [
         row.code,

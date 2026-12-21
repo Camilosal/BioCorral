@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { accountsPayable, accountsReceivable, feedInventory, feedMovements, payments, transactions } from "@/db/schema";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -34,7 +34,7 @@ export async function upsertExpenseTransaction(
     return;
   }
 
-  const resolvedStd = resolveExpenseClassification({
+  const resolvedStd = await resolveExpenseClassificationFromDb({
     type: "egreso",
     category: input.category,
     expenseCatalogId: input.expenseCatalogId,

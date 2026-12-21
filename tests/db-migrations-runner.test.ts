@@ -100,6 +100,20 @@ describe("Automated Migration Runner & Normative Pack Version", () => {
     expect(staffDocumentIndex.rows.map((r) => r.indexname)).toEqual([
       "staff_profiles_farm_document_unique_idx",
     ]);
+
+    // Verificación de migración 0054: SELECT del rol control sobre cost_allocations y purchase_products
+    const controlUsageReadExtended = await pool.query<{ table_name: string; has_select: boolean }>(`
+      SELECT t.table_name,
+        has_table_privilege('gallinero_control_role', t.table_name::text, 'SELECT') AS has_select
+      FROM information_schema.tables t
+      WHERE t.table_schema = 'public'
+        AND t.table_name IN ('cost_allocations', 'purchase_products')
+      ORDER BY t.table_name
+    `);
+    expect(controlUsageReadExtended.rows).toEqual([
+      { table_name: "cost_allocations", has_select: true },
+      { table_name: "purchase_products", has_select: true },
+    ]);
   });
 
   it("expone NORMATIVE_PACK_VERSION actualizado para paquete ICA / NTC 1240", () => {

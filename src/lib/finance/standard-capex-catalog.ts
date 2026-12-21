@@ -263,8 +263,9 @@ function inferSuggestedExpenseCatalogId(entry: RawStandardCapexEntry): string {
   return "CST-268";
 }
 
-export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD_CAPEX_CATALOG.map(
-  (entry) => ({
+/** Builder puro: enriquece una entrada cruda del maestro CAPEX con los flags/defaults derivados. */
+export function buildCapexItem(entry: RawStandardCapexEntry): StandardCapexItem {
+  return {
     ...entry,
     isPhysicalOrIntangibleCapex: PHYSICAL_CAPEX_CLASSIFICATIONS.has(entry.classification),
     isDepreciable: DEPRECIABLE_CAPEX_CLASSIFICATIONS.has(entry.classification),
@@ -278,36 +279,37 @@ export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD
     }),
     suggestedExpenseCatalogId: inferSuggestedExpenseCatalogId(entry),
     frontierRedirect: getCapexFrontierRedirect(entry.classification, entry.concept),
-  }),
-);
+  };
+}
+
+export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD_CAPEX_CATALOG.map(buildCapexItem);
 
 const CAPEX_BY_ID = new Map<string, StandardCapexItem>();
-const CAPEX_BY_CONCEPT = new Map<string, StandardCapexItem>();
 
 for (const item of STANDARD_CAPEX_CATALOG) {
   CAPEX_BY_ID.set(item.id.toUpperCase(), item);
-  CAPEX_BY_CONCEPT.set(normalizeText(item.concept), item);
 }
 
-function buildFamilies(): StandardCapexFamilyMeta[] {
+/** Builder puro: agrupa items por familia CAPEX y deriva los metadatos de familia. */
+export function buildCapexFamilies(items: readonly StandardCapexItem[]): StandardCapexFamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
-  for (const item of STANDARD_CAPEX_CATALOG) {
+  for (const item of items) {
     const arr = map.get(item.family) ?? [];
     arr.push(item);
     map.set(item.family, arr);
   }
   return Array.from(map.entries())
     .sort((a, b) => a[0].localeCompare(b[0], "es"))
-    .map(([name, items]) => {
-      const first = items[0];
-      const subfamilies = Array.from(new Set(items.map((i) => i.subfamily)));
-      const p1Count = items.filter((i) => i.priority === "P1").length;
+    .map(([name, familyItems]) => {
+      const first = familyItems[0];
+      const subfamilies = Array.from(new Set(familyItems.map((i) => i.subfamily)));
+      const p1Count = familyItems.filter((i) => i.priority === "P1").length;
       return {
         code: first.familyCode,
         name,
         label: first.familyLabel,
         subfamilies,
-        conceptsCount: items.length,
+        conceptsCount: familyItems.length,
         p1Count,
         defaultClassification: first.classification,
         defaultDestination: first.destination,
@@ -317,27 +319,28 @@ function buildFamilies(): StandardCapexFamilyMeta[] {
     });
 }
 
-function buildSubfamilies(): StandardCapexSubfamilyMeta[] {
+/** Builder puro: agrupa items por familia+subfamilia CAPEX y deriva los metadatos de subfamilia. */
+export function buildCapexSubfamilies(items: readonly StandardCapexItem[]): StandardCapexSubfamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
-  for (const item of STANDARD_CAPEX_CATALOG) {
+  for (const item of items) {
     const key = `${item.family}::${item.subfamily}`;
     const arr = map.get(key) ?? [];
     arr.push(item);
     map.set(key, arr);
   }
-  return Array.from(map.values()).map((items) => ({
-    family: items[0].family,
-    familyCode: items[0].familyCode,
-    subfamily: items[0].subfamily,
-    conceptsCount: items.length,
-    defaultClassification: items[0].classification,
+  return Array.from(map.values()).map((familyItems) => ({
+    family: familyItems[0].family,
+    familyCode: familyItems[0].familyCode,
+    subfamily: familyItems[0].subfamily,
+    conceptsCount: familyItems.length,
+    defaultClassification: familyItems[0].classification,
   }));
 }
 
-export const STANDARD_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] = buildFamilies();
+export const STANDARD_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] = buildCapexFamilies(STANDARD_CAPEX_CATALOG);
 export const PRODUCTIVE_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] =
   STANDARD_CAPEX_FAMILIES.filter((f) => !f.isFrontierFamily);
-export const STANDARD_CAPEX_SUBFAMILIES: readonly StandardCapexSubfamilyMeta[] = buildSubfamilies();
+export const STANDARD_CAPEX_SUBFAMILIES: readonly StandardCapexSubfamilyMeta[] = buildCapexSubfamilies(STANDARD_CAPEX_CATALOG);
 
 const FAMILY_BY_NORM = new Map<string, StandardCapexFamilyMeta>();
 for (const fam of STANDARD_CAPEX_FAMILIES) {
@@ -403,50 +406,110 @@ export function searchStandardCapexCatalog(
   });
 }
 
-function matchCapexConceptFromText(text: string): StandardCapexItem | null {
+/**
+ * Fuente de datos del catálogo CAPEX para la clasificación: items y familias
+ * ya cargados (maestro estático o maestro+LOC desde BD vía `loadCapexCatalog`).
+ */
+export interface CapexCatalogSource {
+  items: readonly StandardCapexItem[];
+  families: readonly StandardCapexFamilyMeta[];
+}
+
+export interface CapexCatalogIndex {
+  items: readonly StandardCapexItem[];
+  findItem(id: string | null | undefined): StandardCapexItem | null;
+  findFamily(input: string | null | undefined): StandardCapexFamilyMeta | null;
+  findByConcept(conceptNorm: string): StandardCapexItem | null;
+  matchFromText(text: string): StandardCapexItem | null;
+}
+
+/** Construye índices de lookup sobre una fuente arbitraria (misma semántica que los finders estáticos). */
+export function buildCapexCatalogIndex(source: CapexCatalogSource): CapexCatalogIndex {
+  const byId = new Map<string, StandardCapexItem>();
+  const byConcept = new Map<string, StandardCapexItem>();
+  for (const item of source.items) {
+    byId.set(item.id.toUpperCase(), item);
+    byConcept.set(normalizeText(item.concept), item);
+  }
+  const byFamilyKey = new Map<string, StandardCapexFamilyMeta>();
+  for (const fam of source.families) {
+    byFamilyKey.set(normalizeText(fam.name), fam);
+    byFamilyKey.set(normalizeText(fam.label), fam);
+    byFamilyKey.set(fam.code, fam);
+  }
+  const index: CapexCatalogIndex = {
+    items: source.items,
+    findItem: (id) => (id ? byId.get(String(id).trim().toUpperCase()) ?? null : null),
+    findFamily: (input) => (input ? byFamilyKey.get(normalizeText(input)) ?? null : null),
+    findByConcept: (conceptNorm) => byConcept.get(conceptNorm) ?? null,
+    matchFromText: (text) => matchCapexConceptFromText(text, index),
+  };
+  return index;
+}
+
+// Cache de índices por objeto de fuente: los bucles que reutilizan la misma fuente
+// (alignment, exports) no reconstruyen los mapas por fila.
+const CAPEX_INDEX_CACHE = new WeakMap<CapexCatalogSource, CapexCatalogIndex>();
+
+function capexIndexFor(source: CapexCatalogSource): CapexCatalogIndex {
+  let index = CAPEX_INDEX_CACHE.get(source);
+  if (!index) {
+    index = buildCapexCatalogIndex(source);
+    CAPEX_INDEX_CACHE.set(source, index);
+  }
+  return index;
+}
+
+/** Índice estático del maestro, construido una sola vez por módulo. */
+const STATIC_CAPEX_INDEX: CapexCatalogIndex = capexIndexFor({
+  items: STANDARD_CAPEX_CATALOG,
+  families: STANDARD_CAPEX_FAMILIES,
+});
+
+function matchCapexConceptFromText(text: string, index: CapexCatalogIndex): StandardCapexItem | null {
   const norm = normalizeText(text);
   if (!norm) return null;
-  const direct = CAPEX_BY_CONCEPT.get(norm);
+  const direct = index.findByConcept(norm);
   if (direct) return direct;
 
   // Heuristic matching for legacy free-text asset names
   if (/(terreno|lote de tierra|predio|finca raiz)/.test(norm)) {
-    return findStandardCapexById("CAP-228");
+    return index.findItem("CAP-228");
   }
   if (/(panel solar|fotovoltaic|inversor solar|bateria solar)/.test(norm)) {
     return (
-      findStandardCapexById("CAP-049") ||
-      (findStandardCapexFamily("05") && STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "05")) ||
+      index.findItem("CAP-049") ||
+      (index.findFamily("05") && index.items.find((c) => c.familyCode === "05")) ||
       null
     );
   }
   if (/(incubadora|nacedora)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "07" && /incubadora/.test(normalizeText(c.concept))) ?? null;
+    return index.items.find((c) => c.familyCode === "07" && /incubadora/.test(normalizeText(c.concept))) ?? null;
   }
   if (/(bomba|motobomba|hidroneumatic)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "04" && /bomba/.test(normalizeText(c.concept))) ?? null;
+    return index.items.find((c) => c.familyCode === "04" && /bomba/.test(normalizeText(c.concept))) ?? null;
   }
   if (/(tanque|reservorio|cisterna)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "04" && /tanque/.test(normalizeText(c.concept))) ?? null;
+    return index.items.find((c) => c.familyCode === "04" && /tanque/.test(normalizeText(c.concept))) ?? null;
   }
   if (/(bebedero|niple)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "04" && /bebedero/.test(normalizeText(c.concept))) ?? null;
+    return index.items.find((c) => c.familyCode === "04" && /bebedero/.test(normalizeText(c.concept))) ?? null;
   }
   if (/(comedero|tolva|silo)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "06") ?? null;
+    return index.items.find((c) => c.familyCode === "06") ?? null;
   }
   if (/(nidal|nido|percha|jaula)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "03") ?? null;
+    return index.items.find((c) => c.familyCode === "03") ?? null;
   }
   if (/(malla|cerca|cerco|porton|puerta|encierro)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "02") ?? null;
+    return index.items.find((c) => c.familyCode === "02") ?? null;
   }
   if (/(gallinero|galpon|nave|cobertizo|techo|estructura)/.test(norm)) {
-    return findStandardCapexById("CAP-001");
+    return index.findItem("CAP-001");
   }
   if (/(compost|biodigestor|lombriz|tenebrio|mosca soldado|bsf|forraje)/.test(norm)) {
     return (
-      STANDARD_CAPEX_CATALOG.find((c) =>
+      index.items.find((c) =>
         /(11|12|13|14)/.test(c.familyCode) &&
         ((/compost/.test(norm) && c.familyCode === "11") ||
           (/(bsf|mosca)/.test(norm) && c.familyCode === "12") ||
@@ -456,26 +519,26 @@ function matchCapexConceptFromText(text: string): StandardCapexItem | null {
     );
   }
   if (/(bascula|balanza|sensor|termometro|termohigrometro|medidor|camara)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "15") ?? null;
+    return index.items.find((c) => c.familyCode === "15") ?? null;
   }
   if (/(vehiculo|motocarro|camioneta|furgon|remolque)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "16" && /(vehiculo|motocarro|furgon)/.test(normalizeText(c.concept))) ?? null;
+    return index.items.find((c) => c.familyCode === "16" && /(vehiculo|motocarro|furgon)/.test(normalizeText(c.concept))) ?? null;
   }
   if (/(software|licencia|computador|sistema)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "19") ?? null;
+    return index.items.find((c) => c.familyCode === "19") ?? null;
   }
   if (/(carretilla|pala|machete|herramienta|fumigadora)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => c.familyCode === "17") ?? null;
+    return index.items.find((c) => c.familyCode === "17") ?? null;
   }
   if (/(refrigerador|nevera|congelador|desplumadora|peladora|empacadora|clasificadora)/.test(norm)) {
-    return STANDARD_CAPEX_CATALOG.find((c) => (c.familyCode === "08" || c.familyCode === "10")) ?? null;
+    return index.items.find((c) => (c.familyCode === "08" || c.familyCode === "10")) ?? null;
   }
 
   // Fallback by substring against concept
   const words = norm.split(/\s+/).filter((w) => w.length >= 4);
   if (words.length > 0) {
     let best: { item: StandardCapexItem; score: number } | null = null;
-    for (const item of STANDARD_CAPEX_CATALOG) {
+    for (const item of index.items) {
       if (item.isFrontierExclusion) continue;
       const conceptNorm = normalizeText(item.concept);
       let score = 0;
@@ -510,6 +573,11 @@ export interface CapexClassificationResolution {
   standardItem: StandardCapexItem | null;
 }
 
+/**
+ * Resuelve la clasificación CAPEX de un activo sobre el maestro estático
+ * (compatibilidad cliente/seed); en runtime server-side usar
+ * `resolveCapexClassificationFrom` / `resolveCapexClassificationFromDb`.
+ */
 export function resolveCapexClassification(input: {
   capexCatalogId?: string | null;
   capexFamily?: string | null;
@@ -522,27 +590,57 @@ export function resolveCapexClassification(input: {
   description?: string | null;
   usefulLifeMonths?: number | string | null;
 }): CapexClassificationResolution {
-  const byId = findStandardCapexById(input.capexCatalogId);
-  const byText = byId ?? matchCapexConceptFromText(`${input.name ?? ""} ${input.description ?? ""}`);
-  const explicitFam = findStandardCapexFamily(input.capexFamily);
+  return resolveCapexClassificationImpl(input, STATIC_CAPEX_INDEX);
+}
+
+/**
+ * Variante DB-aware: misma heurística que `resolveCapexClassification` pero sobre
+ * una fuente de catálogo inyectada (maestro + LOC cargados con `loadCapexCatalog`).
+ * Los índices se cachean por objeto de fuente (WeakMap) para llamadas por fila.
+ */
+export function resolveCapexClassificationFrom(
+  input: Parameters<typeof resolveCapexClassification>[0],
+  source: CapexCatalogSource,
+): CapexClassificationResolution {
+  return resolveCapexClassificationImpl(input, capexIndexFor(source));
+}
+
+function resolveCapexClassificationImpl(
+  input: {
+    capexCatalogId?: string | null;
+    capexFamily?: string | null;
+    capexSubfamily?: string | null;
+    capexClassification?: string | null;
+    capexDestination?: string | null;
+    capexDriver?: string | null;
+    name?: string | null;
+    category?: string | null;
+    description?: string | null;
+    usefulLifeMonths?: number | string | null;
+  },
+  index: CapexCatalogIndex,
+): CapexClassificationResolution {
+  const byId = index.findItem(input.capexCatalogId);
+  const byText = byId ?? index.matchFromText(`${input.name ?? ""} ${input.description ?? ""}`);
+  const explicitFam = index.findFamily(input.capexFamily);
 
   // Fallback family from legacy `category` when neither ID nor concept text matches
   const legacyCatNorm = normalizeText(input.category);
   const legacyFallbackFamily =
     legacyCatNorm === "estructura"
-      ? findStandardCapexFamily("01")
+      ? index.findFamily("01")
       : legacyCatNorm === "herramienta"
-      ? findStandardCapexFamily("17")
+      ? index.findFamily("17")
       : legacyCatNorm === "vehiculo"
-      ? findStandardCapexFamily("16")
+      ? index.findFamily("16")
       : legacyCatNorm === "equipo"
-      ? findStandardCapexFamily("18")
+      ? index.findFamily("18")
       : legacyCatNorm === "otro"
-      ? findStandardCapexFamily("19")
+      ? index.findFamily("19")
       : null;
 
   const standardItem = byId ?? byText ?? null;
-  const resolvedFam = explicitFam ?? (standardItem ? findStandardCapexFamily(standardItem.family) : null) ?? legacyFallbackFamily;
+  const resolvedFam = explicitFam ?? (standardItem ? index.findFamily(standardItem.family) : null) ?? legacyFallbackFamily;
 
   const rawClass = String(input.capexClassification ?? "").trim() as CapexClassificationType;
   const resolvedClassification: CapexClassificationType =

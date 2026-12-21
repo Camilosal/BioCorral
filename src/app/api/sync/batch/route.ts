@@ -2,7 +2,7 @@ import { parseOptionalMeasuredWeight } from "@/lib/production/measurements";
 import { getConfiguredNumbers } from "@/lib/settings";
 import { NextRequest, NextResponse } from "next/server";
 import { closeOperationalDay } from "@/lib/daily-closure";
-import { isFarmId } from "@/db/tenant-context";
+import { isFarmId, getCurrentFarmId } from "@/db/tenant-context";
 import { commitOfflineMutation } from "@/lib/offline/receipts";
 import { matchesOfflineOrigin } from "@/lib/offline/origin";
 import { db } from "@/db";
@@ -29,7 +29,7 @@ import { getSessionUser } from "@/lib/auth";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { registerEggProduction } from "@/lib/production/egg-production-service";
 import { registerFeedMovement } from "@/lib/feeding/feed-movement-service";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { assertConceptCodeAllowed, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 
 export const dynamic = "force-dynamic";
 
@@ -434,6 +434,11 @@ async function processSanidadMutation(item: MutationItem) {
     throw new Error("Tipo y descripción son requeridos para control sanitario");
   }
 
+  if (typeof body.expenseCatalogId === "string" && body.expenseCatalogId.trim()) {
+    const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+    if (!codeCheck.ok) throw new Error(codeCheck.error);
+  }
+
   const withdrawalDays = Math.max(0, Math.round(Number(body.withdrawalDays ?? 0) || 0));
   const withdrawalUntilDate = isDateOnly(body.withdrawalUntilDate)
     ? String(body.withdrawalUntilDate)
@@ -486,7 +491,7 @@ async function processSanidadMutation(item: MutationItem) {
           : sanType === "fumigacion"
             ? { id: "CST-024", family: "03 Bioseguridad" }
             : { id: "CST-010", family: "02 Diagnóstico y tratamientos" };
-      const resolvedSan = resolveExpenseClassification({
+      const resolvedSan = await resolveExpenseClassificationFromDb({
         type: "egreso",
         category: "Control sanitario",
         expenseCatalogId: typeof body.expenseCatalogId === "string" ? body.expenseCatalogId : stdSan.id,

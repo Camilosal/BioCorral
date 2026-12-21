@@ -7,7 +7,8 @@ import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
 import { isDateOnly, todayColombiaIso } from "@/lib/date-validation";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { assertConceptCodeAllowed, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { normalizeFeedingSpecies } from "@/lib/species";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction, forbiddenResponse } from "@/lib/rbac";
@@ -113,7 +114,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     if (!title) title = txRow.description || txRow.category;
   }
 
-  const resolvedProrrateo = resolveExpenseClassification({
+  const resolvedProrrateo = await resolveExpenseClassificationFromDb({
     type: "egreso",
     category: expenseCategory || expenseFamily || title,
     expenseCatalogId,
@@ -122,6 +123,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   });
   expenseCatalogId = expenseCatalogId ?? resolvedProrrateo.expenseCatalogId;
   expenseFamily = expenseFamily ?? resolvedProrrateo.expenseFamily;
+
+  const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), expenseCatalogId, "egresos");
+  if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
 
   if (!title) return NextResponse.json({ error: "El título del prorrateo es requerido" }, { status: 400 });
   if (!Number.isFinite(totalAmount) || totalAmount <= 0) {

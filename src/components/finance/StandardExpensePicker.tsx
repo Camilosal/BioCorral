@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useFinanceConcepts, type ExpenseFinanceConcept } from "@/lib/finance/use-finance-concepts";
 import { useMemo, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, Info, Search, X } from "lucide-react";
 import { Input, Select } from "@/components/ui";
 import {
   DRIVER_LABELS,
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_CATALOG,
   STANDARD_EXPENSE_FAMILIES,
   TREATMENT_LABELS,
   findStandardExpenseById,
@@ -59,7 +58,7 @@ export default function StandardExpensePicker({
 }: StandardExpensePickerProps) {
   const [searchQuery, setSearchQuery] = useState("");
 
-  const { items } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG);
+  const { items } = useFinanceConcepts("egresos");
 
   const resolvedCurrent = useMemo(
     () =>
@@ -75,8 +74,17 @@ export default function StandardExpensePicker({
     [value],
   );
 
-  const selectedStandardItem = useMemo(
-    () => items.find((item) => item.id === value.expenseCatalogId) ?? resolvedCurrent.standardItem,
+  const selectedStandardItem = useMemo<ExpenseFinanceConcept | null>(
+    () => {
+      const found = items.find((item) => item.id === value.expenseCatalogId);
+      if (found) return found;
+      // El fallback proviene del índice estático, que solo contiene conceptos del
+      // maestro: su origen es "maestro" por construcción. El cast global a
+      // ExpenseFinanceConcept era no sonoro (origin quedaba undefined).
+      return resolvedCurrent.standardItem
+        ? { ...resolvedCurrent.standardItem, origin: "maestro" }
+        : null;
+    },
     [items, value.expenseCatalogId, resolvedCurrent.standardItem],
   );
 
@@ -103,10 +111,10 @@ export default function StandardExpensePicker({
   }, [items, activeFamilyMeta]);
 
   const searchResults = useMemo(() => {
-    if (!searchQuery.trim()) return [];
+    if (!searchQuery.trim()) return [] as ExpenseFinanceConcept[];
     return searchStandardExpenseCatalog(searchQuery, {
       excludeFood: !includeFeedCategory,
-    }, items).slice(0, compact ? 6 : 10);
+    }, items).slice(0, compact ? 6 : 10) as ExpenseFinanceConcept[];
   }, [items, searchQuery, includeFeedCategory, compact]);
 
   const opexFamilies = useMemo(
@@ -276,6 +284,7 @@ export default function StandardExpensePicker({
         {selectedStandardItem && (
           <span className="rounded border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--iw-semantic-action-primary)]">
             {selectedStandardItem.id} · {selectedStandardItem.priority}
+            {selectedStandardItem.origin === "propio" ? " · Propio" : ""}
           </span>
         )}
       </div>
@@ -320,6 +329,11 @@ export default function StandardExpensePicker({
                       {item.id}
                     </span>
                     {item.concept}
+                    {item.origin === "propio" && (
+                      <span className="ml-1.5 rounded border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-1 py-0.5 text-[10px] font-semibold text-[var(--iw-semantic-text-secondary)]">
+                        Propio
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
                     {item.family} · {TREATMENT_LABELS[item.treatment]}
@@ -388,6 +402,7 @@ export default function StandardExpensePicker({
           {familyConcepts.map((item) => (
             <option key={item.id} value={item.id}>
               {item.id} · {item.concept} [{item.priority}]
+              {item.origin === "propio" ? " · Propio" : ""}
             </option>
           ))}
         </Select>
