@@ -331,40 +331,37 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const familyLabel = body.familyLabel !== undefined ? str(body.familyLabel, 120) : undefined;
   const note = body.note !== undefined ? (str(body.note) ?? undefined) : undefined;
 
-  try {
-    if (kind === "egresos") {
-      await updateLocalConcept(farmId, "egresos", code, {
-        name: body.name !== undefined ? (body.name as string).trim() : undefined,
-        family,
-        familyCode,
-        familyLabel,
-        treatment: body.treatment as ExpenseTreatmentType | undefined,
-        driver: body.driver as ExpenseDriverType | undefined,
-        costUnit: body.costUnit !== undefined ? str(body.costUnit, 60) : undefined,
-        controlNote: note,
-        priority: EXPENSE_PRIORITIES.includes(body.priority as ExpensePriority) ? (body.priority as ExpensePriority) : undefined,
-        isActive,
-      });
-    } else {
-      await updateLocalConcept(farmId, "capex", code, {
-        name: body.name !== undefined ? (body.name as string).trim() : undefined,
-        family,
-        familyCode,
-        familyLabel,
-        subfamily: body.subfamily !== undefined ? str(body.subfamily, 120) : undefined,
-        classification: body.classification as CapexClassificationType | undefined,
-        destination: body.destination as CapexDestinationType | undefined,
-        unit: body.unit !== undefined ? str(body.unit, 60) : undefined,
-        driver: body.driver !== undefined ? str(body.driver, 60) : undefined,
-        classificationNote: note,
-        priority: CAPEX_PRIORITIES.includes(body.priority as CapexPriority) ? (body.priority as CapexPriority) : undefined,
-        isActive,
-      });
-    }
-  } catch {
-    // updateLocalConcept solo actualiza LOC de la granja (farm_id = sesión): maestros
-    // y LOC ajenos nunca matchean → 404.
-    return NextResponse.json({ error: "Concepto propio no encontrado" }, { status: 404 });
+  // updateLocalConcept solo actualiza LOC de la granja (farm_id = sesión): maestros y
+  // LOC ajenos nunca matchean y lanza "Concepto no encontrado", que withApiHandler
+  // traduce a 404. Cualquier otro fallo de BD debe propagarse (no enmascararlo como 404).
+  if (kind === "egresos") {
+    await updateLocalConcept(farmId, "egresos", code, {
+      name: body.name !== undefined ? (body.name as string).trim() : undefined,
+      family,
+      familyCode,
+      familyLabel,
+      treatment: body.treatment as ExpenseTreatmentType | undefined,
+      driver: body.driver as ExpenseDriverType | undefined,
+      costUnit: body.costUnit !== undefined ? str(body.costUnit, 60) : undefined,
+      controlNote: note,
+      priority: EXPENSE_PRIORITIES.includes(body.priority as ExpensePriority) ? (body.priority as ExpensePriority) : undefined,
+      isActive,
+    });
+  } else {
+    await updateLocalConcept(farmId, "capex", code, {
+      name: body.name !== undefined ? (body.name as string).trim() : undefined,
+      family,
+      familyCode,
+      familyLabel,
+      subfamily: body.subfamily !== undefined ? str(body.subfamily, 120) : undefined,
+      classification: body.classification as CapexClassificationType | undefined,
+      destination: body.destination as CapexDestinationType | undefined,
+      unit: body.unit !== undefined ? str(body.unit, 60) : undefined,
+      driver: body.driver !== undefined ? str(body.driver, 60) : undefined,
+      classificationNote: note,
+      priority: CAPEX_PRIORITIES.includes(body.priority as CapexPriority) ? (body.priority as CapexPriority) : undefined,
+      isActive,
+    });
   }
   return NextResponse.json({ ok: true, code });
 });
