@@ -18,6 +18,7 @@ import {
   resolveTransactionTaxColumns,
   resolveTransactionTaxValues,
 } from "@/lib/analytics/payroll-tax-supplies";
+import { STANDARD_EXPENSE_CATALOG, STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
 
 describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos", () => {
   it("calcula IVA, ReteFuente, ICA y neto pagado/cobrado en transacciones", () => {
@@ -106,7 +107,7 @@ describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos",
     expect(mediumWorkerMonth.totalEmployerCostCop).toBeCloseTo(2102757.2, 1);
   });
 
-  it("devenga consumo de insumos e incluye trabajo propio del productor sin alterar flujo de caja", () => {
+  it("devenga consumo de insumos e incluye trabajo propio del productor sin alterar flujo de caja", async () => {
     expect(classifyTransactionNature({ type: "egreso", category: "Compra de insumos", amount: 300000 })).toBe(
       "supply_inventory_purchase",
     );
@@ -128,15 +129,16 @@ describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos",
     ]);
     expect(supplyWarehouse.totalValueCop).toBe(195000);
 
-    const assetsSummary = computeAssetsDepreciationSummary([], { fromDate: "2026-11-01", toDate: "2026-11-30" });
+    const assetsSummary = await computeAssetsDepreciationSummary([], { fromDate: "2026-11-01", toDate: "2026-11-30" });
     const warehouseFeed = computeFeedWarehouseValuation([]);
     const bioSummary = evaluateBiologicalPortfolio({ flocks: [], broilerBatches: [], referenceDate: "2026-11-30" });
 
-    const threeLayer = computeThreeLayerFinancials({
+    const threeLayer = await computeThreeLayerFinancials({
       transactions: [
         { type: "ingreso", category: "Venta de huevos", amount: 900000 },
         { type: "egreso", category: "Compra de insumos", amount: 300000 },
       ],
+      expenseSource: { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES },
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,
       accruedSupplyConsumedCostCop: 65000,

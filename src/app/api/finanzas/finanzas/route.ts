@@ -192,7 +192,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
     0,
   );
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: dateStr, toDate: todayStr });
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: dateStr, toDate: todayStr });
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -205,7 +205,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     referenceDate: todayStr,
   });
   const operatingContext = {
-    ...computeThreeLayerFinancials({
+    ...(await computeThreeLayerFinancials({
       transactions: data.map((t) => ({
         type: t.type,
         category: t.category,
@@ -226,7 +226,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       assetsSummary,
       warehouseSummary,
       biologicalSummary,
-    }),
+    })),
     taxAndDeductions: payrollSuppliesCtx.summarizeTaxes(
       data,
       data.filter((t) => t.type === "egreso").reduce((s, t) => s + Number(t.amount || 0), 0),

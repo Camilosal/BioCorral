@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import {
@@ -32,6 +32,7 @@ import {
 } from "@/lib/finance/standard-expense-catalog";
 import { alignFarmExpenseCatalog } from "@/lib/finance/expense-catalog-alignment";
 import { alignFarmCapexCatalog } from "@/lib/finance/capex-catalog-alignment";
+import { isNonOperatingCatalogueExpense } from "@/lib/analytics/biological-valuation";
 import { seedFinanceMasters } from "../scripts/seed-finance-masters";
 
 describe("Task 7 — libs server-side sobre conceptos de BD", () => {
@@ -267,10 +268,131 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
       expect(asset.capexClassification).toBe("CAPEX_DEPRECIABLE");
     });
 
-    it("loadExpenseCatalog sobre el maestro conserva las 26 familias no alimentarias del alignment", async () => {
+    it("loadExpenseCatalog sobre el maestro conserva las 25 familias no alimentarias (de 26 totales) del alignment", async () => {
       const { families } = await loadExpenseCatalog(DEFAULT_FARM_ID);
       const nonFeed = families.filter((f) => f.isNonFeedExpense);
       expect(nonFeed).toHaveLength(25);
+      expect(families).toHaveLength(26);
+    });
+  });
+
+  describe("historia con conceptos inactivos: includeInactive resuelve, el universo activo excluye", () => {
+    it("un concepto maestro desactivado sigue resolviéndose en clasificación (sin caída a heurística legacy)", async () => {
+      // CST-246 = "Comisión bancaria no ligada a venta", familia 21, tratamiento FINANCIERO.
+      const masterCode = "CST-246";
+      const masterWhere = and(isNull(financeConcepts.farmId), eq(financeConcepts.code, masterCode));
+      const [before] = await db
+        .select({
+          isActive: financeConcepts.isActive,
+          family: financeConcepts.family,
+          treatment: financeConcepts.treatment,
+        })
+        .from(financeConcepts)
+        .where(masterWhere)
+        .limit(1);
+      expect(before).toBeDefined();
+
+      await db.update(financeConcepts).set({ isActive: false }).where(masterWhere);
+      try {
+        // Universo por defecto (activo-solo): el concepto desactivado NO se selecciona.
+        const activeOnly = await loadExpenseCatalog(DEFAULT_FARM_ID);
+        expect(activeOnly.items.some((i) => i.id === masterCode)).toBe(false);
+
+        // Universo de historia: la desactivación nunca rompe la resolución.
+        const withInactive = await loadExpenseCatalog(DEFAULT_FARM_ID, { includeInactive: true });
+        expect(withInactive.items.some((i) => i.id === masterCode)).toBe(true);
+
+        const resolved = await resolveExpenseClassificationFromDb(
+          { type: "egreso", expenseCatalogId: masterCode },
+          DEFAULT_FARM_ID,
+        );
+        expect(resolved.isStandardMatched).toBe(true);
+        expect(resolved.expenseFamily).toBe(before.family);
+        expect(resolved.expenseTreatment).toBe(before.treatment);
+
+        // El predicado de no-operativo resuelve FINANCIERO desde la fuente DB (no cae a legacy).
+        const nonOp = await isNonOperatingCatalogueExpense(
+          { type: "egreso", expenseCatalogId: masterCode, amount: 50000 },
+          { items: withInactive.items, families: withInactive.families },
+        );
+        expect(nonOp).toBe(true);
+      } finally {
+        await db.update(financeConcepts).set({ isActive: before.isActive }).where(masterWhere);
+      }
+    });
+
+    it("un LOC propio desactivado (egreso y capex) se excluye del universo activo pero la historia resuelve", async () => {
+      const suffix = crypto.randomUUID().slice(0, 8);
+      const [farm] = await db
+        .insert(farms)
+        .values({ name: `Finca T7I ${suffix}`, slug: `t7i-${suffix}`, lifecycleState: "active", deploymentMode: "saas" })
+        .returning({ id: farms.id });
+      createdFarmIds.push(farm.id);
+      await runWithFarmContext(farm.id, async () => {
+        await db.insert(financeConcepts).values({
+          farmId: farm.id,
+          code: "LOC-001",
+          name: "Merma propia desactivada",
+          family: "25 Pérdidas y mermas",
+          familyCode: "25",
+          familyLabel: "Pérdidas y mermas",
+          treatment: "MERMA",
+          driver: "EVENTO",
+          priority: "P2",
+          sortOrder: 999,
+          isActive: false,
+        });
+        await db.insert(financeCapexItems).values({
+          farmId: farm.id,
+          code: "LOC-002",
+          name: "Radio propia desactivada",
+          family: "18 Cumplimiento y autorizaciones",
+          familyCode: "18",
+          familyLabel: "Cumplimiento y autorizaciones",
+          subfamily: "",
+          classification: "CAPEX_DEPRECIABLE",
+          destination: "Compartido",
+          suggestedLifeMonths: 24,
+          suggestedResidualRate: "0.05",
+          driver: "VIDA_UTIL",
+          priority: "P2",
+          sortOrder: 999,
+          isActive: false,
+        });
+      });
+
+      // Egresos: activo-solo excluye el LOC; historia lo incluye y resuelve metadatos íntegros.
+      const expenseActiveOnly = await loadExpenseCatalog(farm.id);
+      expect(expenseActiveOnly.items.some((i) => i.id === "LOC-001")).toBe(false);
+      const expenseWithInactive = await loadExpenseCatalog(farm.id, { includeInactive: true });
+      expect(expenseWithInactive.items.some((i) => i.id === "LOC-001")).toBe(true);
+
+      const resolved = await runWithFarmContext(farm.id, () =>
+        resolveExpenseClassificationFromDb({ type: "egreso", expenseCatalogId: "LOC-001" }, farm.id),
+      );
+      expect(resolved.isStandardMatched).toBe(true);
+      expect(resolved.expenseFamily).toBe("25 Pérdidas y mermas");
+      expect(resolved.expenseConcept).toBe("Merma propia desactivada");
+      expect(resolved.expenseTreatment).toBe("MERMA");
+
+      // El predicado async con fallback DB (sin fuente inyectada) resuelve MERMA desde la BD.
+      const nonOp = await runWithFarmContext(farm.id, () =>
+        isNonOperatingCatalogueExpense({ type: "egreso", expenseCatalogId: "LOC-001", amount: 10000 }),
+      );
+      expect(nonOp).toBe(true);
+
+      // CAPEX: mismo criterio para activos con concepto propio desactivado.
+      const capexActiveOnly = await loadCapexCatalog(farm.id);
+      expect(capexActiveOnly.items.some((i) => i.id === "LOC-002")).toBe(false);
+      const capexWithInactive = await loadCapexCatalog(farm.id, { includeInactive: true });
+      expect(capexWithInactive.items.some((i) => i.id === "LOC-002")).toBe(true);
+
+      const capexResolved = await runWithFarmContext(farm.id, () =>
+        resolveCapexClassificationFromDb({ capexCatalogId: "LOC-002" }, farm.id),
+      );
+      expect(capexResolved.isStandardMatched).toBe(true);
+      expect(capexResolved.capexFamily).toBe("18 Cumplimiento y autorizaciones");
+      expect(capexResolved.suggestedLifeMonths).toBe(24);
     });
   });
 });

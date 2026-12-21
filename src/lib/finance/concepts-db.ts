@@ -89,18 +89,35 @@ function compareCatalogRows(a: { farmId: string | null; sortOrder: number; code:
     || a.code.localeCompare(b.code, "es");
 }
 
-// ─── Loaders de catálogo (maestro + LOC activos de la granja) ───
+// ─── Loaders de catálogo (maestro + LOC de la granja) ───
+
+export interface LoadCatalogOptions {
+  /**
+   * Incluye conceptos INACTIVOS: maestros globales desactivados (`farm_id IS NULL`)
+   * y LOC inactivos de la granja. La desactivación debe bloquear la selección
+   * NUEVA, nunca la resolución de historia (mismo criterio que
+   * `assertConceptCodeAllowed`: "la historia sigue siendo válida").
+   * - `false` (default): universo activo — selectores, pickers y enums de selección.
+   * - `true`: universo de historia — clasificación, analytics, exports y alignment.
+   */
+  includeInactive?: boolean;
+}
 
 export async function loadExpenseCatalog(
   farmId: string = getCurrentFarmId(),
+  options: LoadCatalogOptions = {},
 ): Promise<{ items: StandardExpenseItem[]; families: StandardExpenseFamilyMeta[] }> {
   const rows = await db
     .select()
     .from(financeConcepts)
-    .where(and(
-      eq(financeConcepts.isActive, true),
-      or(isNull(financeConcepts.farmId), eq(financeConcepts.farmId, farmId)),
-    ));
+    .where(
+      options.includeInactive
+        ? or(isNull(financeConcepts.farmId), eq(financeConcepts.farmId, farmId))
+        : and(
+            eq(financeConcepts.isActive, true),
+            or(isNull(financeConcepts.farmId), eq(financeConcepts.farmId, farmId)),
+          ),
+    );
   rows.sort(compareCatalogRows);
   const customizations = await loadConceptCustomizations("egresos");
   const items = applyConceptCustomizations(
@@ -112,14 +129,19 @@ export async function loadExpenseCatalog(
 
 export async function loadCapexCatalog(
   farmId: string = getCurrentFarmId(),
+  options: LoadCatalogOptions = {},
 ): Promise<{ items: StandardCapexItem[]; families: StandardCapexFamilyMeta[]; subfamilies: StandardCapexSubfamilyMeta[] }> {
   const rows = await db
     .select()
     .from(financeCapexItems)
-    .where(and(
-      eq(financeCapexItems.isActive, true),
-      or(isNull(financeCapexItems.farmId), eq(financeCapexItems.farmId, farmId)),
-    ));
+    .where(
+      options.includeInactive
+        ? or(isNull(financeCapexItems.farmId), eq(financeCapexItems.farmId, farmId))
+        : and(
+            eq(financeCapexItems.isActive, true),
+            or(isNull(financeCapexItems.farmId), eq(financeCapexItems.farmId, farmId)),
+          ),
+    );
   rows.sort(compareCatalogRows);
   const customizations = await loadConceptCustomizations("capex");
   const items = applyConceptCustomizations(
@@ -163,28 +185,32 @@ export async function findConceptByCode(
 // ─── Clasificación DB-aware (misma heurística pura, datos de BD: maestro + LOC) ───
 
 /**
- * Clasifica un egreso contra el catálogo cargado de BD (maestro global + LOC activos
- * de la granja). Para bucles, cargar la fuente una vez con `loadExpenseCatalog` y
- * usar `resolveExpenseClassificationFrom` para evitar N queries.
+ * Clasifica un egreso contra el catálogo cargado de BD (maestro global + LOC de la
+ * granja, INCLUYENDO inactivos: la desactivación no invalida la historia de códigos
+ * ya escritos). Para bucles, cargar la fuente una vez con
+ * `loadExpenseCatalog(farmId, { includeInactive: true })` y usar
+ * `resolveExpenseClassificationFrom` para evitar N queries.
  */
 export async function resolveExpenseClassificationFromDb(
   input: Parameters<typeof resolveExpenseClassificationFrom>[0],
   farmId: string = getCurrentFarmId(),
 ) {
-  const { items, families } = await loadExpenseCatalog(farmId);
+  const { items, families } = await loadExpenseCatalog(farmId, { includeInactive: true });
   return resolveExpenseClassificationFrom(input, { items, families });
 }
 
 /**
- * Clasifica un activo CAPEX contra el catálogo cargado de BD (maestro global + LOC
- * activos de la granja). Para bucles, cargar la fuente una vez con `loadCapexCatalog`
- * y usar `resolveCapexClassificationFrom` para evitar N queries.
+ * Clasifica un activo CAPEX contra el catálogo cargado de BD (maestro global + LOC de
+ * la granja, INCLUYENDO inactivos: la desactivación no invalida la historia de códigos
+ * ya escritos). Para bucles, cargar la fuente una vez con
+ * `loadCapexCatalog(farmId, { includeInactive: true })` y usar
+ * `resolveCapexClassificationFrom` para evitar N queries.
  */
 export async function resolveCapexClassificationFromDb(
   input: Parameters<typeof resolveCapexClassificationFrom>[0],
   farmId: string = getCurrentFarmId(),
 ) {
-  const { items, families } = await loadCapexCatalog(farmId);
+  const { items, families } = await loadCapexCatalog(farmId, { includeInactive: true });
   return resolveCapexClassificationFrom(input, { items, families });
 }
 

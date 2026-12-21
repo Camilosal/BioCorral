@@ -725,7 +725,12 @@ async function loadFinanzas(range: ExportRange): Promise<ExportDatasetResult> {
       .orderBy(desc(transactions.date))
       .limit(limit),
   );
-  const [locations, expenseCatalog] = await Promise.all([locationNames(), loadExpenseCatalog()]);
+  // Exports = historia: el catálogo incluye conceptos inactivos para no degradar
+  // la clasificación de transacciones ya escritas.
+  const [locations, expenseCatalog] = await Promise.all([
+    locationNames(),
+    loadExpenseCatalog(undefined, { includeInactive: true }),
+  ]);
   const expenseSource: ExpenseCatalogSource = { items: expenseCatalog.items, families: expenseCatalog.families };
 
   return {
@@ -1110,7 +1115,12 @@ async function loadActivosCapex(): Promise<ExportDatasetResult> {
       .orderBy(asc(farmAssets.capexFamily), asc(farmAssets.code))
       .limit(limit),
   );
-  const [locations, capexCatalog] = await Promise.all([locationNames(), loadCapexCatalog()]);
+  // Exports = historia: el catálogo incluye conceptos inactivos para no degradar
+  // la clasificación de activos ya escritos.
+  const [locations, capexCatalog] = await Promise.all([
+    locationNames(),
+    loadCapexCatalog(undefined, { includeInactive: true }),
+  ]);
   const capexSource: CapexCatalogSource = { items: capexCatalog.items, families: capexCatalog.families };
 
   return {

@@ -112,8 +112,8 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
     expect(huevos.every((i) => i.destination === "Huevos")).toBe(true);
   });
 
-  it("calcula depreciación $0 para Terrenos (CAPEX_NO_DEPRECIABLE) y agrupa por Familia, Subfamilia, Clasificación y Destino", () => {
-    const summary = computeAssetsDepreciationSummary(
+  it("calcula depreciación $0 para Terrenos (CAPEX_NO_DEPRECIABLE) y agrupa por Familia, Subfamilia, Clasificación y Destino", async () => {
+    const summary = await computeAssetsDepreciationSummary(
       [
         {
           id: "land-1",
@@ -153,6 +153,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
         },
       ],
       { operationalSettings: { "kpi.monthly_projection_days": 30.4375 }, fromDate: "2026-06-01", toDate: "2026-06-30" },
+      { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
     );
 
     expect(summary.totalAcquisitionCostCop).toBe(62_000_000);
@@ -172,7 +173,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
     );
 
     // Three-layer financials preserva el patrimonio neto incluyendo terreno + equipo sin inflar gasto con OPEX falso
-    const threeLayer = computeThreeLayerFinancials({
+    const threeLayer = await computeThreeLayerFinancials({
       transactions: [],
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,

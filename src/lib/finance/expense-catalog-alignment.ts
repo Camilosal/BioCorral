@@ -29,9 +29,10 @@ export async function alignFarmExpenseCatalog(
   client: DbClient = db,
   options: { syncCatalogosList?: boolean } = {},
 ): Promise<AlignExpenseCatalogResult> {
-  // El catálogo (maestro + LOC de la granja) se carga UNA sola vez por operación
-  // y se pasa por referencia a la clasificación (índices cacheados por fuente).
-  const catalogSource: ExpenseCatalogSource = await loadExpenseCatalog(farmId);
+  // El catálogo (maestro + LOC de la granja, incluidos inactivos — la alineación
+  // reescribe HISTORIA transaccional) se carga UNA sola vez por operación y se pasa
+  // por referencia a la clasificación (índices cacheados por fuente).
+  const catalogSource: ExpenseCatalogSource = await loadExpenseCatalog(farmId, { includeInactive: true });
   const catalogIndex = buildExpenseCatalogIndex(catalogSource);
   const [txRows, bItems, products, allocations] = await Promise.all([
     client.select().from(transactions).where(eq(transactions.farmId, farmId)),

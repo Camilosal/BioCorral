@@ -3,12 +3,15 @@ import { getStandardCurve, interpolateStandard } from "@/lib/standard-curves";
 import { calibrateTargetForEnvironment, ENVIRONMENT_CURVE_SETTING_KEYS } from "@/lib/zootechnics";
 import {
   CAPEX_CLASSIFICATION_LABELS,
-  resolveCapexClassification,
+  resolveCapexClassificationFrom,
+  type CapexCatalogSource,
 } from "@/lib/finance/standard-capex-catalog";
 import {
   inferAccountingNature,
-  resolveExpenseClassification,
+  resolveExpenseClassificationFrom,
+  type ExpenseCatalogSource,
 } from "@/lib/finance/standard-expense-catalog";
+import { loadCapexCatalog, loadExpenseCatalog } from "@/lib/finance/concepts-db";
 
 export type SpeciesCode = "pollo" | "gallina" | "codorniz" | "pato" | "conejo" | "cuy";
 
@@ -308,13 +311,23 @@ export function classifyTransactionNature(tx: TransactionLike): TransactionNatur
   });
 }
 
-/** Identifica egresos que según Catalogo Egresos NO entran al OPEX operativo (FINANCIERO, MERMA, NO_COSTO). */
-export function isNonOperatingCatalogueExpense(tx: TransactionLike): boolean {
+/**
+ * Identifica egresos que según el Catálogo de Egresos NO entran al OPEX operativo
+ * (FINANCIERO, MERMA, NO_COSTO). Resuelve contra la fuente de catálogo de BD
+ * (maestro + LOC, incluyendo inactivos: la historia sigue siendo válida); los
+ * bucles deben inyectar una fuente cargada una vez (`expenseSource`) para evitar
+ * N queries — sin fuente se carga el catálogo de BD bajo demanda.
+ */
+export async function isNonOperatingCatalogueExpense(
+  tx: TransactionLike,
+  source?: ExpenseCatalogSource,
+): Promise<boolean> {
   if (tx.type === "ingreso") return false;
   const treatment = String(tx.expenseTreatment || "").toUpperCase();
   if (treatment === "FINANCIERO" || treatment === "MERMA" || treatment === "NO_COSTO") return true;
   if (!tx.expenseFamily && !tx.expenseCatalogId && !tx.category) return false;
-  const resolved = resolveExpenseClassification({
+  const catalog = source ?? await loadExpenseCatalog(undefined, { includeInactive: true });
+  const resolved = resolveExpenseClassificationFrom({
     type: tx.type,
     category: tx.category,
     expenseCatalogId: tx.expenseCatalogId,
@@ -322,18 +335,22 @@ export function isNonOperatingCatalogueExpense(tx: TransactionLike): boolean {
     expenseTreatment: tx.expenseTreatment,
     description: tx.description,
     sourceType: tx.sourceType,
-  });
+  }, catalog);
   const t = String(resolved.expenseTreatment || "").toUpperCase();
   return t === "FINANCIERO" || t === "MERMA" || t === "NO_COSTO";
 }
 
 /**
  * Computes linear depreciation per month or cycle for active CapEx assets.
+ * Resuelve la clasificación CAPEX contra la fuente de BD (maestro + LOC, incluyendo
+ * inactivos); inyecta `capexSource` (cargada una vez con `loadCapexCatalog`) en bucles
+ * o cálculos ya cargados — sin fuente se carga bajo demanda.
  */
-export function computeAssetsDepreciationSummary(
+export async function computeAssetsDepreciationSummary(
   assets: AssetLike[],
   options: { fromDate: string; toDate: string; operationalSettings?: BiologicalOperationSettings },
-): AssetsDepreciationSummary {
+  capexSource?: CapexCatalogSource,
+): Promise<AssetsDepreciationSummary> {
   const { fromDate, toDate, operationalSettings = {} } = options;
   const windowDays = Math.max(1, diffDaysInclusive(fromDate, toDate));
   const breakdown: AssetDepreciationRow[] = [];
@@ -379,6 +396,8 @@ export function computeAssetsDepreciationSummary(
     map.set(key, entry);
   };
 
+  let capexCatalog: CapexCatalogSource | null = capexSource ?? null;
+
   for (const asset of assets) {
     if (asset.status === "retirado") continue;
     const cost = Math.max(0, Number(asset.acquisitionCost || 0));
@@ -387,7 +406,8 @@ export function computeAssetsDepreciationSummary(
     // Exclude assets clearly acquired after the report end date
     if (asset.acquisitionDate && asset.acquisitionDate > toDate) continue;
 
-    const resolvedCapex = resolveCapexClassification({
+    if (!capexCatalog) capexCatalog = await loadCapexCatalog(undefined, { includeInactive: true });
+    const resolvedCapex = resolveCapexClassificationFrom({
       capexCatalogId: asset.capexCatalogId,
       capexFamily: asset.capexFamily,
       capexSubfamily: asset.capexSubfamily,
@@ -397,7 +417,7 @@ export function computeAssetsDepreciationSummary(
       name: asset.name,
       category: asset.category,
       usefulLifeMonths: asset.usefulLifeMonths,
-    });
+    }, capexCatalog);
 
     const capexClass = asset.capexClassification ?? resolvedCapex.capexClassification;
     const capexFamily = asset.capexFamily ?? resolvedCapex.capexFamily ?? "Sin familia CapEx";
@@ -1128,7 +1148,7 @@ export function evaluateBiologicalPortfolio(input: {
  * 2) Resultado Operativo Devengado (fair operating P&L: excludes raw CapEx & unconsumed feed stock, adds CapEx depreciation)
  * 3) Patrimonio Productivo (warehouse feed + depreciated equipment NBV + live biological capital)
  */
-export function computeThreeLayerFinancials(input: {
+export async function computeThreeLayerFinancials(input: {
   transactions: TransactionLike[];
   accruedFeedConsumedCostCop: number;
   hasFeedConsumptionRecords: boolean;
@@ -1139,7 +1159,9 @@ export function computeThreeLayerFinancials(input: {
   assetsSummary: AssetsDepreciationSummary;
   warehouseSummary: FeedWarehouseSummary;
   biologicalSummary: BiologicalPortfolioSummary;
-}): ThreeLayerFinancialSummary {
+  /** Fuente de egresos (maestro + LOC de BD) ya cargada; sin ella se carga bajo demanda. */
+  expenseSource?: ExpenseCatalogSource;
+}): Promise<ThreeLayerFinancialSummary> {
   let cashInflowsCop = 0;
   let cashOutflowsCop = 0;
   let capexCashOutflowCop = 0;
@@ -1148,6 +1170,8 @@ export function computeThreeLayerFinancials(input: {
   let biologicalPurchaseCashOutflowCop = 0;
   let directOperatingCashOutflowCop = 0;
   let nonOperatingCashOutflowCop = 0;
+
+  let expenseCatalog: ExpenseCatalogSource | null = input.expenseSource ?? null;
 
   for (const tx of input.transactions) {
     const amount = Math.max(0, Number(tx.amount || 0));
@@ -1161,8 +1185,11 @@ export function computeThreeLayerFinancials(input: {
     else if (nature === "feed_inventory_purchase") feedPurchaseCashOutflowCop += amount;
     else if (nature === "supply_inventory_purchase") supplyPurchaseCashOutflowCop += amount;
     else if (nature === "biological_stock_acquisition") biologicalPurchaseCashOutflowCop += amount;
-    else if (isNonOperatingCatalogueExpense(tx)) nonOperatingCashOutflowCop += amount;
-    else directOperatingCashOutflowCop += amount;
+    else {
+      if (!expenseCatalog) expenseCatalog = await loadExpenseCatalog(undefined, { includeInactive: true });
+      if (await isNonOperatingCatalogueExpense(tx, expenseCatalog)) nonOperatingCashOutflowCop += amount;
+      else directOperatingCashOutflowCop += amount;
+    }
   }
 
   // If the farm tracks daily consumption via feedMovements, charge consumed feed rather than upfront bulk bag purchases.

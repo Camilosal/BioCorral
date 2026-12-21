@@ -191,7 +191,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     (s, fc) => s + Number(fc.quantity || 0) * Number(fc.unitCost ?? fc.fallbackCost ?? 0),
     0,
   );
-  const assetsSummary = computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to });
+  const assetsSummary = await computeAssetsDepreciationSummary(bioCtx.assets, { operationalSettings: bioCtx.operationalSettings, fromDate: from, toDate: to });
   const warehouseSummary = computeFeedWarehouseValuation(bioCtx.feedRows);
   const supplyWarehouseSummary = computeSupplyWarehouseValuation(bioCtx.supplyRows);
   const biologicalSummary = evaluateBiologicalPortfolio({
@@ -203,7 +203,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     targetWeightKgBySpecies: bioCtx.targetWeightKgBySpecies,
     referenceDate: to,
   });
-  const threeLayer = computeThreeLayerFinancials({
+  const threeLayer = await computeThreeLayerFinancials({
     transactions: txs.map((t) => ({
       type: t.type,
       category: t.category,

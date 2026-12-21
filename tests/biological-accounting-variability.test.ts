@@ -7,6 +7,8 @@ import {
   computeThreeLayerFinancials,
   evaluateBiologicalPortfolio,
 } from "@/lib/analytics/biological-valuation";
+import { STANDARD_EXPENSE_CATALOG, STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
+import { STANDARD_CAPEX_CATALOG, STANDARD_CAPEX_FAMILIES } from "@/lib/finance/standard-capex-catalog";
 
 const confirmedValuation: BiologicalOperationSettings = {
   "valuation.asset_cycle_days": 42,
@@ -47,9 +49,9 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
     )).toBe(true);
   });
 
-  it("reproduce el caso práctico de 200 pollos (Semana 1 y Semana 6): separa CapEx, bodega y activo biológico de caja", () => {
+  it("reproduce el caso práctico de 200 pollos (Semana 1 y Semana 6): separa CapEx, bodega y activo biológico de caja", async () => {
     // Equipos: $1,800,000 COP / 18 ciclos de 42 días -> $100,000 COP por ciclo (~$16,666.67 / semana)
-    const assetsSummaryWeek1 = computeAssetsDepreciationSummary(
+    const assetsSummaryWeek1 = await computeAssetsDepreciationSummary(
       [
         {
           id: "eq-1",
@@ -65,6 +67,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
         },
       ],
       { fromDate: "2026-01-01", toDate: "2026-01-07", operationalSettings: confirmedValuation },
+      { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
     );
     // 7 días / (18 * 42 días) * 1,800,000 = 16,666.67 COP
     expect(assetsSummaryWeek1.periodDepreciationCop).toBeCloseTo(16666.67, 1);
@@ -106,13 +109,14 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
     expect(bioWeek1.totalBiologicalValueCop).toBeCloseTo(797062, 0);
 
     // Flujo de caja Semana 1: -3,660,000 COP; Operativo devengado solo carga consumo (87,500) + sanidad (160k) + depr (16,666.67)
-    const threeLayerW1 = computeThreeLayerFinancials({
+    const threeLayerW1 = await computeThreeLayerFinancials({
       transactions: [
         { type: "egreso", category: "Equipamiento", sourceType: "capex", amount: 1800000, date: "2026-01-01" },
         { type: "egreso", category: "Compra de aves", amount: 500000, date: "2026-01-01" },
         { type: "egreso", category: "Compra de alimento", amount: 1200000, date: "2026-01-01" },
         { type: "egreso", category: "Control sanitario", amount: 160000, date: "2026-01-01" },
       ],
+      expenseSource: { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES },
       accruedFeedConsumedCostCop: 35 * 2500,
       hasFeedConsumptionRecords: true,
       assetsSummary: assetsSummaryWeek1,

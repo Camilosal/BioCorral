@@ -26,9 +26,10 @@ export async function alignFarmCapexCatalog(
   client: DbClient = db,
   options: { syncCatalogosList?: boolean } = {},
 ): Promise<AlignCapexCatalogResult> {
-  // El catálogo (maestro + LOC de la granja) se carga UNA sola vez por operación
-  // y se pasa por referencia a la clasificación (índices cacheados por fuente).
-  const catalogSource: CapexCatalogSource = await loadCapexCatalog(farmId);
+  // El catálogo (maestro + LOC de la granja, incluidos inactivos — la alineación
+  // reescribe HISTORIA de activos) se carga UNA sola vez por operación y se pasa
+  // por referencia a la clasificación (índices cacheados por fuente).
+  const catalogSource: CapexCatalogSource = await loadCapexCatalog(farmId, { includeInactive: true });
   const catalogIndex = buildCapexCatalogIndex(catalogSource);
   const productiveFamilies = catalogSource.families.filter((f) => !f.isFrontierFamily);
   const assetRows = await client

@@ -74,7 +74,7 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
     expect(p1Bio.some((item) => item.id === "CST-024")).toBe(true);
   });
 
-  it("resuelve clasificación contable, tributaria y exclusiones No-OPEX correctamente", () => {
+  it("resuelve clasificación contable, tributaria y exclusiones No-OPEX correctamente", async () => {
     // 07 Equipos e infraestructura = reparación OPEX (no confundir con CapEx 22)
     const rep = resolveExpenseClassification({
       type: "egreso",
@@ -102,7 +102,7 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
     });
     expect(noCosto.expenseTreatment).toBe("NO_COSTO");
     expect(noCosto.isOpex).toBe(false);
-    expect(isNonOperatingCatalogueExpense({ type: "egreso", expenseCatalogId: "CST-300", expenseFamily: noCosto.expenseFamily, expenseTreatment: "NO_COSTO", amount: 80000 })).toBe(true);
+    expect(await isNonOperatingCatalogueExpense({ type: "egreso", expenseCatalogId: "CST-300", expenseFamily: noCosto.expenseFamily, expenseTreatment: "NO_COSTO", amount: 80000 })).toBe(true);
     expect(inferManagedTaxProfile("egreso", "26 Servicios no atribuibles al ave", "CST-300", "26 Servicios no atribuibles al ave")).toBe("none");
 
     // Desambiguación automática de categorías históricas
@@ -112,12 +112,13 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
     expect(luz.expenseFamily).toBe("06 Energía y clima");
 
     // Three-layer financials separa OPEX vs No-OPEX (FINANCIERO / NO_COSTO / MERMA)
-    const three = computeThreeLayerFinancials({
+    const three = await computeThreeLayerFinancials({
       transactions: [
         { type: "ingreso", category: "Venta de huevos", amount: 1000000 },
         { type: "egreso", category: "08 Clasificación y empaque", expenseCatalogId: "CST-090", expenseFamily: "08 Clasificación y empaque", expenseTreatment: "VARIABLE", amount: 100000 },
         { type: "egreso", category: "26 Servicios no atribuibles al ave", expenseCatalogId: "CST-300", expenseFamily: "26 Servicios no atribuibles al ave", expenseTreatment: "NO_COSTO", amount: 250000 },
       ],
+      expenseSource: { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES },
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,
       assetsSummary: { totalAcquisitionCostCop: 0, totalDepreciableCop: 0, periodDepreciationCop: 0, accumulatedDepreciationCop: 0, netBookValueCop: 0, capexRecoveryPct: 0, activeAssetCount: 0, breakdown: [], pendingAssetIds: [] },
