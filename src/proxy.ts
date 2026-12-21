@@ -49,6 +49,7 @@ const PUBLIC_EXACT = [
   "/api/cron/farm-lifecycle-purge",
   "/api/cron/agente-proactivo",
   "/api/cron/suscripciones-vencidas",
+  "/api/cron/feed-program-catchup",
   // Telegram valida su propio header X-Telegram-Bot-Api-Secret-Token.
   "/api/telegram/webhook",
   "/api/contacto",
