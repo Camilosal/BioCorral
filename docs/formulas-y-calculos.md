@@ -777,12 +777,12 @@ Los inventarios son **saldos por movimientos**: no se guarda un campo «stock» 
 
 | Campo | Contenido |
 |---|---|
-| **Variable** | `realCostPerEgg`, `realCostPerTray30`, `breakevenPricePerEgg`, `breakevenAlert` (COP) |
+| **Variable** | `realCostPerEgg`, `realCostPerTray30`, `breakevenPricePerEgg` (COP), `breakevenAlert` (booleano) |
 | **Definición** | Costo unitario de un huevo útil y el precio mínimo de equilibrio: por debajo de él, la venta queda bajo el costo registrado. |
 | **Fórmula** | `pool = gastosDirectos + alimentoDevengado + insumosDevengados + prorrateoIndirectos + trabajoPropioImputado + depreciaciónDedicadaHuevos + depreciaciónCompartida × participaciónCapOvícola`; `costoReal = pool / huevosÚtiles`; `precioEquilibrio = costoReal`; `costoPorBandeja30 = costoReal × 30`; `margenUnitario = precioPromedioVenta − costoReal`; alerta si `margenUnitario < 0`. |
 | **Cálculo** | `huevosÚtiles = totalCollected − broken − discarded − forIncubation` (`destinations.useful`). El trabajo propio imputado entra solo con el parámetro `payroll.include_imputed_owner_labor`. Con filtro de lote no se asigna depreciación alguna (ni dedicada ni compartida). `costoReal` es `null` si no hay huevos útiles o el pool es 0. Redondeo a 2 decimales. |
 | **Origen** | `egg_production`, `feed_movements`, `transactions`, `cost_allocations`, `egg_sales_items` (ventas), `payroll_entries` y ajustes `payroll.*` (trabajo propio), `supply_movements`/`supply_inventory` (insumos), `farm_assets` (depreciación). |
-| **Destino** | KPI `cost_per_egg`, `breakevenPricePerEgg`, alerta de venta bajo costo en `/analisis/kpis`, margen por calibre NTC 1240, calculadora pública `/recursos/herramientas/punto-de-equilibrio`. |
+| **Destino** | KPI `cost_per_egg` y `breakevenPricePerEgg`; alerta de venta bajo costo (`breakevenAlert` / `priceBelowAvailableCost`) en `/analisis/reportes`; margen por calibre NTC 1240; calculadora pública `/recursos/herramientas/punto-de-equilibrio`. La alerta de `/analisis/kpis` (`breakevenAlertEggs`) usa solo el costo de alimento devengado, no este pool. |
 | **Código** | [`src/lib/analytics/unit-break-even.ts`](../src/lib/analytics/unit-break-even.ts) → `computeUnitBreakEven()`; ensamblaje en [`src/lib/analytics/contabilidad-analitica.ts`](../src/lib/analytics/contabilidad-analitica.ts) → `computeAnalyticalAccounting()`. |
 
 ### FIN-06 · Costo real por kg de carne y punto de equilibrio (contabilidad analítica)

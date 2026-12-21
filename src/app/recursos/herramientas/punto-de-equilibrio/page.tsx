@@ -1,6 +1,5 @@
-import { JsonLd } from "@/components/JsonLd";
 import { PublicPageShell } from "@/components/LegalPage";
-import { buildJsonLd, buildPageMetadata, canonicalUrlFor } from "@/lib/seo";
+import { buildPageMetadata, canonicalUrlFor } from "@/lib/seo";
 import { BreakEvenCalculator } from "./BreakEvenCalculator";
 
 const path = "/recursos/herramientas/punto-de-equilibrio";
@@ -19,30 +18,6 @@ const STEPS = [
 
 export default function BreakEvenPage() {
   const canonical = canonicalUrlFor(path);
-  const jsonLd = buildJsonLd({
-    path,
-    title,
-    description,
-    breadcrumbs: [
-      { name: "Recursos", path: "/recursos" },
-      { name: "Herramientas y calculadoras", path: "/recursos/herramientas" },
-      { name: "Punto de equilibrio", path },
-    ],
-    extraNodes: [
-      {
-        "@type": "HowTo",
-        "@id": `${canonical}#howto`,
-        name: "Calcular el punto de equilibrio unitario",
-        description,
-        step: STEPS.map((text, i) => ({
-          "@type": "HowToStep",
-          position: i + 1,
-          name: text.split(":")[0],
-          text,
-        })),
-      },
-    ],
-  });
 
   return (
     <PublicPageShell
@@ -54,6 +29,20 @@ export default function BreakEvenPage() {
         { name: "Recursos", path: "/recursos" },
         { name: "Herramientas y calculadoras", path: "/recursos/herramientas" },
         { name: "Punto de equilibrio", path },
+      ]}
+      extraJsonLdNodes={[
+        {
+          "@type": "HowTo",
+          "@id": `${canonical}#howto`,
+          name: "Calcular el punto de equilibrio unitario",
+          description,
+          step: STEPS.map((text, i) => ({
+            "@type": "HowToStep",
+            position: i + 1,
+            name: text.split(":")[0],
+            text,
+          })),
+        },
       ]}
     >
       <section aria-label="Cómo se calcula">
@@ -84,7 +73,6 @@ export default function BreakEvenPage() {
           <li>Si el trabajo propio imputado está excluido, el precio de equilibrio queda más bajo: revisa el interruptor del formulario.</li>
         </ul>
       </section>
-      <JsonLd data={jsonLd} />
     </PublicPageShell>
   );
 }

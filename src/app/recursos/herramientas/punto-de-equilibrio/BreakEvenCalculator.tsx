@@ -161,7 +161,7 @@ export function BreakEvenCalculator() {
             </label>
           )}
           <label className="block text-sm text-slate-800">
-            Unidades vendidas (opcional)
+            {mode === "huevos" ? "Unidades vendidas (huevos, opcional)" : "Kilos de canal vendidos (opcional)"}
             <input
               type="number"
               min={0}
