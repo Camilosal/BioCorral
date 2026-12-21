@@ -7,7 +7,15 @@ import { RAW_STANDARD_EXPENSE_CATALOG } from "@/lib/finance/standard-expense-cat
 import { RAW_STANDARD_CAPEX_CATALOG } from "@/lib/finance/standard-capex-catalog-data";
 
 describe("Seed del maestro financiero", () => {
-  beforeAll(async () => { await runPendingMigrations(pool); });
+  beforeAll(async () => {
+    await runPendingMigrations(pool);
+    // El test debe ser autocontenido y determinista en cada corrida: runPendingMigrations
+    // no resetea datos, así que borramos los maestros sembrados en corridas anteriores.
+    // (Los tests corren como `admin`, superuser con BYPASSRLS: RLS no bloquea.)
+    await db.execute(sql`DELETE FROM finance_concepts WHERE farm_id IS NULL`);
+    await db.execute(sql`DELETE FROM finance_capex_items WHERE farm_id IS NULL`);
+    await db.execute(sql`DELETE FROM finance_concept_families WHERE farm_id IS NULL`);
+  });
   afterAll(async () => { await pool.end(); });
 
   it("vuelca los 303 egresos y 242 CAPEX como filas maestro (farm_id NULL)", async () => {
