@@ -181,3 +181,12 @@ describe("Fix-round 1 (review Task 10) — defectos corregidos", () => {
     );
   });
 });
+
+describe("Task 11 — UI super-admin de curaduría del maestro", () => {
+  it("la pestaña super-admin de conceptos maestros existe y está gateada", () => {
+    const page = readSource("src/app/(app)/configuracion/conceptos-maestros/page.tsx");
+    expect(page).toContain("canManagePlatformTenants");
+    const nav = readSource("src/lib/navigation.ts");
+    expect(nav).toContain("conceptos-maestros");
+  });
+});

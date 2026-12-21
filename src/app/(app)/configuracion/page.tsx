@@ -14,6 +14,7 @@ const secciones = [
   { href: "/configuracion/kit-campo", label: "Kit de Campo y Entrega Llave en Mano", icon: "qrcode", desc: "Cronograma vivo de 4 semanas, plancha QR plastificable en lote, mapa ICA y Acta Semana 4 PDF" },
   { href: "/configuracion/usuarios", label: "Usuarios y Roles de la Granja", icon: "users", desc: "Crea accesos para operario de galpón, veterinario o gerente sin usar consola técnica" },
   { href: "/configuracion/granjas", label: "Panel Super-Admin de Granjas (Tenants)", icon: "shield", desc: "Administra fincas registradas, planes, vencimientos, cupos de usuarios, altas Llave en Mano y soporte multi-granja" },
+  { href: "/configuracion/conceptos-maestros", label: "Conceptos Maestros de Finanzas (CST/CAP)", icon: "folder", desc: "Curaduría del maestro compartido de egresos y CAPEX: crear, editar, desactivar conceptos y familias, y re-sembrar desde el código" },
   { href: "/configuracion/plan", label: "Plan y límites de uso", icon: "credit-card", desc: "Consulta el nivel comercial, los cupos y calcula el costo de otros planes" },
   { href: "/configuracion/ciclo-de-vida", label: "Baja y restauración de la granja", icon: "shield", desc: "Solicita la baja, exporta la información y restaura la granja durante los 30 días de gracia" },
   { href: "/configuracion/modulos", label: "Onboarding Progresivo, Escala y Módulos", icon: "sparkles", desc: "Perfil Pequeño vs Mediano, auto-triggers de crecimiento, y opciones de módulos por granja" },

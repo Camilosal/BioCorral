@@ -91,6 +91,11 @@ const PATH_OVERRIDES: Record<string, BreadcrumbItem[]> = {
     { label: "Configuración", href: "/configuracion" },
     { label: "Panel de Granjas" },
   ],
+  "/configuracion/conceptos-maestros": [
+    { label: "Inicio", href: "/inicio" },
+    { label: "Configuración", href: "/configuracion" },
+    { label: "Conceptos Maestros" },
+  ],
   "/configuracion/granjas/conciliacion": [
     { label: "Inicio", href: "/inicio" },
     { label: "Configuración", href: "/configuracion" },
