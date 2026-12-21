@@ -7,11 +7,10 @@ import { requirePermission } from "@/lib/rbac-server";
 import { getSessionUser } from "@/lib/auth";
 import { getConfiguredNumbers, getExternalSyncConfig, getSettings, updateSettings } from "@/lib/settings";
 import {
-  COLOMBIA_DIVIPOLA_CATALOG,
   resolveZoneWithFallback,
 } from "@/lib/divipola-catalog";
+import { getDivipolaSnapshot, resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import {
-  getNormativeCatalogWithSyncMeta,
   NORMATIVE_CATALOG_VERSION,
   type NormativeCatalogItem,
   type NormativeDocumentKind,
@@ -19,6 +18,7 @@ import {
   type NormativeSourceKind,
   type NormativeVerificationStatus,
 } from "@/lib/normative-catalog";
+import { getNormativeCatalogMetaAsync } from "@/lib/normative-catalog-repository";
 import {
   isSnapshotExpired,
   listExternalObservations,
@@ -38,14 +38,13 @@ import {
 import {
   applyStandardsNormativeFeedToDb,
   FEDNA_NRC_NUTRITION_TABLES,
-  ICA_VETERINARY_VADEMECUM,
-  REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
   STANDARDS_FEED_VERSION,
   syncIcaVademecumAndAlertsSnapshot,
   syncStandardsNormativeSnapshot,
   type IcaVademecumSnapshotPayload,
   type StandardsFeedSnapshotPayload,
 } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+import { getIcaVademecumSnapshot } from "@/lib/ica-vademecum-repository";
 import {
   bridgeWeatherToSensorReading,
   getColombianHolidaysForYear,
@@ -480,7 +479,7 @@ async function buildStateResponse(options?: {
 }) {
   const syncResult = await ensureMissingOrRefresh(Boolean(options?.forceRefresh));
 
-  const [snapshots, settings, syncConfig, taxDefaults, marketHistory, banrepHistory, sipsaIHistory, daneIndexHistory, daneLaborHistory] = await Promise.all([
+  const [snapshots, settings, syncConfig, taxDefaults, marketHistory, banrepHistory, sipsaIHistory, daneIndexHistory, daneLaborHistory, icaVadeSnapshot, divipolaSnapshot] = await Promise.all([
     listExternalSnapshots(),
     getSettings(),
     getExternalSyncConfig(),
@@ -492,6 +491,8 @@ async function buildStateResponse(options?: {
     listExternalObservations("dane_sipsa_i", 5000),
     listExternalObservations("dane_price_indices", 300),
     listExternalObservations("dane_labor_geih", 300),
+    getIcaVademecumSnapshot(),
+    getDivipolaSnapshot(),
   ]);
   const uvtCop = taxDefaults["external.tax_uvt_cop"];
   const retaCompras = taxDefaults["tax.retefuente_compras_threshold_uvt"];
@@ -528,13 +529,13 @@ async function buildStateResponse(options?: {
     Object.entries(parseSipsaIProductMappings(settings["external.sipsa_i_product_mappings_json"]))
       .filter(([, productId]) => activePurchaseProductIds.has(productId)),
   );
-  const normativeMeta = getNormativeCatalogWithSyncMeta(
+  const normativeMeta = await getNormativeCatalogMetaAsync(
     standardsSnap?.fetchedAt ? new Date(standardsSnap.fetchedAt).toISOString().slice(0, 10) : null,
     customNormativeItems,
     null,
   );
 
-  const activeZoneResolution = resolveZoneWithFallback({
+  const activeZoneResolution = await resolveZoneWithFallbackAsync({
     daneCode: settings["farm.dane_municipality_code"],
     city: settings["farm.city"],
     department: settings["farm.department"],
@@ -631,9 +632,11 @@ async function buildStateResponse(options?: {
       pendingCount: normativeMeta.pendingCount,
       countsByKind: normativeMeta.countsByKind,
     },
-    divipolaCatalog: COLOMBIA_DIVIPOLA_CATALOG,
-    icaVademecum: ICA_VETERINARY_VADEMECUM,
-    epidemiologicalAlerts: icaSnap?.payload?.alerts || REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
+    divipolaCatalog: divipolaSnapshot.municipalities,
+    divipolaSource: divipolaSnapshot.source,
+    icaVademecum: icaVadeSnapshot.items,
+    icaVademecumSource: icaVadeSnapshot.source,
+    epidemiologicalAlerts: icaSnap?.payload?.alerts || icaVadeSnapshot.alerts,
     nutritionTables: FEDNA_NRC_NUTRITION_TABLES,
     colombianHolidays: holidays,
     taxContext: taxSnap?.payload || {
@@ -659,9 +662,11 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const refresh = searchParams.get("refresh") === "1";
 
   if (section === "vademecum") {
+    const icaVadeSnapshot = await getIcaVademecumSnapshot();
     return NextResponse.json({
-      vademecum: ICA_VETERINARY_VADEMECUM,
-      epidemiologicalAlerts: REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
+      vademecum: icaVadeSnapshot.items,
+      epidemiologicalAlerts: icaVadeSnapshot.alerts,
+      icaVademecumSource: icaVadeSnapshot.source,
     });
   }
 
@@ -676,7 +681,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       ? new Date(standardsSnap.fetchedAt).toISOString().slice(0, 10)
       : null;
     return NextResponse.json(
-      getNormativeCatalogWithSyncMeta(syncDate, customNormativeItems, null),
+      await getNormativeCatalogMetaAsync(syncDate, customNormativeItems, null),
     );
   }
 

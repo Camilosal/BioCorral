@@ -1,0 +1,144 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { controlDb } from "@/db/control";
+import { icaVademecumItems, epidemiologicalAlerts, normativeCatalogItems, divipolaMunicipalities } from "@/db/schema";
+
+const divipolaRow = {
+  daneCode: "99999",
+  departmentCode: "99",
+  department: "Prueba",
+  municipality: "Municipio Prueba",
+  region: "Andina",
+  // numeric se inserta como string (node-postgres devuelve string; el repositorio convierte con Number(...))
+  latitude: "4.5",
+  longitude: "-75.1",
+  altitudeMeters: 1000,
+  thermalFloor: "Templado",
+  avgTempC: "22.5",
+  avgHumidityPct: 70,
+  nearestMarketHub: "Hub",
+  status: "published",
+  syncedAt: null,
+};
+
+const normativeRow = {
+  id: "mig-test-norm-1",
+  code: "NTC TEST",
+  kind: "norma",
+  kindLabel: "Requisito legal obligatorio",
+  legalBinding: "obligatoria_legal",
+  authority: "ICA",
+  jurisdiction: "Colombia",
+  title: "Norma de prueba",
+  version: "2026",
+  applicableScope: "Prueba",
+  publishedAt: null,
+  effectiveFrom: null,
+  lastVerifiedAt: null,
+  verifiedBy: null,
+  verificationStatus: "pendiente",
+  verificationNote: null,
+  sourceKind: "portal_oficial",
+  updateFrequencyLabel: "Semanal",
+  speciesJson: ["gallina"],
+  module: "sanidad",
+  moduleLabel: "Sanidad",
+  appRoute: "/sanidad",
+  appRouteLabel: "Ir a Sanidad",
+  sourceUrl: "https://www.ica.gov.co",
+  sourceLabel: "ICA",
+  summary: "Resumen de prueba",
+  keyReferencesJson: [],
+  complianceChecklistJson: [],
+  ginaPromptsJson: [],
+  isMaster: true,
+  status: "published",
+  syncedAt: null,
+};
+
+describe("Migraciones de catálogos de referencia (controlDb)", () => {
+  afterAll(async () => {
+    await controlDb.delete(normativeCatalogItems).where(eq(normativeCatalogItems.id, normativeRow.id));
+    await controlDb.delete(divipolaMunicipalities).where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode));
+  });
+
+  it("expone las tablas ica_vademecum_items y epidemiological_alerts con round-trip básico", async () => {
+    const row = {
+      id: "mig-test-ica-1",
+      commercialName: "Producto de prueba",
+      activeIngredient: "Principio",
+      icaRegistration: "Reg. ICA 0000-TEST",
+      laboratory: "Lab",
+      category: "antibiotico",
+      speciesJson: ["gallina"],
+      route: "agua_bebida",
+      withdrawalDaysMeat: 1,
+      withdrawalDaysEggs: 1,
+      contraindicatedInLayingHens: false,
+      notes: "",
+      status: "published",
+      syncedAt: null,
+    };
+    await controlDb.insert(icaVademecumItems).values(row);
+    const alert = {
+      id: "mig-test-epi-1",
+      department: "Cundinamarca",
+      disease: "Prueba",
+      speciesAffectedJson: ["gallina"],
+      riskLevel: "medio",
+      authority: "ICA",
+      resolutionRef: "Res. test",
+      recommendation: "Recomendación de prueba",
+      active: true,
+      status: "published",
+      syncedAt: null,
+    };
+    await controlDb.insert(epidemiologicalAlerts).values(alert);
+
+    const [foundItem] = await controlDb
+      .select()
+      .from(icaVademecumItems)
+      .where(eq(icaVademecumItems.id, row.id));
+    const [foundAlert] = await controlDb
+      .select()
+      .from(epidemiologicalAlerts)
+      .where(eq(epidemiologicalAlerts.id, alert.id));
+    expect(foundItem?.commercialName).toBe("Producto de prueba");
+    expect(foundAlert?.department).toBe("Cundinamarca");
+
+    await controlDb.delete(icaVademecumItems).where(eq(icaVademecumItems.id, row.id));
+    await controlDb.delete(epidemiologicalAlerts).where(eq(epidemiologicalAlerts.id, alert.id));
+  });
+
+  it("expone la tabla normative_catalog_items con round-trip básico", async () => {
+    await controlDb.insert(normativeCatalogItems).values(normativeRow);
+
+    const [found] = await controlDb
+      .select()
+      .from(normativeCatalogItems)
+      .where(eq(normativeCatalogItems.id, normativeRow.id));
+    expect(found?.code).toBe("NTC TEST");
+    expect(found?.title).toBe("Norma de prueba");
+    expect(found?.speciesJson).toEqual(["gallina"]);
+    expect(found?.keyReferencesJson).toEqual([]);
+    expect(found?.isMaster).toBe(true);
+    expect(found?.status).toBe("published");
+  });
+
+  it("expone la tabla divipola_municipalities con round-trip básico", async () => {
+    await controlDb.insert(divipolaMunicipalities).values(divipolaRow);
+
+    const [found] = await controlDb
+      .select()
+      .from(divipolaMunicipalities)
+      .where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode));
+    expect(found?.department).toBe("Prueba");
+    expect(found?.municipality).toBe("Municipio Prueba");
+    expect(found?.thermalFloor).toBe("Templado");
+    expect(found?.status).toBe("published");
+    // numeric devuelve string en node-postgres; el mapeo del repositorio convierte con Number(...)
+    expect(Number(found?.latitude)).toBe(4.5);
+    expect(Number(found?.longitude)).toBe(-75.1);
+    expect(Number(found?.avgTempC)).toBe(22.5);
+  });
+});

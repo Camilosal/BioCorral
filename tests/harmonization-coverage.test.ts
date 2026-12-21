@@ -122,8 +122,8 @@ const MODULE_TOOLS: Record<string, string[]> = {
 };
 
 describe("G1 · matriz de armonización: descubribilidad por 3 vías", () => {
-  it("cada módulo tiene menú/búsqueda, guía o conocimiento y ≥1 herramienta del agente", () => {
-    const corpus = getKnowledgeCorpus();
+  it("cada módulo tiene menú/búsqueda, guía o conocimiento y ≥1 herramienta del agente", async () => {
+    const corpus = await getKnowledgeCorpus();
     const matrix: Array<Record<string, string | number | boolean>> = [];
     const gaps: string[] = [];
 

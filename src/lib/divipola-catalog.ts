@@ -151,10 +151,13 @@ function normalizeText(value?: string | null): string {
     .toLowerCase();
 }
 
-export function getMunicipalitiesByDepartment(department?: string | null): DivipolaMunicipality[] {
+export function getMunicipalitiesByDepartment(
+  department?: string | null,
+  catalog: DivipolaMunicipality[] = COLOMBIA_DIVIPOLA_CATALOG,
+): DivipolaMunicipality[] {
   const normDept = normalizeText(department);
-  if (!normDept) return COLOMBIA_DIVIPOLA_CATALOG;
-  return COLOMBIA_DIVIPOLA_CATALOG.filter((m) => normalizeText(m.department) === normDept);
+  if (!normDept) return catalog;
+  return catalog.filter((m) => normalizeText(m.department) === normDept);
 }
 
 export function inferThermalFloorByAltitude(altitudeMeters: number): ThermalFloor {
@@ -167,16 +170,17 @@ export function inferThermalFloorByAltitude(altitudeMeters: number): ThermalFloo
 export function resolveDivipolaMunicipality(
   codeOrCity?: string | null,
   department?: string | null,
+  catalog: DivipolaMunicipality[] = COLOMBIA_DIVIPOLA_CATALOG,
 ): DivipolaMunicipality {
   const clean = normalizeText(codeOrCity);
   const cleanDept = normalizeText(department);
 
   if (clean) {
-    const byCode = COLOMBIA_DIVIPOLA_CATALOG.find((m) => m.daneCode === clean);
+    const byCode = catalog.find((m) => m.daneCode === clean);
     if (byCode) return byCode;
 
     if (cleanDept) {
-      const exactDeptCity = COLOMBIA_DIVIPOLA_CATALOG.find(
+      const exactDeptCity = catalog.find(
         (m) =>
           normalizeText(m.department) === cleanDept &&
           (normalizeText(m.municipality) === clean || normalizeText(m.municipality).includes(clean)),
@@ -184,19 +188,19 @@ export function resolveDivipolaMunicipality(
       if (exactDeptCity) return exactDeptCity;
     }
 
-    const exactCity = COLOMBIA_DIVIPOLA_CATALOG.find(
+    const exactCity = catalog.find(
       (m) => normalizeText(m.municipality) === clean,
     );
     if (exactCity) return exactCity;
 
-    const partialCity = COLOMBIA_DIVIPOLA_CATALOG.find((m) =>
+    const partialCity = catalog.find((m) =>
       normalizeText(m.municipality).includes(clean),
     );
     if (partialCity) return partialCity;
   }
 
   if (cleanDept) {
-    const byDept = COLOMBIA_DIVIPOLA_CATALOG.find(
+    const byDept = catalog.find(
       (m) =>
         normalizeText(m.department) === cleanDept ||
         normalizeText(m.department).includes(cleanDept),
@@ -205,13 +209,13 @@ export function resolveDivipolaMunicipality(
   }
 
   if (clean) {
-    const byDeptFromCity = COLOMBIA_DIVIPOLA_CATALOG.find((m) =>
+    const byDeptFromCity = catalog.find((m) =>
       normalizeText(m.department).includes(clean),
     );
     if (byDeptFromCity) return byDeptFromCity;
   }
 
-  return COLOMBIA_DIVIPOLA_CATALOG[0];
+  return catalog[0];
 }
 
 export type ZoneCoverageScope = "local" | "regional" | "nacional";
@@ -230,6 +234,7 @@ function averageMunicipalities(
   fallbackLabel: string,
   department: string,
   region: ColombianRegion,
+  catalog: DivipolaMunicipality[] = COLOMBIA_DIVIPOLA_CATALOG,
 ): DivipolaMunicipality {
   const n = Math.max(1, items.length);
   const avgLat = Number((items.reduce((s, m) => s + m.latitude, 0) / n).toFixed(4));
@@ -237,7 +242,7 @@ function averageMunicipalities(
   const avgAlt = Math.round(items.reduce((s, m) => s + m.altitudeMeters, 0) / n);
   const avgTemp = Number((items.reduce((s, m) => s + m.avgTempC, 0) / n).toFixed(1));
   const avgHum = Math.round(items.reduce((s, m) => s + m.avgHumidityPct, 0) / n);
-  const first = items[0] || COLOMBIA_DIVIPOLA_CATALOG[0];
+  const first = items[0] || catalog[0];
 
   return {
     daneCode: first.daneCode,
@@ -261,13 +266,16 @@ function averageMunicipalities(
  * 2. Promedio regional (departamento o macro-región del último periodo disponible)
  * 3. Promedio nacional Colombia (último periodo disponible)
  */
-export function resolveZoneWithFallback(input: {
-  daneCode?: string | null;
-  city?: string | null;
-  department?: string | null;
-  country?: string | null;
-  periodLabel?: string;
-}): ZoneResolutionResult {
+export function resolveZoneWithFallback(
+  input: {
+    daneCode?: string | null;
+    city?: string | null;
+    department?: string | null;
+    country?: string | null;
+    periodLabel?: string;
+  },
+  catalog: DivipolaMunicipality[] = COLOMBIA_DIVIPOLA_CATALOG,
+): ZoneResolutionResult {
   const periodLabel = input.periodLabel || "Último periodo disponible";
   const normCode = normalizeText(input.daneCode);
   const normCity = normalizeText(input.city);
@@ -282,7 +290,7 @@ export function resolveZoneWithFallback(input: {
   if (!isForeignCountry) {
     // 1. Coincidencia exacta por código DANE
     if (normCode) {
-      const byCode = COLOMBIA_DIVIPOLA_CATALOG.find((m) => m.daneCode === normCode);
+      const byCode = catalog.find((m) => m.daneCode === normCode);
       if (byCode) {
         return {
           municipality: byCode,
@@ -298,7 +306,7 @@ export function resolveZoneWithFallback(input: {
     // 2. Coincidencia exacta por municipio (+ departamento opcional cuando hay homónimos)
     if (normCity) {
       const byCityInDept = normDept
-        ? COLOMBIA_DIVIPOLA_CATALOG.find((m) => {
+        ? catalog.find((m) => {
             const munNorm = normalizeText(m.municipality);
             const matchesCity =
               munNorm === normCity || (normCity.length >= 4 && munNorm.includes(normCity));
@@ -310,7 +318,7 @@ export function resolveZoneWithFallback(input: {
         : undefined;
       const byCityAny =
         byCityInDept ||
-        COLOMBIA_DIVIPOLA_CATALOG.find((m) => {
+        catalog.find((m) => {
           const munNorm = normalizeText(m.municipality);
           return munNorm === normCity || (normCity.length >= 4 && munNorm.includes(normCity));
         });
@@ -329,7 +337,7 @@ export function resolveZoneWithFallback(input: {
 
     // 3. Cascada a promedio departamental / regional
     if (normDept) {
-      const deptItems = COLOMBIA_DIVIPOLA_CATALOG.filter(
+      const deptItems = catalog.filter(
         (m) =>
           normalizeText(m.department) === normDept ||
           normalizeText(m.department).includes(normDept),
@@ -341,6 +349,7 @@ export function resolveZoneWithFallback(input: {
           `Promedio ${rep.department}`,
           rep.department,
           rep.region,
+          catalog,
         );
         return {
           municipality: profile,
@@ -352,7 +361,7 @@ export function resolveZoneWithFallback(input: {
         };
       }
 
-      const regionItems = COLOMBIA_DIVIPOLA_CATALOG.filter((m) =>
+      const regionItems = catalog.filter((m) =>
         normalizeText(m.region).includes(normDept),
       );
       if (regionItems.length > 0) {
@@ -362,6 +371,7 @@ export function resolveZoneWithFallback(input: {
           `Promedio Región ${rep.region}`,
           rep.department,
           rep.region,
+          catalog,
         );
         return {
           municipality: profile,
@@ -377,10 +387,11 @@ export function resolveZoneWithFallback(input: {
 
   // 4. Promedio nacional del último periodo disponible
   const nationalProfile = averageMunicipalities(
-    COLOMBIA_DIVIPOLA_CATALOG,
+    catalog,
     "Promedio Nacional Colombia",
     "Promedio Nacional",
     "Andina",
+    catalog,
   );
   nationalProfile.daneCode = "00000";
   nationalProfile.departmentCode = "00";

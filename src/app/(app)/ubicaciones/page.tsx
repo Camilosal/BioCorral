@@ -12,7 +12,8 @@ import TableSearch from "@/components/TableSearch";
 import { apiFetch } from "@/lib/fetch";
 import { matchesTextQuery } from "@/lib/text";
 import { addDaysIso, todayColombiaIso } from "@/lib/date-validation";
-import { COLOMBIA_DIVIPOLA_CATALOG, resolveDivipolaMunicipality } from "@/lib/divipola-catalog";
+import { resolveDivipolaMunicipality } from "@/lib/divipola-catalog";
+import { useDivipolaCatalog } from "@/lib/use-divipola-catalog";
 import {
   FarmLocation, FLOOR_TYPE_LABELS, LOCATION_TYPE_LABELS, OPERATIONAL_STATUS_LABELS, SANITARY_STATUS_LABELS, ZONE_TYPE_LABELS,
 } from "@/lib/useFarmLocations";
@@ -58,6 +59,7 @@ export default function UbicacionesPage() {
 
 function UbicacionesInner() {
   const searchParams = useSearchParams();
+  const divipolaMunicipalities = useDivipolaCatalog();
   const [locations, setLocations] = useState<FarmLocation[]>([]);
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferForm, setTransferForm] = useState(() => ({ ...EMPTY_TRANSFER_FORM, date: todayColombiaIso() }));
@@ -378,7 +380,8 @@ function UbicacionesInner() {
             value=""
             onChange={(e) => {
               if (!e.target.value) return;
-              const muni = resolveDivipolaMunicipality(e.target.value);
+              const muni = resolveDivipolaMunicipality(e.target.value, undefined, divipolaMunicipalities);
+              if (!muni) return;
               setForm((prev) => ({
                 ...prev,
                 localReference: `${muni.municipality}, ${muni.department} (DANE ${muni.daneCode})`,
@@ -390,7 +393,7 @@ function UbicacionesInner() {
             }}
           >
             <option value="">Seleccionar municipio oficial DIVIPOLA para precargar zona...</option>
-            {COLOMBIA_DIVIPOLA_CATALOG.map((m) => (
+            {divipolaMunicipalities.map((m) => (
               <option key={m.daneCode} value={m.daneCode}>
                 {m.municipality} — {m.department} ({m.altitudeMeters} m · {m.avgTempC} °C)
               </option>

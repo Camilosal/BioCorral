@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 import { requirePermission } from "@/lib/rbac-server";
 import { getSessionUser } from "@/lib/auth";
-import { resolveZoneWithFallback } from "@/lib/divipola-catalog";
+import { resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import { updateSettings } from "@/lib/settings";
 import {
   executeDay1Setup,
@@ -193,7 +193,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     const result = await executeDay1Setup(setupPayload, user?.id ?? null);
 
     try {
-      const zone = resolveZoneWithFallback({
+      const zone = await resolveZoneWithFallbackAsync({
         daneCode: body.daneCode ? String(body.daneCode) : undefined,
         city: setupPayload.ciudad,
         department: body.departamento ? String(body.departamento) : undefined,

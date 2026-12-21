@@ -5,13 +5,14 @@ import { getCurrentFarmId } from "@/db/tenant-context";
 import { ALL_BREED_STANDARD_DEFS } from "@/lib/breed-standards";
 import { VACCINATION_SCHEDULES, VACCINATION_SCHEDULE_SPECIES } from "@/lib/vaccination-schedules";
 import { getSettings, invalidateSettingsCache } from "@/lib/settings";
-import { resolveZoneWithFallback, type ZoneCoverageScope } from "@/lib/divipola-catalog";
+import { type ZoneCoverageScope } from "@/lib/divipola-catalog";
+import { resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import {
-  getNormativeCatalogWithSyncMeta,
   NORMATIVE_CATALOG,
   NORMATIVE_CATALOG_VERSION,
   type NormativeCatalogItem,
 } from "@/lib/normative-catalog";
+import { getNormativeCatalogMetaAsync } from "@/lib/normative-catalog-repository";
 import {
   getExternalSnapshot,
   isSnapshotExpired,
@@ -389,12 +390,16 @@ function normalizeKey(value: string | null | undefined): string {
     .toLowerCase();
 }
 
-export function findIcaDrugByProduct(productName: string | null | undefined, species?: string | null): IcaVademecumItem | null {
+export function matchIcaDrug(
+  items: IcaVademecumItem[],
+  productName: string | null | undefined,
+  species?: string | null,
+): IcaVademecumItem | null {
   const clean = normalizeKey(productName);
   if (!clean || clean.length < 3) return null;
   const sp = normalizeKey(species);
 
-  const candidates = ICA_VETERINARY_VADEMECUM.filter((item) => {
+  const candidates = items.filter((item) => {
     const hay = [
       normalizeKey(item.commercialName),
       normalizeKey(item.activeIngredient),
@@ -409,32 +414,40 @@ export function findIcaDrugByProduct(productName: string | null | undefined, spe
         .some((tok) => tok.length >= 5 && clean.includes(tok));
 
     if (!tokenMatched) return false;
-    if (sp && item.species.length > 0 && !item.species.includes(sp)) {
-      return true; // Sigue aplicando tiempo de retiro oficial aunque no esté optimizado para la especie.
-    }
     return true;
   });
 
   return candidates[0] || null;
 }
 
-export function getEpidemiologicalAlertsForDepartment(department: string | null | undefined): EpidemiologicalAlertItem[] {
-  const cleanDept = normalizeKey(department);
-    const filtered = REGIONAL_EPIDEMIOLOGICAL_BULLETIN.filter((item) => {
-      if (!item.active) return false;
-      if (item.department === "Nacional") return true;
-      if (!cleanDept || cleanDept === "promedio nacional") return true;
-      const itemDept = normalizeKey(item.department);
-      return cleanDept.includes(itemDept) || itemDept.includes(cleanDept);
-    });
+export function findIcaDrugByProduct(productName: string | null | undefined, species?: string | null): IcaVademecumItem | null {
+  return matchIcaDrug(ICA_VETERINARY_VADEMECUM, productName, species);
+}
 
-    // Priorizar alertas específicas del departamento antes que las nacionales generales
-    return filtered.sort((a, b) => {
-      const aDirect = cleanDept && normalizeKey(a.department).includes(cleanDept) ? 0 : a.department === "Nacional" ? 2 : 1;
-      const bDirect = cleanDept && normalizeKey(b.department).includes(cleanDept) ? 0 : b.department === "Nacional" ? 2 : 1;
-      return aDirect - bDirect;
-    });
-  }
+export function filterEpidemiologicalAlerts(
+  alerts: EpidemiologicalAlertItem[],
+  department: string | null | undefined,
+): EpidemiologicalAlertItem[] {
+  const cleanDept = normalizeKey(department);
+  const filtered = alerts.filter((item) => {
+    if (!item.active) return false;
+    if (item.department === "Nacional") return true;
+    if (!cleanDept || cleanDept === "promedio nacional") return true;
+    const itemDept = normalizeKey(item.department);
+    return cleanDept.includes(itemDept) || itemDept.includes(cleanDept);
+  });
+
+  // Priorizar alertas específicas del departamento antes que las nacionales generales
+  return filtered.sort((a, b) => {
+    const aDirect = cleanDept && normalizeKey(a.department).includes(cleanDept) ? 0 : a.department === "Nacional" ? 2 : 1;
+    const bDirect = cleanDept && normalizeKey(b.department).includes(cleanDept) ? 0 : b.department === "Nacional" ? 2 : 1;
+    return aDirect - bDirect;
+  });
+}
+
+export function getEpidemiologicalAlertsForDepartment(department: string | null | undefined): EpidemiologicalAlertItem[] {
+  return filterEpidemiologicalAlerts(REGIONAL_EPIDEMIOLOGICAL_BULLETIN, department);
+}
 
 export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
     feedVersion: string;
@@ -465,10 +478,12 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
       db.select({ breed: breedWeightStandards.breed, species: breedWeightStandards.species }).from(breedWeightStandards),
     ]);
 
+    const normativeMeta = await getNormativeCatalogMetaAsync(null, [], null);
+
     const hasCurrentCatalog =
       existing?.payload?.normativeCatalogVersion === NORMATIVE_CATALOG_VERSION &&
       Array.isArray(existing?.payload?.normativeCatalog) &&
-      existing.payload.normativeCatalog.length === NORMATIVE_CATALOG.length;
+      existing.payload.normativeCatalog.length === normativeMeta.items.length;
 
     if (
       !options?.forceRefresh &&
@@ -498,7 +513,6 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
     const geneticsCurvesInDb = new Set(distinctBreedRows.map((r) => `${r.species || "ave"}::${r.breed}`)).size;
 
     const upToDate = weightPointsInDb >= totalFeedWeightPoints && vaccineTemplatesInDb >= totalFeedVaccines;
-    const normativeMeta = getNormativeCatalogWithSyncMeta();
 
     const payload: StandardsFeedSnapshotPayload = {
       feedVersion: STANDARDS_FEED_VERSION,
@@ -644,7 +658,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
       getExternalSnapshot<IcaVademecumSnapshotPayload>("ica_vademecum_alerts"),
     ]);
 
-      const zone = resolveZoneWithFallback({
+      const zone = await resolveZoneWithFallbackAsync({
         daneCode: settings["farm.dane_municipality_code"],
         city: settings["farm.city"],
         department: settings["farm.department"],
@@ -662,7 +676,11 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
         return existing;
       }
 
-      const alerts = getEpidemiologicalAlertsForDepartment(department);
+      const { getIcaVademecumSnapshot, getEpidemiologicalAlertsAsync } = await import("@/lib/ica-vademecum-repository");
+      const [vademecumSnapshot, alerts] = await Promise.all([
+        getIcaVademecumSnapshot(),
+        getEpidemiologicalAlertsAsync(department),
+      ]);
       const hasDirectDeptAlert = alerts.some(
         (a) => a.department !== "Nacional" && normalizeKey(a.department).includes(normalizeKey(department)),
       );
@@ -687,7 +705,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
         coverageScope,
         coverageLabel,
         periodLabel: zone.periodLabel,
-        vademecumCount: ICA_VETERINARY_VADEMECUM.length,
+        vademecumCount: vademecumSnapshot.items.length,
         activeAlertsCount: alerts.length,
         alerts,
         lastAuthorityCheck: "Sin conexión automática",
@@ -700,7 +718,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
         providerName: "Referencias locales ICA; conexión automática pendiente",
         sourceUrl: "https://www.ica.gov.co/areas/pecuaria/servicios/epidemiologia-veterinaria",
         payload,
-        summary: `${ICA_VETERINARY_VADEMECUM.length} referencias de productos · ${alerts.length} alertas de catálogo local (${coverageLabel}); sin verificación automática ICA.`,
+        summary: `${vademecumSnapshot.items.length} referencias de productos · ${alerts.length} alertas de catálogo local (${coverageLabel}); sin verificación automática ICA.`,
         ttlHours: 24,
         lastError,
       });

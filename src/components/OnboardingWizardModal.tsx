@@ -21,7 +21,8 @@ import { isRecoveryPage } from "@/lib/offline/recovery-scope";
 import { syncManager } from "@/lib/offline/syncManager";
 import { Tooltip } from "@/components/ui";
 import { todayColombiaIso } from "@/lib/date-validation";
-import { COLOMBIA_DIVIPOLA_CATALOG, resolveZoneWithFallback } from "@/lib/divipola-catalog";
+import { resolveZoneWithFallback } from "@/lib/divipola-catalog";
+import { useDivipolaCatalog } from "@/lib/use-divipola-catalog";
 import {
   ONBOARDING_DRAFT_RECORD_KEY,
   ONBOARDING_SYNC_ACKNOWLEDGED_EVENT,
@@ -699,6 +700,7 @@ function WizardBody({
   onClose: () => void;
   onCompleted: () => void;
 }) {
+  const divipolaMunicipalities = useDivipolaCatalog();
   const [step, setStep] = useState<0 | 1 | 2 | 3>(() => initialDraft?.step || (journeyEnabled ? 0 : 1),
   );
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -1214,11 +1216,13 @@ function WizardBody({
           nombrePredio: nombrePredio.trim(),
           ciudad: ciudad.trim(),
           daneCode: (() => {
-            const z = resolveZoneWithFallback({ city: ciudad.trim() });
+            if (divipolaMunicipalities.length === 0) return undefined;
+            const z = resolveZoneWithFallback({ city: ciudad.trim() }, divipolaMunicipalities);
             return z.coverageScope === "local" ? z.municipality.daneCode : undefined;
           })(),
           departamento: (() => {
-            const z = resolveZoneWithFallback({ city: ciudad.trim() });
+            if (divipolaMunicipalities.length === 0) return undefined;
+            const z = resolveZoneWithFallback({ city: ciudad.trim() }, divipolaMunicipalities);
             return z.coverageScope !== "nacional" ? z.matchedDepartment : undefined;
           })(),
           altitudMsnm: altitudMsnm.trim() === "" ? null : Number(altitudMsnm),
@@ -1700,7 +1704,7 @@ function WizardBody({
                   onChange={(e) => {
                     const chosen = e.target.value;
                     setCiudadOverride(chosen);
-                    const match = COLOMBIA_DIVIPOLA_CATALOG.find(
+                    const match = divipolaMunicipalities.find(
                       (m) => m.municipality === chosen,
                     );
                     if (match) {
@@ -1710,10 +1714,10 @@ function WizardBody({
                   className="w-full min-h-[48px] rounded-lg border border-slate-400 bg-white px-3 py-2 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-600"
                 >
                   <option value="">Selecciona tu municipio (opcional)...</option>
-                  {ciudad && !COLOMBIA_DIVIPOLA_CATALOG.some((m) => m.municipality === ciudad) && (
+                  {ciudad && !divipolaMunicipalities.some((m) => m.municipality === ciudad) && (
                     <option value={ciudad}>{ciudad} (actual)</option>
                   )}
-                  {COLOMBIA_DIVIPOLA_CATALOG.map((m) => (
+                  {divipolaMunicipalities.map((m) => (
                     <option key={m.daneCode} value={m.municipality}>
                       {m.municipality} — {m.department} ({m.altitudeMeters} msnm)
                     </option>

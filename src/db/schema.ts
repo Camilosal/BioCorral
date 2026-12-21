@@ -7,6 +7,7 @@ import {
   integer,
   bigint,
   decimal,
+  numeric,
   date,
   timestamp,
   boolean,
@@ -1830,3 +1831,97 @@ export const schoolMicrolessons = pgTable("school_microlessons", {
 }, (t) => [
   index("school_microlessons_module_order_idx").on(t.moduleKey, t.sortOrder),
 ]);
+
+// ─── Catálogos de referencia sanitarios globales (vademécum ICA y boletín epidemiológico) ───
+export const icaVademecumItems = pgTable("ica_vademecum_items", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  commercialName: text("commercial_name").notNull(),
+  activeIngredient: text("active_ingredient").notNull(),
+  icaRegistration: text("ica_registration").notNull(),
+  laboratory: text("laboratory").notNull(),
+  category: varchar("category", { length: 24 }).notNull(),
+  speciesJson: jsonb("species_json").$type<string[]>().notNull(),
+  route: varchar("route", { length: 32 }).notNull(),
+  withdrawalDaysMeat: integer("withdrawal_days_meat").notNull(),
+  withdrawalDaysEggs: integer("withdrawal_days_eggs").notNull(),
+  contraindicatedInLayingHens: boolean("contraindicated_in_laying_hens").notNull().default(false),
+  notes: text("notes").notNull().default(""),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const epidemiologicalAlerts = pgTable("epidemiological_alerts", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  department: text("department").notNull(),
+  disease: text("disease").notNull(),
+  speciesAffectedJson: jsonb("species_affected_json").$type<string[]>().notNull(),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull(),
+  authority: text("authority").notNull(),
+  resolutionRef: text("resolution_ref").notNull(),
+  recommendation: text("recommendation").notNull(),
+  active: boolean("active").notNull().default(true),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Las fechas del catálogo normativo (published_at, effective_from, last_verified_at) se guardan
+// como text porque NormativeCatalogItem las declara string | null con formatos mixtos
+// ("2011", "2014-11-13").
+export const normativeCatalogItems = pgTable("normative_catalog_items", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  code: text("code").notNull(),
+  kind: varchar("kind", { length: 16 }).notNull(),
+  kindLabel: text("kind_label").notNull(),
+  legalBinding: varchar("legal_binding", { length: 32 }).notNull(),
+  authority: text("authority").notNull(),
+  jurisdiction: text("jurisdiction").notNull(),
+  title: text("title").notNull(),
+  version: text("version").notNull(),
+  applicableScope: text("applicable_scope").notNull(),
+  publishedAt: text("published_at"),
+  effectiveFrom: text("effective_from"),
+  lastVerifiedAt: text("last_verified_at"),
+  verifiedBy: text("verified_by"),
+  verificationStatus: varchar("verification_status", { length: 16 }).notNull().default("pendiente"),
+  verificationNote: text("verification_note"),
+  sourceKind: varchar("source_kind", { length: 32 }).notNull(),
+  updateFrequencyLabel: text("update_frequency_label").notNull(),
+  speciesJson: jsonb("species_json").$type<string[]>().notNull(),
+  module: text("module").notNull(),
+  moduleLabel: text("module_label").notNull(),
+  appRoute: text("app_route").notNull(),
+  appRouteLabel: text("app_route_label").notNull(),
+  sourceUrl: text("source_url").notNull(),
+  sourceLabel: text("source_label").notNull(),
+  summary: text("summary").notNull(),
+  keyReferencesJson: jsonb("key_references_json").$type<string[]>().notNull(),
+  complianceChecklistJson: jsonb("compliance_checklist_json").$type<string[]>().notNull(),
+  ginaPromptsJson: jsonb("gina_prompts_json").$type<string[]>().notNull(),
+  isMaster: boolean("is_master").notNull().default(true),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Catálogo DIVIPOLA de referencia geográfico/climático global; la constante TS
+// COLOMBIA_DIVIPOLA_CATALOG queda como seed_fallback. `numeric` devuelve string en
+// node-postgres: el mapeo del repositorio convierte con Number(...).
+export const divipolaMunicipalities = pgTable("divipola_municipalities", {
+  daneCode: varchar("dane_code", { length: 5 }).primaryKey(),
+  departmentCode: varchar("department_code", { length: 2 }).notNull(),
+  department: text("department").notNull(),
+  municipality: text("municipality").notNull(),
+  region: varchar("region", { length: 16 }).notNull(),
+  latitude: numeric("latitude", { precision: 9, scale: 4 }).notNull(),
+  longitude: numeric("longitude", { precision: 9, scale: 4 }).notNull(),
+  altitudeMeters: integer("altitude_meters").notNull(),
+  thermalFloor: varchar("thermal_floor", { length: 8 }).notNull(),
+  avgTempC: numeric("avg_temp_c", { precision: 4, scale: 1 }).notNull(),
+  avgHumidityPct: integer("avg_humidity_pct").notNull(),
+  nearestMarketHub: text("nearest_market_hub").notNull(),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

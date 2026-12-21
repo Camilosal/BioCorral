@@ -9,11 +9,11 @@ import { invalidateMasterSettingsCache } from "@/lib/use-master-settings";
 import { matchesTextQuery } from "@/lib/text";
 import {
   COLOMBIA_DEPARTMENTS,
-  COLOMBIA_DIVIPOLA_CATALOG,
   getMunicipalitiesByDepartment,
   resolveDivipolaMunicipality,
   type DivipolaMunicipality,
 } from "@/lib/divipola-catalog";
+import { useDivipolaCatalog } from "@/lib/use-divipola-catalog";
 
 interface SettingItem {
   key: string;
@@ -60,6 +60,7 @@ export default function ParametrosTab({
   const [statusFilter, setStatusFilter] = useState<"all" | "review" | "missing" | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [customCountry, setCustomCountry] = useState(false);
+  const divipolaMunicipalities = useDivipolaCatalog();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -143,9 +144,9 @@ export default function ParametrosTab({
   const isColombia = countryVal.toLowerCase() === "colombia";
   const selectedDept = (values["farm.department"] ?? "").trim();
   const deptMunicipalities = useMemo(() => {
-    const filtered = getMunicipalitiesByDepartment(selectedDept);
-    return filtered.length > 0 ? filtered : COLOMBIA_DIVIPOLA_CATALOG;
-  }, [selectedDept]);
+    const filtered = getMunicipalitiesByDepartment(selectedDept, divipolaMunicipalities);
+    return filtered.length > 0 ? filtered : divipolaMunicipalities;
+  }, [selectedDept, divipolaMunicipalities]);
 
   const applyDivipolaSelection = useCallback((muni: DivipolaMunicipality) => {
     setValues((prev) => ({
@@ -307,8 +308,8 @@ export default function ParametrosTab({
                     label={`${item.label} (Lista DIVIPOLA)${item.setupRequired ? " · requerido para el inicio" : ""}`}
                     value={currentValue}
                     onChange={(e) => {
-                      const muni = resolveDivipolaMunicipality(e.target.value, values["farm.department"]);
-                      applyDivipolaSelection(muni);
+                      const muni = resolveDivipolaMunicipality(e.target.value, values["farm.department"], divipolaMunicipalities);
+                      if (muni) applyDivipolaSelection(muni);
                     }}
                     help="Seleccione el municipio oficial de Colombia; departamento, código DANE, coordenadas y altitud se completan automáticamente."
                   >
@@ -327,16 +328,16 @@ export default function ParametrosTab({
                     label={`${item.label} (DIVIPOLA DANE)`}
                     value={currentValue}
                     onChange={(e) => {
-                      const muni = resolveDivipolaMunicipality(e.target.value);
-                      applyDivipolaSelection(muni);
+                      const muni = resolveDivipolaMunicipality(e.target.value, undefined, divipolaMunicipalities);
+                      if (muni) applyDivipolaSelection(muni);
                     }}
                     help="Al elegir el código DANE se actualizan municipio, departamento, coordenadas y altitud."
                   >
                     <option value="" disabled>Selecciona el código DANE</option>
-                    {!COLOMBIA_DIVIPOLA_CATALOG.some((m) => m.daneCode === currentValue) && currentValue && (
+                    {!divipolaMunicipalities.some((m) => m.daneCode === currentValue) && currentValue && (
                       <option value={currentValue}>{currentValue}</option>
                     )}
-                    {COLOMBIA_DIVIPOLA_CATALOG.map((m) => (
+                    {divipolaMunicipalities.map((m) => (
                       <option key={m.daneCode} value={m.daneCode}>
                         {m.daneCode} — {m.municipality} ({m.department})
                       </option>

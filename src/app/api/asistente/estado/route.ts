@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 /** GET /api/asistente/estado — indica si el asistente está configurado. */
 export const GET = withApiHandler(async () => {
-  return NextResponse.json(agentStatus(getAgentConfig()));
+  return NextResponse.json(await agentStatus(getAgentConfig()));
 });
