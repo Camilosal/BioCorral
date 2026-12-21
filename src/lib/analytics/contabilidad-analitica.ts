@@ -35,6 +35,7 @@ import {
 } from "@/lib/analytics/biological-db";
 import { computeSupplyWarehouseValuation } from "@/lib/analytics/payroll-tax-supplies";
 import { loadPeriodPayrollAndSupplies } from "@/lib/analytics/payroll-tax-supplies-db";
+import { computeUnitBreakEven } from "@/lib/analytics/unit-break-even";
 import { syncMarketPricesSnapshot } from "@/lib/external-sources/wave1-territory-weather-market";
 import { syncColombianTaxAndHolidaysSnapshot } from "@/lib/external-sources/wave3-tax-holidays-iot";
 
@@ -611,19 +612,18 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
       dedicatedMeatCapexDepr -
       dedicatedOtherCapexDepr,
   );
-  const eggProductionPoolCost =
-    layerDirectExpenses +
-    layerAccruedFeedCost +
-    layerAccruedSupplyCost +
-    layerProratedShare +
-    layerImputedOwnerLabor +
-    unassignedImputedOwnerLabor * layerShareOfAssets +
-    dedicatedEggCapexDepr +
-    (batchIdFilter ? 0 : sharedCapexDepr * layerShareOfAssets);
-  const costDenominatorEggs = totalEggsCollected;
-  const realCostPerEgg = costDenominatorEggs > 0 && eggProductionPoolCost > 0
-    ? round2(eggProductionPoolCost / costDenominatorEggs) : null;
-  const realCostPerTray30 = realCostPerEgg === null ? null : round2(realCostPerEgg * 30);
+  const eggBreakEven = computeUnitBreakEven({
+    directExpenses: layerDirectExpenses,
+    accruedFeedCost: layerAccruedFeedCost,
+    accruedSupplyCost: layerAccruedSupplyCost,
+    proratedSharedCost: layerProratedShare,
+    imputedOwnerLabor: layerImputedOwnerLabor + unassignedImputedOwnerLabor * layerShareOfAssets,
+    depreciationCost: dedicatedEggCapexDepr + (batchIdFilter ? 0 : sharedCapexDepr * layerShareOfAssets),
+    usefulUnits: totalEggsCollected,
+  });
+  const eggProductionPoolCost = eggBreakEven.poolCost;
+  const realCostPerEgg = eggBreakEven.costPerUnit;
+  const realCostPerTray30 = eggBreakEven.costPerTray30;
 
   const filteredEggSaleItems = eggSaleRows.filter((s) => {
     if (speciesFilter && s.species !== speciesFilter) return false;
@@ -736,17 +736,19 @@ export async function computeAnalyticalAccounting(opts: ComputeAnalyticsOptions)
         0,
       )
     : 0;
-  const meatPoolCost =
-    meatDirectExpenses +
-    meatAccruedFeedCost +
-    meatAccruedSupplyCost +
-    meatProratedShare +
-    meatImputedOwnerLabor +
-    unassignedImputedOwnerLabor * meatShareOfAssets +
-    dedicatedMeatCapexDepr +
-    (batchIdFilter ? 0 : sharedCapexDepr * meatShareOfAssets);
-  const realCostPerLiveKg = totalLiveKg > 0 && meatPoolCost > 0 ? round2(meatPoolCost / totalLiveKg) : null;
-  const realCostPerCarcassKg = totalCarcassKg > 0 && meatPoolCost > 0 ? round2(meatPoolCost / totalCarcassKg) : null;
+  const meatBreakEvenInputs = {
+    directExpenses: meatDirectExpenses,
+    accruedFeedCost: meatAccruedFeedCost,
+    accruedSupplyCost: meatAccruedSupplyCost,
+    proratedSharedCost: meatProratedShare,
+    imputedOwnerLabor: meatImputedOwnerLabor + unassignedImputedOwnerLabor * meatShareOfAssets,
+    depreciationCost: dedicatedMeatCapexDepr + (batchIdFilter ? 0 : sharedCapexDepr * meatShareOfAssets),
+  };
+  const meatLiveBreakEven = computeUnitBreakEven({ ...meatBreakEvenInputs, usefulUnits: totalLiveKg });
+  const meatCarcassBreakEven = computeUnitBreakEven({ ...meatBreakEvenInputs, usefulUnits: totalCarcassKg });
+  const meatPoolCost = meatCarcassBreakEven.poolCost;
+  const realCostPerLiveKg = meatLiveBreakEven.costPerUnit;
+  const realCostPerCarcassKg = meatCarcassBreakEven.costPerUnit;
 
   const filteredMeatSales = meatSaleRows.filter((m) => {
     if (speciesFilter && m.species !== speciesFilter) return false;
