@@ -268,11 +268,15 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
       expect(asset.capexClassification).toBe("CAPEX_DEPRECIABLE");
     });
 
-    it("loadExpenseCatalog sobre el maestro conserva las 25 familias no alimentarias (de 26 totales) del alignment", async () => {
+    it("loadExpenseCatalog sobre el maestro conserva las 24 familias no alimentarias (de 25 totales) del alignment", async () => {
       const { families } = await loadExpenseCatalog(DEFAULT_FARM_ID);
       const nonFeed = families.filter((f) => f.isNonFeedExpense);
-      expect(nonFeed).toHaveLength(25);
-      expect(families).toHaveLength(26);
+      expect(nonFeed).toHaveLength(24);
+      expect(families).toHaveLength(25);
+      // Ruling 17: la familia 22 "Activos / inversión" se retiró del maestro
+      // (sus duplicados viven en el catálogo CAPEX); Alimentación (24) sigue integrada.
+      expect(families.some((f) => f.code === "22")).toBe(false);
+      expect(families.some((f) => f.code === "24")).toBe(true);
     });
   });
 
