@@ -389,12 +389,16 @@ function normalizeKey(value: string | null | undefined): string {
     .toLowerCase();
 }
 
-export function findIcaDrugByProduct(productName: string | null | undefined, species?: string | null): IcaVademecumItem | null {
+export function matchIcaDrug(
+  items: IcaVademecumItem[],
+  productName: string | null | undefined,
+  species?: string | null,
+): IcaVademecumItem | null {
   const clean = normalizeKey(productName);
   if (!clean || clean.length < 3) return null;
   const sp = normalizeKey(species);
 
-  const candidates = ICA_VETERINARY_VADEMECUM.filter((item) => {
+  const candidates = items.filter((item) => {
     const hay = [
       normalizeKey(item.commercialName),
       normalizeKey(item.activeIngredient),
@@ -409,32 +413,40 @@ export function findIcaDrugByProduct(productName: string | null | undefined, spe
         .some((tok) => tok.length >= 5 && clean.includes(tok));
 
     if (!tokenMatched) return false;
-    if (sp && item.species.length > 0 && !item.species.includes(sp)) {
-      return true; // Sigue aplicando tiempo de retiro oficial aunque no esté optimizado para la especie.
-    }
     return true;
   });
 
   return candidates[0] || null;
 }
 
-export function getEpidemiologicalAlertsForDepartment(department: string | null | undefined): EpidemiologicalAlertItem[] {
-  const cleanDept = normalizeKey(department);
-    const filtered = REGIONAL_EPIDEMIOLOGICAL_BULLETIN.filter((item) => {
-      if (!item.active) return false;
-      if (item.department === "Nacional") return true;
-      if (!cleanDept || cleanDept === "promedio nacional") return true;
-      const itemDept = normalizeKey(item.department);
-      return cleanDept.includes(itemDept) || itemDept.includes(cleanDept);
-    });
+export function findIcaDrugByProduct(productName: string | null | undefined, species?: string | null): IcaVademecumItem | null {
+  return matchIcaDrug(ICA_VETERINARY_VADEMECUM, productName, species);
+}
 
-    // Priorizar alertas específicas del departamento antes que las nacionales generales
-    return filtered.sort((a, b) => {
-      const aDirect = cleanDept && normalizeKey(a.department).includes(cleanDept) ? 0 : a.department === "Nacional" ? 2 : 1;
-      const bDirect = cleanDept && normalizeKey(b.department).includes(cleanDept) ? 0 : b.department === "Nacional" ? 2 : 1;
-      return aDirect - bDirect;
-    });
-  }
+export function filterEpidemiologicalAlerts(
+  alerts: EpidemiologicalAlertItem[],
+  department: string | null | undefined,
+): EpidemiologicalAlertItem[] {
+  const cleanDept = normalizeKey(department);
+  const filtered = alerts.filter((item) => {
+    if (!item.active) return false;
+    if (item.department === "Nacional") return true;
+    if (!cleanDept || cleanDept === "promedio nacional") return true;
+    const itemDept = normalizeKey(item.department);
+    return cleanDept.includes(itemDept) || itemDept.includes(cleanDept);
+  });
+
+  // Priorizar alertas específicas del departamento antes que las nacionales generales
+  return filtered.sort((a, b) => {
+    const aDirect = cleanDept && normalizeKey(a.department).includes(cleanDept) ? 0 : a.department === "Nacional" ? 2 : 1;
+    const bDirect = cleanDept && normalizeKey(b.department).includes(cleanDept) ? 0 : b.department === "Nacional" ? 2 : 1;
+    return aDirect - bDirect;
+  });
+}
+
+export function getEpidemiologicalAlertsForDepartment(department: string | null | undefined): EpidemiologicalAlertItem[] {
+  return filterEpidemiologicalAlerts(REGIONAL_EPIDEMIOLOGICAL_BULLETIN, department);
+}
 
 export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
     feedVersion: string;
