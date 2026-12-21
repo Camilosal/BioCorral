@@ -10,19 +10,50 @@ services:
         format: raw
     environment:
       AUTO_MIGRATE_ON_BOOT: "false"
-    ports:
-      - "127.0.0.1:${BIOCORRAL_PORT:-4329}:3000"
+    # Sin puerto publicado: el único frente es el servicio `proxy` (contrato de
+    # prueba de proxy de docs/deployment.md). La app queda en la red interna `front`.
     networks:
       shared:
         aliases: [gallinero-r8-candidate]
       rate-limit:
       jobs:
+      front:
+        # Alias explícito: el proxy resuelve la app como `app` vía DNS de Docker.
+        # (La recreación de la red dejó front sin aliases automáticos.)
+        aliases: [app]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(async r => { if (!r.ok || !(await r.json()).ok) process.exit(1) }).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 8s
       retries: 3
       start_period: 20s
+
+  proxy:
+    image: nginx:1.31.1-alpine
+    pull_policy: never
+    restart: unless-stopped
+    env_file:
+      - path: ${BIOCORRAL_PROXY_ENV:-/home/ubuntu/negocio/secrets/biocorral-compose/proxy.env}
+        format: raw
+    ports:
+      - "127.0.0.1:${BIOCORRAL_PORT:-4329}:80"
+    volumes:
+      - type: bind
+        source: ./nginx-front.conf.template
+        target: /etc/nginx/templates/default.conf.template
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [front]
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
 
   scheduler:
     image: ${BIOCORRAL_IMAGE:?Define BIOCORRAL_IMAGE}
@@ -77,6 +108,9 @@ networks:
     name: iwagranja-r8-rate-limit
   jobs:
     internal: true
+  # front NO puede ser internal: Docker no materializa puertos publicados en redes
+  # internas. Es una bridge dedicada (solo proxy+app), el aislamiento se mantiene.
+  front:
 
 volumes:
   lifecycle-state:
