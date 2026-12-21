@@ -114,17 +114,32 @@ export async function seedFinanceMasters(
   return { expenses: newExpenses.length, capex: newCapex.length, families: newFamilies.length };
 }
 
-// CLI: npx tsx scripts/seed-finance-masters.ts
-if (process.argv[1] && process.argv[1].endsWith("seed-finance-masters.ts")) {
-  seedFinanceMasters()
-    .then((s) => {
-      console.log(
-        `[seed-masters] egresos nuevos: ${s.expenses}, capex nuevos: ${s.capex}, familias nuevas: ${s.families}`,
+// CLI: CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-finance-masters.ts
+// El maestro son filas farm_id NULL que solo puede escribir el pool de control
+// (gallinero_control_role): el pool tenant exige contexto de granja y sus policies
+// RLS (mig 0048/0049) no permiten escribir el maestro. Por eso el CLI construye su
+// executor desde CONTROL_DATABASE_URL (mismo mecanismo que src/db/control.ts) y
+// falla con instrucciones claras si la variable no está definida — nunca cae al
+// pool tenant en producción.
+const isDirectExecution = Boolean(process.argv[1] && process.argv[1].endsWith("seed-finance-masters.ts"));
+if (isDirectExecution) {
+  (async () => {
+    if (!process.env.CONTROL_DATABASE_URL) {
+      console.error(
+        "[seed-masters] CONTROL_DATABASE_URL no está definida: el seed del maestro requiere el pool de control " +
+          "(gallinero_control_role), no el pool tenant (que exige contexto de granja y no escribe filas farm_id NULL). " +
+          "Usa POST /api/superadmin/conceptos-maestros/seed o configura CONTROL_DATABASE_URL.",
       );
-      process.exit(0);
-    })
-    .catch((err) => {
-      console.error("[seed-masters] Fallo:", err);
       process.exit(1);
-    });
+    }
+    const { controlDb } = await import("@/db/control");
+    const s = await seedFinanceMasters(controlDb);
+    console.log(
+      `[seed-masters] egresos nuevos: ${s.expenses}, capex nuevos: ${s.capex}, familias nuevas: ${s.families}`,
+    );
+    process.exit(0);
+  })().catch((err) => {
+    console.error("[seed-masters] Fallo:", err);
+    process.exit(1);
+  });
 }

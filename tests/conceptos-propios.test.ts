@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, pool } from "@/db";
-import { financeConceptFamilies, transactions } from "@/db/schema";
+import { costAllocations, financeConceptFamilies, purchaseProducts, transactions } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import * as authMod from "@/lib/auth";
@@ -356,6 +356,113 @@ describe("API tenant de conceptos propios (LOC-###)", () => {
       code,
     }));
     expect(missing.status).toBe(404);
+  });
+
+  it("DELETE bloquea 409 con usos SOLO en cost_allocations, purchase_products y transactions.capex_catalog_id", async () => {
+    const farmId = await registerTestFarm();
+    vi.mocked(authMod.getSessionUser).mockResolvedValue(ownerSession(farmId));
+
+    const created = await createOwnConcept(jsonRequest("POST", "/api/configuracion/conceptos-propios", {
+      kind: "egresos",
+      name: "Gasto con usos indirectos",
+      family: "26 Otros",
+      treatment: "VARIABLE",
+      driver: "EVENTO",
+    }));
+    expect(created.status).toBe(201);
+    const { code } = await created.json();
+
+    // Uso exclusivo en cost_allocations (prorrateos): debe bloquear el borrado.
+    await runWithFarmContext(farmId, async () => {
+      await db.insert(costAllocations).values({
+        farmId,
+        date: "2026-12-21",
+        title: "Prorrateo de prueba del guard 409",
+        totalAmount: "1000",
+        expenseCatalogId: code,
+      });
+    });
+    const blockedAlloc = await deleteOwnConcept(jsonRequest("DELETE", "/api/configuracion/conceptos-propios", {
+      kind: "egresos",
+      code,
+    }));
+    expect(blockedAlloc.status).toBe(409);
+    expect((await blockedAlloc.json()).usos).toBeGreaterThan(0);
+    await runWithFarmContext(farmId, async () => {
+      await db.delete(costAllocations).where(and(
+        eq(costAllocations.farmId, farmId),
+        eq(costAllocations.expenseCatalogId, code),
+      ));
+    });
+
+    // Uso exclusivo en purchase_products (productos frecuentes de compra).
+    await runWithFarmContext(farmId, async () => {
+      await db.insert(purchaseProducts).values({
+        farmId,
+        name: "Producto con concepto propio",
+        expenseCategory: "otros",
+        expenseCatalogId: code,
+      });
+    });
+    const blockedPurchase = await deleteOwnConcept(jsonRequest("DELETE", "/api/configuracion/conceptos-propios", {
+      kind: "egresos",
+      code,
+    }));
+    expect(blockedPurchase.status).toBe(409);
+    expect((await blockedPurchase.json()).usos).toBeGreaterThan(0);
+    await runWithFarmContext(farmId, async () => {
+      await db.delete(purchaseProducts).where(and(
+        eq(purchaseProducts.farmId, farmId),
+        eq(purchaseProducts.expenseCatalogId, code),
+      ));
+    });
+
+    // Sin usos restantes el LOC se borra.
+    const removed = await deleteOwnConcept(jsonRequest("DELETE", "/api/configuracion/conceptos-propios", {
+      kind: "egresos",
+      code,
+    }));
+    expect(removed.status).toBe(200);
+
+    // Capex: uso exclusivo en transactions.capex_catalog_id (compras cash de activos).
+    const capexCreated = await createOwnConcept(jsonRequest("POST", "/api/configuracion/conceptos-propios", {
+      kind: "capex",
+      name: "Capex con compra cash",
+      family: "01 Infraestructura avícola",
+      classification: "CAPEX_DEPRECIABLE",
+    }));
+    expect(capexCreated.status).toBe(201);
+    const capexCode = (await capexCreated.json()).code;
+
+    await runWithFarmContext(farmId, async () => {
+      await db.insert(transactions).values({
+        farmId,
+        date: "2026-12-21",
+        type: "egreso",
+        category: "otros",
+        description: "Compra cash de activo con capex_catalog_id",
+        amount: "1000",
+        capexCatalogId: capexCode,
+      });
+    });
+    const blockedCapex = await deleteOwnConcept(jsonRequest("DELETE", "/api/configuracion/conceptos-propios", {
+      kind: "capex",
+      code: capexCode,
+    }));
+    expect(blockedCapex.status).toBe(409);
+    expect((await blockedCapex.json()).usos).toBeGreaterThan(0);
+
+    await runWithFarmContext(farmId, async () => {
+      await db.delete(transactions).where(and(
+        eq(transactions.farmId, farmId),
+        eq(transactions.capexCatalogId, capexCode),
+      ));
+    });
+    const removedCapex = await deleteOwnConcept(jsonRequest("DELETE", "/api/configuracion/conceptos-propios", {
+      kind: "capex",
+      code: capexCode,
+    }));
+    expect(removedCapex.status).toBe(200);
   });
 
   it("POST con newFamily crea familia propia T<nn> en la granja", async () => {

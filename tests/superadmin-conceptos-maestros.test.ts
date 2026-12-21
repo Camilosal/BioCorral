@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import crypto from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
-import { financeCapexItems, financeConcepts } from "@/db/schema";
+import { financeCapexItems, financeConcepts, transactions } from "@/db/schema";
+import { runWithFarmContext } from "@/db/tenant-context";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import * as authMod from "@/lib/auth";
+import { POST as registerFarm } from "@/app/api/auth/register/route";
+import { purgeTestFarm } from "./helpers";
 import { seedFinanceMasters } from "../scripts/seed-finance-masters";
 import {
   GET as listMasters,
@@ -293,6 +297,83 @@ describe("CRUD maestro super-admin de conceptos financieros", () => {
       .where(and(isNull(financeConcepts.farmId), eq(financeConcepts.code, freeCode)))
       .limit(1);
     expect(gone.length).toBe(0);
+  });
+
+  it("DELETE de maestro CAP bloquea 409 con uso SOLO en transactions.capex_catalog_id", async () => {
+    // Granja temporal para escribir la transacción con capex_catalog_id (FK a farms).
+    const suffix = crypto.randomBytes(4).toString("hex");
+    const reg = await registerFarm(new NextRequest("http://localhost/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        farmName: `Finca CAP guard ${suffix}`,
+        ownerName: "Dueño de Prueba",
+        username: `owner_${suffix}`,
+        password: "ClaveSegura123",
+        acceptLegal: true,
+      }),
+    }));
+    expect(reg.status).toBe(201);
+    const farmId = String((await reg.json()).farmId);
+
+    // Maestro CAP nuevo (sin historia) → debe bloquearse tras write en transactions.capex.
+    const created = await createMaster(
+      new NextRequest("http://localhost/api/superadmin/conceptos-maestros", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "capex",
+          name: "Capex maestro con compra cash",
+          family: "01 Infraestructura avícola",
+          classification: "CAPEX_DEPRECIABLE",
+        }),
+      }),
+    );
+    expect(created.status).toBe(201);
+    const { code } = await created.json();
+    createdMasters.push({ kind: "capex", code });
+
+    await runWithFarmContext(farmId, async () => {
+      await db.insert(transactions).values({
+        farmId,
+        date: "2026-12-21",
+        type: "egreso",
+        category: "otros",
+        description: "Compra cash de activo con capex maestro",
+        amount: "1000",
+        capexCatalogId: code,
+      });
+    });
+
+    // GET capex refleja el uso cross-farm en transactions.capex_catalog_id.
+    const list = await listMasters(
+      new NextRequest("http://localhost/api/superadmin/conceptos-maestros?kind=capex"),
+    );
+    expect(list.status).toBe(200);
+    const listBody = await list.json();
+    const item = listBody.items.find((i: { code: string }) => i.code === code);
+    expect(item).toBeDefined();
+    expect(item.usos).toBeGreaterThan(0);
+
+    const blocked = await deleteMaster(
+      new NextRequest(
+        `http://localhost/api/superadmin/conceptos-maestros?kind=capex&code=${code}`,
+        { method: "DELETE" },
+      ),
+    );
+    expect(blocked.status).toBe(409);
+    const blockedBody = await blocked.json();
+    expect(blockedBody.error).toContain("historia registrada");
+    expect(blockedBody.usos).toBeGreaterThan(0);
+
+    // Limpieza: la transacción y la granja; el maestro se borra en afterAll.
+    await runWithFarmContext(farmId, async () => {
+      await db.delete(transactions).where(and(
+        eq(transactions.farmId, farmId),
+        eq(transactions.capexCatalogId, code),
+      ));
+    });
+    await purgeTestFarm(farmId);
   });
 
   it("re-sembrado idempotente", async () => {

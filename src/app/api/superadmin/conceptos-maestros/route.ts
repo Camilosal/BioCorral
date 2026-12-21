@@ -3,10 +3,12 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import {
   budgetItems,
+  costAllocations,
   farmAssets,
   financeCapexItems,
   financeConceptFamilies,
   financeConcepts,
+  purchaseProducts,
   transactions,
 } from "@/db/schema";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
@@ -69,12 +71,23 @@ async function guardSuperAdmin(): Promise<NextResponse | null> {
  * countConceptUsage (acotado a una granja para LOC), el maestro es compartido: un
  * CST-###/CAP-### puede tener historia en cualquier tenant, así que el conteo de
  * borrado/uso se hace sin filtro de farm_id, desde el pool de control (rol de
- * plataforma con SELECT-only sobre transactions/budget_items/farm_assets, mig 0049).
+ * plataforma con SELECT-only sobre las tablas de historia, mig 0049).
+ * Egresos: transactions.expense_catalog_id, budget_items, cost_allocations y
+ * purchase_products. Capex: farm_assets.capex_catalog_id y transactions.capex_catalog_id.
+ * CONCERN prod: gallinero_control_role aún no tiene GRANT SELECT + policy
+ * control_usage_read sobre cost_allocations y purchase_products (mig 0049 solo cubre
+ * transactions/budget_items/farm_assets); sin una migración de grants adicional el
+ * conteo cross-farm de egresos falla con permission denied en producción.
  */
 async function countMasterUsageByCode(kind: ConceptKind): Promise<Map<string, number>> {
   const usage = new Map<string, number>();
+  const add = (rows: Array<{ code: string | null; n: number }>) => {
+    for (const row of rows) {
+      if (row.code) usage.set(row.code, (usage.get(row.code) ?? 0) + Number(row.n));
+    }
+  };
   if (kind === "egresos") {
-    const [txRows, budgetRows] = await Promise.all([
+    const [txRows, budgetRows, allocRows, purchaseRows] = await Promise.all([
       controlDb
         .select({ code: transactions.expenseCatalogId, n: sql<number>`count(*)::int` })
         .from(transactions)
@@ -85,23 +98,37 @@ async function countMasterUsageByCode(kind: ConceptKind): Promise<Map<string, nu
         .from(budgetItems)
         .where(sql`${budgetItems.expenseCatalogId} LIKE 'CST-%'`)
         .groupBy(budgetItems.expenseCatalogId),
+      controlDb
+        .select({ code: costAllocations.expenseCatalogId, n: sql<number>`count(*)::int` })
+        .from(costAllocations)
+        .where(sql`${costAllocations.expenseCatalogId} LIKE 'CST-%'`)
+        .groupBy(costAllocations.expenseCatalogId),
+      controlDb
+        .select({ code: purchaseProducts.expenseCatalogId, n: sql<number>`count(*)::int` })
+        .from(purchaseProducts)
+        .where(sql`${purchaseProducts.expenseCatalogId} LIKE 'CST-%'`)
+        .groupBy(purchaseProducts.expenseCatalogId),
     ]);
-    for (const row of txRows) {
-      if (row.code) usage.set(row.code, (usage.get(row.code) ?? 0) + Number(row.n));
-    }
-    for (const row of budgetRows) {
-      if (row.code) usage.set(row.code, (usage.get(row.code) ?? 0) + Number(row.n));
-    }
+    add(txRows);
+    add(budgetRows);
+    add(allocRows);
+    add(purchaseRows);
     return usage;
   }
-  const rows = await controlDb
-    .select({ code: farmAssets.capexCatalogId, n: sql<number>`count(*)::int` })
-    .from(farmAssets)
-    .where(sql`${farmAssets.capexCatalogId} LIKE 'CAP-%'`)
-    .groupBy(farmAssets.capexCatalogId);
-  for (const row of rows) {
-    if (row.code) usage.set(row.code, (usage.get(row.code) ?? 0) + Number(row.n));
-  }
+  const [assetRows, txRows] = await Promise.all([
+    controlDb
+      .select({ code: farmAssets.capexCatalogId, n: sql<number>`count(*)::int` })
+      .from(farmAssets)
+      .where(sql`${farmAssets.capexCatalogId} LIKE 'CAP-%'`)
+      .groupBy(farmAssets.capexCatalogId),
+    controlDb
+      .select({ code: transactions.capexCatalogId, n: sql<number>`count(*)::int` })
+      .from(transactions)
+      .where(sql`${transactions.capexCatalogId} LIKE 'CAP-%'`)
+      .groupBy(transactions.capexCatalogId),
+  ]);
+  add(assetRows);
+  add(txRows);
   return usage;
 }
 

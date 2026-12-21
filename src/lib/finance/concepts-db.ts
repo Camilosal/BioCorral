@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { budgetItems, farmAssets, financeCapexItems, financeConcepts, transactions } from "@/db/schema";
+import { budgetItems, costAllocations, farmAssets, financeCapexItems, financeConcepts, purchaseProducts, transactions } from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import {
   buildExpenseFamilies,
@@ -266,19 +266,35 @@ export async function nextLocalConceptCode(farmId: string, kind: ConceptKind): P
 
 // ─── Uso del concepto (para bloquear borrados con historia) ───
 
+/**
+ * Cuenta TODAS las historias del código en la granja (D2: un concepto con historia
+ * nunca se borra). Egresos: transactions.expense_catalog_id, budget_items,
+ * cost_allocations (prorrateos) y purchase_products (productos frecuentes de compra).
+ * Capex: farm_assets.capex_catalog_id y transactions.capex_catalog_id (compras cash
+ * de activos). Los cuatro orígenes persisten códigos ampliados por mig 0052/0053.
+ */
 export async function countConceptUsage(farmId: string, code: string, kind: ConceptKind): Promise<number> {
   if (kind === "egresos") {
-    const [txRows, budgetRows] = await Promise.all([
+    const [txRows, budgetRows, allocRows, purchaseRows] = await Promise.all([
       db.select({ n: sql<number>`count(*)::int` }).from(transactions)
         .where(and(eq(transactions.farmId, farmId), eq(transactions.expenseCatalogId, code))),
       db.select({ n: sql<number>`count(*)::int` }).from(budgetItems)
         .where(and(eq(budgetItems.farmId, farmId), eq(budgetItems.expenseCatalogId, code))),
+      db.select({ n: sql<number>`count(*)::int` }).from(costAllocations)
+        .where(and(eq(costAllocations.farmId, farmId), eq(costAllocations.expenseCatalogId, code))),
+      db.select({ n: sql<number>`count(*)::int` }).from(purchaseProducts)
+        .where(and(eq(purchaseProducts.farmId, farmId), eq(purchaseProducts.expenseCatalogId, code))),
     ]);
-    return Number(txRows[0]?.n ?? 0) + Number(budgetRows[0]?.n ?? 0);
+    return Number(txRows[0]?.n ?? 0) + Number(budgetRows[0]?.n ?? 0)
+      + Number(allocRows[0]?.n ?? 0) + Number(purchaseRows[0]?.n ?? 0);
   }
-  const rows = await db.select({ n: sql<number>`count(*)::int` }).from(farmAssets)
-    .where(and(eq(farmAssets.farmId, farmId), eq(farmAssets.capexCatalogId, code)));
-  return Number(rows[0]?.n ?? 0);
+  const [assetRows, txRows] = await Promise.all([
+    db.select({ n: sql<number>`count(*)::int` }).from(farmAssets)
+      .where(and(eq(farmAssets.farmId, farmId), eq(farmAssets.capexCatalogId, code))),
+    db.select({ n: sql<number>`count(*)::int` }).from(transactions)
+      .where(and(eq(transactions.farmId, farmId), eq(transactions.capexCatalogId, code))),
+  ]);
+  return Number(assetRows[0]?.n ?? 0) + Number(txRows[0]?.n ?? 0);
 }
 
 // ─── Mutaciones de conceptos propios (LOC) de la granja ───
