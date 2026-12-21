@@ -23,27 +23,36 @@ const RESOURCE_GROUPS = [
     href: "/bitacora",
     category: "Bitácora de campo",
     title: "Artículos y bitácoras",
-    summary: `${BITACORA_ARTICLES.length} artículos publicados sobre operación de granjas mixtas, con guías y documentación existentes para profundizar.`,
+    summary: `${BITACORA_ARTICLES.length} artículos de campo sobre granjas mixtas, con guías y documentación para profundizar.`,
     image: "/media/recorridos/granja.webp",
     imageAlt: "Ilustración de una productora que recoge huevos en el galpón",
     actionLabel: "Ver artículos y guías",
   },
   {
     href: "/recursos/herramientas",
-    category: "Proyectos rurales",
-    title: "Herramientas y calculadoras",
-    summary: "Presupuesto, costo por huevo, punto de equilibrio y el formulador de proyectos: todas abren sin cuenta.",
+    category: "Costos de producción",
+    title: "Calculadoras abiertas",
+    summary: "Presupuesto, costo por huevo y punto de equilibrio por unidad, sin cuenta y sin guardar datos.",
+    image: "/media/bitacora/costos.webp",
+    imageAlt: "Ilustración de una productora con huevos y un cuaderno de cuentas",
+    actionLabel: "Ver calculadoras",
+  },
+  {
+    href: "/recursos/herramientas/p1",
+    category: "Diseño de proyectos",
+    title: "Formulador de proyectos P1–P7",
+    summary: "Siete modelos para integrar producción animal en intervenciones rurales, abierto sin cuenta.",
     image: "/media/recorridos/proyecto.webp",
     imageAlt: "Ilustración de una gestora conversando con una familia en la finca",
-    actionLabel: "Ver herramientas",
+    actionLabel: "Abrir el formulador",
   },
   {
     href: "/guia",
     category: "Manual de BioCorral",
     title: "Guías de uso",
     summary: "Aprende a crear tu granja, registrar sin señal y consultar inventarios y cuentas.",
-    image: "/images/heroes/guia-2x.webp",
-    imageAlt: "",
+    image: "/media/acciones/aprender.webp",
+    imageAlt: "Ilustración de una balanza pesando alimento mientras dos productoras anotan el resultado",
     actionLabel: "Consultar las guías",
   },
 ] as const;
@@ -59,7 +68,7 @@ export default function RecursosPage() {
       breadcrumbs={[{ name: "Recursos", path: "/recursos" }]}
       headerAction={{ href: "/recursos/herramientas/p1", label: "Abrir el formulador" }}
     >
-      <section aria-label="Categorías de recursos" className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+      <section aria-label="Categorías de recursos" className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         {RESOURCE_GROUPS.map((group) => (
           <ResourceVisualCard key={group.href} {...group} />
         ))}

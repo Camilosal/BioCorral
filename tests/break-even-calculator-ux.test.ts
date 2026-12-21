@@ -34,6 +34,25 @@ const calculatorSource = read(`${ROUTE_DIR}/BreakEvenCalculator.tsx`);
 const modelSource = read(`${ROUTE_DIR}/calculator-model.ts`);
 const visualsSource = read(`${ROUTE_DIR}/CalculatorVisuals.tsx`);
 const indexSource = read("src/app/recursos/herramientas/page.tsx");
+const resourcesSource = read("src/app/recursos/page.tsx");
+const cardSource = read("src/components/ResourceVisualCard.tsx");
+
+/** Los tres textos que se leen en una tarjeta, con el contador de artículos ya resuelto. */
+const cardsIn = (source: string) =>
+  [
+    ...source.matchAll(
+      /category:\s*(?:"([^"]*)"|`([^`]*)`)[\s\S]{0,90}?title:\s*(?:"([^"]*)"|`([^`]*)`)[\s\S]{0,90}?summary:\s*(?:"([^"]*)"|`([^`]*)`)/g,
+    ),
+  ].map((match) => ({
+    category: match[1] ?? match[2],
+    title: match[3] ?? match[4],
+    summary: (match[5] ?? match[6]).replace(/\$\{[^}]+\}/g, "12"),
+  }));
+
+/** A 261 px de tarjeta —la fila de cuatro a 1440 px— se midieron 24,5 caracteres por línea. */
+const MAX_CATEGORY_CHARS = 26;
+const MAX_SUMMARY_CHARS = 100;
+const imagesIn = (source: string) => [...source.matchAll(/image: "(\/media\/[^"]+)"/g)].map((m) => m[1]);
 
 const example = (changes: Partial<RawValues> = {}) => buildPeriodModel({ ...EXAMPLE_VALUES, ...changes });
 
@@ -441,21 +460,74 @@ describe("descubribilidad desde el índice de herramientas", () => {
   it("está listada en /recursos/herramientas", () => {
     expect(indexSource).toContain('href: "/recursos/herramientas/punto-de-equilibrio"');
     expect(indexSource).toContain('title: "Punto de equilibrio por unidad"');
-    expect(indexSource).toContain('badge: "Acceso público"');
   });
 
   it("el índice muestra cuatro herramientas abiertas y un solo puntero al manual", () => {
-    expect(indexSource.match(/badge: "Acceso público"/g) ?? []).toHaveLength(4);
     expect(indexSource, "las guías ya viven en /guia").not.toMatch(/href: "\/guia\//);
     expect(indexSource.match(/href="\/guia"/g) ?? []).toHaveLength(1);
     expect(indexSource).toMatch(/xl:grid-cols-4/);
+    expect(cardsIn(indexSource)).toHaveLength(4);
   });
 
-  it("usa ilustraciones que existen en public/", () => {
-    const assets = [...indexSource.matchAll(/image: "(\/media\/[^"]+)"/g)].map((match) => match[1]);
-    expect(assets.length).toBeGreaterThanOrEqual(3);
+  it("el acceso abierto se dice una vez en la fila, no repetido en cada tarjeta", () => {
+    expect(indexSource).not.toMatch(/badge/);
+    expect(resourcesSource).not.toMatch(/badge/);
+    expect(cardSource, "sin consumidor, el badge deja de ser parte del componente").not.toMatch(/badge/);
+  });
+
+  it("la categoría cabe en una línea y la descripción en cuatro", () => {
+    for (const [file, source] of [
+      ["/recursos/herramientas", indexSource],
+      ["/recursos", resourcesSource],
+    ] as const) {
+      const cards = cardsIn(source);
+      expect(cards, file).toHaveLength(4);
+      for (const card of cards) {
+        expect(card.category.length, `«${card.category}» en ${file}`).toBeLessThanOrEqual(MAX_CATEGORY_CHARS);
+        expect(card.category, `«${card.category}» en ${file}`).not.toMatch(/·/);
+        expect(card.summary.length, `«${card.title}» en ${file}`).toBeLessThanOrEqual(MAX_SUMMARY_CHARS);
+      }
+    }
+  });
+
+  it("el formulador no anuncia modelos P1–P7 en la categoría de la fila", () => {
+    const formulador = cardsIn(indexSource).find((card) => card.title.startsWith("Diseño de Proyectos"));
+    expect(formulador?.category).toBe("Diseño de proyectos");
+  });
+
+  it("cada tarjeta de la fila lleva una ilustración distinta", () => {
+    for (const [file, source] of [
+      ["/recursos/herramientas", indexSource],
+      ["/recursos", resourcesSource],
+    ] as const) {
+      const images = imagesIn(source);
+      expect(images, file).toHaveLength(4);
+      expect(new Set(images).size, `ilustraciones repetidas en ${file}: ${images.join(", ")}`).toBe(4);
+    }
+  });
+
+  it("el índice de recursos abre calculadoras y formulador por separado", () => {
+    expect(resourcesSource).toContain('title: "Calculadoras abiertas"');
+    expect(resourcesSource).toContain('title: "Formulador de proyectos P1–P7"');
+    expect(resourcesSource).toMatch(/xl:grid-cols-4/);
+  });
+});
+
+describe("las ilustraciones de la fila", () => {
+  it("usan arte que existe en public/", () => {
+    const assets = [...imagesIn(indexSource), ...imagesIn(resourcesSource)];
+    expect(assets.length).toBeGreaterThanOrEqual(6);
     for (const asset of assets) {
       expect(fs.existsSync(path.join(process.cwd(), "public", asset.slice(1))), asset).toBe(true);
     }
+  });
+
+  it("el punto de equilibrio se anuncia con la balanza, no con huevos de codorniz", () => {
+    const equilibrio = indexSource.slice(
+      indexSource.indexOf('href: "/recursos/herramientas/punto-de-equilibrio"'),
+      indexSource.indexOf('href: "/recursos/herramientas/p1"'),
+    );
+    expect(equilibrio).toContain('image: "/media/acciones/aprender.webp"');
+    expect(equilibrio).not.toContain("/media/bitacora/huevos.webp");
   });
 });

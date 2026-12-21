@@ -10,7 +10,6 @@ export function ResourceVisualCard({
   image,
   imageAlt,
   actionLabel = "Abrir recurso",
-  badge,
 }: {
   href: string;
   category: string;
@@ -19,7 +18,6 @@ export function ResourceVisualCard({
   image: string;
   imageAlt: string;
   actionLabel?: string;
-  badge?: string;
 }) {
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] shadow-2xs transition hover:-translate-y-0.5 hover:border-[var(--iw-semantic-border-strong)] hover:shadow-sm">
@@ -33,10 +31,7 @@ export function ResourceVisualCard({
         />
       </Link>
       <div className="flex flex-1 flex-col p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--iw-semantic-action-primary)]">{category}</span>
-          {badge && <span className="rounded-full border border-[var(--iw-color-ochre)]/50 bg-[var(--iw-semantic-bg-subtle)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--iw-semantic-text-primary)]">{badge}</span>}
-        </div>
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--iw-semantic-action-primary)]">{category}</span>
         <h2 className="mt-2 text-base font-bold leading-snug text-[var(--iw-semantic-text-primary)]">
           <Link href={href} className="hover:text-[var(--iw-semantic-action-primary-hover)]">{title}</Link>
         </h2>
