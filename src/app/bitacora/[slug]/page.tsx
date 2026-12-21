@@ -11,7 +11,7 @@ import {
   getBitacoraArticleBySlug,
   getRelatedBitacoraArticles,
 } from "@/lib/bitacora-content";
-import { NORMATIVE_CATALOG } from "@/lib/normative-catalog";
+import { getNormativeCatalogSnapshot } from "@/lib/normative-catalog-repository";
 import {
   buildPageMetadata,
   canonicalUrlFor,
@@ -94,8 +94,9 @@ export default async function BitacoraArticlePage({
     href: `/guia/${article.relatedGuideSlug}`,
     label: "Explorar la guía práctica relacionada en BioCorral",
   };
+  const norms = (await getNormativeCatalogSnapshot()).items;
   const relatedNorms = article.relatedNormIds
-    .map((normId) => NORMATIVE_CATALOG.find((item) => item.id === normId))
+    .map((normId) => norms.find((item) => item.id === normId))
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   const articleJsonLd = {

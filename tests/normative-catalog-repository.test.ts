@@ -1,5 +1,8 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { NextRequest } from "next/server";
+import * as authMod from "@/lib/auth";
+import * as superadminMod from "@/lib/superadmin-tenants";
 import { controlDb } from "@/db/control";
 import { normativeCatalogItems } from "@/db/schema";
 import {
@@ -9,6 +12,8 @@ import {
   syncNormativeCatalogFromPayload,
 } from "@/lib/normative-catalog-repository";
 import { NORMATIVE_CATALOG, NORMATIVE_CATALOG_VERSION } from "@/lib/normative-catalog";
+import { getKnowledgeCorpus } from "@/lib/agent/knowledge";
+import { POST as syncPOST } from "@/app/api/superadmin/normativa/sync/route";
 
 describe("Repositorio catálogo normativo", () => {
   afterAll(async () => {
@@ -42,5 +47,86 @@ describe("Repositorio catálogo normativo", () => {
     expect(meta.items[0].isCustom).toBe(true);
     expect(meta.totalItems).toBe(2);
     expect(meta.version).toBeTruthy();
+  });
+});
+
+describe("POST /api/superadmin/normativa/sync", () => {
+  const TEST_FARM_ID = "00000000-0000-0000-0000-000000000001";
+
+  afterAll(async () => {
+    await controlDb.delete(normativeCatalogItems);
+    invalidateNormativeCatalogCache();
+  });
+
+  it("siembra desde las constantes TS con mode=seed_local y responde ok", async () => {
+    await controlDb.delete(normativeCatalogItems);
+    invalidateNormativeCatalogCache();
+
+    const authSpy = vi.spyOn(authMod, "getSessionUser").mockResolvedValue({
+      id: "super-1",
+      role: "superadmin",
+      farmId: TEST_FARM_ID,
+    } as any);
+    const permSpy = vi.spyOn(superadminMod, "canManagePlatformTenants").mockReturnValue(true);
+
+    const res = await syncPOST(
+      new NextRequest("http://localhost/api/superadmin/normativa/sync", {
+        method: "POST",
+        body: JSON.stringify({ mode: "seed_local" }),
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.ok).toBe(true);
+    expect(json.mode).toBe("seed_local");
+    expect(json.itemsCount).toBe(NORMATIVE_CATALOG.length);
+
+    authSpy.mockRestore();
+    permSpy.mockRestore();
+  });
+
+  it("rechaza no-superadmin con 403", async () => {
+    const authSpy = vi.spyOn(authMod, "getSessionUser").mockResolvedValue({
+      id: "user-1",
+      role: "admin",
+      farmId: TEST_FARM_ID,
+    } as any);
+    const permSpy = vi.spyOn(superadminMod, "canManagePlatformTenants").mockReturnValue(false);
+
+    const res = await syncPOST(
+      new NextRequest("http://localhost/api/superadmin/normativa/sync", {
+        method: "POST",
+        body: JSON.stringify({ mode: "seed_local" }),
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    expect(res.status).toBe(403);
+
+    authSpy.mockRestore();
+    permSpy.mockRestore();
+  });
+});
+
+describe("Corpus de conocimiento del agente", () => {
+  afterAll(async () => {
+    await controlDb.delete(normativeCatalogItems);
+    invalidateNormativeCatalogCache();
+  });
+
+  it("el corpus de Gina refleja el catálogo sincronizado en BD sin reiniciar el proceso", async () => {
+    await controlDb.delete(normativeCatalogItems);
+    invalidateNormativeCatalogCache();
+
+    const fromSeed = await getKnowledgeCorpus();
+    expect(fromSeed.some((d) => d.id === `catalogo:${NORMATIVE_CATALOG[0].id}`)).toBe(true);
+
+    await syncNormativeCatalogFromPayload({
+      items: [{ ...NORMATIVE_CATALOG[0], title: "Título sincronizado sin deploy" }],
+    });
+    invalidateNormativeCatalogCache();
+
+    const fromDb = await getKnowledgeCorpus();
+    expect(fromDb.some((d) => d.title.includes("Título sincronizado sin deploy"))).toBe(true);
   });
 });

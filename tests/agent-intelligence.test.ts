@@ -49,13 +49,13 @@ function mockCtx(
 }
 
 describe("base de conocimiento y búsqueda full-doc + reranker", () => {
-  it("indexa guías operativas + normas técnicas y expone digest compacto", () => {
-    const corpus = getKnowledgeCorpus();
+  it("indexa guías operativas + normas técnicas y expone digest compacto", async () => {
+    const corpus = await getKnowledgeCorpus();
     expect(corpus.length).toBeGreaterThanOrEqual(50);
     expect(corpus.some((d) => d.source === "norma_tecnica")).toBe(true);
     expect(corpus.some((d) => d.source === "guia")).toBe(true);
 
-    const digest = getKnowledgeDigest();
+    const digest = await getKnowledgeDigest();
     expect(digest).toContain("NTC 1240");
     expect(digest).toContain("AGROSAVIA");
     expect(digest).toContain("consultar_conocimiento");
@@ -392,8 +392,8 @@ describe("higiene de historial, estado situacional y runtime", () => {
     expect(brief).toContain("COMP-1");
   });
 
-  it("agentStatus reporta todas las herramientas registradas y cobertura de conocimiento", () => {
-    const status = agentStatus(null);
+  it("agentStatus reporta todas las herramientas registradas y cobertura de conocimiento", async () => {
+    const status = await agentStatus(null);
     expect(status.configured).toBe(false);
     expect(status.toolCount).toBe(AGENT_TOOLS.length);
     expect(status.knowledgeCount).toBeGreaterThanOrEqual(50);

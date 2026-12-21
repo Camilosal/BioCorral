@@ -40,7 +40,7 @@ export async function buildSystemPrompt(
 ): Promise<string> {
   const settings = await getSettings();
   const speciesList = SPECIES_ORDER.map((key) => `${key} (${SPECIES_LABEL[key]})`).join(", ");
-  const digest = getKnowledgeDigest();
+  const digest = await getKnowledgeDigest();
 
   const staticCore = `Eres el Asistente de BioCorral, un asistente operativo experto en producción avícola, cunícola y cuyícola en Colombia.
 

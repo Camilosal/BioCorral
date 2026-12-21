@@ -940,7 +940,7 @@ export async function deleteConversation(userId: string, conversationId: string)
   await db.delete(aiConversations).where(eq(aiConversations.id, conversationId));
 }
 
-export function agentStatus(config: AgentConfig | null) {
+export async function agentStatus(config: AgentConfig | null) {
   return {
     configured: Boolean(config),
     sttConfigured: isSttConfigured(),
@@ -948,7 +948,7 @@ export function agentStatus(config: AgentConfig | null) {
     model: config?.model || null,
     baseUrl: config?.baseUrl || null,
     jevRouting: isJevRoutingEnabled(),
-    knowledgeCount: getKnowledgeCorpus().length,
+    knowledgeCount: (await getKnowledgeCorpus()).length,
     toolCount: llmToolDefinitions().length,
   };
 }

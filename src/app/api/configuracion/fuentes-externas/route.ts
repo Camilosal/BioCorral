@@ -11,7 +11,6 @@ import {
   resolveZoneWithFallback,
 } from "@/lib/divipola-catalog";
 import {
-  getNormativeCatalogWithSyncMeta,
   NORMATIVE_CATALOG_VERSION,
   type NormativeCatalogItem,
   type NormativeDocumentKind,
@@ -19,6 +18,7 @@ import {
   type NormativeSourceKind,
   type NormativeVerificationStatus,
 } from "@/lib/normative-catalog";
+import { getNormativeCatalogMetaAsync } from "@/lib/normative-catalog-repository";
 import {
   isSnapshotExpired,
   listExternalObservations,
@@ -528,7 +528,7 @@ async function buildStateResponse(options?: {
     Object.entries(parseSipsaIProductMappings(settings["external.sipsa_i_product_mappings_json"]))
       .filter(([, productId]) => activePurchaseProductIds.has(productId)),
   );
-  const normativeMeta = getNormativeCatalogWithSyncMeta(
+  const normativeMeta = await getNormativeCatalogMetaAsync(
     standardsSnap?.fetchedAt ? new Date(standardsSnap.fetchedAt).toISOString().slice(0, 10) : null,
     customNormativeItems,
     null,
@@ -679,7 +679,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       ? new Date(standardsSnap.fetchedAt).toISOString().slice(0, 10)
       : null;
     return NextResponse.json(
-      getNormativeCatalogWithSyncMeta(syncDate, customNormativeItems, null),
+      await getNormativeCatalogMetaAsync(syncDate, customNormativeItems, null),
     );
   }
 

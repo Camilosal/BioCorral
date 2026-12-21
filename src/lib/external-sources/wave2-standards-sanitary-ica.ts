@@ -7,11 +7,11 @@ import { VACCINATION_SCHEDULES, VACCINATION_SCHEDULE_SPECIES } from "@/lib/vacci
 import { getSettings, invalidateSettingsCache } from "@/lib/settings";
 import { resolveZoneWithFallback, type ZoneCoverageScope } from "@/lib/divipola-catalog";
 import {
-  getNormativeCatalogWithSyncMeta,
   NORMATIVE_CATALOG,
   NORMATIVE_CATALOG_VERSION,
   type NormativeCatalogItem,
 } from "@/lib/normative-catalog";
+import { getNormativeCatalogMetaAsync } from "@/lib/normative-catalog-repository";
 import {
   getExternalSnapshot,
   isSnapshotExpired,
@@ -477,10 +477,12 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
       db.select({ breed: breedWeightStandards.breed, species: breedWeightStandards.species }).from(breedWeightStandards),
     ]);
 
+    const normativeMeta = await getNormativeCatalogMetaAsync(null, [], null);
+
     const hasCurrentCatalog =
       existing?.payload?.normativeCatalogVersion === NORMATIVE_CATALOG_VERSION &&
       Array.isArray(existing?.payload?.normativeCatalog) &&
-      existing.payload.normativeCatalog.length === NORMATIVE_CATALOG.length;
+      existing.payload.normativeCatalog.length === normativeMeta.items.length;
 
     if (
       !options?.forceRefresh &&
@@ -510,7 +512,6 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
     const geneticsCurvesInDb = new Set(distinctBreedRows.map((r) => `${r.species || "ave"}::${r.breed}`)).size;
 
     const upToDate = weightPointsInDb >= totalFeedWeightPoints && vaccineTemplatesInDb >= totalFeedVaccines;
-    const normativeMeta = getNormativeCatalogWithSyncMeta();
 
     const payload: StandardsFeedSnapshotPayload = {
       feedVersion: STANDARDS_FEED_VERSION,

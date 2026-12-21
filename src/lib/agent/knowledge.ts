@@ -1,5 +1,5 @@
 import { guideModules, guides, type Guide, type GuideSection } from "@/lib/guide-data";
-import { NORMATIVE_CATALOG } from "@/lib/normative-catalog";
+import { getNormativeCatalogSnapshot } from "@/lib/normative-catalog-repository";
 
 export interface KnowledgeDocument {
   id: string;
@@ -342,10 +342,14 @@ function guideToDocument(guide: Guide, moduleLabels: Map<string, string>): Knowl
   };
 }
 
-let cachedCorpus: KnowledgeDocument[] | null = null;
+// El corpus se reconstruye cuando cambia el catálogo normativo (fuente, tamaño o fecha de sync),
+// para que un sync superadmin surta efecto sin reiniciar el proceso.
+let cachedCorpus: { signature: string; docs: KnowledgeDocument[] } | null = null;
 
-export function getKnowledgeCorpus(): KnowledgeDocument[] {
-  if (cachedCorpus) return cachedCorpus;
+export async function getKnowledgeCorpus(): Promise<KnowledgeDocument[]> {
+  const { source, items, syncedAt } = await getNormativeCatalogSnapshot();
+  const signature = `${source}:${items.length}:${syncedAt ?? ""}`;
+  if (cachedCorpus?.signature === signature) return cachedCorpus.docs;
   const moduleLabels = new Map(guideModules.map((m) => [m.id, m.label]));
   const guideDocs = guides.map((g) => guideToDocument(g, moduleLabels));
   const stdDocs: KnowledgeDocument[] = TECHNICAL_STANDARDS.map((std) => ({
@@ -362,7 +366,7 @@ export function getKnowledgeCorpus(): KnowledgeDocument[] {
     warnings: std.warnings,
     tips: std.tips,
   }));
-  const catalogDocs: KnowledgeDocument[] = NORMATIVE_CATALOG.map((item) => ({
+  const catalogDocs: KnowledgeDocument[] = items.map((item) => ({
     id: `catalogo:${item.id}`,
     title: `${item.code} · ${item.title}`,
     module: item.module,
@@ -386,11 +390,13 @@ export function getKnowledgeCorpus(): KnowledgeDocument[] {
     warnings: [],
     tips: item.complianceChecklist,
   }));
-  cachedCorpus = [...stdDocs, ...catalogDocs, ...guideDocs];
-  return cachedCorpus;
+  const docs = [...stdDocs, ...catalogDocs, ...guideDocs];
+  cachedCorpus = { signature, docs };
+  return docs;
 }
 
-export function getKnowledgeDigest(): string {
+export async function getKnowledgeDigest(): Promise<string> {
+  const normativeCount = (await getNormativeCatalogSnapshot()).items.length;
   return [
     "NTC 1240 huevo: Jumbo (>78g), AAA (67-77.9g), AA (60-66.9g), A (53-59.9g), B (46-52.9g), C (<46g); cubeta=30, docena=12; conservar 13-18°C.",
     "Sanidad ICA y Retiro: cadena de frío vacunas 2-8°C; retiro de medicamento bloquea faena, venta y traslado; GSMI requerida para movilización externa.",
@@ -400,7 +406,7 @@ export function getKnowledgeDigest(): string {
     "Nómina rural: jornal/salario con prestaciones y seguridad social según perfil; trabajo propio imputado ≠ salida de caja; parámetros legales vigentes configurables, no asesoría laboral.",
     "Fuentes externas (SIPSA/TRM/ITH/UVT/ICA/IDEAM/Banrep): datos públicos de contexto con fecha y cobertura, nunca cifras de la finca ni pronósticos certificados.",
     "Delegación: escrituras rutinarias automatizables según política; piso duro inviolable (ventas, gastos, pagos, traslados, sacrificio, cierres...) siempre con confirmación humana en web, voz, Telegram, API v1 y MCP.",
-    `Manual operativo y catálogo normativo sincronizado: ${guides.length} guías de pantallas + ${NORMATIVE_CATALOG.length} normas, estándares y guías técnicas (consultar con consultar_conocimiento cuando pregunten por normativa, parámetros técnicos o flujos de la app).`,
+    `Manual operativo y catálogo normativo sincronizado: ${guides.length} guías de pantallas + ${normativeCount} normas, estándares y guías técnicas (consultar con consultar_conocimiento cuando pregunten por normativa, parámetros técnicos o flujos de la app).`,
   ].join("\n- ");
 }
 
@@ -421,7 +427,7 @@ export async function searchFarmKnowledge(
   rerankedByJev: boolean;
   matches: KnowledgeMatch[];
 }> {
-  const corpus = getKnowledgeCorpus();
+  const corpus = await getKnowledgeCorpus();
   const limit = Math.min(6, Math.max(1, Number(options.limit) || 3));
   const moduleFilter = normalizeSearchText(options.modulo);
   const queryNorm = normalizeSearchText(query);
