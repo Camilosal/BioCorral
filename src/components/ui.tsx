@@ -6,8 +6,10 @@ import {
   InputHTMLAttributes,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
+  MouseEvent as ReactMouseEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -35,9 +37,34 @@ export {
 };
 
 // ─── Tooltip (accesible por mouse, teclado y toque en celular) ───
+
+// Distancia mínima de la burbuja al borde de la ventana: en el celular el documento no
+// acepta desplazamiento horizontal, así que lo que se sale no se lee, se pierde.
+const TOOLTIP_EDGE = 12;
+
+// En el servidor `useLayoutEffect` no corre y avisa en cada render; el ajuste de posición solo
+// tiene sentido en el navegador, donde sí se puede medir antes de pintar.
+const useLayoutEffectOnClient = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** Desplazamiento, en píxeles, que mete la ayuda dentro de la ventana sin moverla si ya cabe. */
+export function clampBubbleShift(
+  naturalLeft: number,
+  width: number,
+  viewportWidth: number,
+  edge = TOOLTIP_EDGE,
+): number {
+  const left = Math.min(
+    Math.max(naturalLeft, edge),
+    Math.max(viewportWidth - width - edge, edge),
+  );
+  return left - naturalLeft;
+}
+
 export function Tooltip({ text, children }: { text: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState({ below: false, shift: 0 });
   const rootRef = useRef<HTMLSpanElement>(null);
+  const bubbleRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -59,19 +86,51 @@ export function Tooltip({ text, children }: { text: string; children?: ReactNode
     };
   }, [open]);
 
+  // Se mide antes de pintar: la ayuda aparece ya dentro de la ventana, sin verse saltar.
+  useLayoutEffectOnClient(() => {
+    const root = rootRef.current;
+    const bubble = bubbleRef.current;
+    if (!open || !root || !bubble) return;
+    const anchor = root.getBoundingClientRect();
+    const { width, height } = bubble.getBoundingClientRect();
+    const natural = anchor.left + anchor.width / 2 - width / 2;
+    setPlace({
+      below: anchor.top < height + TOOLTIP_EDGE * 2,
+      shift: clampBubbleShift(natural, width, window.innerWidth),
+    });
+  }, [open, text]);
+
+  // El toque también dispara `pointerenter`, y Chrome marca el clic de teclado como de ratón:
+  // sin distinguir el origen, el toque cerraría la ayuda en el mismo instante en que se abre.
+  const fromMouse = (e: object) =>
+    "pointerType" in e && (e as { pointerType?: string }).pointerType === "mouse";
+  const toggleFromClick = (e: ReactMouseEvent<HTMLButtonElement | HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (fromMouse(e.nativeEvent) && e.detail > 0) return;
+    setOpen((prev) => !prev);
+  };
+
   if (!text) return <>{children}</>;
   return (
-    <span ref={rootRef} className="relative inline-flex items-center group">
+    <span
+      ref={rootRef}
+      className="relative inline-flex items-center"
+      onPointerEnter={(e) => {
+        if (fromMouse(e)) setOpen(true);
+      }}
+      onPointerLeave={(e) => {
+        if (fromMouse(e)) setOpen(false);
+      }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
       {children ? (
         <span
           role="button"
           tabIndex={0}
           aria-expanded={open}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setOpen((prev) => !prev);
-          }}
+          onClick={toggleFromClick}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -87,26 +146,34 @@ export function Tooltip({ text, children }: { text: string; children?: ReactNode
           type="button"
           aria-label={text}
           aria-expanded={open}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setOpen((prev) => !prev);
-          }}
+          onClick={toggleFromClick}
           className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] hover:bg-[var(--iw-semantic-action-primary)] hover:text-[var(--iw-semantic-action-primary-text)] text-[var(--iw-semantic-action-primary)] text-[11px] font-bold cursor-help select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)] transition-colors shrink-0"
         >
           ?
         </button>
       )}
-      <span
-        role="tooltip"
-        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-[60] transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+      {open && (
+        <span
+          ref={bubbleRef}
+          role="tooltip"
+          style={{ transform: `translateX(calc(-50% + ${place.shift}px))` }}
+          className={`pointer-events-none absolute left-1/2 z-[60] ${
+            place.below ? "top-full mt-2" : "bottom-full mb-2"
           }`}
-      >
-        <span className="block w-56 max-w-[min(15rem,calc(100vw-2rem))] px-3 py-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-ink-strong)] text-[var(--iw-semantic-text-inverse)] text-xs font-normal leading-relaxed shadow-[var(--iw-shadow-popover)] text-left whitespace-pre-line">
-          {text}
-          <span className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-[var(--iw-color-ink-strong)]" />
+        >
+          <span className="block w-56 max-w-[min(15rem,calc(100vw-2rem))] px-3 py-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-color-ink-strong)] text-[var(--iw-semantic-text-inverse)] text-xs font-normal leading-relaxed shadow-[var(--iw-shadow-popover)] text-left whitespace-pre-line">
+            {text}
+            <span
+              style={{ transform: `translateX(calc(-50% - ${place.shift}px))` }}
+              className={`absolute left-1/2 border-4 border-transparent ${
+                place.below
+                  ? "bottom-full border-b-[var(--iw-color-ink-strong)]"
+                  : "top-full border-t-[var(--iw-color-ink-strong)]"
+              }`}
+            />
+          </span>
         </span>
-      </span>
+      )}
     </span>
   );
 }
@@ -262,6 +329,8 @@ export function Input({
   error,
   touchSize = "default",
   className = "",
+  inputClassName = "",
+  suffix,
   id,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & {
@@ -269,6 +338,8 @@ export function Input({
   help?: string;
   error?: string;
   touchSize?: "default" | "field";
+  inputClassName?: string;
+  suffix?: string;
 }) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
@@ -283,13 +354,23 @@ export function Input({
   return (
     <div className={className}>
       {label && <FieldLabelRow label={label} help={help} htmlFor={fieldId} />}
-      <input
-        id={fieldId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        className={`w-full border ${borderCls} rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] placeholder:text-[var(--iw-semantic-text-secondary)]/75 focus:outline-none focus:ring-2 focus:ring-[var(--iw-semantic-focus-ring)] focus:border-transparent ${inputCls}`}
-        {...props}
-      />
+      <div className="relative">
+        <input
+          id={fieldId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={`w-full border ${borderCls} rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] placeholder:text-[var(--iw-semantic-text-secondary)]/75 focus:outline-none focus:ring-2 focus:ring-[var(--iw-semantic-focus-ring)] focus:border-transparent ${inputCls}${suffix ? " pr-14" : ""} ${inputClassName}`}
+          {...props}
+        />
+        {suffix && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-xs font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]"
+          >
+            {suffix}
+          </span>
+        )}
+      </div>
       {error && (
         <p id={errorId} className="mt-1 text-xs font-medium text-[var(--iw-semantic-status-danger)]">
           {error}

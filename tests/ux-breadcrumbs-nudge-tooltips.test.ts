@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { resolveDashboardBreadcrumb } from "../src/lib/breadcrumbs";
 import { resolveDefaultFieldHelp } from "../src/lib/field-help";
+import { Tooltip, clampBubbleShift } from "@/components/ui";
 
 function readSource(relPath: string): string {
   return readFileSync(path.join(process.cwd(), relPath), "utf8");
@@ -145,5 +148,33 @@ describe("Tooltips sencillos en campos de formularios de captura", () => {
     expect(quick).toContain("<Tooltip");
     expect(quick).not.toContain('help=""');
     expect(wizard).toContain("<Tooltip");
+  });
+});
+
+describe("La ayuda del tooltip cabe en la pantalla del celular", () => {
+  // El documento no acepta desplazamiento horizontal en móvil: lo que se sale del ancho no se
+  // lee. Y una ayuda montada pero invisible ensancha scrollWidth en todas las páginas.
+  it("no mueve la ayuda cuando ya cabe", () => {
+    expect(clampBubbleShift(285, 224, 1440)).toBe(0);
+    expect(clampBubbleShift(12, 224, 360)).toBe(0);
+  });
+
+  it("la empuja hacia adentro cuando el botón está pegado a un borde", () => {
+    expect(clampBubbleShift(-28, 224, 360)).toBe(40);
+    expect(clampBubbleShift(205, 224, 360)).toBe(-81);
+    expect(clampBubbleShift(1329, 224, 1440)).toBe(-125);
+  });
+
+  it("no la deja colgando cuando es más ancha que la ventana", () => {
+    expect(clampBubbleShift(-40, 400, 320)).toBe(52);
+  });
+
+  it("cerrada, la ayuda no está en el documento", () => {
+    const html = renderToStaticMarkup(
+      createElement(Tooltip, { text: "Explicación larga del campo, más de cuarenta caracteres." }),
+    );
+    expect(html).not.toContain('role="tooltip"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("?");
   });
 });
