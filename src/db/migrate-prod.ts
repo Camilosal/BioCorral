@@ -99,11 +99,16 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   LIFECYCLE_PURGE_MOVEMENT_CHECKS_MIGRATION_FILE,
   SCHOOL_MICROLESSONS_COLLECTION_MIGRATION_FILE,
   LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE,
+  // Orden alfabético por nombre de archivo: getOrderedMigrationScripts descubre
+  // drizzle/ con .sort() y los tests comparan descubrimiento vs esta lista.
+  // Los prefijos numéricos 0048-0050 se duplican entre la cadena de referencia
+  // (ICA/normativa/DIVIPOLA) y la financiera, pero schema_migrations trackea por
+  // filename, así que no hay colisión en runtime.
+  "drizzle/0048_finance_concepts.sql",
   ICA_VADEMECUM_EPIDEMIOLOGY_MIGRATION_FILE,
+  "drizzle/0049_finance_master_control_access.sql",
   NORMATIVE_CATALOG_ITEMS_MIGRATION_FILE,
   DIVIPOLA_MUNICIPALITIES_MIGRATION_FILE,
-  "drizzle/0048_finance_concepts.sql",
-  "drizzle/0049_finance_master_control_access.sql",
   "drizzle/0050_finance_purger_access.sql",
   "drizzle/0051_finance_lifecycle_write_guard.sql",
   "drizzle/0052_transactions_capex_catalog_loc.sql",
