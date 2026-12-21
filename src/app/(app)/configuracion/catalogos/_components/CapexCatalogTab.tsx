@@ -4,14 +4,12 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Input, Select, StatCard, Table } from "@/components/ui";
 import ConceptCustomizationForm, { type EditableConcept } from "./ConceptCustomizationForm";
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useFinanceConcepts, type CapexFinanceConcept } from "@/lib/finance/use-finance-concepts";
 import { apiFetch } from "@/lib/fetch";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   CAPEX_DESTINATION_LABELS,
-  STANDARD_CAPEX_CATALOG,
-  STANDARD_CAPEX_FAMILIES,
   capexPriorityBadgeColor,
   searchStandardCapexCatalog,
   type CapexClassificationType,
@@ -19,7 +17,7 @@ import {
 } from "@/lib/finance/standard-capex-catalog";
 
 export default function CapexCatalogTab() {
-  const { items, reload, error, loaded } = useCustomizedConcepts("capex", STANDARD_CAPEX_CATALOG);
+  const { items, families, reload, loading, error } = useFinanceConcepts("capex");
   const [editing, setEditing] = useState<EditableConcept | null>(null);
   const [search, setSearch] = useState("");
   const [familyFilter, setFamilyFilter] = useState("all");
@@ -33,12 +31,12 @@ export default function CapexCatalogTab() {
   const subfamilies = useMemo(() => {
     const source =
       familyFilter === "all"
-        ? STANDARD_CAPEX_CATALOG
-        : STANDARD_CAPEX_CATALOG.filter((item) => item.family === familyFilter);
+        ? items
+        : items.filter((item) => item.family === familyFilter);
     return Array.from(new Set(source.map((i) => i.subfamily))).sort((a, b) =>
       a.localeCompare(b, "es"),
     );
-  }, [familyFilter]);
+  }, [items, familyFilter]);
 
   const filtered = useMemo(
     () =>
@@ -48,18 +46,18 @@ export default function CapexCatalogTab() {
         classification: classificationFilter,
         destination: destinationFilter,
         priority: priorityFilter,
-      }, items),
+      }, items) as CapexFinanceConcept[],
     [items, search, familyFilter, subfamilyFilter, classificationFilter, destinationFilter, priorityFilter],
   );
 
   const p1Count = useMemo(
-    () => STANDARD_CAPEX_CATALOG.filter((item) => item.priority === "P1").length,
-    [],
+    () => items.filter((item) => item.priority === "P1").length,
+    [items],
   );
 
   const capexCount = useMemo(
-    () => STANDARD_CAPEX_CATALOG.filter((item) => item.isPhysicalOrIntangibleCapex).length,
-    [],
+    () => items.filter((item) => item.isPhysicalOrIntangibleCapex).length,
+    [items],
   );
 
   const runAlignment = async () => {
@@ -90,14 +88,14 @@ export default function CapexCatalogTab() {
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-4">
         <StatCard
           icon="book-open"
-          label="Conceptos estándar"
-          value={String(STANDARD_CAPEX_CATALOG.length)}
+          label="Conceptos del catálogo"
+          value={String(items.length)}
           color="green"
         />
         <StatCard
           icon="folder"
           label="Familias CapEx"
-          value={String(STANDARD_CAPEX_FAMILIES.length)}
+          value={String(families.length)}
           color="blue"
         />
         <StatCard icon="tag" label="Prioridad P1" value={String(p1Count)} color="yellow" />
@@ -150,8 +148,8 @@ export default function CapexCatalogTab() {
               setSubfamilyFilter("all");
             }}
           >
-            <option value="all">Todas ({STANDARD_CAPEX_FAMILIES.length})</option>
-            {STANDARD_CAPEX_FAMILIES.map((f) => (
+            <option value="all">Todas ({families.length})</option>
+            {families.map((f) => (
               <option key={f.code} value={f.name}>
                 {f.name} ({f.conceptsCount})
               </option>
@@ -203,7 +201,7 @@ export default function CapexCatalogTab() {
         </div>
 
         <p className="mb-3 text-xs text-[var(--iw-semantic-text-secondary)]">
-          Mostrando <strong>{filtered.length}</strong> de {STANDARD_CAPEX_CATALOG.length} conceptos estandarizados.
+          Mostrando <strong>{filtered.length}</strong> de {items.length} conceptos del catálogo.
         </p>
 
         {filtered.length === 0 ? (
@@ -236,7 +234,11 @@ export default function CapexCatalogTab() {
                 <td className="px-4 py-3 text-sm font-medium text-[var(--iw-semantic-text-primary)]">
                   <div>{item.concept}</div>
                   {item.localNote && <p className="mt-1 text-xs text-[var(--iw-semantic-text-secondary)]">{item.localNote}</p>}
-                  <Button type="button" variant="ghost" disabled={!loaded} aria-expanded={editing?.id === item.id} onClick={() => setEditing(editing?.id === item.id ? null : item)} aria-label={`Editar ${item.concept}`}>Editar</Button>
+                  {item.origin === "maestro" ? (
+                    <Button type="button" variant="ghost" disabled={loading} aria-expanded={editing?.id === item.id} onClick={() => setEditing(editing?.id === item.id ? null : item)} aria-label={`Editar ${item.concept}`}>Editar</Button>
+                  ) : (
+                    <Badge color="blue">Propio</Badge>
+                  )}
                   {editing?.id === item.id && <ConceptCustomizationForm key={item.id} catalog="capex" item={editing} onClose={() => setEditing(null)} onSave={reload} />}
                   {item.evidence && (
                     <div className="mt-0.5 text-[11px] font-normal text-[var(--iw-semantic-text-secondary)]">

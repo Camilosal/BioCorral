@@ -1,6 +1,6 @@
 "use client";
 
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { BarChart3 } from "lucide-react";
 import { PageHeader, HeroActionButton, Button, Card, Table, Badge, Modal, Input, Select, Textarea, EmptyState, StatCard } from "@/components/ui";
@@ -13,7 +13,6 @@ import { useActionQuery } from "@/lib/useActionQuery";
 import FeatureGateBanner from "@/components/FeatureGateBanner";
 import {
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_CATALOG,
   TREATMENT_LABELS,
   findStandardExpenseFamily,
   type ExpenseTreatmentType,
@@ -60,7 +59,7 @@ const initialBudgetForm = () => {
 };
 
 export default function PresupuestosPage() {
-  const { items: farmExpenseConcepts } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG);
+  const { items: farmExpenseConcepts } = useFinanceConcepts("egresos");
   const searchParams = useSearchParams();
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [loading, setLoading] = useState(true);

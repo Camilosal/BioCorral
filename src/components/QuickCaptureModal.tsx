@@ -2,7 +2,7 @@
 
 import { SchoolLessonAction } from "@/components/SchoolLessonAction";
 import { resolveSchoolLearningBridge } from "@/lib/school-curriculum";
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 import { useMasterSettings } from "@/lib/use-master-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -56,7 +56,6 @@ import { syncManager } from "@/lib/offline/syncManager";
 import {
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
   QUICK_CAPTURE_STANDARD_FAMILY_NAMES,
-  STANDARD_EXPENSE_CATALOG,
   findStandardExpenseById,
   findStandardExpenseFamily,
 } from "@/lib/finance/standard-expense-catalog";
@@ -844,7 +843,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
     () => findStandardExpenseFamily(expCategory),
     [expCategory],
   );
-  const { items: farmExpenseConcepts } = useCustomizedConcepts("egresos", STANDARD_EXPENSE_CATALOG, open);
+  const { items: farmExpenseConcepts } = useFinanceConcepts("egresos", open);
   const quickFamilyConcepts = useMemo(
     () =>
       selectedQuickFamilyMeta

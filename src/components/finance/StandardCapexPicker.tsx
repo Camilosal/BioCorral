@@ -3,14 +3,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Search } from "lucide-react";
-import { useCustomizedConcepts } from "@/lib/finance/use-customized-concepts";
+import { useFinanceConcepts, type CapexFinanceConcept } from "@/lib/finance/use-finance-concepts";
 import { Select } from "@/components/ui";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   CAPEX_DESTINATION_LABELS,
   PRODUCTIVE_CAPEX_FAMILIES,
-  STANDARD_CAPEX_CATALOG,
   STANDARD_CAPEX_FAMILIES,
   computeSuggestedResidualCop,
   findStandardCapexFamily,
@@ -68,7 +67,7 @@ export default function StandardCapexPicker({
   includeFrontierFamilies = true,
   compact = false,
 }: StandardCapexPickerProps) {
-  const { items } = useCustomizedConcepts("capex", STANDARD_CAPEX_CATALOG);
+  const { items } = useFinanceConcepts("capex");
   const [search, setSearch] = useState("");
 
   const familyList = includeFrontierFamilies
@@ -87,15 +86,15 @@ export default function StandardCapexPicker({
 
   const subfamiliesForFamily = useMemo(() => {
     if (selectedFamilyMeta) return selectedFamilyMeta.subfamilies;
-    return Array.from(new Set(STANDARD_CAPEX_CATALOG.map((item) => item.subfamily)));
-  }, [selectedFamilyMeta]);
+    return Array.from(new Set(items.map((item) => item.subfamily)));
+  }, [selectedFamilyMeta, items]);
 
   const matchingConcepts = useMemo(() => {
     return searchStandardCapexCatalog(search, {
       family: selectedFamilyMeta ? selectedFamilyMeta.name : "all",
       subfamily: capexSubfamily || "all",
       excludeFrontier: !includeFrontierFamilies,
-    }, items);
+    }, items) as CapexFinanceConcept[];
   }, [items, search, selectedFamilyMeta, capexSubfamily, includeFrontierFamilies]);
 
   const costNum = Number(acquisitionCost) || 0;
@@ -153,7 +152,7 @@ export default function StandardCapexPicker({
 
   const handleSubfamilyChange = (nextSub: string) => {
     const firstItem = nextSub
-      ? STANDARD_CAPEX_CATALOG.find(
+      ? items.find(
           (i) =>
             (!selectedFamilyMeta || i.family === selectedFamilyMeta.name) &&
             i.subfamily === nextSub,
@@ -210,6 +209,7 @@ export default function StandardCapexPicker({
         {selectedItem && (
           <span className="font-mono text-xs font-semibold text-[var(--iw-semantic-action-primary)]">
             {selectedItem.id} · {selectedItem.priority}
+            {selectedItem.origin === "propio" ? " · Propio" : ""}
           </span>
         )}
       </div>
@@ -272,6 +272,7 @@ export default function StandardCapexPicker({
             {matchingConcepts.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.id} · {item.concept} [{item.priority}]
+                {item.origin === "propio" ? " · Propio" : ""}
               </option>
             ))}
           </Select>

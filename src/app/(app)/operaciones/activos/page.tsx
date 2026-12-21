@@ -13,13 +13,13 @@ import { useActionQuery } from "@/lib/useActionQuery";
 import AttachmentPanel from "@/components/attachments/AttachmentPanel";
 import { bindDraftAttachments, createDraftEntityId } from "@/lib/attachments-shared";
 import StandardCapexPicker, { type CapexPickerSelectionPatch } from "@/components/finance/StandardCapexPicker";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   LEGACY_ASSET_CATEGORY_LABELS,
   PRODUCTIVE_CAPEX_FAMILIES,
   computeSuggestedResidualCop,
-  findStandardCapexById,
   type CapexClassificationType,
 } from "@/lib/finance/standard-capex-catalog";
 
@@ -89,6 +89,7 @@ export default function ActivosPage() {
   const [error, setError] = useState("");
   const [qrAsset, setQrAsset] = useState<FarmAsset | null>(null);
   const { locations } = useFarmLocations();
+  const { items: capexConcepts } = useFinanceConcepts("capex");
 
   const load = useCallback(async () => {
     try {
@@ -199,7 +200,7 @@ export default function ActivosPage() {
 
   const handleAcquisitionCostChange = (nextCost: string) => {
     setForm((prev) => {
-      const selected = findStandardCapexById(prev.capexCatalogId);
+      const selected = capexConcepts.find((item) => item.id === prev.capexCatalogId) ?? null;
       const shouldSuggestResidual =
         selected &&
         !editing &&
