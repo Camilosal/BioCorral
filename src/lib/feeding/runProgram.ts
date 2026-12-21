@@ -11,7 +11,6 @@ import { FEEDING_SPECIES } from "@/lib/species";
 export const dynamic = "force-dynamic";
 
 const FEED_PROGRAM_CHECKPOINT_KEY = "feeding.program_checkpoint_date";
-export const AUTO_CONSUME_PROGRAMS_KEY = "feeding.auto_consume_programs";
 
 function dateStr(d: Date): string {
   return d.toISOString().split("T")[0];

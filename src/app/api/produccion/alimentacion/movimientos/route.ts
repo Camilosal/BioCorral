@@ -70,7 +70,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     unitCost: created.feedCost,
   }).catch(() => null);
 
-  return NextResponse.json(created.inserted, { status: 201 });
+  return NextResponse.json({ ...created.inserted, warning: created.warning }, { status: 201 });
 });
 
 export const DELETE = withApiHandler(async (req: NextRequest) => {
