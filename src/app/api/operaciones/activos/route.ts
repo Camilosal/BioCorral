@@ -5,9 +5,8 @@ import { farmAssets, farmLocations, transactions } from "@/db/schema";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   computeSuggestedResidualCop,
-  resolveCapexClassification,
 } from "@/lib/finance/standard-capex-catalog";
-import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { assertConceptCodeAllowed, resolveCapexClassificationFromDb } from "@/lib/finance/concepts-db";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import { isDateOnly } from "@/lib/date-validation";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
@@ -46,7 +45,7 @@ async function validateAsset(body: Record<string, unknown>) {
     throw new Error("Tipo de activo inválido");
   }
 
-  const resolved = resolveCapexClassification({
+  const resolved = await resolveCapexClassificationFromDb({
     capexCatalogId: rawCapexCatalogId,
     capexFamily: rawCapexFamily,
     capexSubfamily: rawCapexSubfamily,
@@ -93,7 +92,11 @@ async function validateAsset(body: Record<string, unknown>) {
     usefulLifeMonths =
       rawMonths === "" || rawMonths === null || rawMonths === undefined
         ? depreciationBasis === "meses"
-          ? resolved.suggestedLifeMonths ?? 36
+          ? // Los LOC creados desde la app llegan sin vida útil sugerida (0 = sin sugerencia):
+            // se usa el default 36 meses en vez de rechazar el activo.
+            resolved.suggestedLifeMonths && resolved.suggestedLifeMonths > 0
+            ? resolved.suggestedLifeMonths
+            : 36
           : null
         : Math.trunc(Number(rawMonths));
     if (usefulLifeMonths !== null && (!Number.isFinite(usefulLifeMonths) || usefulLifeMonths <= 0 || usefulLifeMonths > 600)) {

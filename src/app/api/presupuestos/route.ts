@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { budgets, budgetItems, transactions } from "@/db/schema";
-import { findStandardExpenseById, findStandardExpenseFamily, resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
-import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { buildExpenseCatalogIndex, resolveExpenseClassificationFrom, type ExpenseCatalogIndex } from "@/lib/finance/standard-expense-catalog";
+import { assertConceptCodeAllowed, loadExpenseCatalog } from "@/lib/finance/concepts-db";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import { eq, desc, sql, gte, lte, and, or, type SQL } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
@@ -14,6 +14,7 @@ function buildBudgetActualCondition(
   budgetType: string,
   periodStart: string,
   periodEnd: string,
+  index: ExpenseCatalogIndex,
 ) {
   const matchers: SQL[] = [eq(transactions.category, item.category)];
   if (budgetType !== "ingreso") {
@@ -23,9 +24,9 @@ function buildBudgetActualCondition(
       matchers.push(eq(transactions.expenseFamily, item.expenseFamily));
       matchers.push(eq(transactions.category, item.expenseFamily));
     } else {
-      const fam = findStandardExpenseFamily(item.category);
+      const fam = index.findFamily(item.category);
       if (fam) matchers.push(eq(transactions.expenseFamily, fam.name));
-      const std = findStandardExpenseById(item.category);
+      const std = index.findItem(item.category);
       if (std) matchers.push(eq(transactions.expenseCatalogId, std.id));
     }
   }
@@ -42,6 +43,11 @@ export const GET = withApiHandler(async () => {
     .from(budgets)
     .orderBy(desc(budgets.createdAt));
 
+  // Universo de historia (maestro + LOC, incluidos inactivos): los reales se
+  // emparejan contra transacciones ya escritas.
+  const expenseCatalog = await loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true });
+  const catalogIndex = buildExpenseCatalogIndex(expenseCatalog);
+
   const result = await Promise.all(
     allBudgets.map(async (b) => {
       const items = await db
@@ -56,7 +62,7 @@ export const GET = withApiHandler(async () => {
           const [actualRow] = await db
             .select({ total: sql<string>`coalesce(sum(${transactions.amount}), 0)::text` })
             .from(transactions)
-            .where(buildBudgetActualCondition(item, b.type, b.periodStart, b.periodEnd));
+            .where(buildBudgetActualCondition(item, b.type, b.periodStart, b.periodEnd, catalogIndex));
           return {
             ...item,
             actualAmount: parseFloat(actualRow?.total || "0"),
@@ -86,6 +92,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     }
   }
 
+  const expenseCatalog = await loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true });
   const result = await db.transaction(async (tx) => {
     const [budget] = await tx
       .insert(budgets)
@@ -95,13 +102,13 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     if (items && Array.isArray(items)) {
       for (const item of items) {
         const resolved = type !== "ingreso"
-          ? resolveExpenseClassification({
+          ? resolveExpenseClassificationFrom({
               type: "egreso",
               category: item.category,
               expenseCatalogId: item.expenseCatalogId,
               expenseFamily: item.expenseFamily,
               description: item.description,
-            })
+            }, expenseCatalog)
           : null;
         await tx.insert(budgetItems).values({
           budgetId: budget.id,
@@ -140,6 +147,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     }
   }
 
+  const expenseCatalog = await loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true });
   await db.transaction(async (tx) => {
     await tx
       .update(budgets)
@@ -158,13 +166,13 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       await tx.delete(budgetItems).where(eq(budgetItems.budgetId, body.id));
       for (const item of body.items) {
         const resolved = nextType !== "ingreso"
-          ? resolveExpenseClassification({
+          ? resolveExpenseClassificationFrom({
               type: "egreso",
               category: item.category,
               expenseCatalogId: item.expenseCatalogId,
               expenseFamily: item.expenseFamily,
               description: item.description,
-            })
+            }, expenseCatalog)
           : null;
         await tx.insert(budgetItems).values({
           budgetId: body.id,

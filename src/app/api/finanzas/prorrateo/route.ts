@@ -7,8 +7,7 @@ import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
 import { isDateOnly, todayColombiaIso } from "@/lib/date-validation";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
-import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { assertConceptCodeAllowed, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import { normalizeFeedingSpecies } from "@/lib/species";
 import { getSessionUser } from "@/lib/auth";
@@ -115,7 +114,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     if (!title) title = txRow.description || txRow.category;
   }
 
-  const resolvedProrrateo = resolveExpenseClassification({
+  const resolvedProrrateo = await resolveExpenseClassificationFromDb({
     type: "egreso",
     category: expenseCategory || expenseFamily || title,
     expenseCatalogId,

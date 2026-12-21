@@ -1,6 +1,7 @@
 import { resolveDimensions } from "@/lib/analytics-dimensions";
 import { isDateOnly } from "@/lib/date-validation";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFrom } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 import { db } from "@/db";
 import {
   transactions,
@@ -82,7 +83,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const todayStr = new Date().toISOString().split("T")[0];
   const periodFilter = and(gte(transactions.date, dateStr), lte(transactions.date, todayStr));
 
-  const [data, summary, byCategory, paymentRows, feedMovRows, bioCtx, payrollSuppliesCtx] = await Promise.all([
+  const [data, summary, byCategory, paymentRows, feedMovRows, bioCtx, payrollSuppliesCtx, expenseCatalog] = await Promise.all([
     db.select().from(transactions).where(periodFilter).orderBy(desc(transactions.date)),
     db.select({
       type: transactions.type,
@@ -106,6 +107,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       .where(and(eq(feedMovements.isEntry, false), gte(feedMovements.date, dateStr), lte(feedMovements.date, todayStr))),
     loadFarmBiologicalContext({ referenceDate: todayStr }),
     loadPeriodPayrollAndSupplies({ from: dateStr, to: todayStr }),
+    // Universo de historia: la clasificación enriquece transacciones ya escritas,
+    // y desactivar un concepto no invalida la historia de códigos (includeInactive).
+    loadExpenseCatalog(getCurrentFarmId(), { includeInactive: true }),
   ]);
 
   // Enriquecer compras de alimento con el feedId del movimiento vinculado y fechas de vencimiento CxC/CxP
@@ -128,7 +132,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const enriched = await Promise.all(
     data.map(async (t) => {
       const dueDate = dueDateByTx.get(t.id) ?? null;
-      const resolved = resolveExpenseClassification({
+      const resolved = resolveExpenseClassificationFrom({
         type: t.type,
         category: t.category,
         expenseCatalogId: t.expenseCatalogId,
@@ -138,7 +142,7 @@ export const GET = withApiHandler(async (req: NextRequest) => {
         expenseDriver: t.expenseDriver,
         description: t.description,
         sourceType: t.sourceType,
-      });
+      }, expenseCatalog);
       if (t.type === "egreso") {
         const famKey = resolved.expenseFamily || t.category || "Sin clasificar";
         const curFam = byFamilyMap.get(famKey) || {
@@ -417,7 +421,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     if (!capexCodeCheck.ok) return NextResponse.json({ error: capexCodeCheck.error }, { status: 400 });
   }
   const txType = body.type || "egreso";
-  const resolvedExpense = resolveExpenseClassification({
+  const resolvedExpense = await resolveExpenseClassificationFromDb({
     type: txType,
     category: body.category,
     expenseCatalogId: body.expenseCatalogId,
@@ -832,7 +836,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     if ((current.sourceType || current.sourceId) && !(current.sourceType === "alimento" && current.sourceId)) {
       throw new Error("Transacción vinculada: debe editarse desde el módulo que la creó");
     }
-    const resolvedPutExpense = resolveExpenseClassification({
+    const resolvedPutExpense = await resolveExpenseClassificationFromDb({
       type: body.type ?? current.type,
       category: body.category ?? current.category,
       expenseCatalogId: body.expenseCatalogId !== undefined ? body.expenseCatalogId : current.expenseCatalogId,

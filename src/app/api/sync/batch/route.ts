@@ -29,8 +29,7 @@ import { getSessionUser } from "@/lib/auth";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { registerEggProduction } from "@/lib/production/egg-production-service";
 import { registerFeedMovement } from "@/lib/feeding/feed-movement-service";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
-import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { assertConceptCodeAllowed, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
 
 export const dynamic = "force-dynamic";
 
@@ -492,7 +491,7 @@ async function processSanidadMutation(item: MutationItem) {
           : sanType === "fumigacion"
             ? { id: "CST-024", family: "03 Bioseguridad" }
             : { id: "CST-010", family: "02 Diagnóstico y tratamientos" };
-      const resolvedSan = resolveExpenseClassification({
+      const resolvedSan = await resolveExpenseClassificationFromDb({
         type: "egreso",
         category: "Control sanitario",
         expenseCatalogId: typeof body.expenseCatalogId === "string" ? body.expenseCatalogId : stdSan.id,

@@ -1,19 +1,18 @@
-import { loadConceptCustomizations } from "@/lib/finance/concept-customizations-db";
-import { applyConceptCustomizations } from "@/lib/finance/concept-customizations";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
-import {
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_CATALOG,
-  searchStandardExpenseCatalog,
-} from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { searchStandardExpenseCatalog } from "@/lib/finance/standard-expense-catalog";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/finanzas/catalogo-egresos
- * Lista y filtra las 26 familias/centros y 303 conceptos estandarizados desde Catalogo Egresos.csv.
+ * Lista y filtra familias/centros y conceptos desde BD: maestro global (CST-###)
+ * + conceptos propios de la granja (LOC-###), universo ACTIVO (selectores y
+ * pickers; desactivar un concepto bloquea la selección nueva, no la historia).
+ * Forma retrocompatible ampliada: cada item agrega `origin` ("maestro" | "propio")
+ * y las familias se construyen desde los items cargados de BD (con customizations
+ * aplicadas por el loader).
  */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -24,18 +23,21 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const opexOnly = searchParams.get("opexOnly") === "true";
   const excludeFood = searchParams.get("excludeFood") === "true";
 
-  const catalog = applyConceptCustomizations(STANDARD_EXPENSE_CATALOG, await loadConceptCustomizations("egresos"));
+  const { items: catalogItems, families } = await loadExpenseCatalog();
   const items = searchStandardExpenseCatalog(q, {
     family,
     treatment,
     priority,
     opexOnly,
     excludeFood,
-  }, catalog);
+  }, catalogItems).map((item) => ({
+    ...item,
+    origin: item.id.startsWith("LOC-") ? ("propio" as const) : ("maestro" as const),
+  }));
 
   return NextResponse.json({
     total: items.length,
-    families: excludeFood ? NON_FEED_STANDARD_EXPENSE_FAMILIES : STANDARD_EXPENSE_FAMILIES,
+    families: excludeFood ? families.filter((f) => f.isNonFeedExpense) : families,
     items,
   });
 });
