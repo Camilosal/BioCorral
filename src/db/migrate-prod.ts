@@ -102,6 +102,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   "drizzle/0051_finance_lifecycle_write_guard.sql",
   "drizzle/0052_transactions_capex_catalog_loc.sql",
   "drizzle/0053_finance_catalog_loc_constraints.sql",
+  "drizzle/0054_control_usage_read_extended.sql",
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
