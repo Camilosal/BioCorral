@@ -612,18 +612,22 @@ export const NORMATIVE_CATALOG: NormativeCatalogItem[] = [
   },
 ];
 
-export function getNormativeCatalogWithSyncMeta(
-  lastSyncIso?: string | null,
-  customItems: NormativeCatalogItem[] = [],
-  lastSourceCheckedIso?: string | null,
+export function buildNormativeCatalogMeta(
+  baseItems: NormativeCatalogItem[],
+  customItems: NormativeCatalogItem[],
+  opts: {
+    version: string;
+    lastSyncIso?: string | null;
+    lastSourceCheckedIso?: string | null;
+  },
 ): NormativeCatalogMeta {
   const normalizedSyncAt =
-    lastSyncIso && /^\d{4}-\d{2}-\d{2}/.test(lastSyncIso)
-      ? lastSyncIso.slice(0, 10)
+    opts.lastSyncIso && /^\d{4}-\d{2}-\d{2}/.test(opts.lastSyncIso)
+      ? opts.lastSyncIso.slice(0, 10)
       : null;
   const normalizedCheckedAt =
-    lastSourceCheckedIso && /^\d{4}-\d{2}-\d{2}/.test(lastSourceCheckedIso)
-      ? lastSourceCheckedIso.slice(0, 10)
+    opts.lastSourceCheckedIso && /^\d{4}-\d{2}-\d{2}/.test(opts.lastSourceCheckedIso)
+      ? opts.lastSourceCheckedIso.slice(0, 10)
       : normalizedSyncAt;
 
   const normalizedCustom: NormativeCatalogItem[] = customItems.map((item) => ({
@@ -639,8 +643,7 @@ export function getNormativeCatalogWithSyncMeta(
   }));
 
   // Nunca sobrescribir lastVerifiedAt ni verificationStatus al sincronizar caché o consultar la lista.
-  const baseItems: NormativeCatalogItem[] = NORMATIVE_CATALOG.map((item) => ({ ...item }));
-  const items = [...normalizedCustom, ...baseItems];
+  const items = [...normalizedCustom, ...baseItems.map((item) => ({ ...item }))];
 
   const countsByKind: Record<NormativeDocumentKind, number> = {
     norma: items.filter((i) => i.kind === "norma").length,
@@ -652,7 +655,7 @@ export function getNormativeCatalogWithSyncMeta(
   const pendingCount = items.filter((i) => i.verificationStatus === "pendiente").length;
 
   return {
-    version: NORMATIVE_CATALOG_VERSION,
+    version: opts.version,
     lastSyncAt: normalizedSyncAt,
     lastSourceCheckedAt: normalizedCheckedAt,
     lastCheckedAt: normalizedSyncAt ?? "",
@@ -663,4 +666,16 @@ export function getNormativeCatalogWithSyncMeta(
     countsByKind,
     items,
   };
+}
+
+export function getNormativeCatalogWithSyncMeta(
+  lastSyncIso?: string | null,
+  customItems: NormativeCatalogItem[] = [],
+  lastSourceCheckedIso?: string | null,
+): NormativeCatalogMeta {
+  return buildNormativeCatalogMeta(NORMATIVE_CATALOG, customItems, {
+    version: NORMATIVE_CATALOG_VERSION,
+    lastSyncIso,
+    lastSourceCheckedIso,
+  });
 }
