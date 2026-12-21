@@ -25,13 +25,13 @@ describe("Nudges debajo del Hero y fila única en Inicio", () => {
     expect(heroBanner).toContain("isAppRoutePath(pathname)");
   });
 
-  it("la hoja de Inicio coloca el nudge y las dos tarjetas adjuntas en una sola fila (lg:grid-cols-3) debajo del Hero", () => {
+  it("la hoja de Inicio coloca el nudge y la tarjeta adjunta en una sola fila (lg:grid-cols-2) debajo del Hero", () => {
     const home = readSource("src/app/(app)/inicio/page.tsx");
     const heroIdx = home.indexOf("<HeroBanner");
-    const rowIdx = home.indexOf("${topStripGridCols}");
+    const rowIdx = home.indexOf("lg:grid-cols-2");
     const nudgeCompactIdx = home.indexOf("<BehavioralNudgeBanner compact");
+    expect(heroIdx).toBeGreaterThan(-1);
     expect(home).toContain("hideNudge");
-    expect(home).toContain("lg:grid-cols-3");
     expect(rowIdx).toBeGreaterThan(heroIdx);
     expect(nudgeCompactIdx).toBeGreaterThan(rowIdx);
   });
