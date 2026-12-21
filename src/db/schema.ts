@@ -450,7 +450,7 @@ export const farmAssets = pgTable("farm_assets", {
   check("farm_assets_depreciation_basis_valid", sql`${t.depreciationBasis} IN ('meses', 'ciclos')`),
   check(
     "farm_assets_capex_catalog_id_valid",
-    sql`${t.capexCatalogId} IS NULL OR ${t.capexCatalogId} ~ '^CAP-[0-9]{3}$'`,
+    sql`${t.capexCatalogId} IS NULL OR ${t.capexCatalogId} ~ '^(CAP|LOC)-[0-9]{3}$'`,
   ),
   check(
     "farm_assets_capex_classification_valid",
@@ -461,6 +461,79 @@ export const farmAssets = pgTable("farm_assets", {
     sql`${t.capexDestination} IS NULL OR ${t.capexDestination} IN ('Compartido', 'Huevos', 'Aves/carne', 'Reproducción', 'Gallinaza/compost')`,
   ),
 ]);
+
+// ─── Catálogo maestro de conceptos financieros (egresos / CAPEX) gestionable desde la app ───
+// farm_id NULL = maestro global (solo lo escribe super-admin como superuser); NOT NULL = concepto propio del tenant (LOC-###).
+
+export const financeConcepts = pgTable("finance_concepts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").references(() => farms.id, { onDelete: "cascade" }), // NULL = maestro global
+  code: varchar("code", { length: 20 }).notNull(),
+  name: varchar("name", { length: 200 }).notNull(),
+  family: varchar("family", { length: 120 }).notNull(),
+  familyCode: varchar("family_code", { length: 10 }).notNull().default(""),
+  familyLabel: varchar("family_label", { length: 120 }).notNull().default(""),
+  treatment: varchar("treatment", { length: 30 }).notNull(),
+  driver: varchar("driver", { length: 30 }).notNull(),
+  costUnit: varchar("cost_unit", { length: 60 }).notNull().default(""),
+  measurementEvidence: varchar("measurement_evidence", { length: 500 }).notNull().default(""),
+  csvState: varchar("csv_state", { length: 20 }).notNull().default("PENDIENTE"),
+  poultryAllocationPct: decimal("poultry_allocation_pct", { precision: 5, scale: 2 }).notNull().default("100"),
+  controlNote: varchar("control_note", { length: 500 }).notNull().default(""),
+  noDuplicateWith: varchar("no_duplicate_with", { length: 500 }).notNull().default(""),
+  sourceUrl: varchar("source_url", { length: 500 }).notNull().default(""),
+  priority: varchar("priority", { length: 2 }).notNull().default("P2"),
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const financeCapexItems = pgTable("finance_capex_items", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").references(() => farms.id, { onDelete: "cascade" }), // NULL = maestro global
+  code: varchar("code", { length: 20 }).notNull(),
+  name: varchar("name", { length: 200 }).notNull(),
+  family: varchar("family", { length: 120 }).notNull(),
+  familyCode: varchar("family_code", { length: 10 }).notNull().default(""),
+  familyLabel: varchar("family_label", { length: 120 }).notNull().default(""),
+  subfamily: varchar("subfamily", { length: 120 }).notNull().default(""),
+  classification: varchar("classification", { length: 40 }).notNull(),
+  destination: varchar("destination", { length: 40 }).notNull().default(""),
+  unit: varchar("unit", { length: 60 }).notNull().default(""),
+  suggestedLifeMonths: integer("suggested_life_months").notNull().default(0),
+  suggestedResidualRate: decimal("suggested_residual_rate", { precision: 5, scale: 2 }).notNull().default("0"),
+  driver: varchar("driver", { length: 60 }).notNull().default(""),
+  priority: varchar("priority", { length: 2 }).notNull().default("P2"),
+  csvState: varchar("csv_state", { length: 20 }).notNull().default("CANDIDATO"),
+  classificationNote: varchar("classification_note", { length: 500 }).notNull().default(""),
+  sourceUrl: varchar("source_url", { length: 500 }).notNull().default(""),
+  noDuplicateWith: varchar("no_duplicate_with", { length: 500 }).notNull().default(""),
+  evidence: varchar("evidence", { length: 500 }).notNull().default(""),
+  priceHint: varchar("price_hint", { length: 120 }).notNull().default(""),
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const financeConceptFamilies = pgTable("finance_concept_families", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  farmId: uuid("farm_id").references(() => farms.id, { onDelete: "cascade" }), // NULL = maestro global
+  kind: varchar("kind", { length: 10 }).$type<"egresos" | "capex">().notNull(),
+  code: varchar("code", { length: 10 }).notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  label: varchar("label", { length: 120 }).notNull().default(""),
+  defaultTreatment: varchar("default_treatment", { length: 30 }),
+  defaultDriver: varchar("default_driver", { length: 30 }),
+  defaultClassification: varchar("default_classification", { length: 40 }),
+  defaultDestination: varchar("default_destination", { length: 40 }),
+  isOpex: boolean("is_opex").notNull().default(true),
+  isNonFeedExpense: boolean("is_non_feed_expense").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
 
 // ─── Movimientos de alimento ───
 export const feedMovements = pgTable("feed_movements", {
@@ -742,7 +815,7 @@ export const transactions = pgTable("transactions", {
   ),
   check(
     "transactions_expense_catalog_id_valid",
-    sql`${t.expenseCatalogId} IS NULL OR ${t.expenseCatalogId} ~ '^CST-[0-9]{3}$'`,
+    sql`${t.expenseCatalogId} IS NULL OR ${t.expenseCatalogId} ~ '^(CST|LOC)-[0-9]{3}$'`,
   ),
   check(
     "transactions_capex_catalog_id_valid",
