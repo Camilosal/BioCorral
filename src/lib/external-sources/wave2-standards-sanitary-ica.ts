@@ -674,7 +674,11 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
         return existing;
       }
 
-      const alerts = getEpidemiologicalAlertsForDepartment(department);
+      const { getIcaVademecumSnapshot, getEpidemiologicalAlertsAsync } = await import("@/lib/ica-vademecum-repository");
+      const [vademecumSnapshot, alerts] = await Promise.all([
+        getIcaVademecumSnapshot(),
+        getEpidemiologicalAlertsAsync(department),
+      ]);
       const hasDirectDeptAlert = alerts.some(
         (a) => a.department !== "Nacional" && normalizeKey(a.department).includes(normalizeKey(department)),
       );
@@ -699,7 +703,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
         coverageScope,
         coverageLabel,
         periodLabel: zone.periodLabel,
-        vademecumCount: ICA_VETERINARY_VADEMECUM.length,
+        vademecumCount: vademecumSnapshot.items.length,
         activeAlertsCount: alerts.length,
         alerts,
         lastAuthorityCheck: "Sin conexión automática",
@@ -712,7 +716,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
         providerName: "Referencias locales ICA; conexión automática pendiente",
         sourceUrl: "https://www.ica.gov.co/areas/pecuaria/servicios/epidemiologia-veterinaria",
         payload,
-        summary: `${ICA_VETERINARY_VADEMECUM.length} referencias de productos · ${alerts.length} alertas de catálogo local (${coverageLabel}); sin verificación automática ICA.`,
+        summary: `${vademecumSnapshot.items.length} referencias de productos · ${alerts.length} alertas de catálogo local (${coverageLabel}); sin verificación automática ICA.`,
         ttlHours: 24,
         lastError,
       });

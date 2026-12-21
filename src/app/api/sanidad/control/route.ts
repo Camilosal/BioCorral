@@ -8,7 +8,7 @@ import { deleteTransactionsAndUnpaidAccounts, upsertExpenseTransaction } from "@
 import { HEN_TERMINAL_STATUSES } from "@/lib/animal-status";
 import { applyBatchExit, validateBatchForExit, validateRoosterForExit } from "@/lib/birdExit";
 import { resolveDimensions } from "@/lib/analytics-dimensions";
-import { findIcaDrugByProduct } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+import { findIcaDrugByProductAsync } from "@/lib/ica-vademecum-repository";
 
 export const dynamic = "force-dynamic";
 
@@ -100,7 +100,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const [controlLocation] = await db.select().from(farmLocations).where(eq(farmLocations.id, body.locationId));
   if (!controlLocation || controlLocation.status !== "activa") return NextResponse.json({ error: "El lugar del control debe estar activo" }, { status: 400 });
 
-  const icaDrugMatch = typeof body.product === "string" ? findIcaDrugByProduct(body.product, body.species) : null;
+  const icaDrugMatch = typeof body.product === "string" ? await findIcaDrugByProductAsync(body.product, body.species) : null;
   const icaWithdrawalDays = icaDrugMatch ? Math.max(icaDrugMatch.withdrawalDaysMeat, icaDrugMatch.withdrawalDaysEggs) : 0;
   const rawWithdrawalDays = Math.max(0, Math.round(Number(body.withdrawalDays ?? 0) || 0));
   const withdrawalDays = rawWithdrawalDays > 0 ? rawWithdrawalDays : icaWithdrawalDays;
@@ -347,7 +347,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     );
 
     const nextProduct = body.product !== undefined ? body.product : existing.product;
-    const icaMatch = typeof nextProduct === "string" ? findIcaDrugByProduct(nextProduct, body.species !== undefined ? body.species : existing.species) : null;
+    const icaMatch = typeof nextProduct === "string" ? await findIcaDrugByProductAsync(nextProduct, body.species !== undefined ? body.species : existing.species) : null;
     const icaDays = icaMatch ? Math.max(icaMatch.withdrawalDaysMeat, icaMatch.withdrawalDaysEggs) : 0;
     const rawNextWithdrawalDays =
       body.withdrawalDays !== undefined

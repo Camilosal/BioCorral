@@ -13,6 +13,7 @@ import {
   type OcrExtractionMode,
 } from "@/lib/attachments-shared";
 import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { getIcaVademecumSnapshot } from "@/lib/ica-vademecum-repository";
 
 const MODE_PROMPTS: Record<OcrExtractionMode, string> = {
   factura_compra:
@@ -145,9 +146,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   }
 
   try {
-  const [{ classifyOcrDocumentWithJev }, { ICA_VETERINARY_VADEMECUM }] = await Promise.all([
+  const [{ classifyOcrDocumentWithJev }] = await Promise.all([
     import("@/lib/agent/jev-capabilities"),
-    import("@/lib/external-sources/wave2-standards-sanitary-ica"),
   ]);
 
   if (wantsAutoMode) {
@@ -165,7 +165,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     requestedMode: wantsAutoMode ? "auto" : mode,
     text: combinedText,
     fileName,
-    vademecumItems: ICA_VETERINARY_VADEMECUM,
+    vademecumItems: (await getIcaVademecumSnapshot()).items,
   });
   if (wantsAutoMode) {
     mode = jevSuggestions.detectedMode;

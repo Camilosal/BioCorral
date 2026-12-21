@@ -38,14 +38,13 @@ import {
 import {
   applyStandardsNormativeFeedToDb,
   FEDNA_NRC_NUTRITION_TABLES,
-  ICA_VETERINARY_VADEMECUM,
-  REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
   STANDARDS_FEED_VERSION,
   syncIcaVademecumAndAlertsSnapshot,
   syncStandardsNormativeSnapshot,
   type IcaVademecumSnapshotPayload,
   type StandardsFeedSnapshotPayload,
 } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+import { getIcaVademecumSnapshot } from "@/lib/ica-vademecum-repository";
 import {
   bridgeWeatherToSensorReading,
   getColombianHolidaysForYear,
@@ -480,7 +479,7 @@ async function buildStateResponse(options?: {
 }) {
   const syncResult = await ensureMissingOrRefresh(Boolean(options?.forceRefresh));
 
-  const [snapshots, settings, syncConfig, taxDefaults, marketHistory, banrepHistory, sipsaIHistory, daneIndexHistory, daneLaborHistory] = await Promise.all([
+  const [snapshots, settings, syncConfig, taxDefaults, marketHistory, banrepHistory, sipsaIHistory, daneIndexHistory, daneLaborHistory, icaVadeSnapshot] = await Promise.all([
     listExternalSnapshots(),
     getSettings(),
     getExternalSyncConfig(),
@@ -492,6 +491,7 @@ async function buildStateResponse(options?: {
     listExternalObservations("dane_sipsa_i", 5000),
     listExternalObservations("dane_price_indices", 300),
     listExternalObservations("dane_labor_geih", 300),
+    getIcaVademecumSnapshot(),
   ]);
   const uvtCop = taxDefaults["external.tax_uvt_cop"];
   const retaCompras = taxDefaults["tax.retefuente_compras_threshold_uvt"];
@@ -632,8 +632,9 @@ async function buildStateResponse(options?: {
       countsByKind: normativeMeta.countsByKind,
     },
     divipolaCatalog: COLOMBIA_DIVIPOLA_CATALOG,
-    icaVademecum: ICA_VETERINARY_VADEMECUM,
-    epidemiologicalAlerts: icaSnap?.payload?.alerts || REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
+    icaVademecum: icaVadeSnapshot.items,
+    icaVademecumSource: icaVadeSnapshot.source,
+    epidemiologicalAlerts: icaSnap?.payload?.alerts || icaVadeSnapshot.alerts,
     nutritionTables: FEDNA_NRC_NUTRITION_TABLES,
     colombianHolidays: holidays,
     taxContext: taxSnap?.payload || {
@@ -659,9 +660,11 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const refresh = searchParams.get("refresh") === "1";
 
   if (section === "vademecum") {
+    const icaVadeSnapshot = await getIcaVademecumSnapshot();
     return NextResponse.json({
-      vademecum: ICA_VETERINARY_VADEMECUM,
-      epidemiologicalAlerts: REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
+      vademecum: icaVadeSnapshot.items,
+      epidemiologicalAlerts: icaVadeSnapshot.alerts,
+      icaVademecumSource: icaVadeSnapshot.source,
     });
   }
 
