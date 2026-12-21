@@ -32,7 +32,7 @@ function addDays(dateStrValue: string, days: number): string {
  * - currentStockKg / dailyNeedKg: punto de partida y ritmo de consumo
  * - daysRemaining y outOfStockDate: cuándo se agota si no se repone
  * - projectedStock: evolución diaria del stock dentro del horizonte
- * - alertLevel: ok | bajo | critico | agotado | sin_programa
+ * - alertLevel: ok | bajo | critico (stock ≤ 0 = deuda/agotado) | sin_programa
  * - suggestedOrderQty: compra sugerida para el horizonte seleccionado
  * - reorderDate: fecha sugerida para reponer antes de llegar al mínimo
  * POST actualiza automáticamente el stock mínimo de los alimentos con consumo previsto.
@@ -175,14 +175,14 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
     const daily = data.dailyNeedKg;
     if (data.unitConversionVerified && data.minStockKg !== null && data.currentStockKg !== null) {
       for (let i = 1; i <= safeHorizon; i++) {
-        stock = Math.max(0, stock - daily);
+        stock = stock - daily;
         const dayDate = addDays(todayStr, i);
         projected.push({
           day: i,
           date: dayDate,
           projectedStockKg: Math.round(stock * 100) / 100,
         });
-        if (outOfStockDate === null && stock === 0) {
+        if (outOfStockDate === null && stock <= 0) {
           outOfStockDate = dayDate;
           daysRemaining = i;
         }
@@ -197,7 +197,7 @@ async function buildPrediction(horizonDays: number, updateMinimums: boolean) {
     if (!data.unitConversionVerified || data.currentStockKg === null) {
       alertLevel = "unidad_sin_equivalencia";
     } else if (data.currentStockKg <= 0) {
-      alertLevel = "agotado";
+      alertLevel = "critico";
     } else if (daysRemaining === null) {
       alertLevel = daily <= 0 ? "sin_programa" : "ok";
     } else if (criticalDays !== null && daysRemaining <= criticalDays) {

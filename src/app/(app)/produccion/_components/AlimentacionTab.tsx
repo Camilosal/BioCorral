@@ -264,6 +264,22 @@ const alertLabels: Record<string, string> = {
   unidad_sin_equivalencia: "Unidad sin equivalencia",
 };
 
+function stockCell(stock: number | string | null, unit: string) {
+  const value = stock === null || stock === undefined ? null : Number(stock);
+  if (value === null || !Number.isFinite(value)) return "N/D";
+  if (value < 0) {
+    return (
+      <span
+        className="font-semibold text-red-600"
+        title="El consumo superó el stock; registrá una entrada para conciliar"
+      >
+        −{Math.abs(value).toFixed(2)} {unit} (deuda de alimento)
+      </span>
+    );
+  }
+  return `${value.toFixed(2)} ${unit}`;
+}
+
 const categoryLabels: Record<string, string> = {
   granja_fresco: "Granja Fresco",
   granja_procesado: "Granja Procesado",
@@ -1329,7 +1345,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
           <div className="space-y-1">
             {lowStock.map((f) => (
               <p key={f.id} className="text-sm text-red-600">
-                <strong>{f.name}</strong> — Stock: {f.currentStock} {f.unit} (mínimo: {f.minStock} {f.unit})
+                <strong>{f.name}</strong> — {Number(f.currentStock) < 0 ? stockCell(f.currentStock, f.unit) : `Stock: ${f.currentStock} ${f.unit}`} (mínimo: {f.minStock} {f.unit})
               </p>
             ))}
           </div>
@@ -1588,7 +1604,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                       <div className="font-medium text-[var(--iw-semantic-text-primary)]">{feedGroup}</div>
                       <div className="text-xs text-[var(--iw-semantic-text-secondary)]">{feedTypeLabels[f.feedType] || f.feedType}</div>
                     </td>
-                    <td className="px-4 py-3 font-semibold">{f.currentStock} {f.unit}</td>
+                    <td className="px-4 py-3 font-semibold">{stockCell(f.currentStock, f.unit)}</td>
                     <td className="px-4 py-3 text-sm">{f.minStock} {f.unit}</td>
                     <td className="px-4 py-3">{f.costPerUnit != null ? `$${f.costPerUnit}` : "—"}</td>
                     <td className="px-4 py-3 text-sm">{f.supplier || "Producción propia"}</td>
@@ -1932,7 +1948,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                               {item.variancePercent === null ? "—" : `${item.variancePercent > 0 ? "+" : ""}${item.variancePercent}%`}
                             </span>
                           </td>
-                          <td className="px-4 py-2">{item.currentStockKg === null ? "N/D" : item.currentStockKg + " kg"}</td>
+                          <td className="px-4 py-2">{item.currentStockKg === null ? "N/D" : stockCell(item.currentStockKg, "kg")}</td>
                           <td className="px-4 py-2">{item.costPerKg === null ? "N/D" : "$" + item.costPerKg.toLocaleString("es-CO")}</td>
                         </tr>
                       );
@@ -2088,11 +2104,19 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                     {filteredPredictions.map((item) => (
                       <tr key={item.feedId} className={item.alertLevel === "critico" ? "bg-red-50" : item.alertLevel === "bajo" ? "bg-yellow-50" : "hover:bg-slate-50"}>
                         <td className="px-4 py-2 font-medium">{item.feedName}</td>
-                        <td className="px-4 py-2">{item.currentStockKg === null ? item.feedUnit + " sin equivalencia" : item.currentStockKg + " kg"}</td>
+                        <td className="px-4 py-2">{item.currentStockKg === null ? item.feedUnit + " sin equivalencia" : stockCell(item.currentStockKg, "kg")}</td>
                         <td className="px-4 py-2">{item.dailyNeedKg} kg/día</td>
                         <td className="px-4 py-2">
                           <span className={`font-bold ${item.alertLevel === "critico" ? "text-red-600" : item.alertLevel === "bajo" ? "text-yellow-700" : "text-slate-700"}`}>
-                            {!item.unitConversionVerified ? "Unidad sin equivalencia" : item.daysRemaining !== null ? item.daysRemaining + " días" : "—"}
+                            {!item.unitConversionVerified
+                              ? "Unidad sin equivalencia"
+                              : item.currentStockKg !== null && item.currentStockKg < 0
+                                ? "Deuda"
+                                : item.currentStockKg === 0
+                                  ? "Agotado"
+                                  : item.daysRemaining !== null
+                                    ? item.daysRemaining + " días"
+                                    : "—"}
                           </span>
                           {item.outOfStockDate && <span className="block text-xs text-slate-500">{item.outOfStockDate}</span>}
                         </td>
