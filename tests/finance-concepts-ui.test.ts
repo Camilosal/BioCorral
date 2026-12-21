@@ -234,6 +234,25 @@ describe("Task 11 fix-round 1 — Minors de review corregidos", () => {
   it("#7 la tarjeta de Configuración no promete escritura de familias", () => {
     const page = readSource("src/app/(app)/configuracion/page.tsx");
     expect(page).not.toContain("conceptos y familias");
-    expect(page).toContain("re-sembrar desde el código");
+  });
+});
+
+describe("Ruling 15 — el re-seed desde la app deja de existir (siembra única)", () => {
+  const TABLE_PATH =
+    "src/app/(app)/configuracion/conceptos-maestros/_components/MaestrosConceptosTable.tsx";
+
+  it("la tabla ya no ofrece el botón Re-sembrar ni su handler/confirm", () => {
+    const table = readSource(TABLE_PATH);
+    expect(table).not.toContain("Re-sembrar del código");
+    expect(table).not.toContain("Re-sembrando");
+    expect(table).not.toContain("const reseed");
+    expect(table).not.toContain("/api/superadmin/conceptos-maestros/seed");
+    // El estado de siembra queda obsoleto junto con el botón.
+    expect(table).not.toContain("setSeeding");
+  });
+
+  it("la tarjeta de Configuración deja de anunciar el re-seed desde el código", () => {
+    const page = readSource("src/app/(app)/configuracion/page.tsx");
+    expect(page).not.toContain("re-sembrar desde el código");
   });
 });

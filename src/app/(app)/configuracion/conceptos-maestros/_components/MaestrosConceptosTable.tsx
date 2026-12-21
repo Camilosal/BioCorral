@@ -54,12 +54,6 @@ interface MasterFamilyItem {
   sortOrder: number;
 }
 
-interface SeedSummary {
-  expenses: number;
-  capex: number;
-  families: number;
-}
-
 const KIND_TABS: { id: KindTab; label: string }[] = [
   { id: "egresos", label: "Egresos (CST)" },
   { id: "capex", label: "CAPEX (CAP)" },
@@ -78,8 +72,9 @@ function PriorityBadge({ priority }: { priority?: string }) {
 
 /**
  * Tabla de curaduría del maestro financiero compartido (super-admin): ver /
- * crear / editar / desactivar / eliminar conceptos CST-### y CAP-###, revisar
- * familias y re-sembrar el maestro desde el código. Consumes
+ * crear / editar / desactivar / eliminar conceptos CST-### y CAP-### y revisar
+ * familias. La siembra del maestro es única (instalación fresca); la curaduría
+ * posterior vive en la base de datos (Ruling 15). Consumes
  * /api/superadmin/conceptos-maestros (Task 4).
  */
 export default function MaestrosConceptosTable() {
@@ -92,7 +87,6 @@ export default function MaestrosConceptosTable() {
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [familyFilter, setFamilyFilter] = useState("all");
-  const [seeding, setSeeding] = useState(false);
 
   // Modal de crear/editar concepto maestro
   const [formOpen, setFormOpen] = useState(false);
@@ -231,32 +225,6 @@ export default function MaestrosConceptosTable() {
     await load(kind);
   };
 
-  const reseed = async () => {
-    if (!confirm("¿Re-sembrar el maestro desde el código? Es idempotente: solo añade filas nuevas por código y no toca las editadas.")) {
-      return;
-    }
-    setSeeding(true);
-    setActionError("");
-    setNotice("");
-    try {
-      const res = await apiFetch(`${MAESTROS_API}/seed`, { method: "POST" });
-      const json = (await res.json().catch(() => null)) as (SeedSummary & { error?: string }) | null;
-      if (!res.ok || !json) {
-        setActionError(json?.error || "No se pudo re-sembrar el maestro");
-        return;
-      }
-      setNotice(
-        `Re-sembrado del código: ${json.expenses} egresos, ${json.capex} CAPEX y ${json.families} familias nuevos.`,
-      );
-      await loadFamilies();
-      await load(kind);
-    } catch {
-      setActionError("Error de conexión al re-sembrar el maestro");
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   if (forbiddenMessage) {
     return (
       <div className="space-y-6">
@@ -290,10 +258,6 @@ export default function MaestrosConceptosTable() {
             <HeroActionButton tone="glass" onClick={() => void load(kind)} disabled={loading}>
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               <span>Actualizar</span>
-            </HeroActionButton>
-            <HeroActionButton tone="glass" onClick={() => void reseed()} disabled={seeding}>
-              <Sprout className="h-4 w-4" aria-hidden="true" />
-              <span>{seeding ? "Re-sembrando..." : "Re-sembrar del código"}</span>
             </HeroActionButton>
             {kind !== "families" && (
               <HeroActionButton

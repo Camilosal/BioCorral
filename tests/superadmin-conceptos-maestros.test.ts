@@ -376,14 +376,102 @@ describe("CRUD maestro super-admin de conceptos financieros", () => {
     await purgeTestFarm(farmId);
   });
 
-  it("re-sembrado idempotente", async () => {
-    const res = await reseeds(
-      new NextRequest("http://localhost/api/superadmin/conceptos-maestros/seed", { method: "POST" }),
-    );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.expenses).toBe(0);
-    expect(body.capex).toBe(0);
-    expect(body.families).toBe(0);
+  it("el seed es siembra única: maestro vacío siembra; maestro sembrado rechaza con 409", async () => {
+    // Ruling 15: el re-seed desde la app ya no existe (resucita conceptos desactivados
+    // y produce siembras parciales). El endpoint solo siembra una instalación fresca.
+    // La instalación fresca exige que BOTH master tables estén vacías: el guard cuenta
+    // egresos Y capex con farm_id NULL, así que se respaldan y vacían ambas.
+    // Primero se retiran los maestros creados por tests anteriores (se borran en
+    // afterAll, pero este test corre antes): si no, el backup incluiría filas no
+    // canónicas y el seed fresco (que siembra el catálogo canónico) no las reproduciría.
+    for (const { kind, code } of createdMasters) {
+      if (kind === "egresos") {
+        await db.execute(sql`DELETE FROM finance_concepts WHERE farm_id IS NULL AND code = ${code}`);
+      } else {
+        await db.execute(sql`DELETE FROM finance_capex_items WHERE farm_id IS NULL AND code = ${code}`);
+      }
+    }
+    const backupExpenses = await db.execute(sql`
+      SELECT * FROM finance_concepts WHERE farm_id IS NULL
+    `);
+    const backupCapex = await db.execute(sql`
+      SELECT * FROM finance_capex_items WHERE farm_id IS NULL
+    `);
+    expect(backupExpenses.rows.length).toBeGreaterThan(0);
+    expect(backupCapex.rows.length).toBeGreaterThan(0);
+    await db.execute(sql`DELETE FROM finance_concepts WHERE farm_id IS NULL`);
+    await db.execute(sql`DELETE FROM finance_capex_items WHERE farm_id IS NULL`);
+
+    try {
+      const fresh = await reseeds(
+        new NextRequest("http://localhost/api/superadmin/conceptos-maestros/seed", { method: "POST" }),
+      );
+      expect(fresh.status).toBe(200);
+      const freshBody = await fresh.json();
+      expect(freshBody.ok).toBe(true);
+      expect(freshBody.expenses).toBe(backupExpenses.rows.length);
+      expect(freshBody.capex).toBe(backupCapex.rows.length);
+
+      // Segundo seed sobre maestro YA sembrado → 409 con mensaje de curaduría en BD.
+      const second = await reseeds(
+        new NextRequest("http://localhost/api/superadmin/conceptos-maestros/seed", { method: "POST" }),
+      );
+      expect(second.status).toBe(409);
+      const secondBody = await second.json();
+      expect(secondBody.error).toContain("El maestro ya está sembrado");
+      expect(secondBody.error).toContain("base de datos");
+    } finally {
+      // Restaura el maestro tal cual estaba (códigos, nombres y estado original).
+      await db.execute(sql`DELETE FROM finance_concepts WHERE farm_id IS NULL`);
+      await db.execute(sql`DELETE FROM finance_capex_items WHERE farm_id IS NULL`);
+      for (const row of backupExpenses.rows) {
+        await db.insert(financeConcepts).values({
+          farmId: null,
+          code: String(row.code),
+          name: String(row.name),
+          family: String(row.family),
+          familyCode: String(row.family_code ?? ""),
+          familyLabel: String(row.family_label ?? ""),
+          treatment: String(row.treatment),
+          driver: String(row.driver),
+          costUnit: String(row.cost_unit ?? ""),
+          measurementEvidence: String(row.measurement_evidence ?? ""),
+          csvState: String(row.csv_state ?? "PENDIENTE"),
+          poultryAllocationPct: String(row.poultry_allocation_pct ?? "100"),
+          controlNote: String(row.control_note ?? ""),
+          noDuplicateWith: String(row.no_duplicate_with ?? ""),
+          sourceUrl: String(row.source_url ?? ""),
+          priority: String(row.priority ?? "P2"),
+          isActive: Boolean(row.is_active ?? true),
+          sortOrder: Number(row.sort_order ?? 0),
+        });
+      }
+      for (const row of backupCapex.rows) {
+        await db.insert(financeCapexItems).values({
+          farmId: null,
+          code: String(row.code),
+          name: String(row.name),
+          family: String(row.family),
+          familyCode: String(row.family_code ?? ""),
+          familyLabel: String(row.family_label ?? ""),
+          subfamily: String(row.subfamily ?? ""),
+          classification: String(row.classification),
+          destination: String(row.destination ?? ""),
+          unit: String(row.unit ?? ""),
+          suggestedLifeMonths: Number(row.suggested_life_months ?? 0),
+          suggestedResidualRate: String(row.suggested_residual_rate ?? "0"),
+          driver: String(row.driver ?? ""),
+          priority: String(row.priority ?? "P2"),
+          csvState: String(row.csv_state ?? "CANDIDATO"),
+          classificationNote: String(row.classification_note ?? ""),
+          sourceUrl: String(row.source_url ?? ""),
+          noDuplicateWith: String(row.no_duplicate_with ?? ""),
+          evidence: String(row.evidence ?? ""),
+          priceHint: String(row.price_hint ?? ""),
+          isActive: Boolean(row.is_active ?? true),
+          sortOrder: Number(row.sort_order ?? 0),
+        });
+      }
+    }
   });
 });

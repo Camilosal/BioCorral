@@ -239,7 +239,7 @@ const ITEM_KEYWORDS: Record<string, string[]> = {
   "/configuracion/kit-campo": ["llave en mano", "implementacion", "kit campo", "ruta 2", "cronograma", "4 semanas", "plancha qr", "mapa zonificacion", "acta entrega", "qr"],
   "/configuracion/usuarios": ["usuarios", "roles", "equipo", "operario", "veterinario", "gerente", "socio", "accesos", "permisos", "contrasenas", "credenciales", "whatsapp"],
   "/configuracion/granjas": ["super admin", "superadmin", "granjas", "tenants", "multi granja", "fincas", "soporte", "alta llave en mano", "vencimientos", "cupos", "recuperacion"],
-  "/configuracion/conceptos-maestros": ["conceptos maestros", "maestro", "cst", "cap", "capex", "egresos", "familias", "curaduria", "resembrar", "catalogo financiero"],
+  "/configuracion/conceptos-maestros": ["conceptos maestros", "maestro", "cst", "cap", "capex", "egresos", "familias", "curaduria", "catalogo financiero"],
   "/configuracion/plan": ["plan", "suscripcion", "ciclo", "pagos", "nequi", "daviplata", "pse", "wompi", "cosecha", "renovar", "facturacion"],
   "/configuracion/modulos": ["onboarding", "escala", "pequeno", "mediano", "modulos", "feature flags", "niveles", "telegram", "bot", "vincular", "delegacion", "asistente", "canal telegram"],
   "/configuracion/fallas": ["fallas", "reporte", "reportar error", "errores", "bug", "incidencia", "soporte", "tags", "diagnostico"],
