@@ -1864,3 +1864,42 @@ export const epidemiologicalAlerts = pgTable("epidemiological_alerts", {
   syncedAt: timestamp("synced_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Las fechas del catálogo normativo (published_at, effective_from, last_verified_at) se guardan
+// como text porque NormativeCatalogItem las declara string | null con formatos mixtos
+// ("2011", "2014-11-13").
+export const normativeCatalogItems = pgTable("normative_catalog_items", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  code: text("code").notNull(),
+  kind: varchar("kind", { length: 16 }).notNull(),
+  kindLabel: text("kind_label").notNull(),
+  legalBinding: varchar("legal_binding", { length: 32 }).notNull(),
+  authority: text("authority").notNull(),
+  jurisdiction: text("jurisdiction").notNull(),
+  title: text("title").notNull(),
+  version: text("version").notNull(),
+  applicableScope: text("applicable_scope").notNull(),
+  publishedAt: text("published_at"),
+  effectiveFrom: text("effective_from"),
+  lastVerifiedAt: text("last_verified_at"),
+  verifiedBy: text("verified_by"),
+  verificationStatus: varchar("verification_status", { length: 16 }).notNull().default("pendiente"),
+  verificationNote: text("verification_note"),
+  sourceKind: varchar("source_kind", { length: 32 }).notNull(),
+  updateFrequencyLabel: text("update_frequency_label").notNull(),
+  speciesJson: jsonb("species_json").$type<string[]>().notNull(),
+  module: text("module").notNull(),
+  moduleLabel: text("module_label").notNull(),
+  appRoute: text("app_route").notNull(),
+  appRouteLabel: text("app_route_label").notNull(),
+  sourceUrl: text("source_url").notNull(),
+  sourceLabel: text("source_label").notNull(),
+  summary: text("summary").notNull(),
+  keyReferencesJson: jsonb("key_references_json").$type<string[]>().notNull(),
+  complianceChecklistJson: jsonb("compliance_checklist_json").$type<string[]>().notNull(),
+  ginaPromptsJson: jsonb("gina_prompts_json").$type<string[]>().notNull(),
+  isMaster: boolean("is_master").notNull().default(true),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
