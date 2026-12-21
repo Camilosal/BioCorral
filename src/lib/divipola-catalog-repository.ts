@@ -121,7 +121,7 @@ export async function getMunicipalitiesByDepartmentAsync(
 function normalizeCatalogText(value?: string | null): string {
   return String(value ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
 }
