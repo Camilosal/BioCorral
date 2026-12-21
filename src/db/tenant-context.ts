@@ -40,3 +40,15 @@ export function runWithFarmContext<T>(farmId: string, fn: () => Promise<T>): Pro
   return farmStorage.run({ farmId: farmId.toLowerCase(), enforceRls: true }, async () => await fn());
 }
 
+/**
+ * Ejecuta una operación del MAESTRO de plataforma sin contexto de granja: el pool
+ * no activa `SET ROLE gallinero_tenant_role` ni el GUC `app.current_farm_id`, de modo
+ * que las escrituras corren con el rol de conexión (admin/superuser BYPASSRLS en
+ * entornos de fixture/CLI). Necesario para filas del maestro (farm_id NULL): las
+ * policies de tenant solo permiten que cada granja escriba sus propias filas.
+ * Reservado a la CRUD del maestro por Super-Administración y a scripts de seed.
+ */
+export function runWithoutFarmContext<T>(fn: () => Promise<T>): Promise<T> {
+  return farmStorage.run({ farmId: DEFAULT_FARM_ID, enforceRls: false }, async () => await fn());
+}
+

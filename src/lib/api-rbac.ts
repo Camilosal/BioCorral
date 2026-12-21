@@ -93,6 +93,7 @@ export function getApiPermission(
     if (pathname === "/api/billing/checkout") return "settings:manage";
     if (pathname === "/api/telegram/vincular") return "integrations:manage";
     if (pathname === "/api/superadmin/granjas") return "settings:manage";
+    if (startsWithPath(pathname, "/api/superadmin/conceptos-maestros")) return "settings:manage";
 
     // Financial summaries are available to management and executives, while
     // raw ledgers, accounts, payroll, and supplier prices stay finance-only.
@@ -185,6 +186,9 @@ export function getApiPermission(
     return "settings:manage";
   }
   if (pathname === "/api/superadmin/escuela/sync" && verb === "POST") {
+    return "settings:manage";
+  }
+  if (startsWithPath(pathname, "/api/superadmin/conceptos-maestros")) {
     return "settings:manage";
   }
 
