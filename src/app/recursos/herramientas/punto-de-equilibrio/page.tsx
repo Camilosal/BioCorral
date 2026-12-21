@@ -3,18 +3,42 @@ import { buildPageMetadata, canonicalUrlFor } from "@/lib/seo";
 import { BreakEvenCalculator } from "./BreakEvenCalculator";
 
 const path = "/recursos/herramientas/punto-de-equilibrio";
-const title = "Calculadora de punto de equilibrio unitario · BioCorral";
+const title = "Calculadora de punto de equilibrio por huevo y por kilo de canal · BioCorral";
 const description =
-  "Calcula el precio de equilibrio por huevo, por bandeja de 30 o por kilo de carne con la fórmula FIN-05 de la contabilidad analítica, y detecta cuándo vendes por debajo de tu costo.";
+  "Parte de tus aves: cuántas están en postura, cuánto comen y cuánto cuesta el kilo de alimento. La calculadora reparte los gastos del período entre huevos y carne con los aves-día y te da el precio de equilibrio por huevo, por cubeta de 30 y por kilo de canal.";
 
 export const metadata = buildPageMetadata({ title, description, path });
 
 const STEPS = [
-  "Elige la línea: huevos o carne.",
-  "Registra los costos del período: gastos directos, alimento devengado, insumos, indirectos prorrateados, trabajo propio y depreciación.",
-  "Registra la producción: huevos útiles, o kilos de canal y de peso vivo.",
-  "Compara tu precio de venta con el precio de equilibrio y revisa la alerta de venta bajo costo.",
+  {
+    name: "Cuenta el plantel",
+    detail:
+      "aves en postura, postura promedio y días del período. De ahí salen los huevos del período y los aves-día de cada línea.",
+  },
+  {
+    name: "Registra el alimento",
+    detail:
+      "gramos por ave y día y el precio real del kilo. La calculadora multiplica aves por consumo por días y te muestra el paso.",
+  },
+  {
+    name: "Clasifica los egresos",
+    detail:
+      "lo que cambia con las aves —alimento, insumos, empaque— y lo que paga el galpón —mano de obra, arriendo y servicios, ruta y desgaste—, que es general del período y se reparte.",
+  },
+  {
+    name: "Escribe lo que sale de la granja",
+    detail:
+      "el precio de la cubeta y, si salieron aves para carne, cuántas aves, cuántos kilos en canal cada una y cuánto pagaron por kilo.",
+  },
+  {
+    name: "Lee las dos líneas juntas",
+    detail:
+      "equilibrio por huevo, por cubeta y por kilo de canal, egresos e ingresos del período y qué porcentaje de lo gastado quedó cubierto.",
+  },
 ];
+
+const CARD =
+  "rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-4 py-3 sm:px-5";
 
 export default function BreakEvenPage() {
   const canonical = canonicalUrlFor(path);
@@ -34,43 +58,64 @@ export default function BreakEvenPage() {
         {
           "@type": "HowTo",
           "@id": `${canonical}#howto`,
-          name: "Calcular el punto de equilibrio unitario",
+          name: "Calcular el punto de equilibrio de un galpón de postura",
           description,
-          step: STEPS.map((text, i) => ({
+          step: STEPS.map((step, i) => ({
             "@type": "HowToStep",
             position: i + 1,
-            name: text.split(":")[0],
-            text,
+            name: step.name,
+            text: `${step.name}: ${step.detail}`,
           })),
         },
       ]}
     >
       <section aria-label="Cómo se calcula">
-        <h2 className="font-display text-xl font-bold">Cuatro pasos</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-800">
+        <h2 className="font-display text-xl font-bold">Cinco pasos</h2>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
           {STEPS.map((step) => (
-            <li key={step}>{step}</li>
+            <li key={step.name}>
+              <strong className="font-semibold">{step.name}</strong>: {step.detail}
+            </li>
           ))}
         </ol>
       </section>
       <BreakEvenCalculator />
       <section aria-label="Fórmula y límites" className="mt-6 space-y-3">
-        <div className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-900">
-          <p className="font-semibold">Fórmula FIN-05 (huevos) y FIN-06 (carne) · contabilidad analítica</p>
-          <p className="mt-1">
-            precio de equilibrio = (gastos directos + alimento devengado + insumos devengados +
-            indirectos prorrateados + trabajo propio imputado + depreciación) ÷ unidades útiles.
+        <div className={CARD}>
+          <p className="font-semibold text-[var(--iw-semantic-text-primary)]">
+            Fórmula FIN-05 (huevos) y FIN-06 (carne) · contabilidad analítica
           </p>
-          <p className="mt-1">
-            En huevos, la unidad es el huevo útil (colectados − rotos − descartados − incubación) y
-            la bandeja de 30 es el huevo × 30. En carne, la unidad es el kilo de canal o el kilo en
-            peso vivo.
+          <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+            punto de equilibrio por unidad = gasto del período imputado a la línea ÷ unidades útiles que esa línea
+            produjo. El huevo se divide entre los huevos recolectados y la carne entre los kilos en canal despachados.
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+            El gasto que sirve a las dos líneas se reparte con los aves-día: aves de postura por días frente a aves de
+            carne por días. Puedes escribir tu propio porcentaje si sabes que la carne consumió otra proporción.
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+            Los ingresos suman las dos ventas del período: cubetas × precio de la cubeta, más kilos en canal × precio
+            del kilo. Tú escribes los precios; la calculadora no los deduce de totales ni de promedios anuales.
           </p>
         </div>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-slate-900">
-          <li>Resume costos registrados o asignados; no demuestra que se hayan capturado todos los costos del período ni la utilidad neta.</li>
-          <li>El costo unitario se divide entre las unidades útiles producidas; la venta puede corresponder a existencias de otro período.</li>
-          <li>Si el trabajo propio imputado está excluido, el precio de equilibrio queda más bajo: revisa el interruptor del formulario.</li>
+        <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
+          <li>
+            Resume lo que tú escribes: no demuestra que estén todos los costos del período ni calcula la utilidad del
+            negocio.
+          </li>
+          <li>
+            El costo se reparte entre lo producido. El ingreso asume que vendiste esa producción: si algo quedó sin
+            vender, el resultado mostrado es optimista.
+          </li>
+          <li>
+            Si una línea no produjo, todo el gasto carga sobre la otra. Un galpón solo de postura o solo de aves de
+            carne se lee igual de bien aquí.
+          </li>
+          <li>
+            La carne se cuenta en kilos de canal. Si te compraron en peso vivo, ajusta el peso: el rendimiento del
+            beneficio no se estima.
+          </li>
+          <li>Todo se calcula en tu navegador y nada se guarda ni se envía.</li>
         </ul>
       </section>
     </PublicPageShell>

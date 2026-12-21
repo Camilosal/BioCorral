@@ -1,0 +1,201 @@
+"use client";
+
+import type { PoolComponentKey } from "@/lib/analytics/unit-break-even";
+import { formatCop, formatQty, type LineResult, type PeriodModel } from "./calculator-model";
+
+// Cada componente del pool conserva su color en toda la página; los números nunca van sobre el color.
+const SEGMENT_TONE: Record<PoolComponentKey, string> = {
+  directExpenses: "var(--iw-semantic-action-primary)",
+  accruedFeedCost: "var(--iw-semantic-accent-ochre)",
+  accruedSupplyCost: "var(--iw-semantic-accent-terracotta)",
+  proratedSharedCost: "var(--iw-semantic-status-info)",
+  imputedOwnerLabor: "var(--iw-color-ink-strong)",
+  depreciationCost: "var(--iw-semantic-border-strong)",
+};
+
+export function PriceVsBreakEven({ line }: { line: LineResult }) {
+  const cost = line.costPerTrade;
+  if (cost === null) return null;
+  const scale = Math.max(cost, line.pricePerTrade, 1);
+  const rows = [
+    { key: "price", label: `Tu precio por ${line.tradeName}`, value: line.pricePerTrade, tone: "var(--iw-semantic-action-primary)" },
+    { key: "cost", label: `Punto de equilibrio por ${line.tradeName}`, value: cost, tone: "var(--iw-semantic-accent-ochre)" },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={`Precio de venta ${formatCop(line.pricePerTrade)} por ${line.tradeName} frente al punto de equilibrio ${formatCop(cost)}.`}
+      className="space-y-2.5"
+    >
+      {rows.map((row) => (
+        <div key={row.key} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+          <span className="col-start-1 text-xs font-semibold text-[var(--iw-semantic-text-secondary)]">{row.label}</span>
+          <span className="col-start-2 row-start-1 text-sm font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">
+            {formatCop(row.value)}
+          </span>
+          <div className="col-span-2 h-6 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)]">
+            <div
+              className="h-6 rounded-[var(--iw-radius-control)]"
+              style={{ width: `${Math.max((row.value / scale) * 100, 3)}%`, background: row.tone }}
+            />
+          </div>
+        </div>
+      ))}
+      <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
+        Las dos barras están a la misma escala.{" "}
+        {line.marginPerTrade === null
+          ? `Escribe el precio que te pagan por ${line.tradeName} para ver la comparación.`
+          : line.marginPerTrade >= 0
+            ? `Te quedan ${formatCop(line.marginPerTrade)} por ${line.tradeName} después de cubrir los gastos del período.`
+            : `Te faltan ${formatCop(Math.abs(line.marginPerTrade))} por ${line.tradeName} para cubrir los gastos.`}
+      </p>
+    </div>
+  );
+}
+
+export function PoolComposition({
+  line,
+  labels,
+  unitLabel,
+}: {
+  line: LineResult;
+  labels: Record<PoolComponentKey, string>;
+  unitLabel: string;
+}) {
+  const rows = [...line.breakdown].filter((entry) => entry.amount > 0).sort((a, b) => b.amount - a.amount);
+  if (rows.length === 0) return null;
+  const top = rows[0].amount;
+  const perEgg = line.costPerUnit;
+  return (
+    <div
+      role="group"
+      aria-label={`Los gastos que carga ${line.unitPlural} suman ${formatCop(line.poolCost)} en ${rows.length} componentes.`}
+      className="space-y-3"
+    >
+      <div className="flex h-2.5 overflow-hidden rounded-[var(--iw-radius-pill)] bg-[var(--iw-semantic-bg-feature)]">
+        {rows.map((entry) => (
+          <span
+            key={entry.key}
+            aria-hidden="true"
+            style={{ width: `${entry.sharePct}%`, background: SEGMENT_TONE[entry.key] }}
+          />
+        ))}
+      </div>
+      <ul className="space-y-2">
+        {rows.map((entry) => (
+          <li key={entry.key} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+            <span className="flex items-center gap-2 text-xs font-semibold text-[var(--iw-semantic-text-primary)]">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-[var(--iw-radius-xs)]"
+                style={{ background: SEGMENT_TONE[entry.key] }}
+              />
+              {labels[entry.key]}
+            </span>
+            <span className="text-xs tabular-nums text-[var(--iw-semantic-text-secondary)]">
+              {formatCop(entry.amount)} · {formatQty(entry.sharePct)}%
+            </span>
+            <div className="col-span-2 h-2 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)]">
+              <div
+                className="h-2 rounded-[var(--iw-radius-control)]"
+                style={{ width: `${Math.max((entry.amount / top) * 100, 2)}%`, background: SEGMENT_TONE[entry.key] }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {perEgg !== null && (
+        <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
+          {formatCop(line.poolCost)} ÷ {unitLabel} ={" "}
+          <strong className="text-[var(--iw-semantic-text-primary)]">{formatCop(perEgg)}</strong> por{" "}
+          {line.unitName}
+          {line.key === "huevos" && line.costPerTrade !== null
+            ? ` · ${formatCop(line.costPerTrade)} por ${line.tradeName}`
+            : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function RevenueVsExpenses({ model }: { model: PeriodModel }) {
+  const { totalExpenses, totalRevenue, coveragePct } = model;
+  if (totalExpenses <= 0) return null;
+  const reached = coveragePct !== null && coveragePct >= 100;
+  const scale = Math.max(totalExpenses, totalRevenue ?? 0, 1);
+  const rows = [
+    { key: "expenses", label: "Egresos del período", value: totalExpenses, tone: "var(--iw-semantic-accent-terracotta)" },
+    {
+      key: "revenue",
+      label: "Ingresos del período",
+      value: totalRevenue ?? 0,
+      tone: "var(--iw-semantic-action-primary)",
+    },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={
+        totalRevenue === null
+          ? `Los egresos del período son ${formatCop(totalExpenses)}. Falta el precio de venta para calcular los ingresos.`
+          : `Los ingresos de ${formatCop(totalRevenue)} cubren ${formatQty(coveragePct ?? 0)}% de los egresos de ${formatCop(totalExpenses)}.`
+      }
+      className="space-y-3"
+    >
+      {rows.map((row) => (
+        <div key={row.key} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+          <span className="col-start-1 text-xs font-semibold text-[var(--iw-semantic-text-secondary)]">{row.label}</span>
+          <span className="col-start-2 row-start-1 text-sm font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">
+            {row.key === "revenue" && totalRevenue === null ? "—" : formatCop(row.value)}
+          </span>
+          <div className="col-span-2 h-6 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)]">
+            <div
+              className="h-6 rounded-[var(--iw-radius-control)]"
+              style={{ width: `${Math.max((row.value / scale) * 100, row.value > 0 ? 3 : 0)}%`, background: row.tone }}
+            />
+          </div>
+        </div>
+      ))}
+      {coveragePct !== null && (
+        <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
+          <span
+            className="mr-1 inline-block h-2.5 w-2.5 rounded-[var(--iw-radius-xs)] align-baseline"
+            style={{ background: reached ? "var(--iw-semantic-action-primary)" : "var(--iw-semantic-status-warning)" }}
+            aria-hidden="true"
+          />
+          {formatQty(coveragePct)}% de los gastos quedan cubiertos con lo vendido.{" "}
+          {model.linesWithoutPrice.length > 0
+            ? `Falta el precio de ${model.linesWithoutPrice.join(" y ")}: el ingreso mostrado está incompleto.`
+            : "La diferencia no es la utilidad del negocio: solo resume lo que tú escribiste."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SharedCostSplit({ model }: { model: PeriodModel }) {
+  const { flock, egg, meat } = model;
+  if (!meat.active) return null;
+  const carnePct = Math.min(Math.max(flock.repartoPct, 0), 100);
+  return (
+    <div
+      role="group"
+      aria-label={`Del gasto del período de ${formatCop(model.totalExpenses)}, ${formatCop(meat.poolCost)} se imputa a la carne y ${formatCop(egg.poolCost)} al huevo.`}
+      className="rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-4 py-3 space-y-2"
+    >
+      <p className="text-xs font-bold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
+        Cómo se repartió el gasto
+      </p>
+      <div className="flex h-2.5 overflow-hidden rounded-[var(--iw-radius-pill)] bg-[var(--iw-semantic-bg-feature)]">
+        <span aria-hidden="true" style={{ width: `${100 - carnePct}%`, background: "var(--iw-semantic-action-primary)" }} />
+        <span aria-hidden="true" style={{ width: `${carnePct}%`, background: "var(--iw-semantic-accent-terracotta)" }} />
+      </div>
+      <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
+        {formatQty(flock.avesDiaHuevos)} aves-día de postura y {formatQty(flock.avesDiaCarne)} de carne ·{" "}
+        {formatQty(carnePct)}% de {formatCop(model.expenses.compartidos)} ={" "}
+        <strong className="text-[var(--iw-semantic-text-primary)]">{formatCop(meat.poolCost)}</strong> para la carne.
+        {flock.repartoEscrito ? " El porcentaje lo escribiste tú." : " Sacado de los aves-día."}
+      </p>
+    </div>
+  );
+}

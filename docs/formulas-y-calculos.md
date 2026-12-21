@@ -845,6 +845,18 @@ Los inventarios son **saldos por movimientos**: no se guarda un campo «stock» 
 | **Destino` | Reporte de soberanía y ahorro familiar. |
 | **Código` | [`src/app/api/soberania/route.ts`](../src/app/api/soberania/route.ts). |
 
+### FIN-11 · Calculadora pública de punto de equilibrio por línea
+
+| Campo | Contenido |
+|---|---|
+| **Variable** | `egg.costPerUnit`, `egg.costPerTrade`, `meat.costPerUnit`, `repartoPct`, `totalExpenses`, `totalRevenue`, `coveragePct` |
+| **Definición** | Versión abierta de FIN-05 y FIN-06 para quien no tiene cuenta: parte del plantel y de los gastos que la persona escribe, sin leer la base de datos. |
+| **Fórmula** | `huevos = avesPonedoras × posturaPct/100 × días`; `cubetas = huevos / 30`; `kgAlimento = (avesPonedoras + avesCarne) × gramosPorAveDia/1000 × días`; `costoAlimento = kgAlimento × precioKgAlimento`; `kgCanal = avesCarne × pesoCanalAve`; `avesDía = aves × días`; `parteCarne = avesDíaCarne / (avesDíaHuevos + avesDíaCarne)`; `equilibrio = pool de la línea / unidades útiles de esa línea`. |
+| **Cálculo** | Se llaman dos veces a `computeUnitBreakEven()`, una por cubeta de costo. Lo compartido (`costoAlimento`, `insumos`, `manoObra`, `galpon + ruta`, `depreciacion`) se parte con el porcentaje de aves-día, editable: si la línea de huevo no produjo, la carne recibe 100%; si no hubo canal, recibe 0%, para que ningún gasto desaparezca del período. El empaque es el único gasto que no se reparte. Cada pedazo se redondea a 2 decimales y el del huevo es el residuo, así `poolHuevo + poolCarne == totalEgresos` centavo a centavo. El ingreso solo suma las líneas activas con precio escrito (`cubetas × precioCubeta + kgCanal × precioKgCanal`); sin precio no hay margen, ni resultado, ni cubrimiento. El margen y `belowBreakEven` se derivan aquí, no en el motor. |
+| **Origen** | Ninguno: no consulta tablas ni guarda datos. Todo se calcula en el navegador. |
+| **Destino** | `/recursos/herramientas/punto-de-equilibrio`, listada en `/recursos/herramientas`. |
+| **Código** | [`src/app/recursos/herramientas/punto-de-equilibrio/calculator-model.ts`](../src/app/recursos/herramientas/punto-de-equilibrio/calculator-model.ts) → `buildPeriodModel()`; presentation en `BreakEvenCalculator.tsx` y `CalculatorVisuals.tsx`. |
+
 ## 12. KPIs y comparativos
 
 Los KPIs se calculan en [`src/app/api/analisis/kpis/route.ts`](../src/app/api/analisis/kpis/route.ts) sobre una ventana de `period` días (por defecto 30) y se enriquecen con comparación al periodo previo en [`src/lib/kpi-dashboard-server.ts`](../src/lib/kpi-dashboard-server.ts).

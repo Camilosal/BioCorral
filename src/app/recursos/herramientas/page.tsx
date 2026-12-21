@@ -37,6 +37,16 @@ const TOOLS = [
     badge: "Acceso público",
   },
   {
+    href: "/recursos/herramientas/punto-de-equilibrio",
+    category: "Costos de producción",
+    title: "Punto de equilibrio por unidad",
+    summary: "Parte de tus aves en postura y del alimento que comen: la calculadora reparte los gastos del período entre huevos y carne y te da el equilibrio por huevo, por cubeta y por kilo de canal.",
+    image: "/media/acciones/decidir.webp",
+    imageAlt: "Ilustración de una decisión basada en registros de la granja",
+    actionLabel: "Calcular mi equilibrio",
+    badge: "Acceso público",
+  },
+  {
     href: "/recursos/herramientas/p1",
     category: "Diseño de proyectos rurales · modelos P1–P7",
     title: "Diseño de Proyectos Rurales con Producción Animal",
