@@ -158,6 +158,31 @@ export async function findConceptByCode(
   return rows[0] ?? null;
 }
 
+// ─── Validación de códigos de concepto en escrituras ───
+
+/**
+ * Valida que un código de concepto escrito en una transacción/activo/presupuesto
+ * exista en el maestro (fila activa o inactiva — la historia sigue siendo válida)
+ * o sea un LOC propio de la granja activa. Códigos null/vacíos se permiten (la
+ * columna queda sin código). Un LOC de OTRA granja no existe para esta granja:
+ * `findConceptByCode` solo casa maestro (farm_id NULL) o LOC del tenant.
+ */
+export async function assertConceptCodeAllowed(
+  farmId: string,
+  code: string | null | undefined,
+  kind: ConceptKind,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const trimmed = typeof code === "string" ? code.trim() : "";
+  if (!trimmed) return { ok: true };
+  const row = await findConceptByCode(farmId, trimmed, kind);
+  if (row) return { ok: true };
+  const catalogLabel = kind === "egresos" ? "egresos" : "capex";
+  return {
+    ok: false,
+    error: `El código ${trimmed} no existe en el catálogo de ${catalogLabel} (maestro global o conceptos propios de esta granja)`,
+  };
+}
+
 // ─── Numeración LOC-### por granja y tipo (los inactivos siguen ocupando su número) ───
 
 export async function nextLocalConceptCode(farmId: string, kind: ConceptKind): Promise<string> {

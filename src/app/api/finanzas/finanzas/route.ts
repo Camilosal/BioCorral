@@ -37,6 +37,8 @@ import {
 } from "@/lib/analytics/payroll-tax-supplies";
 import { loadPeriodPayrollAndSupplies } from "@/lib/analytics/payroll-tax-supplies-db";
 import { getTaxAndPayrollConfig } from "@/lib/settings";
+import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { learnFromExpenseAction, learnFromSaleAction } from "@/lib/agent/ui-memory-bridge";
 
 export const dynamic = "force-dynamic";
@@ -406,6 +408,14 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   if (!amount) {
     return NextResponse.json({ error: "Defina el monto o cantidad y valor unitario" }, { status: 400 });
   }
+  if (body.expenseCatalogId) {
+    const expenseCodeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+    if (!expenseCodeCheck.ok) return NextResponse.json({ error: expenseCodeCheck.error }, { status: 400 });
+  }
+  if (body.capexCatalogId) {
+    const capexCodeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.capexCatalogId, "capex");
+    if (!capexCodeCheck.ok) return NextResponse.json({ error: capexCodeCheck.error }, { status: 400 });
+  }
   const txType = body.type || "egreso";
   const resolvedExpense = resolveExpenseClassification({
     type: txType,
@@ -670,7 +680,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   // Legacy path: no presentation data
   const isCapexCategory = txType === "egreso" && resolvedExpense.accountingNature === "capex";
   const capexCatalogId =
-    isCapexCategory && typeof body.capexCatalogId === "string" && /^CAP-\d{3}$/i.test(body.capexCatalogId.trim())
+    isCapexCategory && typeof body.capexCatalogId === "string" && /^(CAP|LOC)-\d{3}$/i.test(body.capexCatalogId.trim())
       ? body.capexCatalogId.trim().toUpperCase()
       : null;
   const capexFamily =
@@ -751,6 +761,10 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Tipo de transacción inválido" }, { status: 400 });
   }
   if (body.dueDate && !isDateOnly(body.dueDate)) return NextResponse.json({ error: "Fecha de vencimiento inválida" }, { status: 400 });
+  if (body.expenseCatalogId) {
+    const expenseCodeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+    if (!expenseCodeCheck.ok) return NextResponse.json({ error: expenseCodeCheck.error }, { status: 400 });
+  }
 
   const [existing] = await db.select().from(transactions).where(eq(transactions.id, body.id));
   if (!existing) {

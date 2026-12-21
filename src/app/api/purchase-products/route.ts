@@ -1,6 +1,8 @@
 import { db } from "@/db";
 import { purchaseProducts } from "@/db/schema";
 import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { eq, and, desc, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
@@ -46,6 +48,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Nombre y categoría son requeridos" }, { status: 400 });
   }
 
+  const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+  if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
+
   const resolved = resolveExpenseClassification({
     type: "egreso",
     category: body.expenseCategory,
@@ -78,6 +83,9 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   if (!body.id) {
     return NextResponse.json({ error: "ID requerido" }, { status: 400 });
   }
+
+  const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), body.expenseCatalogId, "egresos");
+  if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
 
   const resolved = resolveExpenseClassification({
     type: "egreso",

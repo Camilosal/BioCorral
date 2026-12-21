@@ -5,9 +5,10 @@ import { farmAssets, farmLocations, transactions } from "@/db/schema";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   computeSuggestedResidualCop,
-  findStandardCapexById,
   resolveCapexClassification,
 } from "@/lib/finance/standard-capex-catalog";
+import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { isDateOnly } from "@/lib/date-validation";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 
@@ -25,13 +26,14 @@ function cleanText(value: unknown, max: number, label: string): string | null {
   return text || null;
 }
 
-function validateAsset(body: Record<string, unknown>) {
+async function validateAsset(body: Record<string, unknown>) {
   if (typeof body.name !== "string" || !body.name.trim()) throw new Error("El nombre del activo es requerido");
   if (body.name.trim().length > 200) throw new Error("El nombre supera 200 caracteres");
 
   const rawCapexCatalogId = cleanText(body.capexCatalogId, 20, "Código de catálogo CapEx");
-  if (rawCapexCatalogId && !findStandardCapexById(rawCapexCatalogId)) {
-    throw new Error("Código de catálogo CapEx inválido (usa un código CAP-XXX vigente)");
+  if (rawCapexCatalogId) {
+    const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), rawCapexCatalogId, "capex");
+    if (!codeCheck.ok) throw new Error(codeCheck.error);
   }
 
   const rawCapexFamily = cleanText(body.capexFamily, 120, "Familia CapEx");
@@ -180,9 +182,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 export const POST = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Cuerpo inválido" }, { status: 400 });
-  let validated: ReturnType<typeof validateAsset>;
+  let validated: Awaited<ReturnType<typeof validateAsset>>;
   try {
-    validated = validateAsset(body);
+    validated = await validateAsset(body);
     await validateLocation(validated.values.locationId);
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Datos del activo inválidos" }, { status: 400 });
@@ -221,9 +223,9 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Cuerpo inválido" }, { status: 400 });
   if (typeof body.id !== "string" || !body.id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
-  let validated: ReturnType<typeof validateAsset>;
+  let validated: Awaited<ReturnType<typeof validateAsset>>;
   try {
-    validated = validateAsset(body);
+    validated = await validateAsset(body);
     await validateLocation(validated.values.locationId);
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Datos del activo inválidos" }, { status: 400 });

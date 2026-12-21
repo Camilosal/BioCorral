@@ -1,6 +1,8 @@
 import { db } from "@/db";
 import { budgets, budgetItems, transactions } from "@/db/schema";
 import { findStandardExpenseById, findStandardExpenseFamily, resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { assertConceptCodeAllowed } from "@/lib/finance/concepts-db";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { eq, desc, sql, gte, lte, and, or, type SQL } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
@@ -77,6 +79,13 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     return NextResponse.json({ error: "Nombre, período y tipo son requeridos" }, { status: 400 });
   }
 
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), item?.expenseCatalogId, "egresos");
+      if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
+    }
+  }
+
   const result = await db.transaction(async (tx) => {
     const [budget] = await tx
       .insert(budgets)
@@ -122,6 +131,13 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const [existing] = await db.select().from(budgets).where(eq(budgets.id, body.id));
   if (!existing) {
     return NextResponse.json({ error: "Presupuesto no encontrado" }, { status: 404 });
+  }
+
+  if (Array.isArray(body.items)) {
+    for (const item of body.items) {
+      const codeCheck = await assertConceptCodeAllowed(getCurrentFarmId(), item?.expenseCatalogId, "egresos");
+      if (!codeCheck.ok) return NextResponse.json({ error: codeCheck.error }, { status: 400 });
+    }
   }
 
   await db.transaction(async (tx) => {

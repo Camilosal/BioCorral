@@ -819,7 +819,7 @@ export const transactions = pgTable("transactions", {
   ),
   check(
     "transactions_capex_catalog_id_valid",
-    sql`${t.capexCatalogId} IS NULL OR ${t.capexCatalogId} ~ '^CAP-[0-9]{3}$'`,
+    sql`${t.capexCatalogId} IS NULL OR ${t.capexCatalogId} ~ '^(CAP|LOC)-[0-9]{3}$'`,
   ),
 ]);
 
