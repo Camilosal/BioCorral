@@ -190,3 +190,50 @@ describe("Task 11 — UI super-admin de curaduría del maestro", () => {
     expect(nav).toContain("conceptos-maestros");
   });
 });
+
+describe("Task 11 fix-round 1 — Minors de review corregidos", () => {
+  const TABLE_PATH =
+    "src/app/(app)/configuracion/conceptos-maestros/_components/MaestrosConceptosTable.tsx";
+
+  it("#1 no declara un estado saving muerto en la tabla (solo el formulario lo usa)", () => {
+    const table = readSource(TABLE_PATH);
+    const matches = table.match(/const \[saving, setSaving\] = useState\(false\);/g) ?? [];
+    expect(matches).toHaveLength(1);
+  });
+
+  it("#2 loadFamilies tiene guard de respuesta obsoleta y propaga el error a actionError", () => {
+    const table = readSource(TABLE_PATH);
+    const block = table.slice(table.indexOf("const loadFamilies"), table.indexOf("// Microtask"));
+    expect(block.length).toBeGreaterThan(0);
+    expect(block).toContain("familiesSeq");
+    expect(block).toContain("seq !== familiesSeq.current");
+    expect(block).toContain("setActionError");
+  });
+
+  it("#3 el payload de edición omite familyCode/familyLabel cuando la familia no matchea (PUT es patch)", () => {
+    const table = readSource(TABLE_PATH);
+    // Defecto de datos: familyCode: "" llegaba a str("") y blank-earaba la
+    // columna — la API solo omite el campo cuando viene undefined
+    // (assign() en route.ts PUT), no cuando es string vacío.
+    expect(table).not.toContain('familyCode: selectedFamily?.code ?? ""');
+    expect(table).toContain("if (selectedFamily?.code) {");
+    expect(table).toContain("body.familyCode = selectedFamily.code;");
+  });
+
+  it("#4 el 409 al eliminar con historia muestra el conteo de usos", () => {
+    const table = readSource(TABLE_PATH);
+    expect(table).toContain("Usos registrados");
+    expect(table).toContain("json.usos");
+  });
+
+  it("#5 el banner de éxito lleva role=\"status\" (accesibilidad)", () => {
+    const table = readSource(TABLE_PATH);
+    expect(table).toContain('<p role="status"');
+  });
+
+  it("#7 la tarjeta de Configuración no promete escritura de familias", () => {
+    const page = readSource("src/app/(app)/configuracion/page.tsx");
+    expect(page).not.toContain("conceptos y familias");
+    expect(page).toContain("re-sembrar desde el código");
+  });
+});

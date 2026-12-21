@@ -97,9 +97,10 @@ export default function MaestrosConceptosTable() {
   // Modal de crear/editar concepto maestro
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<MasterConceptItem | null>(null);
-  const [saving, setSaving] = useState(false);
   // Secuencia de peticiones de listado: solo la última puede escribir estado.
   const requestSeq = useRef(0);
+  // Secuencia independiente para loadFamilies (no debe invalidar cargas de listados).
+  const familiesSeq = useRef(0);
 
   const load = useCallback(async (targetKind: KindTab) => {
     const seq = ++requestSeq.current;
@@ -132,13 +133,20 @@ export default function MaestrosConceptosTable() {
   }, []);
 
   const loadFamilies = useCallback(async () => {
+    const seq = ++familiesSeq.current;
     try {
       const res = await apiFetch(`${MAESTROS_API}?kind=families`, { cache: "no-store" });
       const json = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(json?.families)) setFamilies(json.families);
+      if (seq !== familiesSeq.current) return; // respuesta obsoleta
+      if (res.ok && Array.isArray(json?.families)) {
+        setFamilies(json.families);
+      } else {
+        setActionError(json?.error || "Error cargando las familias del maestro");
+      }
     } catch {
-      // Las familias solo alimentan el Select del formulario; el error de carga
-      // principal ya se reporta en load().
+      if (seq === familiesSeq.current) {
+        setActionError("Error de conexión al cargar las familias del maestro");
+      }
     }
   }, []);
 
@@ -207,8 +215,16 @@ export default function MaestrosConceptosTable() {
       body: JSON.stringify({ kind: conceptKind, code: item.code }),
     });
     if (!res.ok) {
-      // 409 con historia: se muestra tal cual el mensaje del body (D2: desactivar en vez de borrar).
-      setActionError((await res.json().catch(() => null))?.error || "No se pudo eliminar el concepto");
+      // 409 con historia: el body trae {error, usos}; se muestra el conteo
+      // (D2: desactivar en vez de borrar).
+      const json = (await res.json().catch(() => null)) as { error?: string; usos?: number } | null;
+      setActionError(
+        json?.error
+          ? json.usos !== undefined
+            ? `${json.error} Usos registrados: ${json.usos}`
+            : json.error
+          : "No se pudo eliminar el concepto",
+      );
       return;
     }
     setNotice(`${item.code} eliminado del maestro.`);
@@ -296,7 +312,7 @@ export default function MaestrosConceptosTable() {
       />
 
       {notice && (
-        <p className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+        <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
           {notice}
         </p>
       )}
@@ -581,10 +597,15 @@ function MasterConceptForm({
         kind,
         name: trimmedName,
         family,
-        familyCode: selectedFamily?.code ?? "",
-        familyLabel: selectedFamily?.label || family,
         priority,
       };
+      // El PUT es patch: campos ausentes no se tocan (route.ts assign() solo
+      // omite undefined). Si la familia del concepto no está en la lista
+      // cargada, omitir familyCode/familyLabel evita blank-ear la columna con "".
+      if (selectedFamily?.code) {
+        body.familyCode = selectedFamily.code;
+        body.familyLabel = selectedFamily.label || family;
+      }
       if (editing) body.code = editing.code;
       if (kind === "egresos") {
         body.treatment = treatment;
