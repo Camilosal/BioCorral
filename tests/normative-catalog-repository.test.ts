@@ -11,7 +11,7 @@ import {
   invalidateNormativeCatalogCache,
   syncNormativeCatalogFromPayload,
 } from "@/lib/normative-catalog-repository";
-import { NORMATIVE_CATALOG, NORMATIVE_CATALOG_VERSION } from "@/lib/normative-catalog";
+import { NORMATIVE_CATALOG } from "@/lib/normative-catalog";
 import { getKnowledgeCorpus } from "@/lib/agent/knowledge";
 import { POST as syncPOST } from "@/app/api/superadmin/normativa/sync/route";
 

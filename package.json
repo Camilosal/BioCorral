@@ -13,6 +13,7 @@
     "db:bootstrap": "tsx src/db/bootstrap.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed-config": "tsx src/db/seed-config.ts",
+    "db:seed-reference-catalogs": "tsx scripts/seed-reference-catalogs.ts",
     "db:create-admin": "tsx src/db/create-admin.ts",
     "db:rotate-admin-password": "tsx src/db/rotate-admin-password.ts",
     "db:issue-admin-recovery-code": "tsx src/db/issue-admin-recovery-code.ts",
