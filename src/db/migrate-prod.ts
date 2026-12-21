@@ -44,6 +44,7 @@ export const LIFECYCLE_GUARD_SECURITY_MIGRATION_FILE = "drizzle/0044_lifecycle_g
 export const LIFECYCLE_PURGE_MOVEMENT_CHECKS_MIGRATION_FILE = "drizzle/0045_lifecycle_purge_movement_checks.sql";
 export const SCHOOL_MICROLESSONS_COLLECTION_MIGRATION_FILE = "drizzle/0046_school_microlessons_collection.sql";
 export const LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE = "drizzle/0047_lifecycle_purge_subscription_events.sql";
+export const ICA_VADEMECUM_EPIDEMIOLOGY_MIGRATION_FILE = "drizzle/0048_ica_vademecum_epidemiology.sql";
 
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
@@ -96,6 +97,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   LIFECYCLE_PURGE_MOVEMENT_CHECKS_MIGRATION_FILE,
   SCHOOL_MICROLESSONS_COLLECTION_MIGRATION_FILE,
   LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE,
+  ICA_VADEMECUM_EPIDEMIOLOGY_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

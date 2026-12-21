@@ -1830,3 +1830,37 @@ export const schoolMicrolessons = pgTable("school_microlessons", {
 }, (t) => [
   index("school_microlessons_module_order_idx").on(t.moduleKey, t.sortOrder),
 ]);
+
+// ─── Catálogos de referencia sanitarios globales (vademécum ICA y boletín epidemiológico) ───
+export const icaVademecumItems = pgTable("ica_vademecum_items", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  commercialName: text("commercial_name").notNull(),
+  activeIngredient: text("active_ingredient").notNull(),
+  icaRegistration: text("ica_registration").notNull(),
+  laboratory: text("laboratory").notNull(),
+  category: varchar("category", { length: 24 }).notNull(),
+  speciesJson: jsonb("species_json").$type<string[]>().notNull(),
+  route: varchar("route", { length: 32 }).notNull(),
+  withdrawalDaysMeat: integer("withdrawal_days_meat").notNull(),
+  withdrawalDaysEggs: integer("withdrawal_days_eggs").notNull(),
+  contraindicatedInLayingHens: boolean("contraindicated_in_laying_hens").notNull().default(false),
+  notes: text("notes").notNull().default(""),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const epidemiologicalAlerts = pgTable("epidemiological_alerts", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  department: text("department").notNull(),
+  disease: text("disease").notNull(),
+  speciesAffectedJson: jsonb("species_affected_json").$type<string[]>().notNull(),
+  riskLevel: varchar("risk_level", { length: 16 }).notNull(),
+  authority: text("authority").notNull(),
+  resolutionRef: text("resolution_ref").notNull(),
+  recommendation: text("recommendation").notNull(),
+  active: boolean("active").notNull().default(true),
+  status: varchar("status", { length: 16 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
