@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { db } from "@/db";
-import { runWithoutFarmContext } from "@/db/tenant-context";
+import { controlDb } from "@/db/control";
 import {
   budgetItems,
   farmAssets,
@@ -69,19 +68,19 @@ async function guardSuperAdmin(): Promise<NextResponse | null> {
  * Uso de un concepto del MAESTRO a través de todas las granjas. A diferencia de
  * countConceptUsage (acotado a una granja para LOC), el maestro es compartido: un
  * CST-###/CAP-### puede tener historia en cualquier tenant, así que el conteo de
- * borrado/uso se hace sin filtro de farm_id (corre sin contexto de granja, con el
- * rol de conexión de la plataforma).
+ * borrado/uso se hace sin filtro de farm_id, desde el pool de control (rol de
+ * plataforma con SELECT-only sobre transactions/budget_items/farm_assets, mig 0049).
  */
 async function countMasterUsageByCode(kind: ConceptKind): Promise<Map<string, number>> {
   const usage = new Map<string, number>();
   if (kind === "egresos") {
     const [txRows, budgetRows] = await Promise.all([
-      db
+      controlDb
         .select({ code: transactions.expenseCatalogId, n: sql<number>`count(*)::int` })
         .from(transactions)
         .where(sql`${transactions.expenseCatalogId} LIKE 'CST-%'`)
         .groupBy(transactions.expenseCatalogId),
-      db
+      controlDb
         .select({ code: budgetItems.expenseCatalogId, n: sql<number>`count(*)::int` })
         .from(budgetItems)
         .where(sql`${budgetItems.expenseCatalogId} LIKE 'CST-%'`)
@@ -95,7 +94,7 @@ async function countMasterUsageByCode(kind: ConceptKind): Promise<Map<string, nu
     }
     return usage;
   }
-  const rows = await db
+  const rows = await controlDb
     .select({ code: farmAssets.capexCatalogId, n: sql<number>`count(*)::int` })
     .from(farmAssets)
     .where(sql`${farmAssets.capexCatalogId} LIKE 'CAP-%'`)
@@ -114,7 +113,7 @@ async function nextMasterCode(kind: ConceptKind): Promise<string> {
   // El inicio de SUBSTRING va como literal (sql.raw): con parámetro sin tipar,
   // PostgreSQL resuelve SUBSTRING(text FROM text) y el max sale erróneo.
   const start = sql.raw(String(prefix.length + 2));
-  const rows = await db
+  const rows = await controlDb
     .select({
       n: sql<number>`coalesce(max(CAST(SUBSTRING(${table.code} FROM ${start}) AS INTEGER)), 0)::int`,
     })
@@ -126,7 +125,7 @@ async function nextMasterCode(kind: ConceptKind): Promise<string> {
 
 async function nextMasterSortOrder(kind: ConceptKind): Promise<number> {
   const table = masterTable(kind);
-  const rows = await db
+  const rows = await controlDb
     .select({ n: sql<number>`coalesce(max(${table.sortOrder}), 0)::int` })
     .from(table)
     .where(isNull(table.farmId));
@@ -177,33 +176,31 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   const denied = await guardSuperAdmin();
   if (denied) return denied;
 
-  return runWithoutFarmContext(async () => {
-    const kind = req.nextUrl.searchParams.get("kind") ?? "egresos";
-    if (kind === "families") {
-      const families = await db
-        .select()
-        .from(financeConceptFamilies)
-        .where(isNull(financeConceptFamilies.farmId))
-        .orderBy(asc(financeConceptFamilies.kind), asc(financeConceptFamilies.sortOrder));
-      return NextResponse.json({ families });
-    }
-    if (!isKind(kind)) {
-      return NextResponse.json(
-        { error: "kind inválido: se esperaba egresos, capex o families" },
-        { status: 400 },
-      );
-    }
-
-    const table = masterTable(kind);
-    const rows = await db
+  const kind = req.nextUrl.searchParams.get("kind") ?? "egresos";
+  if (kind === "families") {
+    const families = await controlDb
       .select()
-      .from(table)
-      .where(isNull(table.farmId))
-      .orderBy(asc(table.sortOrder), asc(table.code));
-    const usage = await countMasterUsageByCode(kind);
-    const items = rows.map((row) => ({ ...row, usos: usage.get(row.code) ?? 0 }));
-    return NextResponse.json({ items });
-  });
+      .from(financeConceptFamilies)
+      .where(isNull(financeConceptFamilies.farmId))
+      .orderBy(asc(financeConceptFamilies.kind), asc(financeConceptFamilies.sortOrder));
+    return NextResponse.json({ families });
+  }
+  if (!isKind(kind)) {
+    return NextResponse.json(
+      { error: "kind inválido: se esperaba egresos, capex o families" },
+      { status: 400 },
+    );
+  }
+
+  const table = masterTable(kind);
+  const rows = await controlDb
+    .select()
+    .from(table)
+    .where(isNull(table.farmId))
+    .orderBy(asc(table.sortOrder), asc(table.code));
+  const usage = await countMasterUsageByCode(kind);
+  const items = rows.map((row) => ({ ...row, usos: usage.get(row.code) ?? 0 }));
+  return NextResponse.json({ items });
 });
 
 // POST /api/superadmin/conceptos-maestros → crea concepto maestro con código auto.
@@ -211,74 +208,44 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const denied = await guardSuperAdmin();
   if (denied) return denied;
 
-  return runWithoutFarmContext(async () => {
-    const body = await safeParseJson(req);
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
-    }
-    const kind = body.kind;
-    if (!isKind(kind)) {
-      return NextResponse.json({ error: "kind inválido: se esperaba egresos o capex" }, { status: 400 });
-    }
+  const body = await safeParseJson(req);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
+  }
+  const kind = body.kind;
+  if (!isKind(kind)) {
+    return NextResponse.json({ error: "kind inválido: se esperaba egresos o capex" }, { status: 400 });
+  }
 
-    const vocabularyError = validateVocabulary(body, kind);
-    if (vocabularyError) {
-      return NextResponse.json({ error: vocabularyError }, { status: 400 });
-    }
+  const vocabularyError = validateVocabulary(body, kind);
+  if (vocabularyError) {
+    return NextResponse.json({ error: vocabularyError }, { status: 400 });
+  }
 
-    const name = str(body.name, 200);
-    if (!name || name.length < 2) {
-      return NextResponse.json({ error: "El nombre del concepto es obligatorio (mínimo 2 caracteres)" }, { status: 400 });
-    }
-    const family = str(body.family, 120);
-    if (!family) {
-      return NextResponse.json({ error: "La familia del concepto es obligatoria" }, { status: 400 });
-    }
+  const name = str(body.name, 200);
+  if (!name || name.length < 2) {
+    return NextResponse.json({ error: "El nombre del concepto es obligatorio (mínimo 2 caracteres)" }, { status: 400 });
+  }
+  const family = str(body.family, 120);
+  if (!family) {
+    return NextResponse.json({ error: "La familia del concepto es obligatoria" }, { status: 400 });
+  }
 
-    const code = await nextMasterCode(kind);
-    const sortOrder = await nextMasterSortOrder(kind);
-    const familyCode = str(body.familyCode, 10) ?? "";
-    const familyLabel = str(body.familyLabel, 120) ?? "";
-    const isActive = typeof body.isActive === "boolean" ? body.isActive : true;
+  const code = await nextMasterCode(kind);
+  const sortOrder = await nextMasterSortOrder(kind);
+  const familyCode = str(body.familyCode, 10) ?? "";
+  const familyLabel = str(body.familyLabel, 120) ?? "";
+  const isActive = typeof body.isActive === "boolean" ? body.isActive : true;
 
-    if (kind === "egresos") {
-      if (!EXPENSE_TREATMENTS.includes(body.treatment as ExpenseTreatmentType)) {
-        return NextResponse.json({ error: "El tratamiento es obligatorio y debe ser válido" }, { status: 400 });
-      }
-      if (!EXPENSE_DRIVERS.includes(body.driver as ExpenseDriverType)) {
-        return NextResponse.json({ error: "El driver es obligatorio y debe ser válido" }, { status: 400 });
-      }
-      const [row] = await db
-        .insert(financeConcepts)
-        .values({
-          farmId: null,
-          code,
-          name,
-          family,
-          familyCode,
-          familyLabel,
-          treatment: body.treatment as ExpenseTreatmentType,
-          driver: body.driver as ExpenseDriverType,
-          costUnit: str(body.costUnit, 60) ?? "",
-          measurementEvidence: str(body.measurementEvidence) ?? "",
-          csvState: "PENDIENTE",
-          poultryAllocationPct: String(num(body.poultryAllocationPct) ?? 100),
-          controlNote: str(body.controlNote) ?? "",
-          noDuplicateWith: str(body.noDuplicateWith) ?? "",
-          sourceUrl: str(body.sourceUrl) ?? "",
-          priority: (body.priority as ExpensePriority) ?? "P2",
-          isActive,
-          sortOrder,
-        })
-        .returning();
-      return NextResponse.json({ ok: true, code, item: row }, { status: 201 });
+  if (kind === "egresos") {
+    if (!EXPENSE_TREATMENTS.includes(body.treatment as ExpenseTreatmentType)) {
+      return NextResponse.json({ error: "El tratamiento es obligatorio y debe ser válido" }, { status: 400 });
     }
-
-    if (!CAPEX_CLASSIFICATIONS.includes(body.classification as CapexClassificationType)) {
-      return NextResponse.json({ error: "La clasificación es obligatoria y debe ser válida" }, { status: 400 });
+    if (!EXPENSE_DRIVERS.includes(body.driver as ExpenseDriverType)) {
+      return NextResponse.json({ error: "El driver es obligatorio y debe ser válido" }, { status: 400 });
     }
-    const [row] = await db
-      .insert(financeCapexItems)
+    const [row] = await controlDb
+      .insert(financeConcepts)
       .values({
         farmId: null,
         code,
@@ -286,26 +253,54 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         family,
         familyCode,
         familyLabel,
-        subfamily: str(body.subfamily, 120) ?? "",
-        classification: body.classification as CapexClassificationType,
-        destination: (body.destination as CapexDestinationType | undefined) ?? "",
-        unit: str(body.unit, 60) ?? "",
-        suggestedLifeMonths: num(body.suggestedLifeMonths) ?? 0,
-        suggestedResidualRate: String(num(body.suggestedResidualRate) ?? 0),
-        driver: str(body.driver, 60) ?? "",
-        priority: (body.priority as CapexPriority) ?? "P2",
-        csvState: "CANDIDATO",
-        classificationNote: str(body.classificationNote) ?? "",
-        sourceUrl: str(body.sourceUrl) ?? "",
+        treatment: body.treatment as ExpenseTreatmentType,
+        driver: body.driver as ExpenseDriverType,
+        costUnit: str(body.costUnit, 60) ?? "",
+        measurementEvidence: str(body.measurementEvidence) ?? "",
+        csvState: "PENDIENTE",
+        poultryAllocationPct: String(num(body.poultryAllocationPct) ?? 100),
+        controlNote: str(body.controlNote) ?? "",
         noDuplicateWith: str(body.noDuplicateWith) ?? "",
-        evidence: str(body.evidence) ?? "",
-        priceHint: str(body.priceHint, 120) ?? "",
+        sourceUrl: str(body.sourceUrl) ?? "",
+        priority: (body.priority as ExpensePriority) ?? "P2",
         isActive,
         sortOrder,
       })
       .returning();
     return NextResponse.json({ ok: true, code, item: row }, { status: 201 });
-  });
+  }
+
+  if (!CAPEX_CLASSIFICATIONS.includes(body.classification as CapexClassificationType)) {
+    return NextResponse.json({ error: "La clasificación es obligatoria y debe ser válida" }, { status: 400 });
+  }
+  const [row] = await controlDb
+    .insert(financeCapexItems)
+    .values({
+      farmId: null,
+      code,
+      name,
+      family,
+      familyCode,
+      familyLabel,
+      subfamily: str(body.subfamily, 120) ?? "",
+      classification: body.classification as CapexClassificationType,
+      destination: (body.destination as CapexDestinationType | undefined) ?? "",
+      unit: str(body.unit, 60) ?? "",
+      suggestedLifeMonths: num(body.suggestedLifeMonths) ?? 0,
+      suggestedResidualRate: String(num(body.suggestedResidualRate) ?? 0),
+      driver: str(body.driver, 60) ?? "",
+      priority: (body.priority as CapexPriority) ?? "P2",
+      csvState: "CANDIDATO",
+      classificationNote: str(body.classificationNote) ?? "",
+      sourceUrl: str(body.sourceUrl) ?? "",
+      noDuplicateWith: str(body.noDuplicateWith) ?? "",
+      evidence: str(body.evidence) ?? "",
+      priceHint: str(body.priceHint, 120) ?? "",
+      isActive,
+      sortOrder,
+    })
+    .returning();
+  return NextResponse.json({ ok: true, code, item: row }, { status: 201 });
 });
 
 // PUT /api/superadmin/conceptos-maestros → edita campos del maestro; 404 si no existe.
@@ -313,85 +308,83 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const denied = await guardSuperAdmin();
   if (denied) return denied;
 
-  return runWithoutFarmContext(async () => {
-    const body = await safeParseJson(req);
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
-    }
-    const kind = body.kind;
-    if (!isKind(kind)) {
-      return NextResponse.json({ error: "kind inválido: se esperaba egresos o capex" }, { status: 400 });
-    }
-    const code = typeof body.code === "string" ? body.code.trim() : "";
-    if (!code) {
-      return NextResponse.json({ error: "El código del concepto es obligatorio" }, { status: 400 });
-    }
+  const body = await safeParseJson(req);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
+  }
+  const kind = body.kind;
+  if (!isKind(kind)) {
+    return NextResponse.json({ error: "kind inválido: se esperaba egresos o capex" }, { status: 400 });
+  }
+  const code = typeof body.code === "string" ? body.code.trim() : "";
+  if (!code) {
+    return NextResponse.json({ error: "El código del concepto es obligatorio" }, { status: 400 });
+  }
 
-    const vocabularyError = validateVocabulary(body, kind);
-    if (vocabularyError) {
-      return NextResponse.json({ error: vocabularyError }, { status: 400 });
-    }
+  const vocabularyError = validateVocabulary(body, kind);
+  if (vocabularyError) {
+    return NextResponse.json({ error: vocabularyError }, { status: 400 });
+  }
 
-    const patch: Record<string, unknown> = { updatedAt: new Date() };
-    const assign = (key: string, value: string | number | boolean | undefined) => {
-      if (value !== undefined) patch[key] = value;
-    };
-    assign("name", str(body.name, 200) || undefined);
-    assign("family", str(body.family, 120) || undefined);
-    assign("familyCode", str(body.familyCode, 10));
-    assign("familyLabel", str(body.familyLabel, 120));
-    assign("isActive", typeof body.isActive === "boolean" ? body.isActive : undefined);
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  const assign = (key: string, value: string | number | boolean | undefined) => {
+    if (value !== undefined) patch[key] = value;
+  };
+  assign("name", str(body.name, 200) || undefined);
+  assign("family", str(body.family, 120) || undefined);
+  assign("familyCode", str(body.familyCode, 10));
+  assign("familyLabel", str(body.familyLabel, 120));
+  assign("isActive", typeof body.isActive === "boolean" ? body.isActive : undefined);
 
-    if (kind === "egresos") {
-      assign("treatment", body.treatment as ExpenseTreatmentType | undefined);
-      assign("driver", body.driver as ExpenseDriverType | undefined);
-      assign("priority", body.priority as ExpensePriority | undefined);
-      assign("costUnit", str(body.costUnit, 60));
-      assign("measurementEvidence", str(body.measurementEvidence));
-      assign("controlNote", str(body.controlNote));
-      assign("noDuplicateWith", str(body.noDuplicateWith));
-      assign("sourceUrl", str(body.sourceUrl));
-      const pct = num(body.poultryAllocationPct);
-      if (pct !== undefined) patch.poultryAllocationPct = String(pct);
-    } else {
-      assign("classification", body.classification as CapexClassificationType | undefined);
-      assign("destination", body.destination as CapexDestinationType | undefined);
-      assign("priority", body.priority as CapexPriority | undefined);
-      assign("subfamily", str(body.subfamily, 120));
-      assign("unit", str(body.unit, 60));
-      assign("driver", str(body.driver, 60));
-      assign("classificationNote", str(body.classificationNote));
-      assign("sourceUrl", str(body.sourceUrl));
-      assign("noDuplicateWith", str(body.noDuplicateWith));
-      assign("evidence", str(body.evidence));
-      assign("priceHint", str(body.priceHint, 120));
-      const life = num(body.suggestedLifeMonths);
-      if (life !== undefined) patch.suggestedLifeMonths = life;
-      const residual = num(body.suggestedResidualRate);
-      if (residual !== undefined) patch.suggestedResidualRate = String(residual);
-    }
+  if (kind === "egresos") {
+    assign("treatment", body.treatment as ExpenseTreatmentType | undefined);
+    assign("driver", body.driver as ExpenseDriverType | undefined);
+    assign("priority", body.priority as ExpensePriority | undefined);
+    assign("costUnit", str(body.costUnit, 60));
+    assign("measurementEvidence", str(body.measurementEvidence));
+    assign("controlNote", str(body.controlNote));
+    assign("noDuplicateWith", str(body.noDuplicateWith));
+    assign("sourceUrl", str(body.sourceUrl));
+    const pct = num(body.poultryAllocationPct);
+    if (pct !== undefined) patch.poultryAllocationPct = String(pct);
+  } else {
+    assign("classification", body.classification as CapexClassificationType | undefined);
+    assign("destination", body.destination as CapexDestinationType | undefined);
+    assign("priority", body.priority as CapexPriority | undefined);
+    assign("subfamily", str(body.subfamily, 120));
+    assign("unit", str(body.unit, 60));
+    assign("driver", str(body.driver, 60));
+    assign("classificationNote", str(body.classificationNote));
+    assign("sourceUrl", str(body.sourceUrl));
+    assign("noDuplicateWith", str(body.noDuplicateWith));
+    assign("evidence", str(body.evidence));
+    assign("priceHint", str(body.priceHint, 120));
+    const life = num(body.suggestedLifeMonths);
+    if (life !== undefined) patch.suggestedLifeMonths = life;
+    const residual = num(body.suggestedResidualRate);
+    if (residual !== undefined) patch.suggestedResidualRate = String(residual);
+  }
 
-    if (kind === "egresos") {
-      const [row] = await db
-        .update(financeConcepts)
-        .set(patch as Partial<typeof financeConcepts.$inferInsert>)
-        .where(and(isNull(financeConcepts.farmId), eq(financeConcepts.code, code)))
-        .returning();
-      if (!row) {
-        return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
-      }
-      return NextResponse.json({ ok: true, item: row });
-    }
-    const [row] = await db
-      .update(financeCapexItems)
-      .set(patch as Partial<typeof financeCapexItems.$inferInsert>)
-      .where(and(isNull(financeCapexItems.farmId), eq(financeCapexItems.code, code)))
+  if (kind === "egresos") {
+    const [row] = await controlDb
+      .update(financeConcepts)
+      .set(patch as Partial<typeof financeConcepts.$inferInsert>)
+      .where(and(isNull(financeConcepts.farmId), eq(financeConcepts.code, code)))
       .returning();
     if (!row) {
       return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
     }
     return NextResponse.json({ ok: true, item: row });
-  });
+  }
+  const [row] = await controlDb
+    .update(financeCapexItems)
+    .set(patch as Partial<typeof financeCapexItems.$inferInsert>)
+    .where(and(isNull(financeCapexItems.farmId), eq(financeCapexItems.code, code)))
+    .returning();
+  if (!row) {
+    return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, item: row });
 });
 
 // DELETE /api/superadmin/conceptos-maestros?kind=&code= (o body JSON) → borrado del maestro.
@@ -399,48 +392,46 @@ export const DELETE = withApiHandler(async (req: NextRequest) => {
   const denied = await guardSuperAdmin();
   if (denied) return denied;
 
-  return runWithoutFarmContext(async () => {
-    let kindRaw = req.nextUrl.searchParams.get("kind");
-    let code = req.nextUrl.searchParams.get("code");
-    if (!code) {
-      const body = await safeParseJson(req).catch(() => null);
-      if (body && typeof body === "object") {
-        if (!kindRaw && typeof (body as { kind?: unknown }).kind === "string") {
-          kindRaw = (body as { kind: string }).kind;
-        }
-        if (typeof (body as { code?: unknown }).code === "string") {
-          code = (body as { code: string }).code.trim();
-        }
+  let kindRaw = req.nextUrl.searchParams.get("kind");
+  let code = req.nextUrl.searchParams.get("code");
+  if (!code) {
+    const body = await safeParseJson(req).catch(() => null);
+    if (body && typeof body === "object") {
+      if (!kindRaw && typeof (body as { kind?: unknown }).kind === "string") {
+        kindRaw = (body as { kind: string }).kind;
+      }
+      if (typeof (body as { code?: unknown }).code === "string") {
+        code = (body as { code: string }).code.trim();
       }
     }
-    if (!isKind(kindRaw)) {
-      return NextResponse.json({ error: "kind inválido: se esperaba egresos o capex" }, { status: 400 });
-    }
-    if (!code) {
-      return NextResponse.json({ error: "El código del concepto es obligatorio" }, { status: 400 });
-    }
+  }
+  if (!isKind(kindRaw)) {
+    return NextResponse.json({ error: "kind inválido: se esperaba egresos o capex" }, { status: 400 });
+  }
+  if (!code) {
+    return NextResponse.json({ error: "El código del concepto es obligatorio" }, { status: 400 });
+  }
 
-    const table = masterTable(kindRaw);
-    const [existing] = await db
-      .select({ code: table.code })
-      .from(table)
-      .where(and(isNull(table.farmId), eq(table.code, code)))
-      .limit(1);
-    if (!existing) {
-      return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
-    }
+  const table = masterTable(kindRaw);
+  const [existing] = await controlDb
+    .select({ code: table.code })
+    .from(table)
+    .where(and(isNull(table.farmId), eq(table.code, code)))
+    .limit(1);
+  if (!existing) {
+    return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
+  }
 
-    // D2: un concepto con historia NUNCA se borra; se desactiva.
-    const usage = await countMasterUsageByCode(kindRaw);
-    const usos = usage.get(code) ?? 0;
-    if (usos > 0) {
-      return NextResponse.json(
-        { error: "El concepto tiene historia registrada; desactívalo en lugar de borrarlo", usos },
-        { status: 409 },
-      );
-    }
+  // D2: un concepto con historia NUNCA se borra; se desactiva.
+  const usage = await countMasterUsageByCode(kindRaw);
+  const usos = usage.get(code) ?? 0;
+  if (usos > 0) {
+    return NextResponse.json(
+      { error: "El concepto tiene historia registrada; desactívalo en lugar de borrarlo", usos },
+      { status: 409 },
+    );
+  }
 
-    await db.delete(table).where(and(isNull(table.farmId), eq(table.code, code)));
-    return NextResponse.json({ ok: true, code });
-  });
+  await controlDb.delete(table).where(and(isNull(table.farmId), eq(table.code, code)));
+  return NextResponse.json({ ok: true, code });
 });
