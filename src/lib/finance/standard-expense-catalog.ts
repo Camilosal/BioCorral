@@ -179,37 +179,43 @@ function inferProrationBasis(familyCode: string): "head_count" | "biomass" | "fe
   return "manual";
 }
 
-export const STANDARD_EXPENSE_CATALOG: ReadonlyArray<StandardExpenseItem> = RAW_STANDARD_EXPENSE_CATALOG.map((entry) => ({
-  ...entry,
-  isOpex: OPEX_TREATMENTS.has(entry.treatment),
-  isSharedProrationCandidate: entry.poultryAllocationPct === 0,
-  isFeedModuleConcept: entry.treatment === "ALIMENTO",
-  isCapexConcept: entry.treatment === "CAPEX",
-  isBiologicalConcept: entry.treatment === "BIOLOGICO",
-  isNonAttributableCost: entry.treatment === "NO_COSTO" || entry.treatment === "MERMA",
-  isFinancialConcept: entry.treatment === "FINANCIERO",
-  defaultLegacyCategory: inferDefaultLegacyCategory(entry),
-  defaultSystemUnit: inferSystemUnit(entry.costUnit),
-  defaultTaxProfile: inferDefaultTaxProfile(entry),
-  isPurchaseWorkflow: inferPurchaseWorkflow(entry),
-  supportsSupplyInventoryLink: inferSupportsSupplyLink(entry),
-  recommendedProrationBasis: inferProrationBasis(entry.familyCode),
-}));
+/** Builder puro: enriquece una entrada cruda del maestro con los flags/defaults derivados. */
+export function buildExpenseItem(entry: RawStandardExpenseEntry): StandardExpenseItem {
+  return {
+    ...entry,
+    isOpex: OPEX_TREATMENTS.has(entry.treatment),
+    isSharedProrationCandidate: entry.poultryAllocationPct === 0,
+    isFeedModuleConcept: entry.treatment === "ALIMENTO",
+    isCapexConcept: entry.treatment === "CAPEX",
+    isBiologicalConcept: entry.treatment === "BIOLOGICO",
+    isNonAttributableCost: entry.treatment === "NO_COSTO" || entry.treatment === "MERMA",
+    isFinancialConcept: entry.treatment === "FINANCIERO",
+    defaultLegacyCategory: inferDefaultLegacyCategory(entry),
+    defaultSystemUnit: inferSystemUnit(entry.costUnit),
+    defaultTaxProfile: inferDefaultTaxProfile(entry),
+    isPurchaseWorkflow: inferPurchaseWorkflow(entry),
+    supportsSupplyInventoryLink: inferSupportsSupplyLink(entry),
+    recommendedProrationBasis: inferProrationBasis(entry.familyCode),
+  };
+}
+
+export const STANDARD_EXPENSE_CATALOG: ReadonlyArray<StandardExpenseItem> = RAW_STANDARD_EXPENSE_CATALOG.map(buildExpenseItem);
 
 const ITEM_BY_ID = new Map(STANDARD_EXPENSE_CATALOG.map((item) => [item.id.toUpperCase(), item]));
 
-export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta> = (() => {
+/** Builder puro: agrupa items por familia y deriva los metadatos de familia. */
+export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): StandardExpenseFamilyMeta[] {
   const byFamily = new Map<string, StandardExpenseItem[]>();
-  for (const item of STANDARD_EXPENSE_CATALOG) {
+  for (const item of items) {
     const list = byFamily.get(item.family) || [];
     list.push(item);
     byFamily.set(item.family, list);
   }
-  return Array.from(byFamily.entries()).map(([family, items]) => {
-    const first = items[0];
-    const p1Count = items.filter((i) => i.priority === "P1").length;
-    const sharedConceptsCount = items.filter((i) => i.isSharedProrationCandidate).length;
-    const hasOpex = items.some((i) => i.isOpex);
+  return Array.from(byFamily.entries()).map(([family, familyItems]) => {
+    const first = familyItems[0];
+    const p1Count = familyItems.filter((i) => i.priority === "P1").length;
+    const sharedConceptsCount = familyItems.filter((i) => i.isSharedProrationCandidate).length;
+    const hasOpex = familyItems.some((i) => i.isOpex);
     return {
       code: first.familyCode,
       name: family,
@@ -218,16 +224,18 @@ export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta>
       defaultDriver: first.driver,
       isOpex: hasOpex,
       isNonFeedExpense: first.familyCode !== "24",
-      conceptsCount: items.length,
+      conceptsCount: familyItems.length,
       p1Count,
       sharedConceptsCount,
       defaultLegacyCategory: first.defaultLegacyCategory,
       defaultTaxProfile: first.defaultTaxProfile,
-      isPurchaseWorkflow: items.some((i) => i.isPurchaseWorkflow),
+      isPurchaseWorkflow: familyItems.some((i) => i.isPurchaseWorkflow),
       recommendedProrationBasis: first.recommendedProrationBasis,
     };
   });
-})();
+}
+
+export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta> = buildExpenseFamilies(STANDARD_EXPENSE_CATALOG);
 
 const FAMILY_BY_NORMALIZED_NAME = new Map<string, StandardExpenseFamilyMeta>();
 for (const fam of STANDARD_EXPENSE_FAMILIES) {

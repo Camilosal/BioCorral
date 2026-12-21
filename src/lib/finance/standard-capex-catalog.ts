@@ -263,8 +263,9 @@ function inferSuggestedExpenseCatalogId(entry: RawStandardCapexEntry): string {
   return "CST-268";
 }
 
-export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD_CAPEX_CATALOG.map(
-  (entry) => ({
+/** Builder puro: enriquece una entrada cruda del maestro CAPEX con los flags/defaults derivados. */
+export function buildCapexItem(entry: RawStandardCapexEntry): StandardCapexItem {
+  return {
     ...entry,
     isPhysicalOrIntangibleCapex: PHYSICAL_CAPEX_CLASSIFICATIONS.has(entry.classification),
     isDepreciable: DEPRECIABLE_CAPEX_CLASSIFICATIONS.has(entry.classification),
@@ -278,8 +279,10 @@ export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD
     }),
     suggestedExpenseCatalogId: inferSuggestedExpenseCatalogId(entry),
     frontierRedirect: getCapexFrontierRedirect(entry.classification, entry.concept),
-  }),
-);
+  };
+}
+
+export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD_CAPEX_CATALOG.map(buildCapexItem);
 
 const CAPEX_BY_ID = new Map<string, StandardCapexItem>();
 const CAPEX_BY_CONCEPT = new Map<string, StandardCapexItem>();
@@ -289,25 +292,26 @@ for (const item of STANDARD_CAPEX_CATALOG) {
   CAPEX_BY_CONCEPT.set(normalizeText(item.concept), item);
 }
 
-function buildFamilies(): StandardCapexFamilyMeta[] {
+/** Builder puro: agrupa items por familia CAPEX y deriva los metadatos de familia. */
+export function buildCapexFamilies(items: readonly StandardCapexItem[]): StandardCapexFamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
-  for (const item of STANDARD_CAPEX_CATALOG) {
+  for (const item of items) {
     const arr = map.get(item.family) ?? [];
     arr.push(item);
     map.set(item.family, arr);
   }
   return Array.from(map.entries())
     .sort((a, b) => a[0].localeCompare(b[0], "es"))
-    .map(([name, items]) => {
-      const first = items[0];
-      const subfamilies = Array.from(new Set(items.map((i) => i.subfamily)));
-      const p1Count = items.filter((i) => i.priority === "P1").length;
+    .map(([name, familyItems]) => {
+      const first = familyItems[0];
+      const subfamilies = Array.from(new Set(familyItems.map((i) => i.subfamily)));
+      const p1Count = familyItems.filter((i) => i.priority === "P1").length;
       return {
         code: first.familyCode,
         name,
         label: first.familyLabel,
         subfamilies,
-        conceptsCount: items.length,
+        conceptsCount: familyItems.length,
         p1Count,
         defaultClassification: first.classification,
         defaultDestination: first.destination,
@@ -317,27 +321,28 @@ function buildFamilies(): StandardCapexFamilyMeta[] {
     });
 }
 
-function buildSubfamilies(): StandardCapexSubfamilyMeta[] {
+/** Builder puro: agrupa items por familia+subfamilia CAPEX y deriva los metadatos de subfamilia. */
+export function buildCapexSubfamilies(items: readonly StandardCapexItem[]): StandardCapexSubfamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
-  for (const item of STANDARD_CAPEX_CATALOG) {
+  for (const item of items) {
     const key = `${item.family}::${item.subfamily}`;
     const arr = map.get(key) ?? [];
     arr.push(item);
     map.set(key, arr);
   }
-  return Array.from(map.values()).map((items) => ({
-    family: items[0].family,
-    familyCode: items[0].familyCode,
-    subfamily: items[0].subfamily,
-    conceptsCount: items.length,
-    defaultClassification: items[0].classification,
+  return Array.from(map.values()).map((familyItems) => ({
+    family: familyItems[0].family,
+    familyCode: familyItems[0].familyCode,
+    subfamily: familyItems[0].subfamily,
+    conceptsCount: familyItems.length,
+    defaultClassification: familyItems[0].classification,
   }));
 }
 
-export const STANDARD_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] = buildFamilies();
+export const STANDARD_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] = buildCapexFamilies(STANDARD_CAPEX_CATALOG);
 export const PRODUCTIVE_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] =
   STANDARD_CAPEX_FAMILIES.filter((f) => !f.isFrontierFamily);
-export const STANDARD_CAPEX_SUBFAMILIES: readonly StandardCapexSubfamilyMeta[] = buildSubfamilies();
+export const STANDARD_CAPEX_SUBFAMILIES: readonly StandardCapexSubfamilyMeta[] = buildCapexSubfamilies(STANDARD_CAPEX_CATALOG);
 
 const FAMILY_BY_NORM = new Map<string, StandardCapexFamilyMeta>();
 for (const fam of STANDARD_CAPEX_FAMILIES) {
