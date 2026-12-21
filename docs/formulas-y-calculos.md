@@ -773,29 +773,29 @@ Los inventarios son **saldos por movimientos**: no se guarda un campo «stock» 
 | **Destino` | Reporte de rentabilidad. |
 | **Código` | [`src/app/api/analisis/reportes/rentabilidad/route.ts`](../src/app/api/analisis/reportes/rentabilidad/route.ts). |
 
-### FIN-05 · Costo real por huevo (contabilidad analítica)
+### FIN-05 · Costo real por huevo y punto de equilibrio (contabilidad analítica)
 
 | Campo | Contenido |
 |---|---|
-| **Variable` | `realCostPerEgg`, `realCostPerTray30` (COP) |
-| **Definición` | Costo real unitario de un huevo vendible, considerando gastos directos, alimento devengado y prorrateo. |
-| **Fórmula` | `pool = max(gastosDirectos, costoAlimentoDevengado) + prorrateo`; `costoReal = pool / huevosVendibles`; `costoPorDocena = costoReal × 30` (bandeja de 30). |
-| **Cálculo` | `huevosVendibles = Σ (totalCollected − broken − discarded)`; si es 0, usa `totalCollected`. `gastosDirectos` son egresos relacionados con postura/gallina; `costoAlimentoDevengado` son movimientos de consumo de alimento de especies ponedoras. Se usa `max()` para no subestimar cuando no hay gasto directo registrado. Alerta de punto muerto si `precioVenta < costoReal`. |
-| **Origen` | `egg_production`, `feed_movements`, `transactions`, `cost_allocations`, `egg_sales_items`. |
-| **Destino` | KPI `cost_per_egg`, margen por calibre NTC 1240 y reporte de costos. |
-| **Código` | [`src/lib/analytics/contabilidad-analitica.ts`](../src/lib/analytics/contabilidad-analitica.ts). |
+| **Variable** | `realCostPerEgg`, `realCostPerTray30`, `breakevenPricePerEgg`, `breakevenAlert` (COP) |
+| **Definición** | Costo unitario de un huevo útil y el precio mínimo de equilibrio: por debajo de él, la venta queda bajo el costo registrado. |
+| **Fórmula** | `pool = gastosDirectos + alimentoDevengado + insumosDevengados + prorrateoIndirectos + trabajoPropioImputado + depreciaciónDedicadaHuevos + depreciaciónCompartida × participaciónCapOvícola`; `costoReal = pool / huevosÚtiles`; `precioEquilibrio = costoReal`; `costoPorBandeja30 = costoReal × 30`; `margenUnitario = precioPromedioVenta − costoReal`; alerta si `margenUnitario < 0`. |
+| **Cálculo** | `huevosÚtiles = totalCollected − broken − discarded − forIncubation` (`destinations.useful`). El trabajo propio imputado entra solo con el parámetro `payroll.include_imputed_owner_labor`. Con filtro de lote, la depreciación compartida no se asigna. `costoReal` es `null` si no hay huevos útiles o el pool es 0. Redondeo a 2 decimales. |
+| **Origen** | `egg_production`, `feed_movements`, `transactions`, `cost_allocations`, `egg_sales`, `payroll` (trabajo propio), `farm_assets` (depreciación). |
+| **Destino** | KPI `cost_per_egg`, `breakevenPricePerEgg`, alerta de venta bajo costo en `/analisis/kpis`, margen por calibre NTC 1240, calculadora pública `/recursos/herramientas/punto-de-equilibrio`. |
+| **Código** | [`src/lib/analytics/unit-break-even.ts`](../src/lib/analytics/unit-break-even.ts) → `computeUnitBreakEven()`; ensamblaje en [`src/lib/analytics/contabilidad-analitica.ts`](../src/lib/analytics/contabilidad-analitica.ts) → `computeAnalyticalAccounting()`. |
 
-### FIN-06 · Costo real por kg de carne (contabilidad analítica)
+### FIN-06 · Costo real por kg de carne y punto de equilibrio (contabilidad analítica)
 
 | Campo | Contenido |
 |---|---|
-| **Variable` | `realCostPerLiveKg`, `realCostPerCarcassKg` (COP/kg) |
-| **Definición` | Costo real del kilogramo de carne, en peso vivo y en canal. |
-| **Fórmula` | `pool = max(gastosDirectos, costoAlimentoDevengado) + prorrateo`; `costoPorKgVivo = pool / kgVivo`; `costoPorKgCanal = pool / kgCanal`. |
-| **Cálculo` | `kgVivo = Σ liveWeightKg` (si falta, `pesoCanal / 0,72`); `kgCanal = Σ weightKg`. Gastos directos de carne (pollo, conejo, cuy, pato) y alimento de esas especies. |
-| **Origen` | `slaughter`, `meat_sales`, `feed_movements`, `transactions`, `cost_allocations`. |
-| **Destino` | KPI `cost_per_kg_meat` y reporte de rentabilidad de carne. |
-| **Código` | [`src/lib/analytics/contabilidad-analitica.ts`](../src/lib/analytics/contabilidad-analitica.ts). |
+| **Variable** | `realCostPerLiveKg`, `realCostPerCarcassKg`, `breakevenPricePerCarcassKg` (COP/kg) |
+| **Definición** | Costo unitario del kilogramo de carne en peso vivo y en canal, y su precio de equilibrio. |
+| **Fórmula** | `poolCarnícola = gastosDirectosCarne + alimentoDevengadoCarne + insumosDevengadosCarne + prorrateoIndirectosCarne + trabajoPropioImputado + depreciaciónDedicadaAves + depreciaciónCompartida × participaciónCárnica`; `costoPorKgVivo = poolCarnícola / kgVivo`; `costoPorKgCanal = poolCarnícola / kgCanal`; `precioEquilibrioCanal = costoPorKgCanal`. |
+| **Cálculo** | `kgCanal = Σ slaughter.weightKg`. `kgVivo = Σ slaughter.liveWeightKg` solo si todos los registros del período tienen peso vivo; si alguno falta, `kgVivo = 0` y `costoPorKgVivo` se reporta `null` (no hay estimación por rendimiento de canal). Gastos y alimento atribuidos a especies cárnicas (pollo, pato, conejo, cuy). Mismas reglas de trabajo propio, depreciación y redondeo que FIN-05. |
+| **Origen** | `slaughter`, `meat_sales`, `feed_movements`, `transactions`, `cost_allocations`, `payroll`, `farm_assets`. |
+| **Destino** | KPI `cost_per_kg_meat`, `breakevenPricePerCarcassKg`, alerta de venta bajo costo, calculadora pública `/recursos/herramientas/punto-de-equilibrio`. |
+| **Código** | [`src/lib/analytics/unit-break-even.ts`](../src/lib/analytics/unit-break-even.ts) → `computeUnitBreakEven()`; ensamblaje en [`src/lib/analytics/contabilidad-analitica.ts`](../src/lib/analytics/contabilidad-analitica.ts) → `computeAnalyticalAccounting()`. |
 
 ### FIN-07 · Valorización de inventario de carne
 
