@@ -29,6 +29,11 @@ import {
   type ZoneCoverageScope,
   type ZoneResolutionResult,
 } from "@/lib/divipola-catalog";
+import {
+  getDivipolaSnapshot,
+  resolveDivipolaMunicipalityAsync,
+  resolveZoneWithFallbackAsync,
+} from "@/lib/divipola-catalog-repository";
 
 export {
   COLOMBIA_DEPARTMENTS,
@@ -238,11 +243,11 @@ export async function syncDivipolaSnapshot(
   const query = options?.query?.trim() || null;
 
   const zone = query
-    ? resolveZoneWithFallback({
+    ? await resolveZoneWithFallbackAsync({
       daneCode: /^\d+$/.test(query) ? query : undefined,
       city: /^\d+$/.test(query) ? undefined : query,
     })
-    : resolveZoneWithFallback(configuredFarmZone);
+    : await resolveZoneWithFallbackAsync(configuredFarmZone);
 
   const selected = zone.municipality;
   const existing = await getExternalSnapshot<DivipolaSnapshotPayload>("divipola_dane");
@@ -288,7 +293,7 @@ export async function syncDivipolaSnapshot(
         periodLabel: zone.periodLabel,
         configuredFarmZone,
         officialMatch,
-        catalogCount: COLOMBIA_DIVIPOLA_CATALOG.length,
+        catalogCount: (await getDivipolaSnapshot()).municipalities.length,
       };
 
       return saveExternalSnapshot({
@@ -305,7 +310,7 @@ export async function syncDivipolaSnapshot(
     }
 
     export async function applyDivipolaToFarmSettings(daneCode: string, userId?: string | null) {
-      const municipality = resolveDivipolaMunicipality(daneCode);
+      const municipality = await resolveDivipolaMunicipalityAsync(daneCode);
       await updateSettings(
         [
           { key: "farm.country", value: "Colombia" },
@@ -348,7 +353,7 @@ export async function syncDivipolaSnapshot(
         if (syncConfig.weatherTtlHours === null) {
           throw new MissingMasterSettingsError(["external.weather_ttl_hours"]);
         }
-        const zone = resolveZoneWithFallback(configuredFarmZone);
+        const zone = await resolveZoneWithFallbackAsync(configuredFarmZone);
         const fallbackMuni = zone.municipality;
         const latNum = Number(settings["farm.latitude"]);
         const lonNum = Number(settings["farm.longitude"]);
@@ -499,7 +504,7 @@ export async function syncDivipolaSnapshot(
 
           const endpoint = process.env.SIPSA_SOAP_URL || "http://appweb.dane.gov.co:9001/sipsaWS/SrvSipsaUpraBeanService";
           const trmUrl = "https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=1&$order=vigenciadesde%20DESC";
-          const zone = resolveZoneWithFallback({ ...configuredFarmZone, periodLabel: "Último dato SIPSA disponible" });
+          const zone = await resolveZoneWithFallbackAsync({ ...configuredFarmZone, periodLabel: "Último dato SIPSA disponible" });
           const errors: string[] = [];
           let observations: RegionalMarketBenchmarkRow[] = [];
           let sipsaOk = false;

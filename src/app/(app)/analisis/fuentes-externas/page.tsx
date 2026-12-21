@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Globe, RefreshCw, MapPin, CloudSun, TrendingUp, ShieldAlert, Landmark, Cpu, TableProperties, KeyRound, Copy, Check } from "lucide-react";
 import { Badge, Button, Card, HeroActionButton, HeroActionLink, PageHeader, Select } from "@/components/ui";
 import { apiFetch } from "@/lib/fetch";
-import { COLOMBIA_DIVIPOLA_CATALOG } from "@/lib/divipola-catalog";
+import { useDivipolaCatalog } from "@/lib/use-divipola-catalog";
 
 interface SyncScheduleItem {
   sourceKey: string;
@@ -184,6 +184,7 @@ function StatusBadge({ status, expired }: { status: string; expired?: boolean })
 
 export default function FuentesExternasControlPage() {
   const { values: masterSettings } = useMasterSettings();
+  const divipolaMunicipalities = useDivipolaCatalog();
   const forecastWarningIth = Number(masterSettings["sensors.ith_forecast_warning"]);
   const [state, setState] = useState<ExternalControlState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -413,7 +414,7 @@ export default function FuentesExternasControlPage() {
                     value={selectedDane}
                     onChange={(e) => setSelectedDane(e.target.value)}
                   >
-                    {COLOMBIA_DIVIPOLA_CATALOG.map((m) => (
+                    {divipolaMunicipalities.map((m) => (
                       <option key={m.daneCode} value={m.daneCode}>
                         {m.municipality} — {m.department} ({m.altitudeMeters} m)
                       </option>

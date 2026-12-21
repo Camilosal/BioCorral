@@ -193,6 +193,9 @@ export function getApiPermission(
   if (pathname === "/api/superadmin/normativa/sync" && verb === "POST") {
     return "settings:manage";
   }
+  if (pathname === "/api/superadmin/divipola/sync" && verb === "POST") {
+    return "settings:manage";
+  }
 
   // Sales are separate from the general ledger, payroll, and supplier payments.
   if (isSalesEndpoint(pathname)) return "sales:write";

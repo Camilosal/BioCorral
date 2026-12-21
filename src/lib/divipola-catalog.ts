@@ -151,10 +151,13 @@ function normalizeText(value?: string | null): string {
     .toLowerCase();
 }
 
-export function getMunicipalitiesByDepartment(department?: string | null): DivipolaMunicipality[] {
+export function getMunicipalitiesByDepartment(
+  department?: string | null,
+  catalog: DivipolaMunicipality[] = COLOMBIA_DIVIPOLA_CATALOG,
+): DivipolaMunicipality[] {
   const normDept = normalizeText(department);
-  if (!normDept) return COLOMBIA_DIVIPOLA_CATALOG;
-  return COLOMBIA_DIVIPOLA_CATALOG.filter((m) => normalizeText(m.department) === normDept);
+  if (!normDept) return catalog;
+  return catalog.filter((m) => normalizeText(m.department) === normDept);
 }
 
 export function inferThermalFloorByAltitude(altitudeMeters: number): ThermalFloor {

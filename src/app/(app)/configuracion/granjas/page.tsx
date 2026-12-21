@@ -22,7 +22,7 @@ import TableSearch from "@/components/TableSearch";
 import { Input, Modal, Select, Tooltip } from "@/components/ui";
 import { clearCachedActiveFarmMeta, fetchActiveFarmMeta, resetOfflineActor } from "@/lib/active-farm-client";
 import { matchesTextQuery } from "@/lib/text";
-import { COLOMBIA_DIVIPOLA_CATALOG } from "@/lib/divipola-catalog";
+import { useDivipolaCatalog } from "@/lib/use-divipola-catalog";
 import { resolveDefaultFieldHelp } from "@/lib/field-help";
 
 function FormField({
@@ -165,6 +165,7 @@ function formatDateShort(iso: string | null): string {
 }
 
 export default function SuperAdminGranjasPage() {
+  const divipolaMunicipalities = useDivipolaCatalog();
   const [feedback, setFeedback] = useState<{
     message: string;
     type: "success" | "error";
@@ -1188,7 +1189,7 @@ export default function SuperAdminGranjasPage() {
                   onChange={(e) => setNewMunicipality(e.target.value)}
                 >
                   <option value="">Selecciona el municipio de la lista DIVIPOLA...</option>
-                  {COLOMBIA_DIVIPOLA_CATALOG.map((m) => {
+                  {divipolaMunicipalities.map((m) => {
                     const labelVal = `${m.municipality}, ${m.department}`;
                     return (
                       <option key={m.daneCode} value={labelVal}>
@@ -1369,12 +1370,12 @@ export default function SuperAdminGranjasPage() {
                 >
                   <option value="">Selecciona el municipio de la lista DIVIPOLA...</option>
                   {editMunicipality &&
-                    !COLOMBIA_DIVIPOLA_CATALOG.some(
+                    !divipolaMunicipalities.some(
                       (m) =>
                         `${m.municipality}, ${m.department}` === editMunicipality ||
                         m.municipality === editMunicipality,
                     ) && <option value={editMunicipality}>{editMunicipality} (actual)</option>}
-                  {COLOMBIA_DIVIPOLA_CATALOG.map((m) => {
+                  {divipolaMunicipalities.map((m) => {
                     const labelVal = `${m.municipality}, ${m.department}`;
                     return (
                       <option key={m.daneCode} value={labelVal}>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/rbac-server";
 import { getSettings, getSettingsForApi, updateSettings } from "@/lib/settings";
-import { resolveZoneWithFallback } from "@/lib/divipola-catalog";
+import { resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import {
   syncDivipolaSnapshot,
   syncMarketPricesSnapshot,
@@ -65,7 +65,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       const isColombia = country.toLowerCase() === "colombia";
 
       if (isColombia) {
-        const zone = resolveZoneWithFallback({
+        const zone = await resolveZoneWithFallbackAsync({
           daneCode: updatedKeys.has("farm.dane_municipality_code")
             ? current["farm.dane_municipality_code"]
             : updatedKeys.has("farm.city") || updatedKeys.has("farm.department")
