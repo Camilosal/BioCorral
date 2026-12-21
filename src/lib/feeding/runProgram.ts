@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { catalogos, hens, roosters, broilerBatches, feedPrograms, feedInventory, feedMovements, appSettings } from "@/db/schema";
 import { eq, and, sql, inArray, gt, gte, lte, isNotNull } from "drizzle-orm";
 import { getStageSpecies, type FeedingSpecies } from "@/lib/feeding/stage-species";
+import { computeConsumptionTotals, deductStockWithoutFloor, nextCatchupStart } from "./program-consumption";
 import { FEEDING_SPECIES } from "@/lib/species";
 
 export const dynamic = "force-dynamic";
@@ -105,10 +106,6 @@ export async function runFeedProgramCatchup(asOfStr: string = todayColombiaIso()
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"feed-program:" + getCurrentFarmId()}, 0))`);
 
-    const [mode] = await tx.select({ value: appSettings.value, confirmedAt: appSettings.confirmedAt })
-      .from(appSettings).where(eq(appSettings.key, AUTO_CONSUME_PROGRAMS_KEY));
-    if (mode?.value !== "true" || !mode.confirmedAt) return;
-
     // Use a durable calendar checkpoint as well as the movement ledger. The
     // latter alone cannot advance on days with no stock, causing later runs to
     // replay those days after a new purchase and consume fresh stock retroactively.
@@ -122,9 +119,8 @@ export async function runFeedProgramCatchup(asOfStr: string = todayColombiaIso()
       .filter((value): value is string => isDateOnly(value));
     const lastDateStr = checkpointCandidates.sort().at(-1) ?? null;
 
-    // Sin histórico previo: solo materializa desde el día de consulta
-    const confirmedDate = todayColombiaIso(mode.confirmedAt);
-    const startStr = [confirmedDate, lastDateStr ? addDaysIso(lastDateStr, 1) : asOfStr].sort().at(-1)!;
+    // Sin histórico previo: solo materializa desde el día de consulta.
+    const startStr = nextCatchupStart(lastDateStr, asOfStr);
     if (startStr > asOfStr) return; // nada pendiente
 
     // 2. Programas agrupados por etapa y stock actual
@@ -205,41 +201,30 @@ export async function runFeedProgramCatchup(asOfStr: string = todayColombiaIso()
       cur = addDaysIso(cur, 1);
     }
 
-    // Only materialize consumption that can actually be taken from stock.
-    // This keeps the movement ledger equal to the stock balance instead of
-    // recording more consumed feed than was available.
-    const remainingByFeed = new Map(stockById);
-    const actualConsumptionByFeed: Record<string, number> = {};
-    const materializedMovements = movementsToInsert.flatMap((movement) => {
-      const requested = Number(movement.quantity);
-      const available = remainingByFeed.get(movement.feedId) ?? 0;
-      const actual = Math.min(requested, Math.max(0, available));
-      if (actual <= 0) return [];
-      remainingByFeed.set(movement.feedId, available - actual);
-      actualConsumptionByFeed[movement.feedId] = (actualConsumptionByFeed[movement.feedId] ?? 0) + actual;
-      return [{ ...movement, quantity: actual.toFixed(5) }];
-    });
+    // El consumo se materializa COMPLETO aunque no haya stock registrado: las aves
+    // comen todos los días y el saldo puede quedar negativo (deuda de alimento).
+    // Al ingresar inventario después, el libro de movimientos reconcilia el saldo.
+    const consumptionTotals = computeConsumptionTotals(movementsToInsert);
 
-    if (materializedMovements.length > 0) {
-      await tx.insert(feedMovements).values(materializedMovements as any);
+    if (movementsToInsert.length > 0) {
+      await tx.insert(feedMovements).values(movementsToInsert as any);
     }
 
-    // 4. Descontar solo el consumo materializado (nunca por debajo de 0).
-    for (const feedId of Object.keys(actualConsumptionByFeed)) {
-      const nuevo = Math.max(0, remainingByFeed.get(feedId) ?? 0);
+    // 4. Descontar el consumo completo; current_stock puede quedar negativo.
+    for (const [feedId, consumed] of Object.entries(consumptionTotals)) {
       await tx
         .update(feedInventory)
-        .set({ currentStock: nuevo.toFixed(5), updatedAt: new Date() })
+        .set({ currentStock: deductStockWithoutFloor(stockById.get(feedId) ?? 0, consumed), updatedAt: new Date() })
         .where(eq(feedInventory.id, feedId));
     }
 
-    // Advance even when stock was empty and no consumption row could be
-    // written. A replenishment later starts accruing from the next run/day.
+    // El checkpoint avanza siempre: los días sin stock también quedan materializados
+    // (como deuda), y una reposición posterior reconcilia el saldo sola.
     await tx.insert(appSettings).values({ key: FEED_PROGRAM_CHECKPOINT_KEY, value: asOfStr })
       .onConflictDoUpdate({
         target: [appSettings.farmId, appSettings.key],
         set: { value: asOfStr, updatedAt: new Date() },
       });
-    return { throughDate: asOfStr, movementsCreated: materializedMovements.length, skippedItems: [...skippedItems] };
+    return { throughDate: asOfStr, movementsCreated: movementsToInsert.length, skippedItems: [...skippedItems] };
   });
 }
