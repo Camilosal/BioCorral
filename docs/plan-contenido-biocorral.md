@@ -86,7 +86,7 @@ Las dos existentes se rehacen publicando el componente real de la app (como P1 c
 | # | Herramienta | Fuente | Estado |
 | --- | --- | --- | --- |
 | H04 | Costo por huevo y por cubeta | Finanzas y contabilidad analítica | rehacer; añadir calibres NTC 1240 |
-| H05 | Punto de equilibrio unitario | Finanzas y contabilidad analítica | rehacer con la lógica real de la app |
+| H05 | Punto de equilibrio unitario | Finanzas y contabilidad analítica | publicada 2026-12-21 |
 | H06 | Cobertura de alimento en días por lote | Alimentación + INV-06 | rehacer |
 | H07 | Conversión alimenticia (FCR) | Zootecnia y Alimentación | nuevo |
 | H08 | Mortalidad y ajuste de parvada | Ciclo de vida y parvada | nuevo |
@@ -140,7 +140,7 @@ Cada publicación o cambio mayor se registra con fecha de publicación y fecha d
 
 | Fecha | Pieza | Acción | Verificado por |
 | --- | --- | --- | --- |
-| (vacío) | — | Plan replanteado con diagnóstico y superficie completa | — |
+| 2026-12-21 | H05 · Punto de equilibrio unitario (`/recursos/herramientas/punto-de-equilibrio`) | Publicación con patrón P1: fórmula FIN-05 compartida app/web, fichas FIN-05/06 corregidas | 2026-12-21 |
 
 ## 11. Primer corte (2 semanas)
 
