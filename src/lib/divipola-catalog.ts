@@ -117,7 +117,7 @@ export class EmptyDivipolaCatalogError extends Error {
   constructor(context: string) {
     super(
       `Catálogo DIVIPOLA vacío: no se puede resolver zona (${context}). ` +
-      "Ejecuta el seed de referencia (npm run db:seed-reference) o sincroniza desde la UI.",
+      "Ejecuta el seed de referencia (npm run db:seed-reference-catalogs) o sincroniza desde la UI.",
     );
     this.name = "EmptyDivipolaCatalogError";
   }
