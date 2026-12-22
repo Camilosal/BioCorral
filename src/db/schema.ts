@@ -2041,3 +2041,17 @@ export const feedMasterItems = pgTable("feed_master_items", {
   syncedAt: timestamp("synced_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ─── Referencia curada de parámetros (global, pool de control) ───
+export const referenceSettings = pgTable("reference_settings", {
+  key: varchar("key", { length: 120 }).notNull(),
+  value: text("value").notNull(),
+  previousValue: text("previous_value"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  // La familia es prefijo del key: índice por expresión para no tener dos
+  // definiciones de la misma regla (BD y TS). No insertar con drizzle desde
+  // el runtime: el rol tenant solo tiene SELECT.
+  index("reference_settings_family_idx").on(sql`split_part("key", '.', 1)`),
+  primaryKey({ columns: [t.key] }),
+]);
