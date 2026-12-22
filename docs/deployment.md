@@ -83,6 +83,11 @@ docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose
   -f deploy/biocorral.production.yml run --rm app npm run db:seed-reference-catalogs
 ```
 
+Esta vía requiere una imagen construida desde la inclusión de `db/seed` en el
+runner (a3bc030) en adelante; sobre imágenes anteriores —p. ej. los objetivos
+de reversión— corresponde usar la vía en el host documentada más abajo en
+esta misma sección.
+
 El seeder es idempotente (`ON CONFLICT DO NOTHING`): siembra solo lo que falta
 e imprime una línea por catálogo (`ica_vademecum`, `normative_catalog`,
 `divipola`, `feed_master`) con `seeded` y el conteo de filas insertadas. La vía
