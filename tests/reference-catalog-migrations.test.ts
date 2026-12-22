@@ -61,14 +61,25 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     // Convención del archivo: toda la limpieza de fixtures va en afterAll, no
     // inline en el cuerpo del test — un fallo a mitad de assertions no deja
     // residuos (IG-900 incluido). allSettled para que un fallo borrando una
-    // tabla no impida limpiar las demás.
-    await Promise.allSettled([
-      controlDb.delete(icaVademecumItems).where(eq(icaVademecumItems.id, "mig-test-ica-1")),
-      controlDb.delete(epidemiologicalAlerts).where(eq(epidemiologicalAlerts.id, "mig-test-epi-1")),
-      controlDb.delete(normativeCatalogItems).where(eq(normativeCatalogItems.id, normativeRow.id)),
-      controlDb.delete(divipolaMunicipalities).where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode)),
-      controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-900'`)),
-    ]);
+    // tabla no impida limpiar las demás, PERO los rechazos se inspeccionan y
+    // se agregan en un error al final del hook: limpieza silenciosa no es
+    // limpieza — un fixture que sobrevive contamina archivos posteriores.
+    const limpieza = [
+      { label: "ica_vademecum_items mig-test-ica-1", op: () => controlDb.delete(icaVademecumItems).where(eq(icaVademecumItems.id, "mig-test-ica-1")) },
+      { label: "epidemiological_alerts mig-test-epi-1", op: () => controlDb.delete(epidemiologicalAlerts).where(eq(epidemiologicalAlerts.id, "mig-test-epi-1")) },
+      { label: "normative_catalog_items mig-test-norm-1", op: () => controlDb.delete(normativeCatalogItems).where(eq(normativeCatalogItems.id, normativeRow.id)) },
+      { label: "divipola_municipalities 99999", op: () => controlDb.delete(divipolaMunicipalities).where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode)) },
+      { label: "feed_master_items IG-900", op: () => controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-900'`)) },
+    ];
+    const resultados = await Promise.allSettled(limpieza.map((l) => l.op()));
+    const fallos = resultados.flatMap((r, i) =>
+      r.status === "rejected"
+        ? [`${limpieza[i].label}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`]
+        : [],
+    );
+    if (fallos.length > 0) {
+      throw new Error(`Limpieza de fixtures de catálogo falló en ${fallos.length}/${limpieza.length}:\n${fallos.join("\n")}`);
+    }
   });
 
   it("expone las tablas ica_vademecum_items y epidemiological_alerts con round-trip básico", async () => {

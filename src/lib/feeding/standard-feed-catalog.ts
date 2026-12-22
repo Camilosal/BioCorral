@@ -172,10 +172,13 @@ function curatedEnumOrNull<T extends string>(
  *  feed-master-repository.ts para mapear las filas de feed_master_items.
  *
  *  Regla de curación: si la fila trae un valor curado persistido (columnas
- *  default_*, *_json, description, image_url) presente y no vacío —strings con
- *  trim() !== "", arreglos con longitud > 0 tras normalizar; null/undefined
- *  cuentan como ausentes— ese valor gana; en caso contrario se cae al builder
- *  puro. Así una edición manual en la BD llega al usuario sin repuntar código. */
+ *  default_*, *_json, description, image_url) presente, no vacío y válido tras
+ *  su normalizador —strings con trim() !== "", enums dentro del vocabulario,
+ *  arreglos con longitud > 0 tras normalizar, imagen aceptada por
+ *  normalizeFeedImageUrl; null/undefined cuentan como ausentes— ese valor gana;
+ *  en caso contrario se cae al builder puro. Así una edición manual en la BD
+ *  llega al usuario sin repuntar código, y una edición inválida no rompe el
+ *  contrato. */
 export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedItem {
   const defaultFeedType = inferDefaultFeedType(row);
   const enrichment = resolveStandardFeedEnrichment({
@@ -196,6 +199,14 @@ export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedIt
   // rompe el contrato de tipos y cae al builder.
   const curatedSpecies = normalizeFeedSpeciesList(row.targetSpecies ?? []);
   const curatedRegionalNames = normalizeRegionalNamesList(row.regionalNames ?? []);
+  // Imagen curada validada en lectura con el mismo contrato del form (preset
+  // local, adjunto, https o data URI): si normalizeFeedImageUrl marca error, el
+  // curado se trata como AUSENTE y cae al builder — una URL malformada persistida
+  // a mano nunca llega al runtime (buildStandardFeedItem no lanza). Con los dumps
+  // actuales (/images/...svg) el resultado es idéntico al valor curado.
+  const curatedImage = curatedStringOrNull(row.imageUrl);
+  const validatedCuratedImage =
+    curatedImage !== null ? normalizeFeedImageUrl(curatedImage).value : null;
   return {
     ...row,
     defaultCategory: curatedEnumOrNull(row.defaultCategory, FEED_CURRENT_CATEGORIES)
@@ -211,7 +222,7 @@ export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedIt
     targetSpecies: curatedSpecies.length > 0 ? curatedSpecies : enrichment.targetSpecies,
     regionalNames: curatedRegionalNames.length > 0 ? curatedRegionalNames : enrichment.regionalNames,
     description: curatedStringOrNull(row.description) ?? enrichment.description,
-    imageUrl: curatedStringOrNull(row.imageUrl) ?? enrichment.imageUrl,
+    imageUrl: validatedCuratedImage ?? enrichment.imageUrl,
   };
 }
 

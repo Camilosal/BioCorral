@@ -6,6 +6,13 @@
 // description, image_url) son fuente para el runtime, con fallback a builders.
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
+import {
+  normalizeFeedImageUrl,
+  normalizeFeedSpeciesList,
+  normalizeRegionalNamesList,
+  type StandardFeedItem,
+} from "@/lib/feeding/standard-feed-catalog";
 import { controlDb } from "@/db/control";
 import { feedMasterItems } from "@/db/schema";
 import {
@@ -19,6 +26,65 @@ import {
   invalidateFeedMasterCache,
   seedFeedMasterIfEmpty,
 } from "@/lib/feeding/feed-master-repository";
+
+/** Re-seed idempotente de restauración en finally: si falla no debe enmascarar el
+ *  error de assertion original de la prueba — se consola el fallo de restauración
+ *  y se deja propagar el original. */
+async function reSembrarSinEnmascarar(contexto: string): Promise<void> {
+  try {
+    await seedFeedMasterIfEmpty();
+  } catch (err) {
+    console.warn(`[feed-master] fallo restaurando el seed (${contexto}); el error original de la prueba prevalece:`, err);
+  }
+}
+
+/** Cura temporalmente columnas de IG-015 en la mesa de control, lee el snapshot
+ *  resultante y RESTAURA el valor del dump en finally (convención parte 1). */
+async function conCuracionTemporalIG015(
+  curacion: Partial<
+    Pick<
+      typeof feedMasterItems.$inferInsert,
+      | "defaultCategory"
+      | "defaultFeedType"
+      | "targetSpeciesJson"
+      | "regionalNamesJson"
+      | "description"
+      | "imageUrl"
+    >
+  >,
+  probar: (item: StandardFeedItem) => void,
+): Promise<void> {
+  await seedFeedMasterIfEmpty();
+  invalidateFeedMasterCache();
+  const [original] = await controlDb
+    .select()
+    .from(feedMasterItems)
+    .where(eq(feedMasterItems.id, "IG-015"));
+  expect(original).toBeTruthy();
+
+  try {
+    await controlDb.update(feedMasterItems).set(curacion).where(eq(feedMasterItems.id, "IG-015"));
+    invalidateFeedMasterCache();
+    const item = (await getFeedMasterSnapshot({ bypassCache: true })).items.find(
+      (feed) => feed.id === "IG-015",
+    );
+    expect(item).toBeTruthy();
+    probar(item!);
+  } finally {
+    await controlDb
+      .update(feedMasterItems)
+      .set({
+        defaultCategory: original.defaultCategory,
+        defaultFeedType: original.defaultFeedType,
+        targetSpeciesJson: original.targetSpeciesJson,
+        regionalNamesJson: original.regionalNamesJson,
+        description: original.description,
+        imageUrl: original.imageUrl,
+      })
+      .where(eq(feedMasterItems.id, "IG-015"));
+    invalidateFeedMasterCache();
+  }
+}
 
 describe("maestro de alimentos: dump canónico", () => {
   it("dump del maestro de alimentos: round-trip 126 filas e idempotencia", async () => {
@@ -67,7 +133,7 @@ describe("maestro de alimentos: dump canónico", () => {
     } finally {
       // Ruling B: sin DELETE+reload en el finally — re-siembra idempotente
       // (ON CONFLICT DO NOTHING) garantiza la tabla sembrada para la suite.
-      await seedFeedMasterIfEmpty();
+      await reSembrarSinEnmascarar("round-trip del dump");
     }
   });
 });
@@ -140,8 +206,9 @@ describe("maestro de alimentos: snapshot del repository", () => {
     } finally {
       // Convención de la parte 1: la restauración va SIEMPRE en finally — un
       // fallo a mitad no deja la tabla de control vacía para el resto de la
-      // suite. Re-siembra idempotente (ON CONFLICT DO NOTHING) + caché fuera.
-      await seedFeedMasterIfEmpty();
+      // suite. Re-siembra idempotente (ON CONFLICT DO NOTHING) sin enmascarar
+      // la assertion original + caché fuera siempre.
+      await reSembrarSinEnmascarar("vaciado y resiemembra");
       invalidateFeedMasterCache();
     }
   });
@@ -262,6 +329,103 @@ describe("maestro de alimentos: curación en BD como fuente con fallback a build
         })
         .where(eq(feedMasterItems.id, "IG-015"));
       invalidateFeedMasterCache();
+    }
+  });
+
+  // Helpers de gating: fijan el COMPORTAMIENTO observable del filtro de curación
+  // (fuera de vocabulario / inválida → valor del builder en el snapshot), no la
+  // identidad del filtro consigo mismo.
+  it("gating de enums: default_category/default_feed_type con texto fuera de vocabulario cede al builder", async () => {
+    await conCuracionTemporalIG015(
+      { defaultCategory: "Croquetas espaciales", defaultFeedType: "Tipo libre inventado" },
+      (item) => {
+        // curatedEnumOrNull descarta el texto libre: el snapshot expone lo que
+        // inferDefaultCategory/inferDefaultFeedType derivan para IG-015, no el curado.
+        expect(item.defaultCategory).toBe("Preparados");
+        expect(item.defaultFeedType).toBe("Maiz en Grano");
+      },
+    );
+  });
+
+  it("gating de especies: target_species_json solo con valores inválidos cae al builder", async () => {
+    await conCuracionTemporalIG015(
+      { targetSpeciesJson: ["perro-azul"] },
+      (item) => {
+        // normalizeFeedSpeciesList descarta el alias inexistente → lista vacía →
+        // gana el builder (todas las especies de granja), nunca el valor inválido.
+        expect(item.targetSpecies).toEqual([
+          "gallina",
+          "gallo",
+          "pollo",
+          "codorniz",
+          "pato",
+          "conejo",
+          "cuy",
+        ]);
+        expect(item.targetSpecies).not.toContain("perro-azul");
+      },
+    );
+  });
+
+  it("gating de imagen: imageUrl curada con formato inválido se trata como ausente sin lanzar", async () => {
+    await conCuracionTemporalIG015(
+      { imageUrl: "javascript:alert('curado-malformado')" },
+      (item) => {
+        // normalizeFeedImageUrl marca error → buildStandardFeedItem descarta el
+        // curado y cae al builder; una URL persistida a mano no rompe el runtime.
+        expect(item.imageUrl).toBe("/images/alimentos/cereales-semillas.svg");
+      },
+    );
+  });
+
+  it("paridad del dump: los valores curados persistidos son puntos fijos de los normalizadores", async () => {
+    // Invariante: lo que el dump canónico persiste sobrevive idéntico a su
+    // normalizador. Un futuro override manual fuera de orden canónico (especies
+    // reordenadas, nombres duplicados, enum obsoleto, URL inválida) rompe ESTE
+    // test en vez de cambiar silenciosamente el snapshot del runtime.
+    await seedFeedMasterIfEmpty();
+    invalidateFeedMasterCache();
+    const [rows, snapshot] = await Promise.all([
+      controlDb
+        .select()
+        .from(feedMasterItems)
+        .where(eq(feedMasterItems.status, "published")),
+      getFeedMasterSnapshot({ bypassCache: true }),
+    ]);
+    expect(snapshot.items).toHaveLength(126);
+    const rowsById = new Map(rows.map((row) => [row.id, row]));
+
+    for (const item of snapshot.items) {
+      const row = rowsById.get(item.id);
+      if (!row) throw new Error(`fila ${item.id} ausente en feed_master_items`);
+      if (row.defaultCategory) {
+        expect(FEED_CURRENT_CATEGORIES, `default_category ${item.id}`).toContain(row.defaultCategory);
+      }
+      if (row.defaultFeedType) {
+        expect(FEED_CURRENT_TYPES, `default_feed_type ${item.id}`).toContain(row.defaultFeedType);
+      }
+      if (row.targetSpeciesJson.length > 0) {
+        expect(
+          normalizeFeedSpeciesList(row.targetSpeciesJson),
+          `target_species_json ${item.id} fuera de orden canónico`,
+        ).toEqual(row.targetSpeciesJson);
+      }
+      if (row.regionalNamesJson.length > 0) {
+        expect(
+          normalizeRegionalNamesList(row.regionalNamesJson),
+          `regional_names_json ${item.id} no es punto fijo`,
+        ).toEqual(row.regionalNamesJson);
+      }
+      if (row.description && row.description.trim() !== "") {
+        expect(row.description, `description ${item.id} con espacios sobrantes`).toBe(row.description.trim());
+      }
+      if (row.imageUrl) {
+        // Además de la paridad del curado, documenta el cambio 8: para los datos
+        // actuales del dump la validación en lectura no cambia el resultado.
+        const { value, error } = normalizeFeedImageUrl(row.imageUrl);
+        expect(error, `image_url ${item.id} inválida`).toBeUndefined();
+        expect(value, `image_url ${item.id} no es punto fijo`).toBe(row.imageUrl);
+      }
     }
   });
 });

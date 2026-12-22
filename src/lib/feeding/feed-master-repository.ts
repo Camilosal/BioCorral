@@ -10,10 +10,16 @@
  * `database_empty` explícito y los errores de BD se propagan. Las columnas de
  * enriquecimiento de la tabla (default_*, *_json, description, image_url) son
  * la fuente de curación del runtime: un valor persistido presente y no vacío
- * llega al usuario tal cual. Los builders puros de standard-feed-catalog.ts
- * (categoría/tipo default, especies, nombres regionales, descripción, imagen)
- * quedan como fallback cuando la fila no cura ese campo (NULL, '' o arreglo
- * vacío), de modo que una edición manual en la BD sí llega a los consumidores.
+ * llega al usuario NORMALIZADO, nunca crudo — strings con trim(), enums
+ * filtrados por el vocabulario actual (FEED_CURRENT_CATEGORIES/
+ * FEED_CURRENT_TYPES), arreglos pasados por normalizeFeedSpeciesList/
+ * normalizeRegionalNamesList e image_url validada por normalizeFeedImageUrl
+ * (formato inválido se trata como ausente); ver buildStandardFeedItem. Los
+ * builders puros de standard-feed-catalog.ts (categoría/tipo default,
+ * especies, nombres regionales, descripción, imagen) quedan como fallback
+ * cuando la fila no cura ese campo (NULL, '', arreglo vacío, enum fuera de
+ * vocabulario o URL inválida), de modo que una edición manual en la BD sí
+ * llega a los consumidores sin romper el contrato de tipos.
  */
 import { asc, eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
