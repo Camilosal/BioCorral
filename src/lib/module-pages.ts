@@ -204,6 +204,112 @@ export const MODULE_PAGES: ModulePage[] = [
       "No contabiliza la venta: descuenta las unidades por lote, pero el ingreso, el costo y el margen de cada venta se analizan en finanzas.",
     ],
   },
+  {
+    slug: "incubacion-y-reproduccion",
+    title: "Incubación y reproducción",
+    summary:
+      "Incubación natural y artificial multiespecie y reproducción de conejos y cuyes: del huevo cargado al nacimiento, y del empadre al destete.",
+    queResuelve:
+      "La incubación sigue cada tanda desde que cargas los huevos —especie, lugar destino de las crías, incubadora, bandeja y fecha— hasta la eclosión: calcula la fecha esperada de nacimiento y el día en que se detiene el volteo, y registra ovoscopía y nacimientos con su porcentaje sobre fértiles. En la misma área, la reproducción de conejos y cuyes documenta empadres, partos y destetes por hembra.",
+    captura: {
+      src: "/images/guia/incubacion-y-reproduccion.webp",
+      alt: "Tarjetas de incubaciones activas en BioCorral con contador de días para la eclosión, fecha de inicio, día en que se detiene el volteo, huevos cargados, meta de temperatura y humedad, y botones de ovoscopía y eclosión",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Carga la tanda",
+        detalle:
+          "Escoge la especie —gallina, codorniz o pato—, el lugar destino de las crías, la incubadora y la bandeja, y define la fecha de inicio y el número de huevos.",
+      },
+      {
+        paso: "Controla la fertilidad",
+        detalle:
+          "Registra la ovoscopía de cada tanda: los huevos fértiles confirmados y los claros o abortos retirados, contra los huevos cargados.",
+      },
+      {
+        paso: "Cierra la eclosión",
+        detalle:
+          "Al nacer, registra las crías nacidas —hembras y machos en gallina— y la tanda pasa al historial con su porcentaje de eclosión sobre fértiles.",
+      },
+    ],
+    guiaSlug: "incubacion",
+    queNoHace: [
+      "No decide la técnica de incubación ni reemplaza el manejo de la nacedora: registra la tanda, las fechas calculadas y los resultados que capturas.",
+      "No garantiza la fertilidad ni el porcentaje de nacimiento: la meta de eclosión es un parámetro para evaluar los resultados, no una promesa.",
+      "No cría animales por ti: la reproducción documenta empadres, partos y destetes, pero el plan genético y la selección de reproductores siguen siendo del productor.",
+    ],
+  },
+  {
+    slug: "compostaje-y-gallinaza",
+    title: "Compostaje y gallinaza",
+    summary:
+      "Estima la gallinaza diaria por grupo, registra ventas y ajustes reales, y sigue cada pila de compostaje con mezclas, volteos, temperatura y cosecha.",
+    queResuelve:
+      "La producción de gallinaza estima cuánto genera cada grupo de animales por día con los factores por ave vigentes, contrasta la estimación mensual con los ajustes medidos y acumula las ventas por fecha, cantidad, precio por kilo, presentación y comprador. El compostaje registra cada pila de mortalidad y estiércol —mezclas, volteos, temperatura, humedad y cosecha— y cuenta las alertas térmicas de las pilas.",
+    captura: {
+      src: "/images/guia/compostaje-y-gallinaza.webp",
+      alt: "Estimación de producción de gallinaza en BioCorral con tarjetas de kilos por día, stock disponible e ingresos de los últimos 30 días, y tabla de factores por grupo de animales con aves, factor kg/ave/día y aporte diario",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Define los factores",
+        detalle:
+          "Los factores por grupo —pollito, juvenil, pre-postura, postura, gallos y lotes de engorde— se mantienen en Catálogos y alimentan la estimación diaria de kilos.",
+      },
+      {
+        paso: "Registra lo medido",
+        detalle:
+          "Cada venta de gallinaza entra con fecha, cantidad, precio por kilo, presentación y comprador, y los ajustes de inventario reflejan las mediciones reales.",
+      },
+      {
+        paso: "Lleva las pilas",
+        detalle:
+          "Abre una pila de compostaje con su mezcla y registra volteos, temperatura y humedad hasta la cosecha del compost, con sus alertas térmicas.",
+      },
+    ],
+    guiaSlug: "compostaje",
+    queNoHace: [
+      "No pesa la gallinaza por ti: la cifra diaria es una estimación a partir de los factores por ave, y los días sin registro no se reconstruyen; usa los ajustes para reflejar mediciones reales.",
+      "No sustituye el análisis de compost ni la normativa sanitaria: el registro de pilas apoya el manejo, pero el criterio técnico de AGROSAVIA y del ICA es de quien opera la granja.",
+    ],
+  },
+  {
+    slug: "offline-y-qr",
+    title: "Offline y QR",
+    summary:
+      "Trabaja sin señal y registra con QR: escanea un galpón, un lote o un equipo, captura facturas y etiquetas, y sube los partes cuando vuelve la conexión.",
+    queResuelve:
+      "El escáner de granja abre la ficha exacta de un lugar, lote, equipo o animal desde su placa QR —o por búsqueda de su código— para registrar acciones al instante. Los partes tomados sin conexión quedan firmados localmente y se suben apenas detecta señal, y el escáner OCR digitaliza facturas, etiquetas ICA con días de retiro, pagos y comprobantes para abrir el módulo correspondiente.",
+    captura: {
+      src: "/images/guia/offline-y-qr.webp",
+      alt: "Escáner QR de granja en BioCorral con botón de abrir cámara, búsqueda de lugar, lote, equipo o animal, y escáner OCR de facturas, etiquetas ICA y comprobantes con captura por foto o subida de imagen o PDF",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Escanea o busca",
+        detalle:
+          "Apunta a la placa QR de la puerta del galpón, del lote o del equipo —o escribe su código— y la ficha se abre sin recorrer listas largas.",
+      },
+      {
+        paso: "Registra sin señal",
+        detalle:
+          "En campo sin conexión sigues registrando: cada parte queda firmado localmente en el teléfono y sale a la nube apenas detecta señal.",
+      },
+      {
+        paso: "Digitaliza el soporte",
+        detalle:
+          "Con el escáner OCR toma la foto de la factura, de la etiqueta ICA o del comprobante —o sube la imagen o el PDF— y el soporte queda adjunto al módulo que corresponde.",
+      },
+    ],
+    guiaSlug: "modo-offline-voz",
+    queNoHace: [
+      "No funciona sin electricidad ni cubre una operación completa sin cierre diario: el modo sin conexión está pensado para la captura en campo durante la jornada.",
+      "No reemplaza el documento original: el escáner OCR digitaliza lo que fotografías para abrir el módulo correspondiente, pero el soporte oficial sigue siendo la factura o la etiqueta física.",
+    ],
+  },
 ];
 
 export function getModulePage(slug: string): ModulePage | undefined {

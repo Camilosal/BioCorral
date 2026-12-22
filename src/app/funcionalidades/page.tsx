@@ -24,11 +24,14 @@ const MODULES: {
   title: string;
   summary: string;
   features: string[];
-  href?: string;
+  links?: { href: string; label: string }[];
 }[] = [
   {
     title: "Animales y lugares de manejo",
-    href: "/funcionalidades/registros-por-especie",
+    links: [
+      { href: "/funcionalidades/registros-por-especie", label: "Ver registros por especie" },
+      { href: "/funcionalidades/incubacion-y-reproduccion", label: "Ver incubación y reproducción" },
+    ],
     summary: "Organiza el censo actual, los grupos y los espacios donde se desarrolla la producción.",
     features: ["Aves y pequeños mamíferos", "Adquisiciones y entradas", "Ubicaciones, corrales y galpones", "Incubación, reproducción y mortalidad"],
   },
@@ -39,25 +42,28 @@ const MODULES: {
   },
   {
     title: "Inventarios y almacén",
-    href: "/funcionalidades/inventarios-y-peps",
+    links: [{ href: "/funcionalidades/inventarios-y-peps", label: "Ver el módulo" }],
     summary: "Consulta existencias, movimientos y necesidades de abastecimiento.",
     features: ["Inventario de huevos, carne y gallinaza", "Alimento e insumos", "Cobertura estimada según consumo", "Activos y mantenimiento"],
   },
   {
     title: "Sanidad, bienestar y bioseguridad",
-    href: "/funcionalidades/sanidad-bloqueos-retiro",
+    links: [{ href: "/funcionalidades/sanidad-bloqueos-retiro", label: "Ver el módulo" }],
     summary: "Organiza el calendario, los tratamientos y los controles asociados al manejo sanitario.",
     features: ["Calendarios vacunales y recordatorios", "Registro de tratamientos y mortalidad", "Alertas y tiempos de retiro", "Bitácoras de bioseguridad y bienestar"],
   },
   {
     title: "Alimentación y manejo de recursos",
-    href: "/funcionalidades/alimentacion-y-cobertura",
+    links: [
+      { href: "/funcionalidades/alimentacion-y-cobertura", label: "Ver alimentación y cobertura" },
+      { href: "/funcionalidades/compostaje-y-gallinaza", label: "Ver compostaje y gallinaza" },
+    ],
     summary: "Relaciona programas de alimentación, consumos, inventarios y tareas de operación.",
     features: ["Programas por especie y etapa", "Consumo planificado y real", "Predicción de días de alimento", "Compostaje y aprovechamiento de gallinaza"],
   },
   {
     title: "Finanzas y actividad comercial",
-    href: "/funcionalidades/finanzas-contabilidad-analitica",
+    links: [{ href: "/funcionalidades/finanzas-contabilidad-analitica", label: "Ver el módulo" }],
     summary: "Registra ingresos y gastos para entender el movimiento económico de la granja.",
     features: ["Ventas, compras, egresos y cuentas", "Costos por especie y lote", "Punto de equilibrio y márgenes", "Personal, presupuestos y proyección de caja"],
   },
@@ -166,10 +172,14 @@ export default function FuncionalidadesPage() {
                 <ul className="mt-4 grid gap-2 sm:grid-cols-2">
                   {module.features.map((feature) => <li key={feature} className="flex items-start gap-2 text-xs leading-relaxed text-[var(--iw-semantic-text-primary)]"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--iw-semantic-action-primary)]" />{feature}</li>)}
                 </ul>
-                {module.href ? (
-                  <Link href={module.href} className="mt-4 inline-flex min-h-12 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
-                    Ver el módulo <ArrowRight size={16} aria-hidden="true" />
-                  </Link>
+                {module.links?.length ? (
+                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1">
+                    {module.links.map((link) => (
+                      <Link key={link.href} href={link.href} className="inline-flex min-h-12 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                        {link.label} <ArrowRight size={16} aria-hidden="true" />
+                      </Link>
+                    ))}
+                  </div>
                 ) : null}
               </article>
             ))}
@@ -199,6 +209,7 @@ export default function FuncionalidadesPage() {
             ))}
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
+            <Link href="/funcionalidades/offline-y-qr" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Ver el módulo offline y QR <ArrowRight className="h-4 w-4" /></Link>
             <Link href="/#como-funciona" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Probar la demostración <ArrowRight className="h-4 w-4" /></Link>
             <Link href="/realidad-campo" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Leer sobre los retos de campo <ArrowRight className="h-4 w-4" /></Link>
           </div>

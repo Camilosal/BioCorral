@@ -144,6 +144,7 @@ Cada publicación o cambio mayor se registra con fecha de publicación y fecha d
 | 2026-12-22 | Comparativo FarmKeep vs BioCorral (`/bitacora/farmkeep-vs-biocorral`) | Publicación citando solo lo verificado en farmkeep.com (URL y fecha 2026-12-22), reconociendo su amplitud de 1.200+ especies | 2026-12-22 |
 | 2026-12-22 | Páginas de módulo modelo: sanidad-bloqueos-retiro y finanzas-contabilidad-analitica | Patrón A con captura real 1200×750, flujo 3 pasos, guía, calculadora y qué no hace | 2026-12-22 |
 | 2026-12-22 | Ola 1 de módulos: registros-por-especie, alimentacion-y-cobertura, inventarios-y-peps | Tres páginas con capturas reales del producto (datos demo), guía por página y calculadora de costo por huevo en inventarios-y-peps | 2026-12-22 |
+| 2026-12-22 | Ola 2 de módulos: incubacion-y-reproduccion, compostaje-y-gallinaza, offline-y-qr | Tres páginas con capturas reales del producto (datos demo) y guía por página; hub de funcionalidades migrado a enlaces múltiples por tarjeta | 2026-12-22 |
 
 ## 11. Primer corte (2 semanas)
 
