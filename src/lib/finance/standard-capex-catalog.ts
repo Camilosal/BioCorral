@@ -1,20 +1,39 @@
 import {
   RAW_STANDARD_CAPEX_CATALOG,
+  type RawStandardCapexEntry,
+} from "./standard-capex-catalog-data";
+import {
+  CAPEX_CLASSIFICATION_LABELS,
+  CAPEX_DESTINATION_LABELS,
+  DEPRECIABLE_CAPEX_CLASSIFICATIONS,
+  NON_CAPEX_FRONTIER_CLASSIFICATIONS,
+  PHYSICAL_CAPEX_CLASSIFICATIONS,
   type CapexClassificationType,
   type CapexDestinationType,
   type CapexPriority,
-  type RawStandardCapexEntry,
-} from "./standard-capex-catalog-data";
+  type LegacyAssetCategory,
+} from "./finance-conventions";
 
+// Ruling 18 / Fase 1: tipos y constantes puras viven en finance-conventions.ts
+// (sin dependencia de las hojas RAW ni de la BD); se re-exportan aquí por
+// compatibilidad con los consumidores actuales hasta la migración 1.B-1.D.
 export type {
   CapexClassificationType,
   CapexCsvState,
   CapexDestinationType,
   CapexPriority,
-  RawStandardCapexEntry,
-} from "./standard-capex-catalog-data";
-
-export type LegacyAssetCategory = "equipo" | "herramienta" | "estructura" | "vehiculo" | "otro";
+  LegacyAssetCategory,
+} from "./finance-conventions";
+export type { RawStandardCapexEntry } from "./standard-capex-catalog-data";
+export {
+  CAPEX_CLASSIFICATION_LABELS,
+  CAPEX_DESTINATION_LABELS,
+  CAPEX_DESTINATIONS,
+  DEPRECIABLE_CAPEX_CLASSIFICATIONS,
+  LEGACY_ASSET_CATEGORY_LABELS,
+  NON_CAPEX_FRONTIER_CLASSIFICATIONS,
+  PHYSICAL_CAPEX_CLASSIFICATIONS,
+} from "./finance-conventions";
 
 export interface CapexFrontierRedirect {
   href: string;
@@ -53,58 +72,6 @@ export interface StandardCapexSubfamilyMeta {
   conceptsCount: number;
   defaultClassification: CapexClassificationType;
 }
-
-export const PHYSICAL_CAPEX_CLASSIFICATIONS = new Set<CapexClassificationType>([
-  "CAPEX_DEPRECIABLE",
-  "CAPEX_NO_DEPRECIABLE",
-  "INTANGIBLE_AMORTIZABLE",
-]);
-
-export const DEPRECIABLE_CAPEX_CLASSIFICATIONS = new Set<CapexClassificationType>([
-  "CAPEX_DEPRECIABLE",
-  "INTANGIBLE_AMORTIZABLE",
-]);
-
-export const NON_CAPEX_FRONTIER_CLASSIFICATIONS = new Set<CapexClassificationType>([
-  "ACTIVO_BIOLOGICO",
-  "INVENTARIO",
-  "OPEX_NO_CAPEX",
-  "FINANCIACION",
-]);
-
-export const CAPEX_CLASSIFICATION_LABELS: Record<CapexClassificationType, string> = {
-  CAPEX_DEPRECIABLE: "CapEx Depreciable",
-  CAPEX_NO_DEPRECIABLE: "CapEx No Depreciable (Terreno)",
-  INTANGIBLE_AMORTIZABLE: "Intangible Amortizable",
-  ACTIVO_BIOLOGICO: "Frontera: Activo Biológico",
-  INVENTARIO: "Frontera: Inventario",
-  OPEX_NO_CAPEX: "Frontera: Gasto OPEX",
-  FINANCIACION: "Frontera: Financiación (Deuda)",
-};
-
-export const CAPEX_DESTINATIONS: readonly CapexDestinationType[] = [
-  "Compartido",
-  "Huevos",
-  "Aves/carne",
-  "Reproducción",
-  "Gallinaza/compost",
-];
-
-export const CAPEX_DESTINATION_LABELS: Record<CapexDestinationType, string> = {
-  Compartido: "Compartido (multidestino)",
-  Huevos: "Huevos (postura)",
-  "Aves/carne": "Aves / Carne (engorde)",
-  Reproducción: "Reproducción e incubación",
-  "Gallinaza/compost": "Gallinaza y compostaje",
-};
-
-export const LEGACY_ASSET_CATEGORY_LABELS: Record<LegacyAssetCategory, string> = {
-  equipo: "Equipo / maquinaria",
-  estructura: "Estructura / infraestructura",
-  herramienta: "Herramienta durable",
-  vehiculo: "Vehículo / transporte",
-  otro: "Otro / intangible",
-};
 
 function normalizeText(value: unknown): string {
   return String(value ?? "")

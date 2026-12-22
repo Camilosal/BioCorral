@@ -1,25 +1,21 @@
 // Archivo generado automáticamente desde docs/Catalogos/Catalogo Capex - Inversiones.csv (242 conceptos · 21 familias · 20 subfamilias).
 // No editar manualmente sin actualizar primero el CSV maestro.
+// Los tipos escalares viven en finance-conventions.ts (Fase 1, Ruling 18); aquí solo se re-exportan
+// por compatibilidad hasta borrar esta hoja (bloque 1.D).
 
-export type CapexClassificationType =
-  | "CAPEX_DEPRECIABLE"
-  | "CAPEX_NO_DEPRECIABLE"
-  | "INTANGIBLE_AMORTIZABLE"
-  | "ACTIVO_BIOLOGICO"
-  | "INVENTARIO"
-  | "OPEX_NO_CAPEX"
-  | "FINANCIACION";
+import type {
+  CapexClassificationType,
+  CapexDestinationType,
+  CapexCsvState,
+  CapexPriority,
+} from "./finance-conventions";
 
-export type CapexDestinationType =
-  | "Compartido"
-  | "Huevos"
-  | "Aves/carne"
-  | "Reproducción"
-  | "Gallinaza/compost";
-
-export type CapexPriority = "P1" | "P2" | "P3";
-// "" = maestro limpio sin banderas de migración (Ruling 17).
-export type CapexCsvState = "" | "CANDIDATO";
+export type {
+  CapexClassificationType,
+  CapexDestinationType,
+  CapexCsvState,
+  CapexPriority,
+} from "./finance-conventions";
 
 export interface RawStandardCapexEntry {
   id: string;

@@ -1,21 +1,21 @@
 // Archivo generado automáticamente desde docs/Catalogos/Catalogo Egresos.csv (303 conceptos · 26 familias).
 // No editar manualmente sin actualizar primero el CSV maestro.
+// Los tipos escalares viven en finance-conventions.ts (Fase 1, Ruling 18); aquí solo se re-exportan
+// por compatibilidad hasta borrar esta hoja (bloque 1.D).
 
-export type ExpenseTreatmentType =
-  | "VARIABLE"
-  | "FIJO"
-  | "EXISTENTE_V4"
-  | "CAPEX"
-  | "BIOLOGICO"
-  | "ALIMENTO"
-  | "FINANCIERO"
-  | "MERMA"
-  | "NO_COSTO";
+import type {
+  ExpenseDriverType,
+  ExpensePriority,
+  ExpenseCsvState,
+  ExpenseTreatmentType,
+} from "./finance-conventions";
 
-export type ExpenseDriverType = "UNIDAD_MENSUAL" | "EVENTO" | "MES" | "HUEVO_VENDIDO";
-// "" = maestro limpio sin banderas de migración (Ruling 17).
-export type ExpenseCsvState = "" | "PENDIENTE" | "YA_MODELO_V4" | "NO_OPEX";
-export type ExpensePriority = "P1" | "P2";
+export type {
+  ExpenseDriverType,
+  ExpensePriority,
+  ExpenseCsvState,
+  ExpenseTreatmentType,
+} from "./finance-conventions";
 
 export interface RawStandardExpenseEntry {
   id: string;

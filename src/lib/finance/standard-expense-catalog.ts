@@ -1,17 +1,31 @@
 import {
   RAW_STANDARD_EXPENSE_CATALOG,
-  type ExpenseDriverType,
-  type ExpenseTreatmentType,
   type RawStandardExpenseEntry,
 } from "./standard-expense-catalog-data";
+import {
+  LEGACY_EXPENSE_CATEGORY_TO_FAMILY,
+  OPEX_TREATMENTS,
+  type ExpenseDriverType,
+  type ExpenseTreatmentType,
+} from "./finance-conventions";
 
+// Ruling 18 / Fase 1: tipos y constantes puras viven en finance-conventions.ts
+// (sin dependencia de las hojas RAW ni de la BD); se re-exportan aquí por
+// compatibilidad con los consumidores actuales hasta la migración 1.B-1.D.
 export type {
   ExpenseCsvState,
   ExpenseDriverType,
   ExpensePriority,
   ExpenseTreatmentType,
-  RawStandardExpenseEntry,
-} from "./standard-expense-catalog-data";
+} from "./finance-conventions";
+export type { RawStandardExpenseEntry } from "./standard-expense-catalog-data";
+export {
+  DRIVER_LABELS,
+  LEGACY_EXPENSE_CATEGORY_TO_FAMILY,
+  OPEX_TREATMENTS,
+  QUICK_CAPTURE_STANDARD_FAMILY_NAMES,
+  TREATMENT_LABELS,
+} from "./finance-conventions";
 
 export type ExpenseAccountingNature =
   | "operating_income"
@@ -56,27 +70,6 @@ export interface StandardExpenseFamilyMeta {
   isPurchaseWorkflow: boolean;
   recommendedProrationBasis: "head_count" | "biomass" | "feed_kg" | "area_m2" | "manual";
 }
-
-export const OPEX_TREATMENTS = new Set<ExpenseTreatmentType>(["VARIABLE", "FIJO", "EXISTENTE_V4"]);
-
-export const TREATMENT_LABELS: Record<ExpenseTreatmentType, string> = {
-  VARIABLE: "OPEX Variable",
-  FIJO: "OPEX Fijo",
-  EXISTENTE_V4: "OPEX Producción / V4",
-  CAPEX: "CapEx / Inversión",
-  BIOLOGICO: "Activo Biológico",
-  ALIMENTO: "Alimentación (módulo)",
-  FINANCIERO: "Financiero / Fiscal",
-  MERMA: "Pérdida / Merma",
-  NO_COSTO: "No atribuible al ave",
-};
-
-export const DRIVER_LABELS: Record<ExpenseDriverType, string> = {
-  UNIDAD_MENSUAL: "Por unidad / mes",
-  MES: "Cargo mensual fijo",
-  EVENTO: "Por evento",
-  HUEVO_VENDIDO: "Por huevo vendido",
-};
 
 function normalizeText(value: unknown): string {
   return String(value ?? "")
@@ -247,19 +240,6 @@ for (const fam of STANDARD_EXPENSE_FAMILIES) {
 /** Familias estándar no alimentarias (excluye 24 Alimentación en otro módulo) + opciones clave. */
 export const NON_FEED_STANDARD_EXPENSE_FAMILIES = STANDARD_EXPENSE_FAMILIES.filter((f) => f.isNonFeedExpense);
 
-/** Familias operativas de consumo rápido en campo (1 toque en QuickCapture y móviles). */
-export const QUICK_CAPTURE_STANDARD_FAMILY_NAMES = [
-  "01 Sanidad preventiva",
-  "03 Bioseguridad",
-  "04 Cama y limpieza",
-  "06 Energía y clima",
-  "07 Equipos e infraestructura",
-  "08 Clasificación y empaque",
-  "14 Comercialización",
-  "15 Transporte y logística",
-  "16 Administración y TIC",
-] as const;
-
 export function findStandardExpenseById(id: string | null | undefined): StandardExpenseItem | null {
   if (!id) return null;
   const trimmed = id.trim().toUpperCase();
@@ -305,25 +285,6 @@ export function searchStandardExpenseCatalog(
     return tokens.every((tok) => haystack.includes(tok));
   });
 }
-
-export const LEGACY_EXPENSE_CATEGORY_TO_FAMILY: Record<string, { family: string; defaultCatalogId?: string; treatment?: ExpenseTreatmentType }> = {
-  "control sanitario": { family: "01 Sanidad preventiva", defaultCatalogId: "CST-001", treatment: "VARIABLE" },
-  "compra de insumos": { family: "03 Bioseguridad", treatment: "VARIABLE" },
-  "mantenimiento": { family: "07 Equipos e infraestructura", treatment: "VARIABLE" },
-  "servicios (agua/luz)": { family: "06 Energía y clima", treatment: "VARIABLE" },
-  "servicios": { family: "06 Energía y clima", treatment: "VARIABLE" },
-  "energia / servicios": { family: "06 Energía y clima", treatment: "VARIABLE" },
-  "mano de obra": { family: "Mano de obra (Nómina / jornales)", treatment: "FIJO" },
-  "compra de gallinas": { family: "23 Activo biológico", defaultCatalogId: "CST-269", treatment: "BIOLOGICO" },
-  "compra de animales": { family: "23 Activo biológico", defaultCatalogId: "CST-270", treatment: "BIOLOGICO" },
-  "equipamiento": { family: "22 Activos / inversión", treatment: "CAPEX" },
-  "infraestructura": { family: "22 Activos / inversión", treatment: "CAPEX" },
-  "compra de alimento": { family: "24 Alimentación (en otro módulo)", defaultCatalogId: "CST-278", treatment: "ALIMENTO" },
-  "transporte": { family: "15 Transporte y logística", treatment: "VARIABLE" },
-  "comercializacion": { family: "14 Comercialización", treatment: "VARIABLE" },
-  "otro egreso": { family: "16 Administración y TIC", treatment: "FIJO" },
-  "otros gastos": { family: "16 Administración y TIC", treatment: "FIJO" },
-};
 
 function inferConceptByDescription(
   description: string,
