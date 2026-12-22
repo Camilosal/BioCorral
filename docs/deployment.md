@@ -57,7 +57,9 @@ a constantes). En instalaciones frescas el orden es obligatorio:
 
 1. Migraciones (`runPendingMigrations` / flujo de deploy existente).
 2. Seed de referencia: `npm run db:seed-reference-catalogs` (aplica
-   `db/seed/*.sql`, idempotente) y seed del maestro financiero si aplica
+   `db/seed/*.sql`, idempotente; incluye el maestro global de alimentos
+   `feed-master-canonical.sql` — 126 ingredientes IG-001…IG-126) y seed del
+   maestro financiero si aplica
    (`POST /api/superadmin/conceptos-maestros/seed` o
    `CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-finance-masters.ts`).
 3. App live.

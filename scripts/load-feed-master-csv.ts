@@ -7,8 +7,7 @@
  * Idempotente: INSERT ... ON CONFLICT (id) DO NOTHING con RETURNING id para contar
  * inserts reales. Imprime { inserted, skipped }.
  *
- * Mapeo CSV → feed_master_items (reproduce el mapeo del header generado de
- * src/lib/feeding/standard-feed-catalog-data.ts): ID→id, Grupo→group,
+ * Mapeo CSV → feed_master_items: ID→id, Grupo→group,
  * Ingrediente específico→name, Especie / nombre botánico→botanicalName,
  * Parte / presentación→presentation, Origen→origin, Estado sanitario→sanitaryStatus,
  * Preparación / validación→preparation, MS %→dryMatterPct, PB % MS→crudeProteinDmPct,
@@ -28,7 +27,7 @@
  *
  * Enriquecimiento persistido (defaultCategory/defaultFeedType,
  * targetSpeciesJson/regionalNamesJson/description/imageUrl) usa las mismas
- * inferencias que STANDARD_FEED_CATALOG: inferDefaultCategory/inferDefaultFeedType
+ * inferencias de los builders puros: inferDefaultCategory/inferDefaultFeedType
  * (exportadas en standard-feed-catalog.ts) + resolveStandardFeedEnrichment.
  *
  * Anchos varchar verificados contra los datos reales del CSV (máximos: grupo 26,
@@ -49,8 +48,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { controlPool, controlDb } from "@/db/control";
 import { feedMasterItems } from "@/db/schema";
-import { inferDefaultCategory, inferDefaultFeedType } from "@/lib/feeding/standard-feed-catalog";
-import { resolveStandardFeedEnrichment } from "@/lib/feeding/feed-catalog-metadata";
+import {
+  inferDefaultCategory,
+  inferDefaultFeedType,
+  resolveStandardFeedEnrichment,
+} from "@/lib/feeding/standard-feed-catalog";
 
 const CSV_PATH = path.resolve(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
 const EXPECTED_ROW_COUNT = 126;

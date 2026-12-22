@@ -5,7 +5,7 @@ import { currentFeedCategory, currentFeedType, inferFeedCatalogGroup, normalizeF
 import { STARTER_FEED_DEFINITIONS } from "@/lib/feeding/default-tenant-seed";
 import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
-import { inferDefaultImageByFeed, inferDefaultSpeciesByFeed } from "@/lib/feeding/feed-catalog-metadata";
+import { inferDefaultImageByFeed, inferDefaultSpeciesByFeed } from "@/lib/feeding/standard-feed-catalog";
 
 type DbClient = Pick<typeof db, "select" | "update" | "insert">;
 

@@ -7,7 +7,7 @@ import {
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
 import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
-import { formatSpeciesBadgesLabel, isFeedCompatibleWithSpecies, normalizeFeedSpeciesList } from "@/lib/feeding/feed-catalog-metadata";
+import { formatSpeciesBadgesLabel, isFeedCompatibleWithSpecies, normalizeFeedSpeciesList } from "@/lib/feeding/standard-feed-catalog";
 
 export interface StageNutritionRequirement {
   species: FeedingSpecies;

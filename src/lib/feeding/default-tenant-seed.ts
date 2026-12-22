@@ -5,7 +5,7 @@ import { withDerivedPercentages } from "@/lib/feeding/program-validation";
 import { inferFeedCatalogGroup } from "@/lib/feed-classification";
 import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
-import { resolveStandardFeedEnrichment } from "@/lib/feeding/feed-catalog-metadata";
+import { resolveStandardFeedEnrichment } from "@/lib/feeding/standard-feed-catalog";
 import type { FeedingSpecies } from "@/lib/species";
 
 type SeedDbClient = Pick<typeof db, "select" | "insert" | "transaction">;

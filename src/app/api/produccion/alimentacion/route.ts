@@ -14,15 +14,16 @@ import {
   normalizeFeedType,
 } from "@/lib/feed-classification";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
-import { findByIdInCatalog, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
-import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import {
+  findByIdInCatalog,
   inferDefaultImageByFeed,
   inferDefaultSpeciesByFeed,
   normalizeFeedImageUrl,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
-} from "@/lib/feeding/feed-catalog-metadata";
+  type StandardFeedItem,
+} from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
 

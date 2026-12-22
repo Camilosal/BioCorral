@@ -9,7 +9,7 @@ import {
   normalizeFeedImageUrl,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
-} from "@/lib/feeding/feed-catalog-metadata";
+} from "@/lib/feeding/standard-feed-catalog";
 
 function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8");
