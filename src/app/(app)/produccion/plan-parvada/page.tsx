@@ -138,7 +138,7 @@ function formFromPlan(
   plan: FlockPlan | null,
   today: string,
   live: LiveData | null,
-  finPosturaWeeks = 80,
+  finPosturaWeeks: number | null,
 ): PlanForm {
   if (plan) {
     return {
@@ -156,7 +156,7 @@ function formFromPlan(
     startDate: today,
     targetHenCount: String(live?.hens.inCycle ?? 0),
     targetRoosterCount: String(live?.roosters.active ?? 0),
-    replacementDate: toISODate(addDays(parseISODate(today), finPosturaWeeks * 7)),
+    replacementDate: finPosturaWeeks === null ? "" : toISODate(addDays(parseISODate(today), finPosturaWeeks * 7)),
     notes: "",
   };
 }
@@ -319,7 +319,7 @@ function PlanParvadaInner() {
   const openNew = () => {
     const today = data?.today ?? toISODate(new Date());
     setEditingId(null);
-    setForm(formFromPlan(null, today, live, data?.finPosturaWeeks));
+    setForm(formFromPlan(null, today, live, data?.finPosturaWeeks ?? null));
     setFormError("");
     setModalOpen(true);
   };
