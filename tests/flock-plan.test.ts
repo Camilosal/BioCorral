@@ -88,6 +88,8 @@ describe("flock-plan", () => {
         replacementDate: "2027-01-01",
       },
       live,
+      // Hay replacementDate explícita: este número no se usa; queda para congelar la firma.
+      80,
       new Date("2026-11-07T12:00:00"),
     );
 
@@ -96,6 +98,25 @@ describe("flock-plan", () => {
     expect(summary.gapRoosters).toBe(0);
     expect(summary.progressPct).toBeGreaterThan(80);
     expect(summary.daysToReplacement).toBeGreaterThan(0);
+  });
+
+  it("usa el finPosturaWeeks inyectado cuando el plan no tiene replacementDate", () => {
+    const live = buildFlockPlanLive(input());
+    const summary = buildFlockPlanSummary(
+      {
+        startDate: "2026-01-01",
+        targetHenCount: 5,
+        targetRoosterCount: 1,
+        replacementDate: null,
+      },
+      live,
+      72,
+      new Date("2026-11-07T12:00:00"),
+    );
+
+    // 72 semanas = 504 días desde startDate; al 2026-11-07 han transcurrido 310.
+    // Con el 80 quemado daría 250, ocho semanas de más.
+    expect(summary.daysToReplacement).toBe(504 - 310);
   });
 
   it("calcula el lunes de la semana", () => {
