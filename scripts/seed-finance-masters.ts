@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { splitDumpStatements } from "@/lib/db/seed-dump";
+
+export { splitDumpStatements };
 
 export interface SeedSummary {
   expenses: number;
@@ -11,23 +14,6 @@ export interface SeedSummary {
 
 /** Archivo canónico del maestro (fuente ÚNICA del seed — Rulings 15-17). */
 export const FINANCE_MASTER_DUMP_FILE = "db/seed/finance-master-canonical.sql";
-
-/**
- * Parte el dump en sentencias: separador `--> statement-breakpoint` (convención
- * drizzle, la misma que migrate-prod) descartando líneas de comentario `--`.
- */
-export function splitDumpStatements(fileText: string): string[] {
-  return fileText
-    .split("--> statement-breakpoint")
-    .map((chunk) =>
-      chunk
-        .split("\n")
-        .filter((line) => !line.trimStart().startsWith("--"))
-        .join("\n")
-        .trim(),
-    )
-    .filter((stmt) => stmt.length > 0);
-}
 
 /** Ruta del dump: override por env o default relativo al cwd (mismo patrón que migrate-prod). */
 export function resolveDumpPath(): string {
