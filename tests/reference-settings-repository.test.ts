@@ -32,9 +32,13 @@ async function reSembrarSinEnmascarar(contexto: string): Promise<void> {
 }
 
 // Fixture auto-curado: ningún `it` de este archivo puede asumir las 216 filas de una
-// corrida anterior — tres archivos hacen DELETE FROM reference_settings y uno de ellos
-// puede morir antes de restaurar. El dump termina en ON CONFLICT ("key") DO NOTHING, así
-// que reloadFromDump() es idempotente y no duplica filas.
+// corrida anterior. Dos archivos vacían la tabla completa — este y
+// tests/reference-catalog-dumps.test.ts:52 — y uno de ellos puede morir antes de restaurar;
+// tests/reference-settings-table.test.ts:52 solo borra una clave `__test.trigger__`.
+// El dump termina en ON CONFLICT ("key") DO NOTHING, así que reloadFromDump() es idempotente
+// y no duplica filas. Límite honesto del auto-cura: recupera FILAS FALTANTES, no valores
+// alterados — un `UPDATE` sobre una clave real no lo revierte el `beforeAll`. Hoy ningún test
+// actualiza claves reales; queda escrito para que la revisión final no lo lea como una cota general.
 beforeAll(reloadFromDump);
 
 describe("repositorio de referencia de parámetros", () => {
@@ -81,6 +85,33 @@ describe("repositorio de referencia de parámetros", () => {
     }
   });
 
+  it("una invalidación en vuelo gana: la lectura vieja no rescribe la caché", async () => {
+    // Carrera que cierra el guard de identidad (espejo de settings.ts:1578-1580). Sin él, el
+    // SELECT en vuelo rescribe `cachedSnapshot` al resolver y anula el
+    // `invalidateReferenceSettingsCache()` que cayó a mitad: hasta 60 s de datos
+    // pre-invalidación sirviendo desde la caché.
+    invalidateReferenceSettingsCache();
+    const enVuelo = getReferenceSettingsSnapshot(); // SELECT despachado, sin await todavía
+    invalidateReferenceSettingsCache();             // invalidación mientras está en vuelo
+    try {
+      await controlDb.execute(sql.raw(
+        `INSERT INTO reference_settings ("key","value") VALUES ('__test.race__','x') ON CONFLICT ("key") DO NOTHING`,
+      ));
+      const vieja = await enVuelo;
+      // La lectura arrancó antes del INSERT: prueba que la interleaving ocurrió de verdad.
+      expect(vieja.values["__test.race__"]).toBeUndefined();
+      // Si la lectura vieja hubiera rescrito la caché, esta lectura serviría ese snapshot
+      // stale en vez de releer; con el guard, `vieja` no dejó nada cacheado.
+      const nueva = await getReferenceSettingsSnapshot();
+      expect(nueva.values["__test.race__"]).toBe("x");
+      expect(nueva).not.toBe(vieja);
+    } finally {
+      await controlDb.execute(sql.raw(`DELETE FROM reference_settings WHERE "key" = '__test.race__'`));
+      invalidateReferenceSettingsCache();
+      await reSembrarSinEnmascarar("carrera de invalidación");
+    }
+  });
+
   it("fuera de datos devuelve database_empty con mapa vacío, sin inventar valores", async () => {
     await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
     try {
@@ -114,27 +145,35 @@ describe("repositorio de referencia de parámetros", () => {
       expect(vacia.seeded).toBe(true);
       expect(vacia.valuesCount).toBe(216);
       expect((await seedReferenceSettingsIfEmpty()).seeded).toBe(false);
-    } finally {
-      await reSembrarSinEnmascarar("vaciado y resiemembra del seed");
+      // El conteo canónico va al final del try, no en el finally: un `expect` en `finally`
+      // puede enmascarar el fallo de la aserción previa, que es lo que este archivo cura.
       const { rows: total } = await controlDb.execute(sql.raw(`SELECT count(*)::int AS n FROM reference_settings`));
       expect((total as Array<{ n: number }>)[0].n).toBe(216);
+    } finally {
+      await reSembrarSinEnmascarar("vaciado y resiemembra del seed");
     }
   });
 
   it("un seed de dump fallido no deja database_empty sirviendo desde la caché", async () => {
+    // Todo el cuerpo, desde el DELETE, vive dentro de UN try: si cualquier aserción falla,
+    // la restauración del finally exterior corre igual y la tabla no queda en 0 filas para
+    // el resto de la corrida (el `rejects.toThrow` fallado era justo el agujero de aislamiento).
     await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
-    invalidateReferenceSettingsCache();
-    // El bypassCache de seedReferenceSettingsIfEmpty lee la tabla vacía y cachea ese
-    // vacío; el dump revienta a mitad. Sin el finally del repositorio, ese snapshot
-    // quedaría vivo los 60 s de la TTL aunque la tabla volviera a estar poblada.
-    const spy = vi.spyOn(controlDb, "execute").mockRejectedValueOnce(new Error("dump caído a mitad"));
     try {
-      await expect(seedReferenceSettingsIfEmpty()).rejects.toThrow("dump caído a mitad");
-    } finally {
-      spy.mockRestore();
-    }
+      invalidateReferenceSettingsCache();
+      // El bypassCache de seedReferenceSettingsIfEmpty lee la tabla vacía y cachea ese
+      // vacío; el mock tumba el dump entero. El dump canónico no tiene ni un
+      // `--> statement-breakpoint`, así que `splitDumpStatements` produce UNA única
+      // sentencia INSERT ... ON CONFLICT DO NOTHING y por eso basta un mockRejectedValueOnce.
+      // Sin el finally del repositorio, ese snapshot vacío quedaría vivo los 60 s de la TTL
+      // aunque la tabla volviera a estar poblada.
+      const spy = vi.spyOn(controlDb, "execute").mockRejectedValueOnce(new Error("dump caído"));
+      try {
+        await expect(seedReferenceSettingsIfEmpty()).rejects.toThrow("dump caído");
+      } finally {
+        spy.mockRestore();
+      }
 
-    try {
       // Restauración deliberadamente SIN invalidar: la lectura no-bypass de abajo solo
       // ve 216 claves si la siembra fallida limpió la caché por su cuenta.
       await executeDumpStatementsGrouped(

@@ -26,12 +26,15 @@ export interface ReferenceSettingsSnapshot {
 
 const CACHE_TTL_MS = 60_000;
 let cachedSnapshot: { expiresAt: number; data: ReferenceSettingsSnapshot } | null = null;
-// Dedupe de lecturas en vuelo (espejo de `settingsLoads`, src/lib/settings.ts:1538): dos
-// registros concurrentes comparten UN solo SELECT de 216 filas en vez de uno cada uno.
+// Dedupe de lecturas en vuelo e invalidación que suelta la promesa (espejo de
+// `settingsLoads`, src/lib/settings.ts:1538): dos registros concurrentes comparten UN solo
+// SELECT de 216 filas y `invalidateReferenceSettingsCache()` desengancha la lectura en vuelo
+// para que no rescriba la caché al resolver — el mismo guard de identidad de `settings.ts:1578`.
 let pendingSnapshot: Promise<ReferenceSettingsSnapshot> | null = null;
 
 export function invalidateReferenceSettingsCache(): void {
   cachedSnapshot = null;
+  pendingSnapshot = null;
 }
 
 async function loadReferenceSettingsSnapshot(): Promise<ReferenceSettingsSnapshot> {
@@ -40,13 +43,11 @@ async function loadReferenceSettingsSnapshot(): Promise<ReferenceSettingsSnapsho
     .from(referenceSettings)
     .orderBy(asc(referenceSettings.key));
 
-  // Vacío explícito: sin fallback a datos stale. Se cachea igual (60s).
-  const data: ReferenceSettingsSnapshot = rows.length === 0
+  // Vacío explícito: sin fallback a datos stale. El vacío se cachea igual (60s) desde
+  // la llamada, sujeto al guard de invalidación.
+  return rows.length === 0
     ? { source: "database_empty", values: {} }
     : { source: "database", values: Object.fromEntries(rows.map((r) => [r.key, r.value])) };
-
-  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data };
-  return data;
 }
 
 export async function getReferenceSettingsSnapshot(options?: {
@@ -64,7 +65,12 @@ export async function getReferenceSettingsSnapshot(options?: {
   const request = loadReferenceSettingsSnapshot();
   pendingSnapshot = request;
   try {
-    return await request;
+    const data = await request;
+    // Solo escribimos si nadie invalidó mientras estaba en vuelo (espejo de settings.ts:1578-1580).
+    if (pendingSnapshot === request) {
+      cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data };
+    }
+    return data;
   } finally {
     if (pendingSnapshot === request) pendingSnapshot = null;
   }
