@@ -35,7 +35,8 @@ async function reSembrarSinEnmascarar(contexto: string): Promise<void> {
 // corrida anterior. Dos archivos vacían la tabla completa — este y
 // tests/reference-catalog-dumps.test.ts:52 — y uno de ellos puede morir antes de restaurar;
 // tests/reference-settings-table.test.ts:52 solo borra una clave `__test.trigger__`.
-// El dump termina en ON CONFLICT ("key") DO NOTHING, así que reloadFromDump() es idempotente
+// El dump commiteado termina literalmente en ON CONFLICT (key) DO NOTHING (sin comillas en
+// `key`, db/seed/reference-settings-canonical.sql:225), así que reloadFromDump() es idempotente
 // y no duplica filas. Límite honesto del auto-cura: recupera FILAS FALTANTES, no valores
 // alterados — un `UPDATE` sobre una clave real no lo revierte el `beforeAll`. Hoy ningún test
 // actualiza claves reales; queda escrito para que la revisión final no lo lea como una cota general.
@@ -54,10 +55,12 @@ describe("repositorio de referencia de parámetros", () => {
 
   it("cachea dentro de la TTL y relee tras invalidar", async () => {
     await getReferenceSettingsSnapshot();
-    await controlDb.execute(sql.raw(
-      `INSERT INTO reference_settings ("key","value") VALUES ('__test.cache__','x') ON CONFLICT ("key") DO NOTHING`,
-    ));
     try {
+      // Toda mutación de BD del archivo vive dentro de su `try`: si el `INSERT` se aplica pero
+      // el `await` pierde el ack, el `finally` igual cura la clave.
+      await controlDb.execute(sql.raw(
+        `INSERT INTO reference_settings ("key","value") VALUES ('__test.cache__','x') ON CONFLICT ("key") DO NOTHING`,
+      ));
       // La TTL no vence: sin lectura nueva a BD.
       expect((await getReferenceSettingsSnapshot()).values["__test.cache__"]).toBeUndefined();
       invalidateReferenceSettingsCache();
@@ -90,6 +93,12 @@ describe("repositorio de referencia de parámetros", () => {
     // SELECT en vuelo rescribe `cachedSnapshot` al resolver y anula el
     // `invalidateReferenceSettingsCache()` que cayó a mitad: hasta 60 s de datos
     // pre-invalidación sirviendo desde la caché.
+    // El spy se instala ANTES del dispatch del primer SELECT: `loadReferenceSettingsSnapshot()`
+    // llama `controlDb.select(...)` de forma síncrona dentro de la llamada sin `await`, así que
+    // abrir el spy dentro del `try` solo vería la relectura (1 llamada) y la aserción de conteo
+    // perdería su poder discriminante. El spy no muta la BD: la red de restauración del `finally`
+    // sigue cubriendo todas las escrituras.
+    const spySelect = vi.spyOn(controlDb, "select");
     invalidateReferenceSettingsCache();
     const enVuelo = getReferenceSettingsSnapshot(); // SELECT despachado, sin await todavía
     invalidateReferenceSettingsCache();             // invalidación mientras está en vuelo
@@ -105,7 +114,13 @@ describe("repositorio de referencia de parámetros", () => {
       const nueva = await getReferenceSettingsSnapshot();
       expect(nueva.values["__test.race__"]).toBe("x");
       expect(nueva).not.toBe(vieja);
+      // El guard fuerza un SEGUNDO SELECT real: sin él, `nueva` saldría de la caché envenenada
+      // y el contador se quedaría en 1, pasando en falso por otra ruta de caché. No se fija un
+      // número exacto porque drizzle puede emitir más de una llamada por lectura; lo que se
+      // prueba es que hubo relectura.
+      expect(spySelect.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
+      spySelect.mockRestore();
       await controlDb.execute(sql.raw(`DELETE FROM reference_settings WHERE "key" = '__test.race__'`));
       invalidateReferenceSettingsCache();
       await reSembrarSinEnmascarar("carrera de invalidación");
@@ -113,8 +128,8 @@ describe("repositorio de referencia de parámetros", () => {
   });
 
   it("fuera de datos devuelve database_empty con mapa vacío, sin inventar valores", async () => {
-    await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
     try {
+      await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
       invalidateReferenceSettingsCache();
       const snapshot = await getReferenceSettingsSnapshot();
       expect(snapshot).toEqual({ source: "database_empty", values: {} });
@@ -138,8 +153,8 @@ describe("repositorio de referencia de parámetros", () => {
     const poblada = await seedReferenceSettingsIfEmpty();
     expect(poblada).toEqual({ seeded: false, valuesCount: 216 });
 
-    await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
     try {
+      await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
       invalidateReferenceSettingsCache();
       const vacia = await seedReferenceSettingsIfEmpty();
       expect(vacia.seeded).toBe(true);
@@ -158,8 +173,8 @@ describe("repositorio de referencia de parámetros", () => {
     // Todo el cuerpo, desde el DELETE, vive dentro de UN try: si cualquier aserción falla,
     // la restauración del finally exterior corre igual y la tabla no queda en 0 filas para
     // el resto de la corrida (el `rejects.toThrow` fallado era justo el agujero de aislamiento).
-    await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
     try {
+      await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
       invalidateReferenceSettingsCache();
       // El bypassCache de seedReferenceSettingsIfEmpty lee la tabla vacía y cachea ese
       // vacío; el mock tumba el dump entero. El dump canónico no tiene ni un
