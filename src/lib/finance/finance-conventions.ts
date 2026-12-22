@@ -97,7 +97,7 @@ export const LEGACY_EXPENSE_CATEGORY_TO_FAMILY: Record<string, { family: string;
   "compra de animales": { family: "23 Activo biológico", defaultCatalogId: "CST-270", treatment: "BIOLOGICO" },
   "equipamiento": { family: "22 Activos / inversión", treatment: "CAPEX" },
   "infraestructura": { family: "22 Activos / inversión", treatment: "CAPEX" },
-  "compra de alimento": { family: "24 Alimentación (en otro módulo)", defaultCatalogId: "CST-278", treatment: "ALIMENTO" },
+  "compra de alimento": { family: "24 Alimentación", defaultCatalogId: "CST-278", treatment: "ALIMENTO" },
   "transporte": { family: "15 Transporte y logística", treatment: "VARIABLE" },
   "comercializacion": { family: "14 Comercialización", treatment: "VARIABLE" },
   "otro egreso": { family: "16 Administración y TIC", treatment: "FIJO" },

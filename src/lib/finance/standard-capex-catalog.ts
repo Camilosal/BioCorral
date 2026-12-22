@@ -329,6 +329,25 @@ export function findStandardCapexFamily(
   return FAMILY_BY_NORM.get(norm) ?? null;
 }
 
+/**
+ * Lookup puro sobre una lista de familias CAPEX INYECTADA (payload DB de la
+ * ruta Task-8 vía useFinanceConcepts), con la misma normalización que
+ * `findStandardCapexFamily`. Ruling 21 (Fase 1, 1.C): los clientes resuelven
+ * familias contra la BD, no contra los exports estáticos.
+ */
+export function lookupCapexFamily(
+  families: readonly StandardCapexFamilyMeta[],
+  input: string | null | undefined,
+): StandardCapexFamilyMeta | null {
+  if (!input) return null;
+  const norm = normalizeText(input);
+  return (
+    families.find(
+      (f) => normalizeText(f.name) === norm || normalizeText(f.label) === norm || f.code === input.trim(),
+    ) ?? null
+  );
+}
+
 export function searchStandardCapexCatalog(
   query = "",
   filters: {

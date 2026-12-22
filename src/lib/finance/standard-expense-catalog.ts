@@ -251,6 +251,39 @@ export function findStandardExpenseFamily(familyOrCode: string | null | undefine
   return FAMILY_BY_NORMALIZED_NAME.get(normalizeText(familyOrCode)) || null;
 }
 
+/**
+ * Lookup puro sobre una lista de familias INYECTADA (payload DB de las rutas
+ * Task-8 vía useFinanceConcepts), con la misma normalización que
+ * `findStandardExpenseFamily` (nombre, label y code). Ruling 21 (Fase 1, 1.C):
+ * los clientes resuelven familias contra la BD (flags y defaults curados), no
+ * contra los exports estáticos.
+ */
+export function lookupExpenseFamily(
+  families: readonly StandardExpenseFamilyMeta[],
+  familyOrCode: string | null | undefined,
+): StandardExpenseFamilyMeta | null {
+  if (!familyOrCode) return null;
+  const norm = normalizeText(familyOrCode);
+  return (
+    families.find(
+      (f) => normalizeText(f.name) === norm || normalizeText(f.label) === norm || normalizeText(f.code) === norm,
+    ) ?? null
+  );
+}
+
+/**
+ * Nombres de categorías de egreso para formularios (Ruling 21: derivadas de la
+ * lista de familias INYECTADA desde BD): opciones rápidas de compra + familias
+ * no alimentarias. Consumido por las páginas de finanzas/egresos.
+ */
+export function buildExpenseCategoryNames(families: readonly StandardExpenseFamilyMeta[]): string[] {
+  return [
+    "Compra de alimento",
+    "Mano de obra",
+    ...families.filter((f) => f.isNonFeedExpense).map((f) => f.name),
+  ];
+}
+
 export function searchStandardExpenseCatalog(
   query: string,
   filters?: {
@@ -570,7 +603,7 @@ function resolveExpenseClassificationImpl(
     inferredCatalogId = /(pollito|pollita)/.test(descText) ? "CST-270" : /(gallo|reproductor)/.test(descText) ? "CST-271" : "CST-269";
     inferredTreatment = "BIOLOGICO";
   } else if (normCat === "compra de alimento" || input.sourceType === "alimento" || input.sourceType === "feed_purchase") {
-    inferredFamily = "24 Alimentación (en otro módulo)";
+    inferredFamily = "24 Alimentación";
     inferredCatalogId = "CST-278";
     inferredTreatment = "ALIMENTO";
   } else if (normCat === "mano de obra" || input.sourceType === "payroll") {

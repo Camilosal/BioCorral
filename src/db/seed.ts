@@ -578,7 +578,7 @@ async function main() {
 
   await db.insert(budgetItems).values([
     { budgetId, category: "Venta de huevos", description: "Ingreso mensual esperado", monthlyTarget: "500000", unit: "COP" },
-    { budgetId, category: "Compra de alimento", expenseCatalogId: "CST-278", expenseFamily: "24 Alimentación (en otro módulo)", description: "Gasto en alimento", monthlyTarget: "200000", unit: "COP" },
+    { budgetId, category: "Compra de alimento", expenseCatalogId: "CST-278", expenseFamily: "24 Alimentación", description: "Gasto en alimento", monthlyTarget: "200000", unit: "COP" },
     { budgetId, category: "01 Sanidad preventiva", expenseCatalogId: "CST-001", expenseFamily: "01 Sanidad preventiva", description: "Vacunas y medicamentos", monthlyTarget: "50000", unit: "COP" },
     { budgetId, category: "07 Equipos e infraestructura", expenseCatalogId: "CST-080", expenseFamily: "07 Equipos e infraestructura", description: "Reparaciones e insumos", monthlyTarget: "30000", unit: "COP" },
   ]);
