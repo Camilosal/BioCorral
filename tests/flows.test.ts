@@ -987,9 +987,10 @@ describe("Expense Presentations (Finanzas)", () => {
     expect(createRes.status).toBe(201);
     const tx = await parseJson(createRes);
 
-    // Stock should be 100 + 50 = 150
+    // Stock should be 100 + 50 = 150 y costo promedio (100×5000 + 50×2000)/150 = 4000
     let [f] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
     expect(Number(f.currentStock)).toBe(150);
+    expect(Number(f.costPerUnit)).toBeCloseTo(4000, 2);
 
     // Delete the transaction
     const deleteRes = await finanzasDELETE(mockRequest(`http://localhost/api/finanzas/finanzas?id=${tx.id}`, {
@@ -997,9 +998,10 @@ describe("Expense Presentations (Finanzas)", () => {
     }));
     expect(deleteRes.status).toBe(200);
 
-    // Stock should revert to 100
+    // Stock should revert to 100 y el costo promedio a 5000 (reversión de la compra)
     [f] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
     expect(Number(f.currentStock)).toBe(100);
+    expect(Number(f.costPerUnit)).toBeCloseTo(5000, 2);
 
     // Verify transaction is gone
     const [deletedTx] = await db.select().from(transactions).where(eq(transactions.id, tx.id));

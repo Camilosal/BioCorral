@@ -8,7 +8,6 @@ import { runFeedProgramCatchup } from "./runProgram";
 
 export interface RegisterFeedMovementOptions {
   id?: string;
-  isOfflineSync?: boolean;
 }
 
 export interface RegisterFeedMovementResult {
