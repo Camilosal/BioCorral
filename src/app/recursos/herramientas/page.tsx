@@ -30,7 +30,8 @@ const TOOLS = [
     href: "/recursos/herramientas/costo-por-huevo",
     category: "Costos de producción",
     title: "Costo por huevo y por cubeta",
-    summary: "Calcula tu costo por unidad y compara el margen de dos calibres con tus precios de venta.",
+    summary:
+      "Suma el alimento comprado y el tuyo, descuenta lo que no se vende y compara dos calibres.",
     image: "/media/bitacora/costos.webp",
     imageAlt: "Ilustración de una productora con huevos y un cuaderno de cuentas",
     actionLabel: "Calcular costo",

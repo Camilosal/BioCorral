@@ -546,7 +546,14 @@ describe("la vista de resultados", () => {
     // Se acepta literal o expresión: lo que se garantiza es que ningún tile quede sin frase explicativa.
     const conAyuda = calculatorSource.match(/<ResultTile\b[\s\S]{0,520}?tip=(?:\{|"[A-ZÁÉÍÓÚ])/g) ?? [];
     expect(conAyuda.length).toBe(tiles.length);
-    expect(calculatorSource).toMatch(/function ResultTile[\s\S]{0,1200}<Tooltip text=\{tip\}/);
+    // La ficha vive en el módulo visual compartido: la otra calculadora pública consume la misma.
+    expect(visualsSource).toMatch(/function ResultTile[\s\S]{0,1200}<Tooltip text=\{tip\}/);
+  });
+
+  it("vaciar los campos baja la etiqueta de ejemplo, y cargarla la sube", () => {
+    // Medido en la página: antes el badge quedaba diciendo "ejemplo" sobre 19 campos vacíos.
+    expect(calculatorSource).toMatch(/setRaw\(\{ \.\.\.BLANK_VALUES \}\);[\s\S]{0,40}setIsExample\(false\)/);
+    expect(calculatorSource).toMatch(/setRaw\(\{ \.\.\.EXAMPLE_VALUES \}\);[\s\S]{0,40}setIsExample\(true\)/);
   });
 
   it("la ficha de resultados queda quieta, no sigue el desplazamiento", () => {

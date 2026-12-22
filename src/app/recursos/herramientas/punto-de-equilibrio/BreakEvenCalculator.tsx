@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Tooltip } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import type { PoolComponentKey } from "@/lib/analytics/unit-break-even";
 import { NumericField } from "./NumericField";
-import { PoolComposition, PriceVsBreakEven, RevenueVsExpenses, SharedCostSplit } from "./CalculatorVisuals";
+import {
+  Derivation,
+  PoolComposition,
+  PriceVsBreakEven,
+  ResultTile,
+  RevenueVsExpenses,
+  SharedCostSplit,
+} from "./CalculatorVisuals";
 import {
   BLANK_VALUES,
   EGGS_PER_CUBETA,
@@ -37,57 +44,6 @@ const GROUP_ORDER: FieldGroup[] = ["plantel", "alimento", "gastoAves", "gastoPer
 
 const REPARTO_HELP =
   "Mientras los dos grupos estén en el mismo galpón y coman del mismo comedero, los aves-día son la base más justa: reparten el gasto según el tiempo que cada grupo estuvo consumiendo. Escríbelo solo si tu realidad es otra.";
-
-/** Muestra el cálculo que la persona no escribió, para que la cifra se pueda discutir y no solo leer. */
-function Derivation({ children }: { children: ReactNode }) {
-  return (
-    <p className="mt-3 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)] px-3 py-2 text-xs font-semibold leading-relaxed tabular-nums text-[var(--iw-semantic-text-primary)]">
-      {children}
-    </p>
-  );
-}
-
-/**
- * Ficha de resultado. `StatCard` recorta la cifra cuando no cabe en la columna de resultados,
- * y un monto de granja como `$ 3.287.760` debe leerse completo: aquí el valor nunca se abrevia.
- */
-function ResultTile({
-  label,
-  value,
-  note,
-  tip,
-  tone = "neutral",
-  size = "body",
-}: {
-  label: string;
-  value: string;
-  note?: string;
-  /** Cada cifra se entiende sola solo si dice de dónde salió: sin esto, un equilibrio parece un precio. */
-  tip: string;
-  tone?: "neutral" | "good" | "bad";
-  size?: "head" | "body";
-}) {
-  const toneClass =
-    tone === "bad"
-      ? "text-[var(--iw-semantic-status-danger)]"
-      : tone === "good"
-        ? "text-[var(--iw-semantic-status-success)]"
-        : "text-[var(--iw-semantic-text-primary)]";
-  return (
-    <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2.5">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-semibold leading-tight text-[var(--iw-semantic-text-secondary)]">{label}</p>
-        <Tooltip text={tip} />
-      </div>
-      <p
-        className={`mt-1 font-bold leading-tight tabular-nums ${size === "head" ? "text-2xl" : "text-lg"} ${toneClass}`}
-      >
-        {value}
-      </p>
-      {note ? <p className="mt-0.5 text-xs leading-tight text-[var(--iw-semantic-text-secondary)]">{note}</p> : null}
-    </div>
-  );
-}
 
 function LineBlock({ line, model }: { line: LineResult; model: PeriodModel }) {
   if (!line.active) return null;
@@ -180,7 +136,16 @@ export function BreakEvenCalculator() {
         )}
         <button
           type="button"
-          onClick={isExample ? () => setRaw({ ...BLANK_VALUES }) : () => setRaw({ ...EXAMPLE_VALUES })}
+          onClick={() => {
+            // La etiqueta afirma que los números son de muestra: con el formulario vacío no puede quedar.
+            if (isExample) {
+              setRaw({ ...BLANK_VALUES });
+              setIsExample(false);
+            } else {
+              setRaw({ ...EXAMPLE_VALUES });
+              setIsExample(true);
+            }
+          }}
           className="min-h-12 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-strong)] px-3 text-sm font-semibold text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
         >
           {isExample ? "Vaciar campos" : "Cargar ejemplo ilustrativo"}
