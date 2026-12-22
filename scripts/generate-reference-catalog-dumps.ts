@@ -13,13 +13,31 @@ import path from "node:path";
 import { Pool } from "pg";
 import { buildInsertStatement, REFERENCE_DUMP_FILES } from "@/lib/db/seed-dump";
 
-const TABLE_SPECS = [
+interface DumpSpec {
+  table: string;
+  conflict: string;
+  orderBy: string;
+  file: string;
+  label: string;
+  /** Columnas de contabilidad de runtime que no forman parte del dato curado. */
+  excludeColumns?: readonly string[];
+}
+
+const TABLE_SPECS: readonly DumpSpec[] = [
   { table: "ica_vademecum_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.icaVademecum, label: "ICA vademécum" },
   { table: "epidemiological_alerts", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.icaVademecum, label: "boletines epidemiológicos" },
   { table: "normative_catalog_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.normativeCatalog, label: "ítems del catálogo normativo" },
   { table: "divipola_municipalities", conflict: "(dane_code)", orderBy: "dane_code", file: REFERENCE_DUMP_FILES.divipola, label: "municipios DIVIPOLA" },
   { table: "feed_master_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.feedMaster, label: "ingredientes del maestro de alimentos" },
-] as const;
+  {
+    table: "reference_settings",
+    conflict: "(key)",
+    orderBy: "key",
+    file: REFERENCE_DUMP_FILES.referenceSettings,
+    label: "parámetros de referencia",
+    excludeColumns: ["previous_value", "updated_at"],
+  },
+];
 
 export async function generateReferenceDumps(pool: Pool): Promise<Record<string, number>> {
   const statementsByFile = new Map<string, string[]>();
@@ -33,7 +51,8 @@ export async function generateReferenceDumps(pool: Pool): Promise<Record<string,
         `Tabla ${spec.table} vacía en la BD — sembrar antes (npm run db:seed-reference-catalogs). El dump no puede generarse sin datos curados.`,
       );
     }
-    const columns = Object.keys(res.rows[0] as Record<string, unknown>);
+    const allColumns = Object.keys(res.rows[0] as Record<string, unknown>);
+    const columns = allColumns.filter((name) => !(spec.excludeColumns ?? []).includes(name));
     statementsByFile.set(spec.file, [
       ...(statementsByFile.get(spec.file) ?? []),
       buildInsertStatement(spec.table, columns, res.rows as Array<Record<string, unknown>>, spec.conflict),

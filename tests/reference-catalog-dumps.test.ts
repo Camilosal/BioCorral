@@ -45,4 +45,33 @@ describe("dumps canónicos de referencia", () => {
       await clearReferenceTables();
     }
   });
+
+  it("round-trip de la referencia: 216 claves y los valores con JSON embebido sobreviven", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
+    try {
+      const counts = await executeDumpStatementsGrouped(
+        readDumpStatements(REFERENCE_DUMP_FILES.referenceSettings),
+        controlDb,
+      );
+      expect(counts["reference_settings"]).toBe(216);
+
+      const res = await controlDb.execute(sql.raw(
+        `SELECT "key", "value" FROM reference_settings`,
+      ));
+      const rows = res.rows as unknown as Array<{ key: string; value: string }>;
+      const values = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+      expect(values["external.banrep_series_json"]).toBe('["DF_IBR","DF_DTF","DF_TPM","DF_TIB","DF_UVR"]');
+      expect(values["payroll.smlmv_cop"]).toBe("1750905");
+      expect(values["payroll.transport_allowance_cop"]).toBe("249095");
+      expect(values["external.tax_uvt_cop"]).toBe("52374");
+      expect(values["tax.ica_default_pct"]).toBe("0.4");
+      expect(values["lifecycle.fin_postura_weeks"]).toBe("80");
+      expect(Object.values(values).filter((v) => v.trim() === "")).toEqual([]);
+    } finally {
+      await executeDumpStatementsGrouped(
+        readDumpStatements(REFERENCE_DUMP_FILES.referenceSettings),
+        controlDb,
+      );
+    }
+  });
 });
