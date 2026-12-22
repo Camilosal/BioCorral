@@ -28,6 +28,24 @@ describe("tabla de control reference_settings", () => {
     expect(idx.map((i) => i.indexdef).join(" ")).toContain("split_part");
   });
 
+  // Invariante de privilegios, no de código: `drizzle/0001:169` concedió ALL PRIVILEGES sobre
+  // las tablas por defecto ANTES de existir esta tabla, así que el GRANT SELECT de 0056 no
+  // bastaba para dejarla de solo lectura. Se consulta el CATÁLOGO con el rol explícito —no
+  // `current_user`— porque el pool de control de las pruebas fixture entra como el dueño de la
+  // BD y una prueba por sesión siempre daría "puedo escribir".
+  it("revoca la escritura del rol tenant: la referencia se cura por migración, no desde la app", async () => {
+    const [privs] = await scalarRows<{
+      can_read: boolean; can_insert: boolean; can_update: boolean; can_delete: boolean;
+    }>(`
+      SELECT
+        has_table_privilege('gallinero_tenant_role', 'public.reference_settings', 'SELECT')  AS can_read,
+        has_table_privilege('gallinero_tenant_role', 'public.reference_settings', 'INSERT')  AS can_insert,
+        has_table_privilege('gallinero_tenant_role', 'public.reference_settings', 'UPDATE')   AS can_update,
+        has_table_privilege('gallinero_tenant_role', 'public.reference_settings', 'DELETE')   AS can_delete
+    `);
+    expect(privs).toEqual({ can_read: true, can_insert: false, can_update: false, can_delete: false });
+  });
+
   it("el trigger registra previous_value solo cuando cambia el valor", async () => {
     await controlDb.execute(sql.raw(
       `INSERT INTO reference_settings ("key", "value") VALUES ('__test.trigger__', 'uno') ON CONFLICT ("key") DO NOTHING`,

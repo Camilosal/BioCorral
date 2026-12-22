@@ -5,9 +5,13 @@
  * viajan dentro de drizzle/0056_reference_settings.sql para que db:migrate
  * deje la referencia poblada sin paso adicional.
  *
+ * Todo este archivo habla con `controlDb`: es el único camino legítimo, porque
+ * 0056 revoca INSERT/UPDATE/DELETE del rol tenant sobre la tabla (SELECT se
+ * queda) — el runtime no puede curar la referencia ni por accidente.
+ *
  * Snapshot async con caché 60s (espejo de feed-master-repository): sin fallback
  * silencioso — tabla vacía produce `database_empty` y los errores de BD se
- * propagan sin cacheare. Los metadatos del parámetro (SETTING_DEFS: etiqueta,
+ * propagan sin cachearlos. Los metadatos del parámetro (SETTING_DEFS: etiqueta,
  * unidad, límites, procedencia legal) siguen en código a propósito.
  */
 import { asc } from "drizzle-orm";
@@ -27,9 +31,9 @@ export interface ReferenceSettingsSnapshot {
 const CACHE_TTL_MS = 60_000;
 let cachedSnapshot: { expiresAt: number; data: ReferenceSettingsSnapshot } | null = null;
 // Dedupe de lecturas en vuelo e invalidación que suelta la promesa (espejo de
-// `settingsLoads`, src/lib/settings.ts:1538): dos registros concurrentes comparten UN solo
+// `settingsLoads`, src/lib/settings.ts:1552): dos registros concurrentes comparten UN solo
 // SELECT de 216 filas y `invalidateReferenceSettingsCache()` desengancha la lectura en vuelo
-// para que no rescriba la caché al resolver — el mismo guard de identidad de `settings.ts:1578`.
+// para que no rescriba la caché al resolver — el mismo guard de identidad de `settings.ts:1592-1594`.
 let pendingSnapshot: Promise<ReferenceSettingsSnapshot> | null = null;
 
 export function invalidateReferenceSettingsCache(): void {
@@ -59,14 +63,14 @@ export async function getReferenceSettingsSnapshot(options?: {
 
   // `bypassCache` sigue saltándose la caché de datos: lo único que puede reutilizar
   // es la lectura ya en vuelo, no un snapshot guardado (mismo matiz que
-  // `loadStoredSettings`, src/lib/settings.ts:1565).
+  // `loadStoredSettings`, src/lib/settings.ts:1579).
   if (pendingSnapshot) return pendingSnapshot;
 
   const request = loadReferenceSettingsSnapshot();
   pendingSnapshot = request;
   try {
     const data = await request;
-    // Solo escribimos si nadie invalidó mientras estaba en vuelo (espejo de settings.ts:1578-1580).
+    // Solo escribimos si nadie invalidó mientras estaba en vuelo (espejo de settings.ts:1592-1594).
     if (pendingSnapshot === request) {
       cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data };
     }

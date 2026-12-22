@@ -1,9 +1,12 @@
 -- drizzle/0056_reference_settings.sql
 -- Referencia curada de parámetros (programa Elementos Quemados, P1). Tabla de control
 -- global sin farm_id, como feed_master_items: el runtime lee por SELECT y no puede
--- escribir. previous_value la mantiene el trigger para que la propagación distinga una
--- granja que sigue la referencia de una desviada a mano. La siembra de las 216 claves
--- se agrega en el Task C2 (mismo ON CONFLICT DO NOTHING que el dump canónico).
+-- escribir, pero esa invariante la sostiene el REVOKE de abajo (0056:43), no el
+-- GRANT SELECT — los permisos por defecto de 0001:169 ya habían concedido ALL al
+-- crear la tabla. previous_value la mantiene el trigger para que la propagación
+-- distinga una granja que sigue la referencia de una desviada a mano. La siembra de
+-- las 216 claves viaja en este mismo archivo (INSERT del final, mismo
+-- ON CONFLICT DO NOTHING que el dump canónico).
 CREATE TABLE IF NOT EXISTS "reference_settings" (
   "key" varchar(120) NOT NULL,
   "value" text NOT NULL,
@@ -32,6 +35,12 @@ CREATE TRIGGER reference_settings_track_previous BEFORE UPDATE ON public.referen
 FOR EACH ROW EXECUTE FUNCTION public.reference_settings_track_previous();
 --> statement-breakpoint
 GRANT SELECT ON public.reference_settings TO gallinero_tenant_role;
+--> statement-breakpoint
+-- El ALTER DEFAULT PRIVILEGES de 0001:169 concede ALL al crear la tabla, así que el GRANT SELECT de
+-- arriba no alcanza: sin este REVOKE el rol tenant —y por tanto cualquier granja— podría reescribir
+-- los parámetros legales desde el pool de runtime. La referencia se cura por migración/dump con el
+-- rol de control (0056:45), nunca desde la app.
+REVOKE INSERT, UPDATE, DELETE ON public.reference_settings FROM gallinero_tenant_role;
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.reference_settings TO gallinero_control_role;
 

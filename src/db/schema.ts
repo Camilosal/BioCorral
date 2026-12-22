@@ -2050,8 +2050,11 @@ export const referenceSettings = pgTable("reference_settings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
   // La familia es prefijo del key: índice por expresión para no tener dos
-  // definiciones de la misma regla (BD y TS). No insertar con drizzle desde
-  // el runtime: el rol tenant solo tiene SELECT.
+  // definiciones de la misma regla (BD y TS). No escribir con drizzle desde el
+  // runtime: el rol tenant tiene SELECT y su INSERT/UPDATE/DELETE está revocado
+  // por drizzle/0056_reference_settings.sql:43 (0001:169 le había dado ALL por
+  // defecto). La curación escribe con el pool de control; tests/reference-settings-
+  // table.test.ts fija la invariante leyendo el catálogo.
   index("reference_settings_family_idx").on(sql`split_part("key", '.', 1)`),
   primaryKey({ columns: [t.key] }),
 ]);
