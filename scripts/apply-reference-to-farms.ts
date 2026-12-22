@@ -135,7 +135,9 @@ export async function applyReferenceToFarms(options: {
     if (requested[0].lifecycleState !== "active") {
       console.warn(
         `aviso: la granja ${requested[0].id} está en lifecycle_state=${requested[0].lifecycleState}, ` +
-        "no 'active'; se intenta igualmente porque --farm es explícito.",
+        "no 'active'; --farm es explícito así que se intenta igualmente, pero con `--apply` el trigger " +
+        "farm_lifecycle_write_guard (drizzle/0036_farm_lifecycle.sql:151-158) rechazará la escritura y " +
+        "la granja aparece como fallada. En dry-run no se escribe nada, así que el plan se imprime igual.",
       );
     }
     farmList = requested.map(({ id }) => ({ id }));
@@ -188,10 +190,12 @@ export async function applyReferenceToFarms(options: {
                 .values(result.inserts.map((row) => ({ farmId: farm.id, key: row.key, value: row.to })))
                 .onConflictDoNothing({ target: [appSettings.farmId, appSettings.key] });
             }
-            invalidateSettingsCache();
             return result;
           })
         : leerPlan()));
+      // Fuera de la transacción: invalidar antes del COMMIT permitiría que una lectura concurrente
+      // recargue el valor viejo (su snapshot todavía no ve los UPDATE) y lo re-cachee 60 s.
+      if (options.apply) invalidateSettingsCache();
       updates += plan.updates.length;
       inserts += plan.inserts.length;
       deviations += plan.deviations.length;
