@@ -259,9 +259,8 @@ describe("Bloque A: Precarga de alimentos (sin proveedor), planes mixtos multies
 });
 
 // ─── Arranque con la referencia legal vacía ───
-// La spec (docs/superpowers/specs/2026-12-22-referencias-configuracion-db-design.md:194) exige que
-// el vacío de `reference_settings` sea visible: sin el aviso, un tenant nuevo nace sin los 216
-// parámetros legales y sin ningún síntoma.
+// El diseño de la referencia exige que el vacío de `reference_settings` sea visible: sin el aviso,
+// un tenant nuevo nace sin los 216 parámetros legales y sin ningún síntoma.
 describe("seedTenantMasterCatalog con reference_settings vacía", () => {
   it("avisa por consola y siembra solo el vocabulario nutricional, sin claves legales", async () => {
     // Referencia poblada ANTES de simular el vacío: la aserción compara contra lo que este

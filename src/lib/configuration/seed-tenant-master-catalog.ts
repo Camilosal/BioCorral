@@ -13,7 +13,7 @@ export async function seedTenantMasterCatalog(
 ) {
   // Los 216 parámetros legales viven en reference_settings; si la tabla está vacía,
   // getMasterReferenceValues() devuelve solo el vocabulario nutricional de código y el tenant
-  // nacería sin ellos sin ningún síntoma (spec 2026-12-22:194 pide que ese vacío sea visible).
+  // nacería sin ellos sin ningún síntoma (el diseño de la referencia pide que ese vacío sea visible).
   // Se avisa y se sigue: un tenant nuevo no puede quedar sin arranque por un hueco de la tabla
   // de control, y la recuperación es idempotente (npm run db:seed-reference-catalogs).
   if ((await getReferenceSettingsSnapshot()).source === "database_empty") {

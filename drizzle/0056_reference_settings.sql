@@ -1,9 +1,11 @@
 -- drizzle/0056_reference_settings.sql
 -- Referencia curada de parámetros (programa Elementos Quemados, P1). Tabla de control
--- global sin farm_id, como feed_master_items: el runtime lee por SELECT y no puede
--- escribir, pero esa invariante la sostiene el REVOKE de abajo (0056:43), no el
--- GRANT SELECT — los permisos por defecto de 0001:169 ya habían concedido ALL al
--- crear la tabla. previous_value la mantiene el trigger para que la propagación
+-- global sin farm_id: el runtime lee por SELECT y no puede escribir, pero esa invariante la
+-- sostiene el REVOKE de abajo (línea 43), no el GRANT SELECT — los permisos por defecto de
+-- 0001:169 ya habían concedido ALL al crear la tabla. Las tablas hermanas creadas igual
+-- (feed_master_items 0055:47, normative_catalog_items, divipola_municipalities) siguen con
+-- DML concedido al rol tenant y sin RLS: se cubre en un incremento aparte, no aquí.
+-- previous_value la mantiene el trigger para que la propagación
 -- distinga una granja que sigue la referencia de una desviada a mano. La siembra de
 -- las 216 claves viaja en este mismo archivo (INSERT del final, mismo
 -- ON CONFLICT DO NOTHING que el dump canónico).
