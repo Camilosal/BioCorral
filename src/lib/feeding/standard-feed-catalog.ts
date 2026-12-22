@@ -1,8 +1,3 @@
-import {
-  RAW_STANDARD_FEED_CATALOG,
-  type RawStandardFeedEntry,
-  type SanitaryStatus,
-} from "./standard-feed-catalog-data";
 import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 import {
@@ -12,6 +7,41 @@ import {
   normalizeRegionalNamesList,
   resolveStandardFeedEnrichment,
 } from "./feed-catalog-metadata";
+
+export type SanitaryStatus = "CONDICIONAL" | "RESTRINGIDO" | "NO USAR";
+
+/**
+ * Shape de entrada de los builders puros del catálogo: una fila cruda del
+ * maestro global de alimentos. No es dato quemado — el contenido vive en la
+ * tabla de control feed_master_items (BD) y llega aquí mapeado desde
+ * feed-master-repository.ts.
+ */
+export interface RawStandardFeedEntry {
+  id: string;
+  group: string;
+  name: string;
+  botanicalName: string | null;
+  presentation: string | null;
+  origin: "comprado" | "finca" | string;
+  sanitaryStatus: SanitaryStatus;
+  preparation: string | null;
+  dryMatterPct: number | null;
+  crudeProteinDmPct: number | null;
+  energyKcalKgDm: number | null;
+  calciumDmPct: number | null;
+  lysineDigDmPct: number | null;
+  metCysDigDmPct: number | null;
+  availablePhosphorusDmPct: number | null;
+  totalPhosphorusDmPct: number | null;
+  fatDmPct: number | null;
+  crudeFiberDmPct: number | null;
+  evidenceQuality: string | null;
+  risks: string | null;
+  sourceUrl: string | null;
+  compositionNotes: string | null;
+  formulationStatus: string | null;
+  priority: string | null;
+}
 
 export type FeedCategoryCurrent = (typeof FEED_CURRENT_CATEGORIES)[number];
 export type FeedTypeCurrent = (typeof FEED_CURRENT_TYPES)[number];
@@ -104,55 +134,64 @@ function collectMissingCriticalFields(entry: RawStandardFeedEntry): string[] {
   return missing;
 }
 
-export const STANDARD_FEED_CATALOG: ReadonlyArray<StandardFeedItem> = RAW_STANDARD_FEED_CATALOG.map((entry) => {
-  const defaultFeedType = inferDefaultFeedType(entry);
+/** Construye el item completo del catálogo desde una fila cruda del maestro:
+ *  inferencias + enriquecimiento + métricas derivadas (PB tal-cual, campos
+ *  críticos faltantes, bloqueo sanitario). Público: lo consume
+ *  feed-master-repository.ts para mapear las filas de feed_master_items. */
+export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedItem {
+  const defaultFeedType = inferDefaultFeedType(row);
   const enrichment = resolveStandardFeedEnrichment({
-    id: entry.id,
-    group: entry.group,
-    name: entry.name,
-    botanicalName: entry.botanicalName,
-    presentation: entry.presentation,
-    origin: entry.origin,
-    sanitaryStatus: entry.sanitaryStatus,
-    preparation: entry.preparation,
-    risks: entry.risks,
-    compositionNotes: entry.compositionNotes,
+    id: row.id,
+    group: row.group,
+    name: row.name,
+    botanicalName: row.botanicalName,
+    presentation: row.presentation,
+    origin: row.origin,
+    sanitaryStatus: row.sanitaryStatus,
+    preparation: row.preparation,
+    risks: row.risks,
+    compositionNotes: row.compositionNotes,
     defaultFeedType,
   });
   return {
-    ...entry,
-    defaultCategory: inferDefaultCategory(entry),
+    ...row,
+    defaultCategory: inferDefaultCategory(row),
     defaultFeedType,
     defaultUnit: "kg" as const,
     crudeProteinAsFedPct:
-      entry.dryMatterPct !== null && entry.crudeProteinDmPct !== null
-        ? round2((entry.crudeProteinDmPct * entry.dryMatterPct) / 100)
+      row.dryMatterPct !== null && row.crudeProteinDmPct !== null
+        ? round2((row.crudeProteinDmPct * row.dryMatterPct) / 100)
         : null,
-    missingCriticalFields: collectMissingCriticalFields(entry),
-    isBlocked: entry.sanitaryStatus === "NO USAR",
+    missingCriticalFields: collectMissingCriticalFields(row),
+    isBlocked: row.sanitaryStatus === "NO USAR",
     targetSpecies: enrichment.targetSpecies,
     regionalNames: enrichment.regionalNames,
     description: enrichment.description,
     imageUrl: enrichment.imageUrl,
   };
-});
+}
 
-export const STANDARD_FEED_GROUPS: ReadonlyArray<string> = Array.from(
-  new Set(STANDARD_FEED_CATALOG.map((item) => item.group)),
-);
+/** Grupos únicos del catálogo pasado, en orden de primera aparición. */
+export function deriveFeedGroups(
+  catalog: ReadonlyArray<StandardFeedItem>,
+): ReadonlyArray<string> {
+  return Array.from(new Set(catalog.map((item) => item.group)));
+}
 
-const BY_ID = new Map<string, StandardFeedItem>(STANDARD_FEED_CATALOG.map((item) => [item.id, item]));
-
-export function findStandardFeedById(id: string | null | undefined): StandardFeedItem | null {
+export function findByIdInCatalog(
+  catalog: ReadonlyArray<StandardFeedItem>,
+  id: string | null | undefined,
+): StandardFeedItem | null {
   if (!id) return null;
-  return BY_ID.get(id.trim().toUpperCase()) || null;
+  const normalized = id.trim().toUpperCase();
+  return catalog.find((item) => item.id === normalized) ?? null;
 }
 
 function normalizeSearch(value: string): string {
   return value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
 }
 
-export function searchStandardFeedCatalog(
+export function searchStandardFeedItems(
   query = "",
   options: {
     group?: string;
@@ -160,12 +199,13 @@ export function searchStandardFeedCatalog(
     includeBlocked?: boolean;
     sanitaryStatus?: SanitaryStatus;
   } = {},
+  catalog: ReadonlyArray<StandardFeedItem>,
 ): StandardFeedItem[] {
   const normalizedQuery = normalizeSearch(query);
   const normalizedSpecies = options.species && options.species !== "all"
     ? normalizeFeedSpeciesList([options.species])[0]
     : undefined;
-  return STANDARD_FEED_CATALOG.filter((item) => {
+  return catalog.filter((item) => {
     if (options.includeBlocked === false && item.isBlocked) return false;
     if (options.group && options.group !== "all" && item.group !== options.group) return false;
     if (options.sanitaryStatus && item.sanitaryStatus !== options.sanitaryStatus) return false;
@@ -235,9 +275,13 @@ function toNumberOrNull(value: unknown): number | null {
 /**
  * Combina datos guardados del inventario con el catálogo estándar IG-xxx para evaluación nutricional.
  * Prioriza los valores ingresados por el productor sobre la referencia base.
+ * El catálogo se pasa explícitamente (snapshot de feed-master-repository.ts).
  */
-export function resolveEffectiveFeedProfile(feed: FeedNutritionSourceInput) {
-  const std = findStandardFeedById(feed.standardCatalogId);
+export function resolveEffectiveFeedProfile(
+  feed: FeedNutritionSourceInput,
+  catalog: ReadonlyArray<StandardFeedItem>,
+) {
+  const std = findByIdInCatalog(catalog, feed.standardCatalogId);
   const profile = (feed.nutritionProfile ?? {}) as StoredNutritionProfile;
 
   const dryMatterPct = toNumberOrNull(feed.dryMatterPct) ?? std?.dryMatterPct ?? null;
