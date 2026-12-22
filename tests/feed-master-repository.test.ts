@@ -119,23 +119,31 @@ describe("maestro de alimentos: snapshot del repository", () => {
     await controlDb.execute(sql.raw("DELETE FROM feed_master_items"));
     invalidateFeedMasterCache();
 
-    const empty = await getFeedMasterSnapshot({ bypassCache: true });
-    expect(empty.source).toBe("database_empty");
-    expect(empty.items).toHaveLength(0);
-    expect(empty.syncedAt).toBeNull();
+    try {
+      const empty = await getFeedMasterSnapshot({ bypassCache: true });
+      expect(empty.source).toBe("database_empty");
+      expect(empty.items).toHaveLength(0);
+      expect(empty.syncedAt).toBeNull();
 
-    const first = await seedFeedMasterIfEmpty();
-    expect(first.seeded).toBe(true);
-    expect(first.itemsCount).toBe(126);
+      const first = await seedFeedMasterIfEmpty();
+      expect(first.seeded).toBe(true);
+      expect(first.itemsCount).toBe(126);
 
-    const second = await seedFeedMasterIfEmpty();
-    expect(second.seeded).toBe(false);
-    expect(second.itemsCount).toBe(0);
+      const second = await seedFeedMasterIfEmpty();
+      expect(second.seeded).toBe(false);
+      expect(second.itemsCount).toBe(0);
 
-    invalidateFeedMasterCache();
-    const restored = await getFeedMasterSnapshot({ bypassCache: true });
-    expect(restored.source).toBe("database");
-    expect(restored.items).toHaveLength(126);
+      invalidateFeedMasterCache();
+      const restored = await getFeedMasterSnapshot({ bypassCache: true });
+      expect(restored.source).toBe("database");
+      expect(restored.items).toHaveLength(126);
+    } finally {
+      // Convención de la parte 1: la restauración va SIEMPRE en finally — un
+      // fallo a mitad no deja la tabla de control vacía para el resto de la
+      // suite. Re-siembra idempotente (ON CONFLICT DO NOTHING) + caché fuera.
+      await seedFeedMasterIfEmpty();
+      invalidateFeedMasterCache();
+    }
   });
 });
 

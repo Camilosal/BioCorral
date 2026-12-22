@@ -310,7 +310,10 @@ export interface FeedNutritionSourceInput {
   imageUrl?: string | null;
 }
 
-function toNumberOrNull(value: unknown): number | null {
+/** Conversión defensiva string|number|null|'' → number|null (numeral DB, JSON de
+ *  inventario, entradas de form). Única implementación del dominio de alimentación:
+ *  la reutiliza feed-master-repository.ts al mapear filas de feed_master_items. */
+export function toNumberOrNull(value: unknown): number | null {
   if (value === undefined || value === null || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
@@ -516,7 +519,6 @@ export const FEED_SPECIES_SELECTOR_OPTIONS: ReadonlyArray<{
 ];
 
 const ALL_BIRDS: FeedingSpecies[] = ["gallina", "gallo", "pollo", "codorniz", "pato"];
-const ALL_MAMMALS: FeedingSpecies[] = ["conejo", "cuy"];
 const ALL_FARM_SPECIES: FeedingSpecies[] = ["gallina", "gallo", "pollo", "codorniz", "pato", "conejo", "cuy"];
 
 const SPECIES_SYNONYMS: Record<string, FeedingSpecies> = {

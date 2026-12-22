@@ -25,6 +25,8 @@ import {
 } from "@/lib/db/seed-dump";
 import {
   buildStandardFeedItem,
+  findByIdInCatalog,
+  toNumberOrNull,
   type RawStandardFeedEntry,
   type SanitaryStatus,
   type StandardFeedItem,
@@ -43,13 +45,6 @@ export function invalidateFeedMasterCache(): void {
   cachedSnapshot = null;
 }
 
-/** numeric de node-postgres llega como string (o null): convertir a number. */
-function numericToNumber(value: string | null): number | null {
-  if (value === null || value === "") return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function dbRowToRawEntry(row: typeof feedMasterItems.$inferSelect): RawStandardFeedEntry {
   return {
     id: row.id,
@@ -60,16 +55,18 @@ function dbRowToRawEntry(row: typeof feedMasterItems.$inferSelect): RawStandardF
     origin: row.origin ?? "",
     sanitaryStatus: row.sanitaryStatus as SanitaryStatus,
     preparation: row.preparation,
-    dryMatterPct: numericToNumber(row.dryMatterPct),
-    crudeProteinDmPct: numericToNumber(row.crudeProteinDmPct),
-    energyKcalKgDm: numericToNumber(row.energyKcalKgDm),
-    calciumDmPct: numericToNumber(row.calciumDmPct),
-    lysineDigDmPct: numericToNumber(row.lysineDigDmPct),
-    metCysDigDmPct: numericToNumber(row.metCysDigDmPct),
-    availablePhosphorusDmPct: numericToNumber(row.availablePhosphorusDmPct),
-    totalPhosphorusDmPct: numericToNumber(row.totalPhosphorusDmPct),
-    fatDmPct: numericToNumber(row.fatDmPct),
-    crudeFiberDmPct: numericToNumber(row.crudeFiberDmPct),
+    // numeric de node-postgres llega como string (o null): toNumberOrNull del
+    // catálogo es la conversión canónica del dominio (no se duplica aquí).
+    dryMatterPct: toNumberOrNull(row.dryMatterPct),
+    crudeProteinDmPct: toNumberOrNull(row.crudeProteinDmPct),
+    energyKcalKgDm: toNumberOrNull(row.energyKcalKgDm),
+    calciumDmPct: toNumberOrNull(row.calciumDmPct),
+    lysineDigDmPct: toNumberOrNull(row.lysineDigDmPct),
+    metCysDigDmPct: toNumberOrNull(row.metCysDigDmPct),
+    availablePhosphorusDmPct: toNumberOrNull(row.availablePhosphorusDmPct),
+    totalPhosphorusDmPct: toNumberOrNull(row.totalPhosphorusDmPct),
+    fatDmPct: toNumberOrNull(row.fatDmPct),
+    crudeFiberDmPct: toNumberOrNull(row.crudeFiberDmPct),
     evidenceQuality: row.evidenceQuality,
     risks: row.risks,
     sourceUrl: row.sourceUrl,
@@ -134,8 +131,9 @@ export async function findStandardFeedByIdAsync(
 ): Promise<StandardFeedItem | null> {
   if (!id) return null;
   const { items } = await getFeedMasterSnapshot();
-  const normalized = id.trim().toUpperCase();
-  return items.find((item) => item.id === normalized) ?? null;
+  // Normalización (trim + uppercase) y búsqueda delegadas en findByIdInCatalog,
+  // única implementación del contrato; comportamiento idéntico al histórico.
+  return findByIdInCatalog(items, id);
 }
 
 export async function seedFeedMasterIfEmpty(): Promise<{

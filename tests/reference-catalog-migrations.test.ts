@@ -58,8 +58,17 @@ const normativeRow = {
 
 describe("Migraciones de catálogos de referencia (controlDb)", () => {
   afterAll(async () => {
-    await controlDb.delete(normativeCatalogItems).where(eq(normativeCatalogItems.id, normativeRow.id));
-    await controlDb.delete(divipolaMunicipalities).where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode));
+    // Convención del archivo: toda la limpieza de fixtures va en afterAll, no
+    // inline en el cuerpo del test — un fallo a mitad de assertions no deja
+    // residuos (IG-900 incluido). allSettled para que un fallo borrando una
+    // tabla no impida limpiar las demás.
+    await Promise.allSettled([
+      controlDb.delete(icaVademecumItems).where(eq(icaVademecumItems.id, "mig-test-ica-1")),
+      controlDb.delete(epidemiologicalAlerts).where(eq(epidemiologicalAlerts.id, "mig-test-epi-1")),
+      controlDb.delete(normativeCatalogItems).where(eq(normativeCatalogItems.id, normativeRow.id)),
+      controlDb.delete(divipolaMunicipalities).where(eq(divipolaMunicipalities.daneCode, divipolaRow.daneCode)),
+      controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-900'`)),
+    ]);
   });
 
   it("expone las tablas ica_vademecum_items y epidemiological_alerts con round-trip básico", async () => {
@@ -157,6 +166,6 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].dryMatterPct).toBe("86.3"); // numeric → string (patrón divipola)
     expect(rows[0].targetSpeciesJson).toEqual(["gallina"]);
-    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-900'`));
+    // Sin DELETE inline: la limpieza del fixture IG-900 vive en afterAll.
   });
 });
