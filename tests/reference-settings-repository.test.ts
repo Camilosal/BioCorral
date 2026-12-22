@@ -89,7 +89,7 @@ describe("repositorio de referencia de parámetros", () => {
   });
 
   it("una invalidación en vuelo gana: la lectura vieja no rescribe la caché", async () => {
-    // Carrera que cierra el guard de identidad (espejo de settings.ts:1578-1580). Sin él, el
+    // Carrera que cierra el guard de identidad (espejo de settings.ts:1592-1594). Sin él, el
     // SELECT en vuelo rescribe `cachedSnapshot` al resolver y anula el
     // `invalidateReferenceSettingsCache()` que cayó a mitad: hasta 60 s de datos
     // pre-invalidación sirviendo desde la caché.

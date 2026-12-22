@@ -1,9 +1,24 @@
 // tests/apply-reference-to-farms.test.ts
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { applyReferenceToFarms, parseArgs, resolvePropagation } from "../scripts/apply-reference-to-farms";
+
+// Observa desde qué contexto de granja se invalida la caché, sin cambiar el comportamiento: la
+// función real se sigue llamando. `vi.mock` se eleva por encima de los imports al transformar.
+const invalidateCalls = vi.hoisted(() => [] as Array<string | null>);
+vi.mock("@/lib/settings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/settings")>();
+  const { getCurrentFarmId } = await import("@/db/tenant-context");
+  return {
+    ...actual,
+    invalidateSettingsCache: () => {
+      invalidateCalls.push(getCurrentFarmId());
+      actual.invalidateSettingsCache();
+    },
+  };
+});
 
 const REFS = [
   { key: "payroll.smlmv_cop", value: "1826000", previousValue: "1750905" },
@@ -217,5 +232,30 @@ describe("applyReferenceToFarms", () => {
     expect(await readFarmValue(DEFAULT_FARM_ID)).toBe(NEW);
     expect(await readFarmValue(seguidora)).toBe(NEW);
     expect(await readFarmValue(desviada)).toBe("999");
+  });
+
+  it("invalida la caché desde el contexto de la granja que escribió", async () => {
+    await seedFixture();
+    const { rows } = await controlDb.execute(sql.raw(
+      `SELECT id FROM farms WHERE lifecycle_state = 'active' AND id <> '${DEFAULT_FARM_ID}' ORDER BY id LIMIT 1`,
+    ));
+    const objetivo = (rows as Array<{ id: string }>)[0]?.id;
+    expect(objetivo).toBeTruthy();
+    await controlDb.execute(sql.raw(
+      `INSERT INTO app_settings ("farm_id","key","value","confirmed_at")
+       VALUES ('${objetivo}','${KEY}','${OLD}', now())
+       ON CONFLICT ("farm_id","key") DO UPDATE SET "value" = '${OLD}', "confirmed_at" = now()`,
+    ));
+    invalidateCalls.length = 0;
+
+    const result = await applyReferenceToFarms({ apply: true, farmId: objetivo, keys: [KEY] });
+    expect(result).toMatchObject({ updates: 1, failed: 0 });
+    expect(await readFarmValue(objetivo)).toBe(NEW);
+    // Se comprueba el CONTEXTO, no solo que se haya llamado: `invalidateSettingsCache()` borra
+    // únicamente la clave de `getCurrentFarmId()` (src/lib/settings.ts:1680-1684). Llamada fuera de
+    // `runWithFarmContext` limpiaba `DEFAULT_FARM_ID` y la granja recién escrita —que por definición
+    // no es esa, de ahí el `id <> DEFAULT_FARM_ID` de arriba— seguía sirviendo el valor viejo hasta
+    // que venciera la TTL de 30 s. Un test sobre DEFAULT_FARM_ID pasaría con el bug.
+    expect(invalidateCalls).toEqual([objetivo]);
   });
 });
