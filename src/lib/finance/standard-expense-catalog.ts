@@ -230,33 +230,14 @@ export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): Sta
 
 export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta> = buildExpenseFamilies(STANDARD_EXPENSE_CATALOG);
 
-const FAMILY_BY_NORMALIZED_NAME = new Map<string, StandardExpenseFamilyMeta>();
-for (const fam of STANDARD_EXPENSE_FAMILIES) {
-  FAMILY_BY_NORMALIZED_NAME.set(normalizeText(fam.name), fam);
-  FAMILY_BY_NORMALIZED_NAME.set(normalizeText(fam.label), fam);
-  FAMILY_BY_NORMALIZED_NAME.set(normalizeText(fam.code), fam);
-}
-
-/** Familias estándar no alimentarias (excluye 24 Alimentación en otro módulo) + opciones clave. */
+/** Familias estándar no alimentarias (excluye 24 Alimentación) — infra de seed (list-references). */
 export const NON_FEED_STANDARD_EXPENSE_FAMILIES = STANDARD_EXPENSE_FAMILIES.filter((f) => f.isNonFeedExpense);
-
-export function findStandardExpenseById(id: string | null | undefined): StandardExpenseItem | null {
-  if (!id) return null;
-  const trimmed = id.trim().toUpperCase();
-  return ITEM_BY_ID.get(trimmed) || null;
-}
-
-export function findStandardExpenseFamily(familyOrCode: string | null | undefined): StandardExpenseFamilyMeta | null {
-  if (!familyOrCode) return null;
-  return FAMILY_BY_NORMALIZED_NAME.get(normalizeText(familyOrCode)) || null;
-}
 
 /**
  * Lookup puro sobre una lista de familias INYECTADA (payload DB de las rutas
- * Task-8 vía useFinanceConcepts), con la misma normalización que
- * `findStandardExpenseFamily` (nombre, label y code). Ruling 21 (Fase 1, 1.C):
- * los clientes resuelven familias contra la BD (flags y defaults curados), no
- * contra los exports estáticos.
+ * Task-8 vía useFinanceConcepts), normalizando nombre, label y code.
+ * Ruling 21/22 (Fase 1, 1.C-1.D): los clientes resuelven familias contra la BD
+ * (flags y defaults curados); los wrappers find* estáticos se borraron en 1.D.
  */
 export function lookupExpenseFamily(
   families: readonly StandardExpenseFamilyMeta[],

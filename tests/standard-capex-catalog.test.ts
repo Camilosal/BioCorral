@@ -8,11 +8,10 @@ import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import {
   STANDARD_CAPEX_CATALOG,
   STANDARD_CAPEX_FAMILIES,
-  STANDARD_CAPEX_SUBFAMILIES,
   PRODUCTIVE_CAPEX_FAMILIES,
+  buildCapexSubfamilies,
   computeSuggestedResidualCop,
-  findStandardCapexById,
-  resolveCapexClassification,
+  resolveCapexClassificationFrom,
   searchStandardCapexCatalog,
 } from "@/lib/finance/standard-capex-catalog";
 import { alignFarmCapexCatalog } from "@/lib/finance/capex-catalog-alignment";
@@ -47,13 +46,13 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
     });
   });
 
-  it("carga exactamente los 242 conceptos, 21 familias y 20 subfamilias desde Catalogo Capex - Inversiones.csv", () => {
+  it("carga exactamente los 242 conceptos, 21 familias y 20 subfamilias del maestro canónico (generado desde BD curada)", () => {
     expect(STANDARD_CAPEX_CATALOG.length).toBe(242);
     expect(STANDARD_CAPEX_FAMILIES.length).toBe(21);
     expect(PRODUCTIVE_CAPEX_FAMILIES.length).toBe(20);
-    expect(STANDARD_CAPEX_SUBFAMILIES.length).toBeGreaterThanOrEqual(20);
+    expect(buildCapexSubfamilies(STANDARD_CAPEX_CATALOG).length).toBeGreaterThanOrEqual(20);
 
-    const estructura = findStandardCapexById("CAP-001");
+    const estructura = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-001");
     expect(estructura).toMatchObject({
       id: "CAP-001",
       family: "01 Estructuras avícolas",
@@ -66,7 +65,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       defaultLegacyCategory: "estructura",
     });
 
-    const terreno = findStandardCapexById("CAP-228");
+    const terreno = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-228");
     expect(terreno).toMatchObject({
       id: "CAP-228",
       family: "20 Activos no depreciables",
@@ -79,7 +78,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       isPhysicalOrIntangibleCapex: true,
     });
 
-    const intangible = findStandardCapexById("CAP-224");
+    const intangible = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-224");
     expect(intangible).toMatchObject({
       id: "CAP-224",
       family: "19 Intangibles capitalizables",
@@ -88,11 +87,11 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       isDepreciable: true,
     });
 
-    const fronteraBio = findStandardCapexById("CAP-230");
+    const fronteraBio = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-230");
     expect(fronteraBio?.isFrontierExclusion).toBe(true);
     expect(fronteraBio?.frontierRedirect?.href).toBe("/produccion/adquisiciones");
 
-    const fronteraOpex = findStandardCapexById("CAP-236");
+    const fronteraOpex = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-236");
     expect(fronteraOpex?.classification).toBe("OPEX_NO_CAPEX");
     expect(fronteraOpex?.frontierRedirect?.href).toBe("/operaciones/mantenimiento");
 
@@ -397,7 +396,10 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       expect(exportSheet.rows.some((r) => r[0] === createdStruct.code && r[2] === "CAP-001")).toBe(true);
 
       // Resolver heurístico legado
-      const fuzzy = resolveCapexClassification({ name: "Panel solar 450W galpón", category: "equipo" });
+      const fuzzy = resolveCapexClassificationFrom(
+        { name: "Panel solar 450W galpón", category: "equipo" },
+        { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
+      );
       expect(fuzzy.capexFamily).toBe("05 Energía y ambiente");
     });
   });

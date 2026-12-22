@@ -10,7 +10,6 @@ import {
   NON_FEED_STANDARD_EXPENSE_FAMILIES,
   STANDARD_EXPENSE_CATALOG,
   STANDARD_EXPENSE_FAMILIES,
-  findStandardExpenseById,
   resolveExpenseClassification,
   searchStandardExpenseCatalog,
 } from "@/lib/finance/standard-expense-catalog";
@@ -57,7 +56,7 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     expect(STANDARD_EXPENSE_FAMILIES).toHaveLength(25);
     expect(NON_FEED_STANDARD_EXPENSE_FAMILIES).toHaveLength(24);
 
-    const cst090 = findStandardExpenseById("CST-090");
+    const cst090 = STANDARD_EXPENSE_CATALOG.find((i) => i.id === "CST-090");
     expect(cst090).toMatchObject({
       id: "CST-090",
       family: "08 Clasificación y empaque",

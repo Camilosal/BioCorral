@@ -251,12 +251,6 @@ export function buildCapexItem(entry: RawStandardCapexEntry): StandardCapexItem 
 
 export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD_CAPEX_CATALOG.map(buildCapexItem);
 
-const CAPEX_BY_ID = new Map<string, StandardCapexItem>();
-
-for (const item of STANDARD_CAPEX_CATALOG) {
-  CAPEX_BY_ID.set(item.id.toUpperCase(), item);
-}
-
 /** Builder puro: agrupa items por familia CAPEX y deriva los metadatos de familia. */
 export function buildCapexFamilies(items: readonly StandardCapexItem[]): StandardCapexFamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
@@ -305,35 +299,15 @@ export function buildCapexSubfamilies(items: readonly StandardCapexItem[]): Stan
 }
 
 export const STANDARD_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] = buildCapexFamilies(STANDARD_CAPEX_CATALOG);
+/** Familias CAPEX productivas (no frontera) — infra de seed (list-references). */
 export const PRODUCTIVE_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] =
   STANDARD_CAPEX_FAMILIES.filter((f) => !f.isFrontierFamily);
-export const STANDARD_CAPEX_SUBFAMILIES: readonly StandardCapexSubfamilyMeta[] = buildCapexSubfamilies(STANDARD_CAPEX_CATALOG);
-
-const FAMILY_BY_NORM = new Map<string, StandardCapexFamilyMeta>();
-for (const fam of STANDARD_CAPEX_FAMILIES) {
-  FAMILY_BY_NORM.set(normalizeText(fam.name), fam);
-  FAMILY_BY_NORM.set(normalizeText(fam.label), fam);
-  FAMILY_BY_NORM.set(fam.code, fam);
-}
-
-export function findStandardCapexById(id: string | null | undefined): StandardCapexItem | null {
-  if (!id) return null;
-  return CAPEX_BY_ID.get(String(id).trim().toUpperCase()) ?? null;
-}
-
-export function findStandardCapexFamily(
-  input: string | null | undefined,
-): StandardCapexFamilyMeta | null {
-  if (!input) return null;
-  const norm = normalizeText(input);
-  return FAMILY_BY_NORM.get(norm) ?? null;
-}
 
 /**
  * Lookup puro sobre una lista de familias CAPEX INYECTADA (payload DB de la
- * ruta Task-8 vía useFinanceConcepts), con la misma normalización que
- * `findStandardCapexFamily`. Ruling 21 (Fase 1, 1.C): los clientes resuelven
- * familias contra la BD, no contra los exports estáticos.
+ * ruta Task-8 vía useFinanceConcepts). Ruling 21/22 (Fase 1, 1.C-1.D): los
+ * clientes resuelven familias contra la BD; los wrappers find* estáticos se
+ * borraron en 1.D.
  */
 export function lookupCapexFamily(
   families: readonly StandardCapexFamilyMeta[],
@@ -446,12 +420,6 @@ function capexIndexFor(source: CapexCatalogSource): CapexCatalogIndex {
   return index;
 }
 
-/** Índice estático del maestro, construido una sola vez por módulo. */
-const STATIC_CAPEX_INDEX: CapexCatalogIndex = capexIndexFor({
-  items: STANDARD_CAPEX_CATALOG,
-  families: STANDARD_CAPEX_FAMILIES,
-});
-
 function matchCapexConceptFromText(text: string, index: CapexCatalogIndex): StandardCapexItem | null {
   const norm = normalizeText(text);
   if (!norm) return null;
@@ -559,12 +527,8 @@ export interface CapexClassificationResolution {
   standardItem: StandardCapexItem | null;
 }
 
-/**
- * Resuelve la clasificación CAPEX de un activo sobre el maestro estático
- * (compatibilidad cliente/seed); en runtime server-side usar
- * `resolveCapexClassificationFrom` / `resolveCapexClassificationFromDb`.
- */
-export function resolveCapexClassification(input: {
+/** Inputs que acepta la resolución de clasificación CAPEX (heurística difusa incluida). */
+export interface CapexClassificationInput {
   capexCatalogId?: string | null;
   capexFamily?: string | null;
   capexSubfamily?: string | null;
@@ -575,35 +539,24 @@ export function resolveCapexClassification(input: {
   category?: string | null;
   description?: string | null;
   usefulLifeMonths?: number | string | null;
-}): CapexClassificationResolution {
-  return resolveCapexClassificationImpl(input, STATIC_CAPEX_INDEX);
 }
 
 /**
- * Variante DB-aware: misma heurística que `resolveCapexClassification` pero sobre
- * una fuente de catálogo inyectada (maestro + LOC cargados con `loadCapexCatalog`).
- * Los índices se cachean por objeto de fuente (WeakMap) para llamadas por fila.
+ * Resuelve la clasificación CAPEX sobre una fuente de catálogo inyectada
+ * (maestro + LOC cargados con `loadCapexCatalog`). Ruling 22 (Fase 1, 1.C):
+ * es la única vía de resolución — el wrapper estático `resolveCapexClassification`
+ * se borró en 1.D por no tener consumidores server-side. Los índices se cachean
+ * por objeto de fuente (WeakMap) para llamadas por fila.
  */
 export function resolveCapexClassificationFrom(
-  input: Parameters<typeof resolveCapexClassification>[0],
+  input: CapexClassificationInput,
   source: CapexCatalogSource,
 ): CapexClassificationResolution {
   return resolveCapexClassificationImpl(input, capexIndexFor(source));
 }
 
 function resolveCapexClassificationImpl(
-  input: {
-    capexCatalogId?: string | null;
-    capexFamily?: string | null;
-    capexSubfamily?: string | null;
-    capexClassification?: string | null;
-    capexDestination?: string | null;
-    capexDriver?: string | null;
-    name?: string | null;
-    category?: string | null;
-    description?: string | null;
-    usefulLifeMonths?: number | string | null;
-  },
+  input: CapexClassificationInput,
   index: CapexCatalogIndex,
 ): CapexClassificationResolution {
   const byId = index.findItem(input.capexCatalogId);
