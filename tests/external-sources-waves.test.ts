@@ -32,12 +32,18 @@ import {
   GET as adjuntosGET,
   POST as adjuntosPOST,
 } from "@/app/api/adjuntos/route";
+import { computeIthIndex } from "@/lib/external-sources/wave1-territory-weather-market";
 import {
-  computeIthIndex,
   resolveDivipolaMunicipality,
   resolveZoneWithFallback,
-} from "@/lib/external-sources/wave1-territory-weather-market";
-import { findIcaDrugByProduct } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+  type DivipolaMunicipality,
+} from "@/lib/divipola-catalog";
+import { findIcaDrugByProductAsync, seedIcaVademecumIfEmpty } from "@/lib/ica-vademecum-repository";
+import {
+  invalidateNormativeCatalogCache,
+  seedNormativeCatalogIfEmpty,
+} from "@/lib/normative-catalog-repository";
+import { invalidateDivipolaCache, seedDivipolaIfEmpty } from "@/lib/divipola-catalog-repository";
 import {
   getColombianHolidaysForYear,
   getColombianHolidaysInRange,
@@ -51,6 +57,15 @@ const DEFAULT_ADMIN_USER = {
   role: "admin",
   farmId: "00000000-0000-0000-0000-000000000001",
 };
+
+// Fixture determinista para las funciones puras de divipola-catalog (parámetro
+// catalog ahora requerido): sin BD para evitar races con los repository tests.
+// Cubre los tres niveles de la cascada local → regional → nacional.
+const ZONE_FIXTURE: DivipolaMunicipality[] = [
+  { daneCode: "25286", departmentCode: "25", department: "Cundinamarca", municipality: "Funza", region: "Andina", latitude: 4.7164, longitude: -74.212, altitudeMeters: 2548, thermalFloor: "Frio", avgTempC: 14.2, avgHumidityPct: 78, nearestMarketHub: "Corabastos Bogotá" },
+  { daneCode: "68001", departmentCode: "68", department: "Santander", municipality: "Bucaramanga", region: "Andina", latitude: 7.1193, longitude: -73.1227, altitudeMeters: 959, thermalFloor: "Calido", avgTempC: 24.5, avgHumidityPct: 74, nearestMarketHub: "Centroabastos Bucaramanga" },
+  { daneCode: "05001", departmentCode: "05", department: "Antioquia", municipality: "Medellín", region: "Andina", latitude: 6.2442, longitude: -75.5812, altitudeMeters: 1495, thermalFloor: "Templado", avgTempC: 22.0, avgHumidityPct: 69, nearestMarketHub: "Central Mayorista Medellín" },
+];
 
 async function withRole<T>(
   user: { id: string; username: string; name: string; role: string; farmId: string },
@@ -112,6 +127,16 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
   }
 
   beforeAll(async () => {
+    // Catálogos de referencia DB-only: la prueba siembra lo que consume (vademécum ICA,
+    // catálogo normativo y DIVIPOLA) para no depender del estado previo de la BD compartida.
+    await Promise.all([
+      seedIcaVademecumIfEmpty(),
+      seedNormativeCatalogIfEmpty(),
+      seedDivipolaIfEmpty(),
+    ]);
+    invalidateNormativeCatalogCache();
+    invalidateDivipolaCache();
+
     // El contrato de estas pruebas es el comportamiento con fuentes no disponibles.
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Proveedor no disponible en prueba")));
     const [admin] = await db.select({ id: users.id }).from(users).where(and(
@@ -188,7 +213,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
   });
 
   it("Ola 1: DIVIPOLA, clima Open-Meteo/ITH, predicción de ración, curvas, alertas y precios SIPSA/TRM", async () => {
-    const mun = resolveDivipolaMunicipality("Bucaramanga");
+    const mun = resolveDivipolaMunicipality("Bucaramanga", undefined, ZONE_FIXTURE);
     expect(mun.daneCode).toBe("68001");
     expect(computeIthIndex(30, 75)).toBeGreaterThan(78);
 
@@ -271,7 +296,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     expect(stdJson.ok).toBe(true);
     expect(stdJson.result.feedVersion).toContain("ICA");
 
-    const icaMatch = findIcaDrugByProduct("Enrofloxacina 10% Oral", "pollo");
+    const icaMatch = await findIcaDrugByProductAsync("Enrofloxacina 10% Oral", "pollo");
     expect(icaMatch).not.toBeNull();
     const expectedWithdrawal = Math.max(icaMatch!.withdrawalDaysMeat, icaMatch!.withdrawalDaysEggs);
     expect(expectedWithdrawal).toBeGreaterThan(0);
@@ -401,7 +426,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
 
   it("Cascada Local -> Promedio Regional -> Promedio Nacional, auto-sync por vencimiento y cambio automático por ubicación", async () => {
     // 1. Cobertura local exacta
-    const localZone = resolveZoneWithFallback({ daneCode: "25286", city: "Funza", department: "Cundinamarca" });
+    const localZone = resolveZoneWithFallback({ daneCode: "25286", city: "Funza", department: "Cundinamarca" }, ZONE_FIXTURE);
     expect(localZone.coverageScope).toBe("local");
     expect(localZone.municipality.municipality).toBe("Funza");
 
@@ -411,7 +436,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       city: "Vereda El Triunfo",
       department: "Antioquia",
       country: "Colombia",
-    });
+    }, ZONE_FIXTURE);
     expect(regionalZone.coverageScope).toBe("regional");
     expect(regionalZone.coverageLabel).toContain("Promedio regional");
     expect(regionalZone.matchedDepartment).toBe("Antioquia");
@@ -422,7 +447,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
       city: "Zona Desconocida",
       department: "Territorio Remoto",
       country: "Colombia",
-    });
+    }, ZONE_FIXTURE);
     expect(nationalZone.coverageScope).toBe("nacional");
     expect(nationalZone.coverageLabel).toContain("Promedio nacional");
 

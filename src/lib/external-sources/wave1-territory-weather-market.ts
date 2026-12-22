@@ -20,31 +20,14 @@ import { createHash } from "node:crypto";
 import { fetchLatestSipsaDailyWorkbook, parseSipsaDailyWorkbook } from "./wave6-dane-files";
 
 import {
-  COLOMBIA_DEPARTMENTS,
-  COLOMBIA_DIVIPOLA_CATALOG,
-  getMunicipalitiesByDepartment,
-  resolveDivipolaMunicipality,
-  resolveZoneWithFallback,
   type DivipolaMunicipality,
   type ZoneCoverageScope,
-  type ZoneResolutionResult,
 } from "@/lib/divipola-catalog";
 import {
   getDivipolaSnapshot,
   resolveDivipolaMunicipalityAsync,
   resolveZoneWithFallbackAsync,
 } from "@/lib/divipola-catalog-repository";
-
-export {
-  COLOMBIA_DEPARTMENTS,
-  COLOMBIA_DIVIPOLA_CATALOG,
-  getMunicipalitiesByDepartment,
-  resolveDivipolaMunicipality,
-  resolveZoneWithFallback,
-  type DivipolaMunicipality,
-  type ZoneCoverageScope,
-  type ZoneResolutionResult,
-};
 
 export interface FarmZoneSnapshotRef {
   country: string;

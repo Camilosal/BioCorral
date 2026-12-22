@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import * as authMod from "@/lib/auth";
 import * as superadminMod from "@/lib/superadmin-tenants";
@@ -12,8 +12,11 @@ import {
   findIcaDrugByProductAsync,
   getEpidemiologicalAlertsAsync,
 } from "@/lib/ica-vademecum-repository";
-import { ICA_VETERINARY_VADEMECUM } from "@/lib/external-sources/wave2-standards-sanitary-ica";
 import { POST as syncPOST } from "@/app/api/superadmin/ica-vademecum/sync/route";
+
+// Conteos canónicos del dump db/seed/ica-vademecum-canonical.sql (vademécum + boletines).
+const CANONICAL_ITEMS = 17;
+const CANONICAL_ALERTS = 6;
 
 describe("Repositorio vademécum ICA + alertas epidemiológicas", () => {
   afterAll(async () => {
@@ -22,15 +25,15 @@ describe("Repositorio vademécum ICA + alertas epidemiológicas", () => {
     invalidateIcaVademecumCache();
   });
 
-  it("cae a seed_fallback con las constantes TS cuando no hay filas publicadas", async () => {
-    await controlDb.delete(icaVademecumItems);
-    await controlDb.delete(epidemiologicalAlerts);
+  it("tabla vacía → database_empty explícito", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM ica_vademecum_items"));
+    await controlDb.execute(sql.raw("DELETE FROM epidemiological_alerts"));
     invalidateIcaVademecumCache();
 
     const snapshot = await getIcaVademecumSnapshot({ bypassCache: true });
-    expect(snapshot.source).toBe("seed_fallback");
-    expect(snapshot.items).toHaveLength(ICA_VETERINARY_VADEMECUM.length);
-    expect(snapshot.alerts.length).toBeGreaterThan(0);
+    expect(snapshot.source).toBe("database_empty");
+    expect(snapshot.items).toHaveLength(0);
+    expect(snapshot.alerts).toHaveLength(0);
     expect(snapshot.syncedAt).toBeNull();
   });
 
@@ -90,9 +93,9 @@ describe("POST /api/superadmin/ica-vademecum/sync", () => {
     invalidateIcaVademecumCache();
   });
 
-  it("siembra desde las constantes TS con mode=seed_local y responde ok", async () => {
-    await controlDb.delete(icaVademecumItems);
-    await controlDb.delete(epidemiologicalAlerts);
+  it("siembra desde el dump canónico con mode=seed_local y responde los conteos", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM ica_vademecum_items"));
+    await controlDb.execute(sql.raw("DELETE FROM epidemiological_alerts"));
     invalidateIcaVademecumCache();
 
     const authSpy = vi.spyOn(authMod, "getSessionUser").mockResolvedValue({
@@ -113,7 +116,14 @@ describe("POST /api/superadmin/ica-vademecum/sync", () => {
     expect(res.status).toBe(200);
     expect(json.ok).toBe(true);
     expect(json.mode).toBe("seed_local");
-    expect(json.itemsCount).toBe(ICA_VETERINARY_VADEMECUM.length);
+    expect(json.itemsCount).toBe(CANONICAL_ITEMS);
+    expect(json.alertsCount).toBe(CANONICAL_ALERTS);
+
+    invalidateIcaVademecumCache();
+    const snapshot = await getIcaVademecumSnapshot({ bypassCache: true });
+    expect(snapshot.source).toBe("database");
+    expect(snapshot.items).toHaveLength(CANONICAL_ITEMS);
+    expect(snapshot.alerts).toHaveLength(CANONICAL_ALERTS);
 
     authSpy.mockRestore();
     permSpy.mockRestore();

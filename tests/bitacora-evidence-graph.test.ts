@@ -1,13 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   BITACORA_ARTICLES,
   getRelatedBitacoraArticles,
 } from "@/lib/bitacora-content";
 import { guides } from "@/lib/guide-data";
-import { NORMATIVE_CATALOG } from "@/lib/normative-catalog";
+import {
+  getNormativeCatalogSnapshot,
+  invalidateNormativeCatalogCache,
+  seedNormativeCatalogIfEmpty,
+} from "@/lib/normative-catalog-repository";
 
 describe("EVD-01 y GEO-01 — Evidencia trazable y grafo temático en Bitácora", () => {
-  const normIds = new Set(NORMATIVE_CATALOG.map((item) => item.id));
+  // DB-only: el set de ids canónicos sale del snapshot de la BD sembrada, no de una constante TS.
+  let normIds: Set<string> = new Set();
+
+  beforeAll(async () => {
+    await seedNormativeCatalogIfEmpty();
+    invalidateNormativeCatalogCache();
+    const snapshot = await getNormativeCatalogSnapshot({ bypassCache: true });
+    expect(snapshot.source).toBe("database");
+    normIds = new Set(snapshot.items.map((item) => item.id));
+  });
+
   const guideSlugs = new Set(guides.map((g) => g.slug));
   const articleSlugs = new Set(BITACORA_ARTICLES.map((a) => a.slug));
 

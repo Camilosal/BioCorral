@@ -2,16 +2,19 @@ import { eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { icaVademecumItems, epidemiologicalAlerts } from "@/db/schema";
 import {
-  ICA_VETERINARY_VADEMECUM,
-  REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
   filterEpidemiologicalAlerts,
   matchIcaDrug,
   type EpidemiologicalAlertItem,
   type IcaVademecumItem,
 } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+import {
+  readDumpStatements,
+  executeDumpStatementsGrouped,
+  REFERENCE_DUMP_FILES,
+} from "@/lib/db/seed-dump";
 
 export interface IcaVademecumSnapshot {
-  source: "database" | "seed_fallback";
+  source: "database" | "database_empty";
   items: IcaVademecumItem[];
   alerts: EpidemiologicalAlertItem[];
   syncedAt: string | null;
@@ -62,39 +65,31 @@ export async function getIcaVademecumSnapshot(options?: {
     return cachedSnapshot.data;
   }
 
-  try {
-    const [itemRows, alertRows] = await Promise.all([
-      controlDb.select().from(icaVademecumItems).where(eq(icaVademecumItems.status, "published")),
-      controlDb.select().from(epidemiologicalAlerts).where(eq(epidemiologicalAlerts.status, "published")),
-    ]);
+  const [itemRows, alertRows] = await Promise.all([
+    controlDb.select().from(icaVademecumItems).where(eq(icaVademecumItems.status, "published")),
+    controlDb.select().from(epidemiologicalAlerts).where(eq(epidemiologicalAlerts.status, "published")),
+  ]);
 
-    if (itemRows.length > 0 && alertRows.length > 0) {
-      const latestSync = [...itemRows, ...alertRows]
-        .map((r) => r.syncedAt)
-        .filter((d): d is Date => Boolean(d))
-        .sort((a, b) => (a > b ? -1 : 1))[0];
-
-      const snapshot: IcaVademecumSnapshot = {
-        source: "database",
-        items: itemRows.map(mapRowToItem),
-        alerts: alertRows.map(mapRowToAlert),
-        syncedAt: latestSync ? latestSync.toISOString() : null,
-      };
-      cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: snapshot };
-      return snapshot;
-    }
-  } catch {
-    // Fallback seguro al contrato tipado si aún no se aplicó 0048 o la BD no está inicializada
+  if (itemRows.length === 0 && alertRows.length === 0) {
+    // Vacío explícito: sin fallback silencioso a datos stale. Se cachea igual (60s).
+    const empty: IcaVademecumSnapshot = { source: "database_empty", items: [], alerts: [], syncedAt: null };
+    cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: empty };
+    return empty;
   }
 
-  const fallback: IcaVademecumSnapshot = {
-    source: "seed_fallback",
-    items: ICA_VETERINARY_VADEMECUM,
-    alerts: REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
-    syncedAt: null,
+  const latestSync = [...itemRows, ...alertRows]
+    .map((r) => r.syncedAt)
+    .filter((d): d is Date => Boolean(d))
+    .sort((a, b) => (a > b ? -1 : 1))[0];
+
+  const snapshot: IcaVademecumSnapshot = {
+    source: "database",
+    items: itemRows.map(mapRowToItem),
+    alerts: alertRows.map(mapRowToAlert),
+    syncedAt: latestSync ? latestSync.toISOString() : null,
   };
-  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: fallback };
-  return fallback;
+  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: snapshot };
+  return snapshot;
 }
 
 export async function findIcaDrugByProductAsync(
@@ -180,27 +175,23 @@ export async function seedIcaVademecumIfEmpty(): Promise<{
   itemsCount: number;
   alertsCount: number;
 }> {
-  const existingItems = await controlDb
+  const existing = await controlDb
     .select({ id: icaVademecumItems.id })
     .from(icaVademecumItems)
     .limit(1);
-  const existingAlerts = await controlDb
-    .select({ id: epidemiologicalAlerts.id })
-    .from(epidemiologicalAlerts)
-    .limit(1);
-
-  if (existingItems.length > 0 && existingAlerts.length > 0) {
+  if (existing.length > 0) {
     return { seeded: false, itemsCount: 0, alertsCount: 0 };
   }
 
-  const res = await syncIcaVademecumFromPayload({
-    items: ICA_VETERINARY_VADEMECUM,
-    alerts: REGIONAL_EPIDEMIOLOGICAL_BULLETIN,
-  });
-
+  // Fuente única del seed: dump canónico commiteado (idempotente por ON CONFLICT DO NOTHING).
+  const counts = await executeDumpStatementsGrouped(
+    readDumpStatements(REFERENCE_DUMP_FILES.icaVademecum),
+    controlDb,
+  );
+  invalidateIcaVademecumCache();
   return {
     seeded: true,
-    itemsCount: res.itemsUpserted,
-    alertsCount: res.alertsUpserted,
+    itemsCount: counts["ica_vademecum_items"] ?? 0,
+    alertsCount: counts["epidemiological_alerts"] ?? 0,
   };
 }

@@ -1978,8 +1978,10 @@ export const normativeCatalogItems = pgTable("normative_catalog_items", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// Catálogo DIVIPOLA de referencia geográfico/climático global; la constante TS
-// COLOMBIA_DIVIPOLA_CATALOG queda como seed_fallback. `numeric` devuelve string en
+// Catálogo DIVIPOLA de referencia geográfico/climático global; el runtime es
+// DB-only (sin constante TS de fallback). El seed canónico vive en
+// db/seed/divipola-municipalities-canonical.sql (generado desde la BD; ver
+// scripts/generate-reference-catalog-dumps.ts). `numeric` devuelve string en
 // node-postgres: el mapeo del repositorio convierte con Number(...).
 export const divipolaMunicipalities = pgTable("divipola_municipalities", {
   daneCode: varchar("dane_code", { length: 5 }).primaryKey(),
