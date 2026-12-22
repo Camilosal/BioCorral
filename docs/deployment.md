@@ -69,6 +69,26 @@ explícito, no datos stale). Para regenerar dumps tras curaduría en BD:
 `DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts` y
 commitear el resultado.
 
+### Seed de referencia in-container (producción)
+
+El paso 2 también puede ejecutarse dentro del contenedor de la app, sin
+clonar el repo ni exponer credenciales en el host: la imagen runner incluye
+`db/seed/` (los dumps canónicos, copiado explícito en el `Dockerfile`) y
+`tsx` como dependencia de producción. El env del servicio `app` define
+`CONTROL_DATABASE_URL` con el host `sostenibilidad_db`, que resuelve por DNS
+dentro de la red del proyecto:
+
+```sh
+docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env \
+  -f deploy/biocorral.production.yml run --rm app npm run db:seed-reference-catalogs
+```
+
+El seeder es idempotente (`ON CONFLICT DO NOTHING`): siembra solo lo que falta
+e imprime una línea por catálogo (`ica_vademecum`, `normative_catalog`,
+`divipola`, `feed_master`) con `seeded` y el conteo de filas insertadas. La vía
+histórica en el host sigue siendo válida para desarrollo y reparación puntual:
+`CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-reference-catalogs.ts`.
+
 ## Variables de entorno
 
 Todas las variables de entorno requeridas y opcionales están documentadas en [`.env.example`](../.env.example):

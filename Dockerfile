@@ -34,6 +34,10 @@ COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/scripts ./scripts
+# Dumps canónicos de seed (db/seed/*.sql): readDumpStatements los resuelve desde
+# cwd /app para que `npm run db:seed-reference-catalogs` funcione in-container
+# (docs/deployment.md). No excluir db/ de la imagen.
+COPY --from=builder /app/db ./db
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.ts ./next.config.ts
