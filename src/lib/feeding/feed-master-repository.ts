@@ -11,7 +11,9 @@
  * (categoría/tipo default, especies, nombres regionales, descripción, imagen) se
  * reconstruye con los builders puros de standard-feed-catalog.ts, única fuente
  * de esa lógica; las columnas *_json/description/image_url de la tabla quedan
- * como caché denormalizada para consumo SQL directo.
+ * persistidas como copia denormalizada (fidelidad round-trip del dump); el
+ * runtime hoy no las lee — el enriquecimiento que llega a consumidores siempre
+ * se reconstruye con los builders.
  */
 import { asc, eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
