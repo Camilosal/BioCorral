@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import * as authMod from "@/lib/auth";
 import * as superadminMod from "@/lib/superadmin-tenants";
@@ -9,11 +9,50 @@ import {
   getNormativeCatalogSnapshot,
   getNormativeCatalogMetaAsync,
   invalidateNormativeCatalogCache,
+  seedNormativeCatalogIfEmpty,
   syncNormativeCatalogFromPayload,
 } from "@/lib/normative-catalog-repository";
-import { NORMATIVE_CATALOG } from "@/lib/normative-catalog";
+import type { NormativeCatalogItem } from "@/lib/normative-catalog";
 import { getKnowledgeCorpus } from "@/lib/agent/knowledge";
 import { POST as syncPOST } from "@/app/api/superadmin/normativa/sync/route";
+
+// Conteo canónico del dump db/seed/normative-catalog-canonical.sql.
+const CANONICAL_ITEMS = 12;
+
+// Ítem base literal (sin importar la constante TS: el dump es la fuente del seed).
+function makeTestItem(overrides: Partial<NormativeCatalogItem> = {}): NormativeCatalogItem {
+  return {
+    id: "norm-test-base",
+    code: "Res. test",
+    kind: "norma",
+    kindLabel: "Norma",
+    legalBinding: "obligatoria_legal",
+    authority: "ICA",
+    jurisdiction: "Colombia",
+    title: "Ítem de prueba",
+    version: "2026.12",
+    applicableScope: "Solo pruebas automatizadas.",
+    publishedAt: null,
+    effectiveFrom: null,
+    lastVerifiedAt: null,
+    verifiedBy: null,
+    verificationStatus: "pendiente",
+    sourceKind: "documento_especifico",
+    updateFrequencyLabel: "Puntual",
+    species: ["gallina"],
+    module: "produccion",
+    moduleLabel: "Producción",
+    appRoute: "/produccion",
+    appRouteLabel: "Producción",
+    sourceUrl: "https://example.gov.co/",
+    sourceLabel: "Ejemplo",
+    summary: "Resumen de prueba.",
+    keyReferences: ["Ref 1"],
+    complianceChecklist: ["Check 1"],
+    ginaPrompts: ["Prompt 1"],
+    ...overrides,
+  };
+}
 
 describe("Repositorio catálogo normativo", () => {
   afterAll(async () => {
@@ -21,20 +60,19 @@ describe("Repositorio catálogo normativo", () => {
     invalidateNormativeCatalogCache();
   });
 
-  it("cae a seed_fallback con NORMATIVE_CATALOG cuando no hay filas", async () => {
-    await controlDb.delete(normativeCatalogItems);
+  it("tabla vacía → database_empty explícito", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM normative_catalog_items"));
     invalidateNormativeCatalogCache();
 
     const snapshot = await getNormativeCatalogSnapshot({ bypassCache: true });
-    expect(snapshot.source).toBe("seed_fallback");
-    expect(snapshot.items).toHaveLength(NORMATIVE_CATALOG.length);
+    expect(snapshot.source).toBe("database_empty");
+    expect(snapshot.items).toHaveLength(0);
+    expect(snapshot.syncedAt).toBeNull();
   });
 
   it("usa la BD cuando hay filas publicadas y preserva la merge de ítems custom", async () => {
     await syncNormativeCatalogFromPayload({
-      items: [
-        { ...NORMATIVE_CATALOG[0], title: "Título editado sin deploy", version: "2026.12-EDIT" },
-      ],
+      items: [makeTestItem({ title: "Título editado sin deploy", version: "2026.12-EDIT" })],
     });
     invalidateNormativeCatalogCache();
 
@@ -42,8 +80,8 @@ describe("Repositorio catálogo normativo", () => {
     expect(snapshot.source).toBe("database");
     expect(snapshot.items[0].title).toBe("Título editado sin deploy");
 
-    const custom = [{ ...NORMATIVE_CATALOG[1], id: "custom-test", code: "Protocolo propio" }];
-    const meta = await getNormativeCatalogMetaAsync("2026-12-20", custom as never[], "2026-12-20");
+    const custom = [makeTestItem({ id: "custom-test", code: "Protocolo propio" })];
+    const meta = await getNormativeCatalogMetaAsync("2026-12-20", custom, "2026-12-20");
     expect(meta.items[0].isCustom).toBe(true);
     expect(meta.totalItems).toBe(2);
     expect(meta.version).toBeTruthy();
@@ -58,8 +96,8 @@ describe("POST /api/superadmin/normativa/sync", () => {
     invalidateNormativeCatalogCache();
   });
 
-  it("siembra desde las constantes TS con mode=seed_local y responde ok", async () => {
-    await controlDb.delete(normativeCatalogItems);
+  it("siembra desde el dump canónico con mode=seed_local y responde el conteo", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM normative_catalog_items"));
     invalidateNormativeCatalogCache();
 
     const authSpy = vi.spyOn(authMod, "getSessionUser").mockResolvedValue({
@@ -80,7 +118,7 @@ describe("POST /api/superadmin/normativa/sync", () => {
     expect(res.status).toBe(200);
     expect(json.ok).toBe(true);
     expect(json.mode).toBe("seed_local");
-    expect(json.itemsCount).toBe(NORMATIVE_CATALOG.length);
+    expect(json.itemsCount).toBe(CANONICAL_ITEMS);
 
     authSpy.mockRestore();
     permSpy.mockRestore();
@@ -114,19 +152,26 @@ describe("Corpus de conocimiento del agente", () => {
     invalidateNormativeCatalogCache();
   });
 
-  it("el corpus de Gina refleja el catálogo sincronizado en BD sin reiniciar el proceso", async () => {
-    await controlDb.delete(normativeCatalogItems);
+  it("el corpus de Gina refleja el catálogo sembrado/sincronizado en BD sin reiniciar el proceso", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM normative_catalog_items"));
     invalidateNormativeCatalogCache();
 
-    const fromSeed = await getKnowledgeCorpus();
-    expect(fromSeed.some((d) => d.id === `catalogo:${NORMATIVE_CATALOG[0].id}`)).toBe(true);
-
-    await syncNormativeCatalogFromPayload({
-      items: [{ ...NORMATIVE_CATALOG[0], title: "Título sincronizado sin deploy" }],
-    });
+    const seeded = await seedNormativeCatalogIfEmpty();
+    expect(seeded.seeded).toBe(true);
+    expect(seeded.itemsCount).toBe(CANONICAL_ITEMS);
     invalidateNormativeCatalogCache();
 
     const fromDb = await getKnowledgeCorpus();
-    expect(fromDb.some((d) => d.title.includes("Título sincronizado sin deploy"))).toBe(true);
+    expect(fromDb.some((d) => d.id === "catalogo:norm-ntc-1240")).toBe(true);
+
+    await syncNormativeCatalogFromPayload({
+      items: [
+        makeTestItem({ id: "norm-ntc-1240", title: "Título sincronizado sin deploy" }),
+      ],
+    });
+    invalidateNormativeCatalogCache();
+
+    const afterSync = await getKnowledgeCorpus();
+    expect(afterSync.some((d) => d.title.includes("Título sincronizado sin deploy"))).toBe(true);
   });
 });

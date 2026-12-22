@@ -2,15 +2,19 @@ import { eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { normativeCatalogItems } from "@/db/schema";
 import {
-  NORMATIVE_CATALOG,
   NORMATIVE_CATALOG_VERSION,
   buildNormativeCatalogMeta,
   type NormativeCatalogItem,
   type NormativeCatalogMeta,
 } from "@/lib/normative-catalog";
+import {
+  readDumpStatements,
+  executeDumpStatementsGrouped,
+  REFERENCE_DUMP_FILES,
+} from "@/lib/db/seed-dump";
 
 export interface NormativeCatalogSnapshot {
-  source: "database" | "seed_fallback";
+  source: "database" | "database_empty";
   items: NormativeCatalogItem[];
   syncedAt: string | null;
 }
@@ -63,37 +67,30 @@ export async function getNormativeCatalogSnapshot(options?: {
     return cachedSnapshot.data;
   }
 
-  try {
-    const rows = await controlDb
-      .select()
-      .from(normativeCatalogItems)
-      .where(eq(normativeCatalogItems.status, "published"));
+  const rows = await controlDb
+    .select()
+    .from(normativeCatalogItems)
+    .where(eq(normativeCatalogItems.status, "published"));
 
-    if (rows.length > 0) {
-      const latestSync = rows
-        .map((r) => r.syncedAt)
-        .filter((d): d is Date => Boolean(d))
-        .sort((a, b) => (a > b ? -1 : 1))[0];
-
-      const snapshot: NormativeCatalogSnapshot = {
-        source: "database",
-        items: rows.map(mapRowToItem),
-        syncedAt: latestSync ? latestSync.toISOString() : null,
-      };
-      cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: snapshot };
-      return snapshot;
-    }
-  } catch {
-    // Fallback seguro al contrato tipado si aún no se aplicó 0049 o la BD no está inicializada
+  if (rows.length === 0) {
+    // Vacío explícito: sin fallback silencioso a datos stale. Se cachea igual (60s).
+    const empty: NormativeCatalogSnapshot = { source: "database_empty", items: [], syncedAt: null };
+    cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: empty };
+    return empty;
   }
 
-  const fallback: NormativeCatalogSnapshot = {
-    source: "seed_fallback",
-    items: NORMATIVE_CATALOG,
-    syncedAt: null,
+  const latestSync = rows
+    .map((r) => r.syncedAt)
+    .filter((d): d is Date => Boolean(d))
+    .sort((a, b) => (a > b ? -1 : 1))[0];
+
+  const snapshot: NormativeCatalogSnapshot = {
+    source: "database",
+    items: rows.map(mapRowToItem),
+    syncedAt: latestSync ? latestSync.toISOString() : null,
   };
-  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: fallback };
-  return fallback;
+  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: snapshot };
+  return snapshot;
 }
 
 export async function getNormativeCatalogMetaAsync(
@@ -180,9 +177,14 @@ export async function seedNormativeCatalogIfEmpty(): Promise<{
     return { seeded: false, itemsCount: 0 };
   }
 
-  const res = await syncNormativeCatalogFromPayload({ items: NORMATIVE_CATALOG });
+  // Fuente única del seed: dump canónico commiteado (idempotente por ON CONFLICT DO NOTHING).
+  const counts = await executeDumpStatementsGrouped(
+    readDumpStatements(REFERENCE_DUMP_FILES.normativeCatalog),
+    controlDb,
+  );
+  invalidateNormativeCatalogCache();
   return {
     seeded: true,
-    itemsCount: res.itemsUpserted,
+    itemsCount: counts["normative_catalog_items"] ?? 0,
   };
 }

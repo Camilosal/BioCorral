@@ -2,15 +2,19 @@ import { asc, eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { divipolaMunicipalities } from "@/db/schema";
 import {
-  COLOMBIA_DIVIPOLA_CATALOG,
   resolveDivipolaMunicipality,
   resolveZoneWithFallback,
   type DivipolaMunicipality,
   type ZoneResolutionResult,
 } from "@/lib/divipola-catalog";
+import {
+  readDumpStatements,
+  executeDumpStatementsGrouped,
+  REFERENCE_DUMP_FILES,
+} from "@/lib/db/seed-dump";
 
 export interface DivipolaSnapshot {
-  source: "database" | "seed_fallback";
+  source: "database" | "database_empty";
   municipalities: DivipolaMunicipality[];
   departments: string[];
   syncedAt: string | null;
@@ -55,41 +59,38 @@ export async function getDivipolaSnapshot(options?: {
     return cachedSnapshot.data;
   }
 
-  try {
-    const rows = await controlDb
-      .select()
-      .from(divipolaMunicipalities)
-      .where(eq(divipolaMunicipalities.status, "published"))
-      .orderBy(asc(divipolaMunicipalities.department), asc(divipolaMunicipalities.municipality));
+  const rows = await controlDb
+    .select()
+    .from(divipolaMunicipalities)
+    .where(eq(divipolaMunicipalities.status, "published"))
+    .orderBy(asc(divipolaMunicipalities.department), asc(divipolaMunicipalities.municipality));
 
-    if (rows.length > 0) {
-      const latestSync = rows
-        .map((r) => r.syncedAt)
-        .filter((d): d is Date => Boolean(d))
-        .sort((a, b) => (a > b ? -1 : 1))[0];
-
-      const municipalities = rows.map(mapRowToMunicipality);
-      const snapshot: DivipolaSnapshot = {
-        source: "database",
-        municipalities,
-        departments: buildDepartments(municipalities),
-        syncedAt: latestSync ? latestSync.toISOString() : null,
-      };
-      cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: snapshot };
-      return snapshot;
-    }
-  } catch {
-    // Fallback seguro al catálogo semilla si aún no se aplicó 0050 o la BD no está inicializada
+  if (rows.length === 0) {
+    // Vacío explícito: sin fallback silencioso a datos stale. Se cachea igual (60s).
+    const empty: DivipolaSnapshot = {
+      source: "database_empty",
+      municipalities: [],
+      departments: [],
+      syncedAt: null,
+    };
+    cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: empty };
+    return empty;
   }
 
-  const fallback: DivipolaSnapshot = {
-    source: "seed_fallback",
-    municipalities: COLOMBIA_DIVIPOLA_CATALOG,
-    departments: buildDepartments(COLOMBIA_DIVIPOLA_CATALOG),
-    syncedAt: null,
+  const latestSync = rows
+    .map((r) => r.syncedAt)
+    .filter((d): d is Date => Boolean(d))
+    .sort((a, b) => (a > b ? -1 : 1))[0];
+
+  const municipalities = rows.map(mapRowToMunicipality);
+  const snapshot: DivipolaSnapshot = {
+    source: "database",
+    municipalities,
+    departments: buildDepartments(municipalities),
+    syncedAt: latestSync ? latestSync.toISOString() : null,
   };
-  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: fallback };
-  return fallback;
+  cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data: snapshot };
+  return snapshot;
 }
 
 export async function resolveZoneWithFallbackAsync(
@@ -178,9 +179,14 @@ export async function seedDivipolaIfEmpty(): Promise<{
     return { seeded: false, municipalitiesCount: 0 };
   }
 
-  const res = await syncDivipolaFromPayload({ municipalities: COLOMBIA_DIVIPOLA_CATALOG });
+  // Fuente única del seed: dump canónico commiteado (idempotente por ON CONFLICT DO NOTHING).
+  const counts = await executeDumpStatementsGrouped(
+    readDumpStatements(REFERENCE_DUMP_FILES.divipola),
+    controlDb,
+  );
+  invalidateDivipolaCache();
   return {
     seeded: true,
-    municipalitiesCount: res.municipalitiesUpserted,
+    municipalitiesCount: counts["divipola_municipalities"] ?? 0,
   };
 }

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import * as authMod from "@/lib/auth";
 import * as superadminMod from "@/lib/superadmin-tenants";
@@ -11,8 +11,10 @@ import {
   resolveZoneWithFallbackAsync,
   syncDivipolaFromPayload,
 } from "@/lib/divipola-catalog-repository";
-import { COLOMBIA_DIVIPOLA_CATALOG } from "@/lib/divipola-catalog";
 import { POST as syncPOST } from "@/app/api/superadmin/divipola/sync/route";
+
+// Conteo canónico del dump db/seed/divipola-municipalities-canonical.sql.
+const CANONICAL_MUNICIPALITIES = 95;
 
 describe("Repositorio DIVIPOLA", () => {
   afterAll(async () => {
@@ -20,12 +22,15 @@ describe("Repositorio DIVIPOLA", () => {
     invalidateDivipolaCache();
   });
 
-  it("cae a seed_fallback con los 95 municipios cuando no hay filas", async () => {
-    await controlDb.delete(divipolaMunicipalities);
+  it("tabla vacía → database_empty explícito", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM divipola_municipalities"));
     invalidateDivipolaCache();
+
     const snapshot = await getDivipolaSnapshot({ bypassCache: true });
-    expect(snapshot.source).toBe("seed_fallback");
-    expect(snapshot.municipalities).toHaveLength(COLOMBIA_DIVIPOLA_CATALOG.length);
+    expect(snapshot.source).toBe("database_empty");
+    expect(snapshot.municipalities).toHaveLength(0);
+    expect(snapshot.departments).toHaveLength(0);
+    expect(snapshot.syncedAt).toBeNull();
   });
 
   it("usa la BD y resuelve zona local con valores numéricos correctos", async () => {
@@ -49,6 +54,9 @@ describe("Repositorio DIVIPOLA", () => {
     });
     invalidateDivipolaCache();
 
+    const snapshot = await getDivipolaSnapshot({ bypassCache: true });
+    expect(snapshot.source).toBe("database");
+
     const zone = await resolveZoneWithFallbackAsync({ daneCode: "73001" });
     expect(zone.coverageScope).toBe("local");
     expect(zone.municipality.latitude).toBe(4.4389);
@@ -64,8 +72,8 @@ describe("POST /api/superadmin/divipola/sync", () => {
     invalidateDivipolaCache();
   });
 
-  it("siembra desde las constantes TS con mode=seed_local y responde ok", async () => {
-    await controlDb.delete(divipolaMunicipalities);
+  it("siembra desde el dump canónico con mode=seed_local y responde el conteo", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM divipola_municipalities"));
     invalidateDivipolaCache();
 
     const authSpy = vi.spyOn(authMod, "getSessionUser").mockResolvedValue({
@@ -86,7 +94,12 @@ describe("POST /api/superadmin/divipola/sync", () => {
     expect(res.status).toBe(200);
     expect(json.ok).toBe(true);
     expect(json.mode).toBe("seed_local");
-    expect(json.municipalitiesCount).toBe(COLOMBIA_DIVIPOLA_CATALOG.length);
+    expect(json.municipalitiesCount).toBe(CANONICAL_MUNICIPALITIES);
+
+    invalidateDivipolaCache();
+    const snapshot = await getDivipolaSnapshot({ bypassCache: true });
+    expect(snapshot.source).toBe("database");
+    expect(snapshot.municipalities).toHaveLength(CANONICAL_MUNICIPALITIES);
 
     authSpy.mockRestore();
     permSpy.mockRestore();
