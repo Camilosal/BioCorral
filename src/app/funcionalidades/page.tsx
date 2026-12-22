@@ -20,7 +20,12 @@ export const metadata: Metadata = buildPageMetadata({
   ogImageAlt: "Panel operativo de BioCorral para granjas mixtas",
 });
 
-const MODULES = [
+const MODULES: {
+  title: string;
+  summary: string;
+  features: string[];
+  href?: string;
+}[] = [
   {
     title: "Animales y lugares de manejo",
     summary: "Organiza el censo actual, los grupos y los espacios donde se desarrolla la producción.",
@@ -38,6 +43,7 @@ const MODULES = [
   },
   {
     title: "Sanidad, bienestar y bioseguridad",
+    href: "/funcionalidades/sanidad-bloqueos-retiro",
     summary: "Organiza el calendario, los tratamientos y los controles asociados al manejo sanitario.",
     features: ["Calendarios vacunales y recordatorios", "Registro de tratamientos y mortalidad", "Alertas y tiempos de retiro", "Bitácoras de bioseguridad y bienestar"],
   },
@@ -48,6 +54,7 @@ const MODULES = [
   },
   {
     title: "Finanzas y actividad comercial",
+    href: "/funcionalidades/finanzas-contabilidad-analitica",
     summary: "Registra ingresos y gastos para entender el movimiento económico de la granja.",
     features: ["Ventas, compras, egresos y cuentas", "Costos por especie y lote", "Punto de equilibrio y márgenes", "Personal, presupuestos y proyección de caja"],
   },
@@ -61,7 +68,7 @@ const MODULES = [
     summary: "Consulta indicadores y prepara datos para revisión o uso en otros sistemas.",
     features: ["Indicadores productivos y financieros", "Curvas de referencia y análisis", "Reportes descargables", "Exportación, API de herramientas del agente y servidor MCP"],
   },
-] as const;
+];
 
 const PLATFORM_TOOLS = [
   {
@@ -156,6 +163,11 @@ export default function FuncionalidadesPage() {
                 <ul className="mt-4 grid gap-2 sm:grid-cols-2">
                   {module.features.map((feature) => <li key={feature} className="flex items-start gap-2 text-xs leading-relaxed text-[var(--iw-semantic-text-primary)]"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--iw-semantic-action-primary)]" />{feature}</li>)}
                 </ul>
+                {module.href ? (
+                  <Link href={module.href} className="mt-4 inline-flex min-h-12 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                    Ver el módulo <ArrowRight size={16} aria-hidden="true" />
+                  </Link>
+                ) : null}
               </article>
             ))}
           </div>

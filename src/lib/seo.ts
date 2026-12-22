@@ -10,6 +10,8 @@ export const DEFAULT_OG_IMAGE = `${SITE_URL}/images/guia/inicio-dashboard.webp`;
 export const STATIC_ROUTE_LAST_MODIFIED: Record<string, string> = {
   "": "2026-11-18",
   "/funcionalidades": "2026-11-18",
+  "/funcionalidades/sanidad-bloqueos-retiro": "2026-12-22",
+  "/funcionalidades/finanzas-contabilidad-analitica": "2026-12-22",
   "/recursos": "2026-11-18",
   "/recursos/herramientas": "2026-11-18",
   "/recursos/novedades": "2026-11-18",
