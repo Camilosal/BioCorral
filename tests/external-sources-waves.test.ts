@@ -38,7 +38,12 @@ import {
   resolveZoneWithFallback,
   type DivipolaMunicipality,
 } from "@/lib/divipola-catalog";
-import { findIcaDrugByProduct } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+import { findIcaDrugByProductAsync, seedIcaVademecumIfEmpty } from "@/lib/ica-vademecum-repository";
+import {
+  invalidateNormativeCatalogCache,
+  seedNormativeCatalogIfEmpty,
+} from "@/lib/normative-catalog-repository";
+import { invalidateDivipolaCache, seedDivipolaIfEmpty } from "@/lib/divipola-catalog-repository";
 import {
   getColombianHolidaysForYear,
   getColombianHolidaysInRange,
@@ -122,6 +127,16 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
   }
 
   beforeAll(async () => {
+    // Catálogos de referencia DB-only: la prueba siembra lo que consume (vademécum ICA,
+    // catálogo normativo y DIVIPOLA) para no depender del estado previo de la BD compartida.
+    await Promise.all([
+      seedIcaVademecumIfEmpty(),
+      seedNormativeCatalogIfEmpty(),
+      seedDivipolaIfEmpty(),
+    ]);
+    invalidateNormativeCatalogCache();
+    invalidateDivipolaCache();
+
     // El contrato de estas pruebas es el comportamiento con fuentes no disponibles.
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Proveedor no disponible en prueba")));
     const [admin] = await db.select({ id: users.id }).from(users).where(and(
@@ -281,7 +296,7 @@ describe("Integración de Fuentes Externas Offline-First (Olas 1 a 5 y catálogo
     expect(stdJson.ok).toBe(true);
     expect(stdJson.result.feedVersion).toContain("ICA");
 
-    const icaMatch = findIcaDrugByProduct("Enrofloxacina 10% Oral", "pollo");
+    const icaMatch = await findIcaDrugByProductAsync("Enrofloxacina 10% Oral", "pollo");
     expect(icaMatch).not.toBeNull();
     const expectedWithdrawal = Math.max(icaMatch!.withdrawalDaysMeat, icaMatch!.withdrawalDaysEggs);
     expect(expectedWithdrawal).toBeGreaterThan(0);

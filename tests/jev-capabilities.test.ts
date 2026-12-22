@@ -6,7 +6,26 @@ import {
   suggestOnboardingFromTextWithJev,
   triageBugReportWithJev,
 } from "@/lib/agent/jev-capabilities";
-import { ICA_VETERINARY_VADEMECUM } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+import type { IcaVademecumItem } from "@/lib/external-sources/wave2-standards-sanitary-ica";
+
+// Fixture inline: único ítem que exercise el rerank OCR (copiado del dump canónico
+// db/seed/ica-vademecum-canonical.sql antes de retirar la constante TS).
+const ICA_FIXTURE: IcaVademecumItem[] = [
+  {
+    id: "ica-enro-10",
+    commercialName: "Enrofloxacina 10% Oral (Enrovet / Baytril)",
+    activeIngredient: "Enrofloxacina 100 mg/mL",
+    icaRegistration: "Reg. ICA 5120-MV",
+    laboratory: "Vecol / Bayer",
+    category: "antibiotico",
+    species: ["pollo", "pato", "codorniz", "conejo"],
+    route: "agua_bebida",
+    withdrawalDaysMeat: 7,
+    withdrawalDaysEggs: 10,
+    contraindicatedInLayingHens: true,
+    notes: "No usar en aves ponedoras cuyos huevos se destinen a consumo humano.",
+  },
+];
 
 const env = { ASSISTANT_JEV_ROUTING: "true", TYPESAFE_API_KEY: "test-key" };
 const disabledEnv = { ASSISTANT_JEV_ROUTING: "false" };
@@ -59,7 +78,7 @@ describe("Capacidades JEV distribuidas fuera del agente", () => {
     const res = await classifyOcrDocumentWithJev({
       requestedMode: "etiqueta_ica",
       text: "Frasco Enrofloxacina 10% Reg. ICA 5120-MV solución oral aves",
-      vademecumItems: ICA_VETERINARY_VADEMECUM,
+      vademecumItems: ICA_FIXTURE,
       env,
       fetcher: fetcher as typeof fetch,
     });
