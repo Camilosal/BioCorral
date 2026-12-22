@@ -10,7 +10,8 @@ import OfficialIdeamCsvImportPanel from "./OfficialIdeamCsvImportPanel";
 import SipsaProductMappingPanel from "./SipsaProductMappingPanel";
 import { apiFetch } from "@/lib/fetch";
 import { matchesTextQuery } from "@/lib/text";
-import { COLOMBIA_DEPARTMENTS, type DivipolaMunicipality } from "@/lib/divipola-catalog";
+import { type DivipolaMunicipality } from "@/lib/divipola-catalog";
+import { useDivipolaCatalog } from "@/lib/use-divipola-catalog";
 import type { SipsaIProductMappings } from "@/lib/external-sources/sipsa-product-mapping";
 
 interface RegionalMarketRow {
@@ -215,6 +216,14 @@ export default function FuentesExternasTab() {
   const [draftBanrepFlowIds, setDraftBanrepFlowIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("");
+  const divipolaMunicipalities = useDivipolaCatalog();
+  const departments = useMemo(
+    () =>
+      Array.from(new Set(divipolaMunicipalities.map((m) => m.department))).sort((a, b) =>
+        a.localeCompare(b, "es"),
+      ),
+    [divipolaMunicipalities],
+  );
 
   const loadState = useCallback(async () => {
     setLoading(true);
@@ -506,7 +515,7 @@ export default function FuentesExternasTab() {
                 onChange={(e) => setDeptFilter(e.target.value)}
               >
                 <option value="">Todos los departamentos</option>
-                {COLOMBIA_DEPARTMENTS.map((dept) => (
+                {departments.map((dept) => (
                   <option key={dept} value={dept}>
                     {dept}
                   </option>

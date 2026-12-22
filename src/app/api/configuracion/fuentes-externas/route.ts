@@ -8,6 +8,7 @@ import { getSessionUser } from "@/lib/auth";
 import { getConfiguredNumbers, getExternalSyncConfig, getSettings, updateSettings } from "@/lib/settings";
 import {
   resolveZoneWithFallback,
+  type DivipolaMunicipality,
 } from "@/lib/divipola-catalog";
 import { getDivipolaSnapshot, resolveZoneWithFallbackAsync } from "@/lib/divipola-catalog-repository";
 import {
@@ -394,6 +395,7 @@ function normalizeCmp(value: unknown): string {
 function isZoneSnapshotStale(
   snap: StoredExternalSnapshot,
   settings: Record<string, string>,
+  municipalities: DivipolaMunicipality[],
 ): boolean {
   const payload = snap.payload as Record<string, unknown> | undefined;
   if (!payload) return true;
@@ -405,7 +407,7 @@ function isZoneSnapshotStale(
       city: settings["farm.city"],
       department: settings["farm.department"],
       country: settings["farm.country"],
-    });
+    }, municipalities);
     return snapDept !== normalizeCmp(farmZone.matchedDepartment);
   }
 
@@ -423,9 +425,10 @@ function isZoneSnapshotStale(
 async function ensureMissingOrRefresh(forceRefresh = false): Promise<{
   refreshedKeys: string[];
 }> {
-  const [existing, settings] = await Promise.all([
+  const [existing, settings, divipolaSnapshot] = await Promise.all([
     listExternalSnapshots(),
     getSettings(),
+    getDivipolaSnapshot(),
   ]);
   // El auto-sync por vencimiento sana snapshots expirados aunque el toggle
   // external.sync_enabled esté apagado: cada conector respeta ese toggle antes
@@ -444,7 +447,7 @@ async function ensureMissingOrRefresh(forceRefresh = false): Promise<{
     const zoneStale =
       Boolean(snap) &&
       ZONE_DEPENDENT_KEYS.has(key) &&
-      isZoneSnapshotStale(snap!, settings);
+      isZoneSnapshotStale(snap!, settings, divipolaSnapshot.municipalities);
 
     if (forceRefresh || expired || normativeOutdated || zoneStale) {
       keysToSync.push(key);
@@ -464,7 +467,7 @@ async function ensureMissingOrRefresh(forceRefresh = false): Promise<{
           forceRefresh ||
           isSnapshotExpired(snap) ||
           normativeOutdated ||
-          (snap ? isZoneSnapshotStale(snap, settings) : false);
+          (snap ? isZoneSnapshotStale(snap, settings, divipolaSnapshot.municipalities) : false);
         return syncSingleSource(k, shouldForce);
       }),
     );

@@ -8,7 +8,6 @@ import { apiFetch } from "@/lib/fetch";
 import { invalidateMasterSettingsCache } from "@/lib/use-master-settings";
 import { matchesTextQuery } from "@/lib/text";
 import {
-  COLOMBIA_DEPARTMENTS,
   getMunicipalitiesByDepartment,
   resolveDivipolaMunicipality,
   type DivipolaMunicipality,
@@ -61,6 +60,13 @@ export default function ParametrosTab({
   const [reviewed, setReviewed] = useState(false);
   const [customCountry, setCustomCountry] = useState(false);
   const divipolaMunicipalities = useDivipolaCatalog();
+  const departments = useMemo(
+    () =>
+      Array.from(new Set(divipolaMunicipalities.map((m) => m.department))).sort((a, b) =>
+        a.localeCompare(b, "es"),
+      ),
+    [divipolaMunicipalities],
+  );
 
   const load = useCallback(() => {
     setLoading(true);
@@ -294,10 +300,10 @@ export default function ParametrosTab({
                     help={item.description}
                   >
                     <option value="" disabled>Selecciona el departamento</option>
-                    {!COLOMBIA_DEPARTMENTS.includes(currentValue) && currentValue && (
+                    {!departments.includes(currentValue) && currentValue && (
                       <option value={currentValue}>{currentValue}</option>
                     )}
-                    {COLOMBIA_DEPARTMENTS.map((dept) => (
+                    {departments.map((dept) => (
                       <option key={dept} value={dept}>
                         {dept}
                       </option>
