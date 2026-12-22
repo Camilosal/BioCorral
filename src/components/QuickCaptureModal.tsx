@@ -54,9 +54,8 @@ import { useFarmLocations } from "@/lib/useFarmLocations";
 import { useSpeciesCatalog } from "@/lib/use-species-params";
 import { syncManager } from "@/lib/offline/syncManager";
 import {
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
   QUICK_CAPTURE_STANDARD_FAMILY_NAMES,
-  findStandardExpenseFamily,
+  lookupExpenseFamily,
 } from "@/lib/finance/standard-expense-catalog";
 import { getCachedCatalog, getCachedRecords } from "@/lib/offline/db";
 import { trackAdoptionSample } from "@/lib/offline/telemetry";
@@ -838,11 +837,11 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
     const merged = new Set<string>([...QUICK_CAPTURE_STANDARD_FAMILY_NAMES, ...filteredExpenseCategories]);
     return Array.from(merged);
   }, [expenseCategories]);
+  const { items: farmExpenseConcepts, families: expenseFamilies } = useFinanceConcepts("egresos", open);
   const selectedQuickFamilyMeta = useMemo(
-    () => findStandardExpenseFamily(expCategory),
-    [expCategory],
+    () => lookupExpenseFamily(expenseFamilies, expCategory),
+    [expenseFamilies, expCategory],
   );
-  const { items: farmExpenseConcepts } = useFinanceConcepts("egresos", open);
   const quickFamilyConcepts = useMemo(
     () =>
       selectedQuickFamilyMeta
@@ -1234,7 +1233,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
       // contra el índice estático devolvía null para LOC-### y el POST enviaba
       // expenseCatalogId/expenseConcept nulos (linkage silencioso perdido).
       const selectedStd = farmExpenseConcepts.find((item) => item.id === expCatalogId) ?? null;
-      const selectedFam = findStandardExpenseFamily(expCategory);
+      const selectedFam = lookupExpenseFamily(expenseFamilies, expCategory);
       const effectiveCat = selectedFam?.name || expCategory || "16 Administración y TIC";
       const res = await apiFetch("/api/finanzas/finanzas", {
         method: "POST",
@@ -2233,20 +2232,24 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Select
-                    label="Todas las familias estándar (01–26)"
+                    label="Todas las familias estándar"
                     value={expCategory}
                     onChange={(e) => {
                       setExpCategory(e.target.value);
                       setExpCatalogId("");
                     }}
                   >
-                    {NON_FEED_STANDARD_EXPENSE_FAMILIES.map((f) => (
-                      <option key={f.name} value={f.name}>
-                        {f.name}
-                      </option>
-                    ))}
+                    {/* Mismo alcance que el listado estático anterior: familias no-alimento
+                        (24 Alimentación se captura por los chips rápidos / picker completo). */}
+                    {expenseFamilies
+                      .filter((f) => f.isNonFeedExpense)
+                      .map((f) => (
+                        <option key={f.name} value={f.name}>
+                          {f.name}
+                        </option>
+                      ))}
                     {categoriesList
-                      .filter((c) => !findStandardExpenseFamily(c))
+                      .filter((c) => !lookupExpenseFamily(expenseFamilies, c))
                       .map((c) => (
                         <option key={c} value={c}>
                           {c}

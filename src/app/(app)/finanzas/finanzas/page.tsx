@@ -13,11 +13,12 @@ import { useSearchParams } from "next/navigation";
 import { useActionQuery } from "@/lib/useActionQuery";
 import StandardExpensePicker from "@/components/finance/StandardExpensePicker";
 import {
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
   TREATMENT_LABELS,
-  findStandardExpenseFamily,
+  buildExpenseCategoryNames,
+  lookupExpenseFamily,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 
 interface Transaction {
   id: string;
@@ -111,12 +112,6 @@ const incomeCategories = [
   "Otro ingreso",
 ];
 
-const expenseCategories = [
-  "Compra de alimento",
-  "Mano de obra",
-  ...NON_FEED_STANDARD_EXPENSE_FAMILIES.map((f) => f.name),
-];
-
 const COLORS = [
   "var(--iw-color-forest)",
   "var(--iw-color-ochre)",
@@ -186,8 +181,11 @@ export default function FinanzasPage() {
     amount: "",
     notes: "",
   });
+  // Ruling 21 (Fase 1, 1.C): familias desde BD (payload Task-8), no exports estáticos.
+  const { families: expenseFamilies } = useFinanceConcepts("egresos");
+  const expenseCategoriesDefault = useMemo(() => buildExpenseCategoryNames(expenseFamilies), [expenseFamilies]);
   const { values: incomeCats } = useCatalog("categoria_ingreso", incomeCategories);
-  const { values: expenseCats } = useCatalog("categoria_egreso", expenseCategories);
+  const { values: expenseCats } = useCatalog("categoria_egreso", expenseCategoriesDefault);
   const { values: unitOptions } = useCatalog("unidad_medida", ["unidades", "kg", "lb", "litros", "docenas", "otro"]);
 
   const load = useCallback(() => {
@@ -290,7 +288,7 @@ export default function FinanzasPage() {
 
   const onCategoryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const category = e.target.value;
-    const fam = findStandardExpenseFamily(category);
+    const fam = lookupExpenseFamily(expenseFamilies, category);
     const unit = defaultUnitByCategory[category] || (fam?.isPurchaseWorkflow ? "unidades" : undefined);
     setForm({
       ...form,
