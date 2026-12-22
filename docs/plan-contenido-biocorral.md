@@ -141,6 +141,9 @@ Cada publicación o cambio mayor se registra con fecha de publicación y fecha d
 | Fecha | Pieza | Acción | Verificado por |
 | --- | --- | --- | --- |
 | 2026-12-21 | H05 · Punto de equilibrio unitario (`/recursos/herramientas/punto-de-equilibrio`) | Publicación con patrón P1: fórmula FIN-05 compartida app/web, fichas FIN-05/06 corregidas | 2026-12-21 |
+| 2026-12-22 | Comparativo FarmKeep vs BioCorral (`/bitacora/farmkeep-vs-biocorral`) | Publicación citando solo lo verificado en farmkeep.com (URL y fecha 2026-12-22), reconociendo su amplitud de 1.200+ especies | 2026-12-22 |
+| 2026-12-22 | Páginas de módulo modelo: sanidad-bloqueos-retiro y finanzas-contabilidad-analitica | Patrón A con captura real 1200×750, flujo 3 pasos, guía, calculadora y qué no hace | 2026-12-22 |
+| 2026-12-22 | Ola 1 de módulos: registros-por-especie, alimentacion-y-cobertura, inventarios-y-peps | Tres páginas con capturas reales del producto (datos demo), guía por página y calculadora de costo por huevo en inventarios-y-peps | 2026-12-22 |
 
 ## 11. Primer corte (2 semanas)
 

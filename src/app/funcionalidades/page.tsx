@@ -28,6 +28,7 @@ const MODULES: {
 }[] = [
   {
     title: "Animales y lugares de manejo",
+    href: "/funcionalidades/registros-por-especie",
     summary: "Organiza el censo actual, los grupos y los espacios donde se desarrolla la producción.",
     features: ["Aves y pequeños mamíferos", "Adquisiciones y entradas", "Ubicaciones, corrales y galpones", "Incubación, reproducción y mortalidad"],
   },
@@ -38,6 +39,7 @@ const MODULES: {
   },
   {
     title: "Inventarios y almacén",
+    href: "/funcionalidades/inventarios-y-peps",
     summary: "Consulta existencias, movimientos y necesidades de abastecimiento.",
     features: ["Inventario de huevos, carne y gallinaza", "Alimento e insumos", "Cobertura estimada según consumo", "Activos y mantenimiento"],
   },
@@ -49,6 +51,7 @@ const MODULES: {
   },
   {
     title: "Alimentación y manejo de recursos",
+    href: "/funcionalidades/alimentacion-y-cobertura",
     summary: "Relaciona programas de alimentación, consumos, inventarios y tareas de operación.",
     features: ["Programas por especie y etapa", "Consumo planificado y real", "Predicción de días de alimento", "Compostaje y aprovechamiento de gallinaza"],
   },

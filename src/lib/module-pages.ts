@@ -95,6 +95,115 @@ export const MODULE_PAGES: ModulePage[] = [
       "No calcula impuestos ni retenciones: las cargas fiscales se determinan con tu contador según la norma vigente.",
     ],
   },
+  {
+    slug: "registros-por-especie",
+    title: "Registros por especie",
+    summary:
+      "Gallinas y gallos por ficha, lotes por especie y peso por grupo: todo el inventario vivo en un registro unificado filtrable por especie.",
+    queResuelve:
+      "BioCorral unifica el inventario vivo en un registro por especie: aves individuales —gallinas y gallos— y lotes agrupados de pollos, codornices, patos, conejos y cuyes, cada uno con su origen, su lugar de manejo actual, la cantidad y el peso promedio, más filtros por especie y una composición de la granja que resume aves y kilos por tipo de animal.",
+    captura: {
+      src: "/images/guia/registros-por-especie.webp",
+      alt: "Composición por especie y registro unificado de animales en BioCorral con filtros por gallinas, gallos y lotes de pollos, y columnas de origen, lugar actual, cantidad, peso promedio y peso total por grupo",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Registra aves y lotes",
+        detalle:
+          "Da de alta cada gallina o gallo con su código y su origen, o crea un lote de pollos, codornices, patos, conejos o cuyes con la cantidad de entrada y su fecha.",
+      },
+      {
+        paso: "Ubícalos y pésalos",
+        detalle:
+          "Asigna cada grupo a un lugar de manejo —galpón, jaula o corral— y registra el peso; BioCorral calcula el peso promedio y el peso total del grupo.",
+      },
+      {
+        paso: "Filtra por especie",
+        detalle:
+          "El registro unificado agrupa aves y lotes con filtros por especie para ver de un vistazo la composición, la cantidad y los kilos de cada tipo de animal.",
+      },
+    ],
+    guiaSlug: "gestionar-gallinas",
+    queNoHace: [
+      "No sustituye el registro oficial del ICA ni la trazabilidad de predio: organiza tu inventario vivo interno, pero la identificación y el movimiento de animales siguen ante la autoridad.",
+      "No registra la producción diaria —postura, faena o mortalidad— ni el control sanitario: esos datos se cargan en sus propios módulos y aquí solo se resume el inventario y su composición.",
+    ],
+  },
+  {
+    slug: "alimentacion-y-cobertura",
+    title: "Alimentación y cobertura",
+    summary:
+      "Stock de alimento por ficha, para qué animales sirve, mínimo por producto y días de cobertura restantes para pedir el alimento a tiempo.",
+    queResuelve:
+      "El inventario de alimentación muestra cuánto alimento queda de cada ficha —concentrados, preparados, frescos y granos—, para qué especies sirve, el stock actual frente al mínimo configurado y los días de cobertura restantes según el consumo del programa, con filtros por especie y alertas de stock bajo.",
+    captura: {
+      src: "/images/guia/alimentacion-y-cobertura.webp",
+      alt: "Inventario de alimentación de BioCorral con filtros por especie —gallinas, gallos, pollos, codornices, patos, conejos y cuyes— y la tabla de alimentos con categoría, stock, stock mínimo y días de cobertura restantes",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Carga el inventario",
+        detalle:
+          "Registra cada compra de alimento con su ficha —concentrado, preparado, fresco o grano—, la cantidad, el costo y la fecha de entrada al almacén.",
+      },
+      {
+        paso: "Define el consumo",
+        detalle:
+          "Aplica los consumos del programa de alimentación y fija un stock mínimo por alimento; con eso BioCorral proyecta los días de cobertura restantes.",
+      },
+      {
+        paso: "Pide a tiempo",
+        detalle:
+          "Filtra por especie, revisa los días restantes de cada alimento y atiende las alertas de stock bajo para hacer el pedido antes de que se agote.",
+      },
+    ],
+    guiaSlug: "inventario-alimentos",
+    queNoHace: [
+      "No formula raciones ni define requerimientos nutricionales: proyecta la cobertura con el consumo que registres, pero la formulación la decide el técnico o el nutricionista.",
+      "No genera pedidos ni compras automáticamente: te avisa cuándo se acaba el alimento, pero la orden con tu proveedor la haces tú.",
+    ],
+  },
+  {
+    slug: "inventarios-y-peps",
+    title: "Inventarios y PEPS",
+    summary:
+      "Inventario de huevos con resumen por calibre y movimiento PEPS: cada venta se descuenta primero de los lotes más antiguos, con edad y estado por lote.",
+    queResuelve:
+      "El inventario de huevos cruza producción, ventas y disponibilidad por tamaño —jumbo, extra, grande, mediano y pequeño— y lleva el movimiento con criterio PEPS: cada venta se descuenta primero de los lotes más antiguos de cada calibre, mostrando la fecha del lote, las unidades iniciales, vendidas y disponibles, la edad en días y si sigue Disponible o está Agotado.",
+    captura: {
+      src: "/images/guia/inventarios-y-peps.webp",
+      alt: "Resumen del inventario de huevos por tamaño en BioCorral y su movimiento PEPS con fecha de lote, unidades iniciales, vendidas y disponibles, edad en días y estado Agotado o Disponible",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Entra la producción",
+        detalle:
+          "Cada recolección diaria se registra con su calibre —jumbo, extra, grande, mediano o pequeño según la NTC 1240— y crea un lote con fecha propia.",
+      },
+      {
+        paso: "Las ventas descuentan en orden",
+        detalle:
+          "Al registrar una venta, el sistema descuenta primero las unidades de los lotes más antiguos de ese calibre y actualiza el disponible.",
+      },
+      {
+        paso: "Revisa edad y estado",
+        detalle:
+          "El resumen por tamaño muestra producido, apto a venta, vendido, perdido y disponible; el movimiento PEPS muestra la edad de cada lote y si está Agotado o Disponible.",
+      },
+    ],
+    guiaSlug: "inventario-huevos",
+    herramienta: {
+      href: "/recursos/herramientas/costo-por-huevo",
+      label: "Calculadora pública de costo por huevo",
+    },
+    queNoHace: [
+      "No administra el alimento ni los insumos del almacén: esos inventarios tienen sus propias fichas con stock, mínimo y días de cobertura; aquí el foco es el huevo y su rotación PEPS.",
+      "No contabiliza la venta: descuenta las unidades por lote, pero el ingreso, el costo y el margen de cada venta se analizan en finanzas.",
+    ],
+  },
 ];
 
 export function getModulePage(slug: string): ModulePage | undefined {
