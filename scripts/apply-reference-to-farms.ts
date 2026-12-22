@@ -11,12 +11,20 @@
  * rol de control no tiene una política amplia sobre esa tabla
  * (drizzle/0025_control_role_and_tenant_grants.sql:62-65).
  *
- * Uso: npm run db:apply-reference [-- --farm <id> --family tax|payroll|kpi --key <clave>]  (dry-run)
+ * Este es el único script del plan que escribe filas de otros tenants en bucle, así que
+ * acota su alcance de tres formas además de la RLS: cada granja se escribe dentro de una
+ * transacción propia (un fallo no la deja a medias), el bucle continúa tras una granja que
+ * falla y el resumen cuenta las falladas (el CLI sale con código 1 si hay alguna), y
+ * `--farm` tiene que corresponder a una granja que exista en `farms`.
+ *
+ * Uso: npm run db:apply-reference [-- --farm <id> --family <prefijo> --key <clave>]  (dry-run)
  *      npm run db:apply-reference -- --apply
  * `--key` se repite para curar un solo parámetro legal sin tocar el resto.
+ * `--family` es un PREFIJO de clave (`<familia>.`), no una lista cerrada: 0056 siembra 21
+ * familias (alerts … valuation) y cualquier prefijo adicional es válido.
  */
-import { asc, eq, inArray } from "drizzle-orm";
-import { db } from "@/db";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { db, runInBusinessTransaction } from "@/db";
 import { controlDb } from "@/db/control";
 import { appSettings, farms, referenceSettings } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
@@ -26,6 +34,41 @@ export interface ReferenceForPropagation {
   key: string;
   value: string;
   previousValue: string | null;
+}
+
+/**
+ * Analiza los argumentos del CLI. Falla en lugar de ignorar: un flag sin valor o mal escrito
+ * convertía el alcance pedido (`--farm <id>`, `--family <prefijo>`) en un barrido silencioso de
+ * todas las granjas activas, que es justo lo que este script no puede hacer por accidente.
+ */
+export function parseArgs(argv: readonly string[]): {
+  apply: boolean;
+  farmId?: string;
+  family?: string;
+  keys: string[];
+} {
+  const valued = new Set(["--farm", "--family", "--key"]);
+  const allowed = new Set(["--apply", ...valued]);
+  const out: { apply: boolean; farmId?: string; family?: string; keys: string[] } = { apply: false, keys: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i];
+    if (!flag.startsWith("--")) throw new Error(`Argumento suelto no reconocido: ${flag}`);
+    if (!allowed.has(flag)) throw new Error(`Flag no reconocido: ${flag}`);
+    if (flag === "--apply") {
+      out.apply = true;
+      continue;
+    }
+    const value = argv[i + 1];
+    if (!value || value.startsWith("--")) throw new Error(`${flag} necesita un valor.`);
+    if (flag === "--key") out.keys.push(value);
+    else {
+      const key = flag === "--farm" ? "farmId" : "family";
+      if (out[key] !== undefined) throw new Error(`${flag} se repite.`);
+      out[key] = value;
+    }
+    i += 1;
+  }
+  return out;
 }
 
 export function resolvePropagation(
@@ -72,85 +115,131 @@ export async function applyReferenceToFarms(options: {
   // (src/db/schema.ts:134,149). Curar la referencia no debe escribir en una granja en curso de
   // borrado: reavivaría filas de app_settings de un tenant que se está purgando. Con `--farm <id>` el
   // operador manda explícitamente y ese id se respeta aunque la granja no esté active (caso de
-  // recuperación puntual). El resumen final loguea `farmList.length`, que es lo que hay que revisar.
-  const farmList = options.farmId
-    ? [{ id: options.farmId }]
-    : await controlDb
-        .select({ id: farms.id })
-        .from(farms)
-        .where(eq(farms.lifecycleState, "active"));
+  // recuperación puntual), pero se avisa: el guard `farm_lifecycle_write_guard`
+  // (drizzle/0036_farm_lifecycle.sql:179) rechaza las escrituras fuera de 'active', así que el
+  // aviso anticipa por qué esa granja va a aparecer como fallada en el resumen.
+  let farmList: { id: string }[];
+  if (options.farmId) {
+    // runWithFarmContext valida solo el FORMATO del UUID (src/db/tenant-context.ts:37) y
+    // app_settings no tiene FK a farms: un id mal escrito entraría al bucle como un tenant que no
+    // existe y el único síntoma sería un "Failed query" del driver a mitad del recorrido.
+    const requested = await controlDb
+      .select({ id: farms.id, lifecycleState: farms.lifecycleState })
+      .from(farms)
+      .where(eq(farms.id, options.farmId));
+    if (requested.length === 0) {
+      throw new Error(
+        `La granja ${options.farmId} no existe. Corre el script sin --farm para propagar a todas las activas.`,
+      );
+    }
+    if (requested[0].lifecycleState !== "active") {
+      console.warn(
+        `aviso: la granja ${requested[0].id} está en lifecycle_state=${requested[0].lifecycleState}, ` +
+        "no 'active'; se intenta igualmente porque --farm es explícito.",
+      );
+    }
+    farmList = requested.map(({ id }) => ({ id }));
+  } else {
+    farmList = await controlDb
+      .select({ id: farms.id })
+      .from(farms)
+      .where(eq(farms.lifecycleState, "active"));
+  }
+
+  const leerPlan = async () => {
+    const rows = curated.length === 0
+      ? []
+      : await db
+          .select({ key: appSettings.key, value: appSettings.value })
+          .from(appSettings)
+          .where(inArray(appSettings.key, curated.map((r) => r.key)));
+    return resolvePropagation(curated, new Map(rows.map((r) => [r.key, r.value])));
+  };
 
   let updates = 0;
   let inserts = 0;
   let deviations = 0;
+  let failed = 0;
 
   for (const farm of farmList) {
-    const plan = await runWithFarmContext(farm.id, async () => {
-      const rows = curated.length === 0
-        ? []
-        : await db
-            .select({ key: appSettings.key, value: appSettings.value })
-            .from(appSettings)
-            .where(inArray(appSettings.key, curated.map((r) => r.key)));
-      const result = resolvePropagation(curated, new Map(rows.map((r) => [r.key, r.value])));
-      if (options.apply) {
-        for (const change of result.updates) {
-          await db
-            .update(appSettings)
-            .set({ value: change.to })
-            .where(eq(appSettings.key, change.key));
-        }
-        if (result.inserts.length > 0) {
-          await db
-            .insert(appSettings)
-            .values(result.inserts.map((row) => ({ farmId: farm.id, key: row.key, value: row.to })))
-            .onConflictDoNothing({ target: [appSettings.farmId, appSettings.key] });
-        }
-        invalidateSettingsCache();
+    try {
+      // El try/catch va POR GRANJA: un fallo en una no puede abortar el resto de la flota ni
+      // quedarse sin resumen. El dry-run solo lee, así que no abre transacción.
+      const plan = await runWithFarmContext(farm.id, () => (options.apply
+        ? runInBusinessTransaction(async () => {
+            const result = await leerPlan();
+            for (const change of result.updates) {
+              await db
+                .update(appSettings)
+                .set({ value: change.to })
+                // La RLS de app_settings ya falla cerrada hoy: la política vigente compara
+                // farm_id = NULLIF(current_setting('app.current_farm_id', true),'')::uuid, sin el
+                // COALESCE a la granja 0001 con el que nació (drizzle/0001:130 frente a
+                // drizzle/0023:6,14), así que sin GUC de granja no actualiza ni una fila. El
+                // predicado no es redundancia sino segunda capa: gallinero_tenant_role tiene ALL
+                // PRIVILEGES sobre las tablas (drizzle/0001:167), de modo que la aislación de este
+                // UPDATE descansa hoy en una sola condición. Con el predicado de granja, una
+                // política mal aplicada ya no alcanza para reescribir el `key` en todas las granjas.
+                .where(and(eq(appSettings.farmId, farm.id), eq(appSettings.key, change.key)));
+            }
+            if (result.inserts.length > 0) {
+              await db
+                .insert(appSettings)
+                .values(result.inserts.map((row) => ({ farmId: farm.id, key: row.key, value: row.to })))
+                .onConflictDoNothing({ target: [appSettings.farmId, appSettings.key] });
+            }
+            invalidateSettingsCache();
+            return result;
+          })
+        : leerPlan()));
+      updates += plan.updates.length;
+      inserts += plan.inserts.length;
+      deviations += plan.deviations.length;
+      for (const change of plan.updates) {
+        console.log(`${options.apply ? "actualiza" : "propondria"} ${farm.id} ${change.key}: ${change.from} -> ${change.to}`);
       }
-      return result;
-    });
-    updates += plan.updates.length;
-    inserts += plan.inserts.length;
-    deviations += plan.deviations.length;
-    for (const change of plan.updates) {
-      console.log(`${options.apply ? "actualiza" : "propondria"} ${farm.id} ${change.key}: ${change.from} -> ${change.to}`);
-    }
-    for (const row of plan.inserts) {
-      console.log(`${options.apply ? "crea" : "propondria"} ${farm.id} ${row.key} = ${row.to}`);
-    }
-    for (const row of plan.deviations) {
-      console.log(`respeta desvio ${farm.id} ${row.key}: ${row.current} (referencia anterior ${row.expected})`);
+      for (const row of plan.inserts) {
+        console.log(`${options.apply ? "crea" : "propondria"} ${farm.id} ${row.key} = ${row.to}`);
+      }
+      for (const row of plan.deviations) {
+        console.log(`respeta desvio ${farm.id} ${row.key}: ${row.current} (referencia anterior ${row.expected})`);
+      }
+    } catch (err) {
+      failed += 1;
+      console.error(`fallo ${farm.id}:`, err instanceof Error ? err.message : err);
     }
   }
 
-  return { dryRun: !options.apply, farmsScanned: farmList.length, updates, inserts, deviations };
+  return {
+    dryRun: !options.apply,
+    farmsScanned: farmList.length,
+    updates,
+    inserts,
+    deviations,
+    failed,
+  };
 }
 
 const isDirectExecution = Boolean(process.argv[1] && process.argv[1].endsWith("apply-reference-to-farms.ts"));
 if (isDirectExecution) {
   (async () => {
-    const argv = process.argv.slice(2);
-    const value = (flag: string) => {
-      const index = argv.indexOf(flag);
-      return index >= 0 ? argv[index + 1] : undefined;
-    };
-    const keys = argv
-      .map((arg, index) => (arg === "--key" ? argv[index + 1] : undefined))
-      .filter((k): k is string => Boolean(k));
+    const args = parseArgs(process.argv.slice(2));
     const result = await applyReferenceToFarms({
-      apply: argv.includes("--apply"),
-      farmId: value("--farm"),
-      family: value("--family"),
-      keys: keys.length > 0 ? keys : undefined,
+      apply: args.apply,
+      farmId: args.farmId,
+      family: args.family,
+      keys: args.keys.length > 0 ? args.keys : undefined,
     });
     console.log(
       `[db:apply-reference] ${result.dryRun ? "dry-run" : "aplicado"} — ${result.farmsScanned} granjas, ` +
-      `${result.updates} actualizaciones, ${result.inserts} filas nuevas, ${result.deviations} desviaciones respetadas.`,
+      `${result.updates} actualizaciones, ${result.inserts} filas nuevas, ` +
+      `${result.deviations} desviaciones respetadas, ${result.failed} granjas con fallo.`,
     );
     if (result.dryRun && result.updates + result.inserts > 0) {
       console.log("[db:apply-reference] Reejecutar con --apply para escribir.");
     }
+    // Un cron o un operador tiene que enterarse de que la flota quedó a medias.
+    if (result.failed > 0) process.exit(1);
   })().catch((err) => {
     console.error("[db:apply-reference] Fallo:", err);
     process.exit(1);
