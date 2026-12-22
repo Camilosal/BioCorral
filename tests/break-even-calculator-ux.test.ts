@@ -627,6 +627,63 @@ describe("la vista de resultados", () => {
   });
 });
 
+describe("las tres zonas de la calculadora", () => {
+  const ZONAS = ["Tus datos", "Resultados", "Cómo se calculó"] as const;
+
+  const claseDe = (titulo: string): string => {
+    const m = calculatorSource.match(
+      new RegExp(`<Zone\\b[\\s\\S]{0,200}?title="${titulo}"[\\s\\S]{0,220}?className="([^"]*)"`),
+    );
+    expect(m, `la zona «${titulo}» no declara su lugar en la grilla`).not.toBeNull();
+    return m![1];
+  };
+
+  it("cada zona tiene encabezado visible y no solo una etiqueta invisible", () => {
+    for (const titulo of ZONAS) {
+      expect(calculatorSource, `falta la zona «${titulo}»`).toContain(`title="${titulo}"`);
+    }
+    // aria-labelledby a un h2 real: el aria-label suelto no se ve en pantalla.
+    expect(visualsSource).toMatch(/<section aria-labelledby=\{id\}/);
+    expect(visualsSource).toMatch(/<h2 id=\{id\}/);
+    expect(calculatorSource).not.toMatch(/function Zone/);
+  });
+
+  it("los pasos de cálculo van plegados por defecto y marcados como cálculo", () => {
+    expect(visualsSource).toMatch(/<details[\s\S]{0,600}<summary/);
+    expect(visualsSource).toMatch(/Cálculo · \{label\}/);
+    expect(visualsSource, "plegado por defecto: la pantalla del galpón no se llena de fórmulas").not.toMatch(
+      /<details[^>]*\sopen\b/,
+    );
+    expect(calculatorSource.match(/<GroupCalculation\b/g) ?? []).toHaveLength(5);
+    expect(calculatorSource).not.toMatch(/<Derivation\b/);
+  });
+
+  it("la zona de datos no mezcla cifras derivadas", () => {
+    const datos = calculatorSource.indexOf('title="Tus datos"');
+    const resultados = calculatorSource.indexOf('title="Resultados"');
+    expect(datos).toBeGreaterThan(-1);
+    expect(resultados).toBeGreaterThan(datos);
+    const zona = calculatorSource.slice(datos, resultados);
+    expect(zona).not.toMatch(/<PoolComposition|<PriceVsBreakEven|<SharedCostSplit/);
+  });
+
+  it("en móvil manda el resultado y en escritorio cada zona ocupa su columna", () => {
+    expect(claseDe("Resultados")).toMatch(/order-1/);
+    expect(claseDe("Tus datos")).toMatch(/order-2/);
+    expect(claseDe("Cómo se calculó")).toMatch(/order-3/);
+    expect(claseDe("Tus datos")).toMatch(/lg:col-start-1/);
+    expect(claseDe("Resultados")).toMatch(/lg:col-start-2/);
+    expect(claseDe("Cómo se calculó")).toMatch(/lg:col-start-2/);
+  });
+
+  it("el llamado a registrar los datos cierra la página, después del desglose", () => {
+    const reparto = calculatorSource.indexOf("<SharedCostSplit model={model} />");
+    const llamado = calculatorSource.indexOf('href="/planes"');
+    expect(reparto).toBeGreaterThan(-1);
+    expect(llamado).toBeGreaterThan(reparto);
+  });
+});
+
 describe("descubribilidad desde el índice de herramientas", () => {
   it("está listada en /recursos/herramientas", () => {
     expect(indexSource).toContain('href: "/recursos/herramientas/punto-de-equilibrio"');

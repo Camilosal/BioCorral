@@ -6,11 +6,12 @@ import { Badge } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import { NumericField } from "../punto-de-equilibrio/NumericField";
 import {
-  Derivation,
+  GroupCalculation,
   PoolComposition,
   PriceVsBreakEven,
   ResultTile,
   RevenueVsExpenses,
+  Zone,
 } from "../punto-de-equilibrio/CalculatorVisuals";
 import {
   BLANK_VALUES,
@@ -112,7 +113,12 @@ export function EggCostCalculator() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start">
-        <div className="order-2 space-y-4">
+        <Zone
+          id="zona-datos"
+          title="Tus datos"
+          caption="Estos números los escribes tú. Cada grupo guarda plegado el cálculo que se hace con ellos."
+          className="order-2 lg:col-start-1 lg:row-start-1 lg:row-span-3"
+        >
           {EGG_GROUP_ORDER.map((group) => {
             const campos = FIELDS.filter((field) => field.group === group && EGG_KEYS.has(field.key));
             return (
@@ -149,44 +155,49 @@ export function EggCostCalculator() {
                 </div>
 
                 {group === "plantel" && flock.huevos > 0 && (
-                  <Derivation>
+                  <GroupCalculation label="Los huevos del período">
                     {formatQty(flock.avesPonedoras)} aves × {formatQty(flock.posturaPct)}% ={" "}
                     {formatQty(flock.huevosDia)} huevos al día × {formatQty(flock.dias)} días ={" "}
                     {formatQty(flock.huevos)} huevos. De eso sale a la venta {formatQty(flock.comercializadoPct)}% ={" "}
                     {formatQty(flock.huevosComerciales)} huevos = {formatQty(flock.cubetasComerciales)} cubetas de{" "}
                     {EGGS_PER_CUBETA}.
-                  </Derivation>
+                  </GroupCalculation>
                 )}
                 {group === "alimento" && flock.kgAlimento > 0 && (
-                  <Derivation>
+                  <GroupCalculation label="Lo que cuesta alimentar">
                     {formatQty(flock.avesComiendo)} aves × {formatQty(flock.dias)} días ={" "}
                     {formatQty(flock.kgComprado)} kg de concentrado + {formatQty(flock.kgPropio)} kg de la granja ={" "}
                     {formatQty(flock.kgAlimento)} kg. A {formatCop(flock.precioKgConcentrado)} y{" "}
                     {formatCop(flock.precioKgPropio)} el kilo: {formatCop(model.expenses.alimentoComprado)} +{" "}
                     {formatCop(model.expenses.alimentoPropio)} = {formatCop(model.expenses.alimento)}.
-                  </Derivation>
+                  </GroupCalculation>
                 )}
                 {group === "gastoAves" && model.expenses.empaqueHuevo > 0 && (
-                  <Derivation>
+                  <GroupCalculation label="El empaque de la cubeta">
                     {formatQty(flock.cubetasComerciales)} cubetas vendidas ×{" "}
                     {formatCop(toNumber(raw.empaqueHuevoUnidad))} de huevera y empaque ={" "}
                     {formatCop(model.expenses.empaqueHuevo)}. Se cuenta sobre lo que sale del portón, no sobre lo
                     recolectado.
-                  </Derivation>
+                  </GroupCalculation>
                 )}
                 {group === "gastoPeriodo" && model.expenses.generales > 0 && (
-                  <Derivation>
+                  <GroupCalculation label="La suma de los gastos generales">
                     Los gastos generales del período —mano de obra, galpón, ruta y desgaste— suman{" "}
                     {formatCop(model.expenses.generales)} y acá no se reparten: sin aves de carne, los carga todos el
                     huevo.
-                  </Derivation>
+                  </GroupCalculation>
                 )}
               </fieldset>
             );
           })}
-        </div>
+        </Zone>
 
-        <section aria-label="Resultado del costo por huevo" className="order-1 space-y-4 lg:order-2">
+        <Zone
+          id="zona-resultados"
+          title="Resultados"
+          caption="Ninguna de estas cifras la escribiste: salen de los datos que llenas y cambian en cuanto los corriges."
+          className="order-1 lg:col-start-2 lg:row-start-1"
+        >
           {!model.hasAnything ? (
             <div className={CARD}>
               <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
@@ -195,129 +206,137 @@ export function EggCostCalculator() {
               </p>
             </div>
           ) : (
-            <>
-              <div className="rounded-[var(--iw-radius-card)] border-2 border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] px-4 py-4 sm:px-5">
-                <p className="sr-only" role="status">
-                  Producir un huevo te cuesta {formatCop(egg.costPerUnit)} y una cubeta de {EGGS_PER_CUBETA} cuesta{" "}
-                  {formatCop(egg.costPerTrade)}. Los egresos del período suman {formatCop(model.totalExpenses)}; los
-                  ingresos {model.totalRevenue === null ? "aún no se pueden calcular" : formatCop(model.totalRevenue)}.
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <ResultTile
-                    size="head"
-                    label="Costo de producir un huevo"
-                    tip="Todo lo que salió del bolsillo en el período —concentrado, alimento de la granja, insumos, trabajo, galpón, ruta y desgaste— dividido entre los huevos que salen a la venta. No es un precio de mercado: es el piso."
-                    value={formatCop(egg.costPerUnit)}
-                    note={
-                      egg.units > 0
-                        ? `Cubeta de ${EGGS_PER_CUBETA}: ${formatCop(egg.costPerTrade)}`
-                        : "Ningún huevo sale a la venta, así que no hay unidades que dividan el gasto."
-                    }
-                  />
-                  <ResultTile
-                    size="head"
-                    label="Costo de una cubeta de 30"
-                    tip="El mismo costo por huevo multiplicado por las treinta unidades de la fila. Con este número se comparan los precios que escribes abajo."
-                    value={formatCop(egg.costPerTrade)}
-                    note={`${formatQty(flock.cubetasComerciales)} cubetas comercializadas en ${formatQty(flock.dias)} días`}
-                  />
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <ResultTile
-                    label="Ingresos menos egresos"
-                    tip="La resta entre lo que entra por las cubetas vendidas y todo lo que costó el período. Solo cuenta lo que tú escribiste: no es la utilidad del negocio."
-                    value={model.result === null ? "Falta tu precio" : formatSignedCop(model.result)}
-                    tone={model.result === null ? "neutral" : model.result < 0 ? "bad" : "good"}
-                  />
-                  <ResultTile
-                    label="Margen sobre el costo"
-                    tip="La misma resta medida en porcentaje de los egresos. Cero significa que el precio paga exactamente lo que cuesta producir; negativo, que cada cubeta vendida cubre menos de su costo."
-                    value={model.marginPct === null ? "Falta tu precio" : formatSignedPct(model.marginPct)}
-                    tone={model.marginPct === null ? "neutral" : model.marginPct < 0 ? "bad" : "good"}
-                  />
-                </div>
-                <div className="mt-4">
-                  <RevenueVsExpenses model={model} />
-                </div>
-              </div>
-
-              <section aria-label="Comparación de calibres" className={CARD}>
-                <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">
-                  Tus precios contra el mismo costo
-                </h3>
-                {filas.length === 0 ? (
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-                    Escribe lo que te pagan por la cubeta para ver cuánto queda por encima o por debajo del costo. La
-                    calculadora no propone precios.
-                  </p>
-                ) : (
-                  <ul className="mt-3 space-y-2.5">
-                    {filas.map((fila) => (
-                      <li
-                        key={fila.nombre}
-                        className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2.5"
-                      >
-                        <p className="text-xs font-semibold text-[var(--iw-semantic-text-secondary)]">{fila.nombre}</p>
-                        <p
-                          className={`mt-1 text-lg font-bold leading-tight tabular-nums ${
-                            fila.cubre === null
-                              ? "text-[var(--iw-semantic-text-primary)]"
-                              : fila.cubre
-                                ? "text-[var(--iw-semantic-status-success)]"
-                                : "text-[var(--iw-semantic-status-danger)]"
-                          }`}
-                        >
-                          {fila.margen === null ? "Sin costo que comparar" : `${formatSignedCop(fila.margen)} por cubeta`}
-                        </p>
-                        <p className="mt-0.5 text-xs leading-tight tabular-nums text-[var(--iw-semantic-text-secondary)]">
-                          Te pagan {formatCop(fila.precio)} ·{" "}
-                          {fila.coberturaPct === null
-                            ? "el período no dejó unidades que dividir"
-                            : `cubre ${formatQty(fila.coberturaPct)}% del costo`}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {egg.units === 0 && flock.huevos > 0 && (
-                  <p className="mt-3 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-                    El porcentaje comercializado no dejó huevos a la venta: no hay costo unitario con cual comparar.
-                  </p>
-                )}
-              </section>
-
-              <section aria-label="De dónde sale el costo" className={CARD}>
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">Huevos</h3>
-                  <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
-                    {formatQty(flock.huevos)} huevos recolectados · {formatQty(flock.comercializadoPct)}% vendidos ={" "}
-                    {formatQty(egg.units)} huevos · {formatQty(egg.tradeUnits)} cubetas
-                  </p>
-                </div>
-                <div className="mt-4 space-y-4">
-                  <PriceVsBreakEven line={egg} />
-                  <PoolComposition
-                    line={egg}
-                    labels={breakdownLabelsFor("huevos")}
-                    unitLabel={`${formatQty(egg.units)} huevos`}
-                  />
-                </div>
-              </section>
-
-              <p className="text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-                Acá el galpón entero le sirve al huevo, así que todo el gasto carga sobre él. Si además despachas aves
-                para carne, parte del gasto del período le toca a esa línea y el costo por huevo baja: eso lo calcula la{" "}
-                <Link
-                  href="/recursos/herramientas/punto-de-equilibrio"
-                  className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2"
-                >
-                  calculadora de punto de equilibrio
-                </Link>
-                .
+            <div className="rounded-[var(--iw-radius-card)] border-2 border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] px-4 py-4 sm:px-5">
+              <p className="sr-only" role="status">
+                Producir un huevo te cuesta {formatCop(egg.costPerUnit)} y una cubeta de {EGGS_PER_CUBETA} cuesta{" "}
+                {formatCop(egg.costPerTrade)}. Los egresos del período suman {formatCop(model.totalExpenses)}; los
+                ingresos {model.totalRevenue === null ? "aún no se pueden calcular" : formatCop(model.totalRevenue)}.
               </p>
-            </>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ResultTile
+                  size="head"
+                  label="Costo de producir un huevo"
+                  tip="Todo lo que salió del bolsillo en el período —concentrado, alimento de la granja, insumos, trabajo, galpón, ruta y desgaste— dividido entre los huevos que salen a la venta. No es un precio de mercado: es el piso."
+                  value={formatCop(egg.costPerUnit)}
+                  note={
+                    egg.units > 0
+                      ? `Cubeta de ${EGGS_PER_CUBETA}: ${formatCop(egg.costPerTrade)}`
+                      : "Ningún huevo sale a la venta, así que no hay unidades que dividan el gasto."
+                  }
+                />
+                <ResultTile
+                  size="head"
+                  label="Costo de una cubeta de 30"
+                  tip="El mismo costo por huevo multiplicado por las treinta unidades de la fila. Con este número se comparan los precios que escribes abajo."
+                  value={formatCop(egg.costPerTrade)}
+                  note={`${formatQty(flock.cubetasComerciales)} cubetas comercializadas en ${formatQty(flock.dias)} días`}
+                />
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <ResultTile
+                  label="Ingresos menos egresos"
+                  tip="La resta entre lo que entra por las cubetas vendidas y todo lo que costó el período. Solo cuenta lo que tú escribiste: no es la utilidad del negocio."
+                  value={model.result === null ? "Falta tu precio" : formatSignedCop(model.result)}
+                  tone={model.result === null ? "neutral" : model.result < 0 ? "bad" : "good"}
+                />
+                <ResultTile
+                  label="Margen sobre el costo"
+                  tip="La misma resta medida en porcentaje de los egresos. Cero significa que el precio paga exactamente lo que cuesta producir; negativo, que cada cubeta vendida cubre menos de su costo."
+                  value={model.marginPct === null ? "Falta tu precio" : formatSignedPct(model.marginPct)}
+                  tone={model.marginPct === null ? "neutral" : model.marginPct < 0 ? "bad" : "good"}
+                />
+              </div>
+              <div className="mt-4">
+                <RevenueVsExpenses model={model} />
+              </div>
+            </div>
           )}
-        </section>
+          {model.hasAnything && (
+            <section aria-label="Comparación de calibres" className={CARD}>
+              <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">
+                Tus precios contra el mismo costo
+              </h3>
+              {filas.length === 0 ? (
+                <p className="mt-2 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+                  Escribe lo que te pagan por la cubeta para ver cuánto queda por encima o por debajo del costo. La
+                  calculadora no propone precios.
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-2.5">
+                  {filas.map((fila) => (
+                    <li
+                      key={fila.nombre}
+                      className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2.5"
+                    >
+                      <p className="text-xs font-semibold text-[var(--iw-semantic-text-secondary)]">{fila.nombre}</p>
+                      <p
+                        className={`mt-1 text-lg font-bold leading-tight tabular-nums ${
+                          fila.cubre === null
+                            ? "text-[var(--iw-semantic-text-primary)]"
+                            : fila.cubre
+                              ? "text-[var(--iw-semantic-status-success)]"
+                              : "text-[var(--iw-semantic-status-danger)]"
+                        }`}
+                      >
+                        {fila.margen === null ? "Sin costo que comparar" : `${formatSignedCop(fila.margen)} por cubeta`}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-tight tabular-nums text-[var(--iw-semantic-text-secondary)]">
+                        Te pagan {formatCop(fila.precio)} ·{" "}
+                        {fila.coberturaPct === null
+                          ? "el período no dejó unidades que dividir"
+                          : `cubre ${formatQty(fila.coberturaPct)}% del costo`}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {egg.units === 0 && flock.huevos > 0 && (
+                <p className="mt-3 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                  El porcentaje comercializado no dejó huevos a la venta: no hay costo unitario con cual comparar.
+                </p>
+              )}
+            </section>
+          )}
+        </Zone>
+
+        {model.hasAnything && (
+          <Zone
+            id="zona-calculo"
+            title="Cómo se calculó"
+            caption="De dónde sale el costo de la cubeta, qué gastos lo forman y contra qué precio se comparó."
+            className="order-3 lg:col-start-2 lg:row-start-2"
+          >
+            <section aria-label="De dónde sale el costo" className={CARD}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">Huevos</h3>
+                <p className="text-xs leading-relaxed tabular-nums text-[var(--iw-semantic-text-secondary)]">
+                  {formatQty(flock.huevos)} huevos recolectados · {formatQty(flock.comercializadoPct)}% vendidos ={" "}
+                  {formatQty(egg.units)} huevos · {formatQty(egg.tradeUnits)} cubetas
+                </p>
+              </div>
+              <div className="mt-4 space-y-4">
+                <PriceVsBreakEven line={egg} />
+                <PoolComposition
+                  line={egg}
+                  labels={breakdownLabelsFor("huevos")}
+                  unitLabel={`${formatQty(egg.units)} huevos`}
+                />
+              </div>
+            </section>
+
+            <p className="text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+              Acá el galpón entero le sirve al huevo, así que todo el gasto carga sobre él. Si además despachas aves
+              para carne, parte del gasto del período le toca a esa línea y el costo por huevo baja: eso lo calcula la{" "}
+              <Link
+                href="/recursos/herramientas/punto-de-equilibrio"
+                className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2"
+              >
+                calculadora de punto de equilibrio
+              </Link>
+              .
+            </p>
+          </Zone>
+        )}
       </div>
     </div>
   );

@@ -5,12 +5,46 @@ import { Tooltip } from "@/components/ui";
 import type { PoolComponentKey } from "@/lib/analytics/unit-break-even";
 import { formatCop, formatQty, round2, type LineResult, type PeriodModel } from "./calculator-model";
 
-/** Muestra el cálculo que la persona no escribió, para que la cifra se pueda discutir y no solo leer. */
-export function Derivation({ children }: { children: ReactNode }) {
+/**
+ * Tramo rotulado de la calculadora. Antes cada zona solo llevaba un `aria-label`, invisible en
+ * pantalla: no se podía distinguir lo que la persona escribió de lo que salió de un cálculo.
+ */
+export function Zone({
+  id,
+  title,
+  caption,
+  className,
+  children,
+}: {
+  id: string;
+  title: string;
+  /** Dice qué pertenece acá, para que el rótulo no haya que deducirlo del contenido. */
+  caption: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <p className="mt-3 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)] px-3 py-2 text-xs font-semibold leading-relaxed tabular-nums text-[var(--iw-semantic-text-primary)]">
-      {children}
-    </p>
+    <section aria-labelledby={id} className={className}>
+      <h2 id={id} className="font-display text-xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">
+        {title}
+      </h2>
+      <p className="mt-1 max-w-prose text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{caption}</p>
+      <div className="mt-4 space-y-4">{children}</div>
+    </section>
+  );
+}
+
+/** El paso que la persona no escribió, plegado junto al campo que lo origina y rotulado como cálculo. */
+export function GroupCalculation({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="mt-3 rounded-[var(--iw-radius-control)] border border-dashed border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-subtle)]">
+      <summary className="min-h-12 cursor-pointer px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]">
+        Cálculo · {label}
+      </summary>
+      <p className="px-3 pb-3 text-xs font-semibold leading-relaxed tabular-nums text-[var(--iw-semantic-text-primary)]">
+        {children}
+      </p>
+    </details>
   );
 }
 

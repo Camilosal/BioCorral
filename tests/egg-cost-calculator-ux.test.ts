@@ -266,7 +266,7 @@ describe("la página que la envuelve", () => {
 describe("regresión sobre el átomo compartido", () => {
   it("el punto de equilibrio conserva las fichas sin duplicar su marcado", () => {
     const breakEven = read(`${SHARED_DIR}/BreakEvenCalculator.tsx`);
-    expect(breakEven).not.toMatch(/function ResultTile|function Derivation/);
+    expect(breakEven).not.toMatch(/function ResultTile|function GroupCalculation|function Zone/);
     expect(breakEven).toMatch(/import\s*\{[^}]*ResultTile[^}]*\}\s*from\s*"\.\/CalculatorVisuals"/);
   });
 
@@ -275,5 +275,45 @@ describe("regresión sobre el átomo compartido", () => {
     expect(vacio.hasAnything).toBe(false);
     expect(vacio.egg.costPerUnit).toBeNull();
     expect(vacio.totalExpenses).toBe(0);
+  });
+});
+
+describe("las tres zonas, igual que en el punto de equilibrio", () => {
+  const ZONAS = ["Tus datos", "Resultados", "Cómo se calculó"] as const;
+
+  const claseDe = (titulo: string): string => {
+    const m = eggSource.match(
+      new RegExp(`<Zone\\b[\\s\\S]{0,200}?title="${titulo}"[\\s\\S]{0,220}?className="([^"]*)"`),
+    );
+    expect(m, `la zona «${titulo}» no declara su lugar en la grilla`).not.toBeNull();
+    return m![1];
+  };
+
+  it("las dos calculadoras rotulan con el mismo átomo", () => {
+    for (const titulo of ZONAS) {
+      expect(eggSource, `falta la zona «${titulo}»`).toContain(`title="${titulo}"`);
+    }
+    expect(eggSource).not.toMatch(/function Zone|function GroupCalculation/);
+    expect(sharedVisuals).toMatch(/export function Zone\b/);
+    expect(sharedVisuals).toMatch(/export function GroupCalculation\b/);
+  });
+
+  it("los pasos van plegados y la zona de datos no muestra desgloses", () => {
+    expect(eggSource.match(/<GroupCalculation\b/g) ?? []).toHaveLength(4);
+    expect(eggSource).not.toMatch(/<Derivation\b/);
+    const datos = eggSource.indexOf('title="Tus datos"');
+    const resultados = eggSource.indexOf('title="Resultados"');
+    expect(datos).toBeGreaterThan(-1);
+    expect(resultados).toBeGreaterThan(datos);
+    const zona = eggSource.slice(datos, resultados);
+    expect(zona).not.toMatch(/<PoolComposition|<PriceVsBreakEven/);
+  });
+
+  it("el resultado abre la página en móvil y el desglose queda en la columna de al lado", () => {
+    expect(claseDe("Resultados")).toMatch(/order-1/);
+    expect(claseDe("Tus datos")).toMatch(/order-2/);
+    expect(claseDe("Cómo se calculó")).toMatch(/order-3/);
+    expect(claseDe("Tus datos")).toMatch(/lg:col-start-1/);
+    expect(claseDe("Resultados")).toMatch(/lg:col-start-2/);
   });
 });
