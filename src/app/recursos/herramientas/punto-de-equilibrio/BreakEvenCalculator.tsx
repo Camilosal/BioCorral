@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { Calculator, PenLine, Sigma } from "lucide-react";
 import { Badge, Tooltip } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import type { PoolComponentKey } from "@/lib/analytics/unit-break-even";
@@ -157,6 +158,7 @@ export function BreakEvenCalculator() {
         <Zone
           id="zona-datos"
           title="Tus datos"
+          icon={PenLine}
           caption="Estos números los escribes tú. Cada grupo guarda plegado el cálculo que se hace con ellos."
           className="order-2 lg:col-start-1 lg:row-start-1 lg:row-span-3"
         >
@@ -247,6 +249,7 @@ export function BreakEvenCalculator() {
         <Zone
           id="zona-resultados"
           title="Resultados"
+          icon={Calculator}
           caption="Ninguna de estas cifras la escribiste: salen de los datos que llenas y cambian en cuanto los corriges."
           className="order-1 lg:col-start-2 lg:row-start-1"
         >
@@ -315,6 +318,7 @@ export function BreakEvenCalculator() {
           <Zone
             id="zona-calculo"
             title="Cómo se calculó"
+            icon={Sigma}
             caption="El camino de tus datos hasta esas cifras: las unidades que salen a la venta, el gasto que les toca y el precio con el que se comparan."
             className="order-3 lg:col-start-2 lg:row-start-2"
           >

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160" role="img" aria-label="Balanza entre un huevo y el dinero que cuesta producirlo">
+  <defs>
+    <pattern id="grain" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.6" fill="#315245" fill-opacity="0.06"/>
+      <circle cx="8" cy="7" r="0.5" fill="#B17A45" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="240" height="160" rx="16" fill="#F3EDE0"/>
+  <rect width="240" height="160" rx="16" fill="url(#grain)"/>
+  <rect x="8" y="8" width="224" height="144" rx="12" fill="none" stroke="#C76E4C" stroke-opacity="0.28" stroke-width="1.25"/>
+
+  <g transform="translate(26, 26)">
+    <rect x="14" y="26" width="160" height="8" rx="4" fill="#EADBC8" stroke="#21382F" stroke-width="2.2"/>
+    <circle cx="94" cy="30" r="8" fill="#FAF6EC" stroke="#21382F" stroke-width="2.2"/>
+    <rect x="89" y="36" width="10" height="62" rx="4" fill="#E9D2B0" stroke="#21382F" stroke-width="2.2"/>
+    <rect x="58" y="96" width="72" height="9" rx="4.5" fill="#EADBC8" stroke="#21382F" stroke-width="2.2"/>
+
+    <path d="M34 34 L18 66 M34 34 L50 66" stroke="#21382F" stroke-width="1.8" stroke-opacity="0.55" fill="none"/>
+    <path d="M10 66 A24 20 0 0 0 58 66 Z" fill="#E5EBD8" stroke="#21382F" stroke-width="2.2"/>
+    <ellipse cx="34" cy="55" rx="11" ry="14.5" fill="#FAF6EC" stroke="#315245" stroke-width="2.2"/>
+    <ellipse cx="31" cy="50" rx="4" ry="6" fill="#E5EBD8" fill-opacity="0.85"/>
+
+    <path d="M154 34 L138 66 M154 34 L170 66" stroke="#21382F" stroke-width="1.8" stroke-opacity="0.55" fill="none"/>
+    <path d="M130 66 A24 20 0 0 0 178 66 Z" fill="#E5EBD8" stroke="#21382F" stroke-width="2.2"/>
+    <circle cx="146" cy="56" r="9" fill="#E9D2B0" stroke="#21382F" stroke-width="2.2"/>
+    <circle cx="162" cy="56" r="9" fill="#E9D2B0" stroke="#21382F" stroke-width="2.2"/>
+    <circle cx="154" cy="44" r="9" fill="#FAF6EC" stroke="#C76E4C" stroke-width="2.2"/>
+  </g>
+</svg>

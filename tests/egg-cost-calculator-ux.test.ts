@@ -317,3 +317,25 @@ describe("las tres zonas, igual que en el punto de equilibrio", () => {
     expect(claseDe("Resultados")).toMatch(/lg:col-start-2/);
   });
 });
+
+describe("refuerzo visual en costo por huevo", () => {
+  it("las tres zonas usan los mismos iconos que el punto de equilibrio", () => {
+    expect(eggSource).toMatch(/import \{[^}]*PenLine[^}]*\} from "lucide-react"/);
+    expect(eggSource.match(/icon=\{[A-Z]\w*\}/g) ?? []).toHaveLength(3);
+    for (const nombre of ["PenLine", "Calculator", "Sigma"]) {
+      expect(eggSource, `falta el icono de zona ${nombre}`).toContain(nombre);
+    }
+  });
+
+  it("mismo raíl de pasos y misma clase de ilustración que la página hermana", () => {
+    expect(eggPageSource).toMatch(/<ol\b[\s\S]{0,600}<li\b/);
+    expect(eggPageSource).not.toMatch(/list-decimal/);
+    expect(eggPageSource).toMatch(/\/images\/herramientas\/costo-por-huevo\.svg/);
+    expect(fs.existsSync(path.join(process.cwd(), "public/images/herramientas/costo-por-huevo.svg"))).toBe(true);
+  });
+
+  it("el glifo de estado no se duplicó en la vista de huevo", () => {
+    expect(eggSource).not.toMatch(/function ResultTile|TrendingUp|TrendingDown/);
+    expect(sharedVisuals).toMatch(/TrendingUp/);
+  });
+});

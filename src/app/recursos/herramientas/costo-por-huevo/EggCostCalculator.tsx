@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { Calculator, PenLine, Sigma } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import { NumericField } from "../punto-de-equilibrio/NumericField";
@@ -116,6 +117,7 @@ export function EggCostCalculator() {
         <Zone
           id="zona-datos"
           title="Tus datos"
+          icon={PenLine}
           caption="Estos números los escribes tú. Cada grupo guarda plegado el cálculo que se hace con ellos."
           className="order-2 lg:col-start-1 lg:row-start-1 lg:row-span-3"
         >
@@ -195,6 +197,7 @@ export function EggCostCalculator() {
         <Zone
           id="zona-resultados"
           title="Resultados"
+          icon={Calculator}
           caption="Ninguna de estas cifras la escribiste: salen de los datos que llenas y cambian en cuanto los corriges."
           className="order-1 lg:col-start-2 lg:row-start-1"
         >
@@ -303,6 +306,7 @@ export function EggCostCalculator() {
           <Zone
             id="zona-calculo"
             title="Cómo se calculó"
+            icon={Sigma}
             caption="De dónde sale el costo de la cubeta, qué gastos lo forman y contra qué precio se comparó."
             className="order-3 lg:col-start-2 lg:row-start-2"
           >

@@ -760,3 +760,45 @@ describe("las ilustraciones de la fila", () => {
     expect(equilibrio).not.toContain("/media/bitacora/huevos.webp");
   });
 });
+
+describe("refuerzo visual: iconos de zona, estado con glifo y pasos de campo", () => {
+  const rutaIlustracion = "public/images/herramientas/punto-de-equilibrio.svg";
+
+  it("Zone recibe el componente de trazo y lo pinta como adorno", () => {
+    // AppIcon resuelve por string y cae en Package: un nombre propio pintaría una caja.
+    expect(visualsSource).toMatch(/icon\?: LucideIcon/);
+    expect(visualsSource).toMatch(/aria-hidden="true"/);
+  });
+
+  it("las tres zonas llevan su icono desde la calculadora", () => {
+    expect(calculatorSource).toMatch(/import \{[^}]*PenLine[^}]*\} from "lucide-react"/);
+    expect(calculatorSource.match(/icon=\{[A-Z]\w*\}/g) ?? []).toHaveLength(3);
+    for (const nombre of ["PenLine", "Calculator", "Sigma"]) {
+      expect(calculatorSource, `falta el icono de zona ${nombre}`).toContain(nombre);
+    }
+  });
+
+  it("ResultTile solo emite un juicio gráfico cuando le pasaron tono", () => {
+    // Sin default: una ficha que no compara no puede fingir «falta el dato».
+    expect(visualsSource).not.toMatch(/tone\s*=\s*"neutral"/);
+    for (const glifo of ["TrendingUp", "TrendingDown", "Minus"]) {
+      expect(visualsSource, `el estado ${glifo} no tiene glifo`).toContain(glifo);
+    }
+  });
+
+  it("los pasos siguen siendo lista ordenada y ganan numeral editorial", () => {
+    expect(pageSource).toMatch(/<ol\b[\s\S]{0,600}<li\b/);
+    expect(pageSource).not.toMatch(/list-decimal/);
+    expect(pageSource).toMatch(/font-display[^"]*text-(2xl|3xl)/);
+    expect((pageSource.match(/^\s{4}name: "/gm) ?? []).length).toBe(5);
+  });
+
+  it("la cabecera ilustra con un activo propio, decorativo y sin hex en la ruta", () => {
+    expect(pageSource).toMatch(/\/images\/herramientas\/punto-de-equilibrio\.svg/);
+    expect(pageSource).toMatch(/alt=""/);
+    const svg = read(rutaIlustracion);
+    expect(svg).toMatch(/^<svg[\s\S]*role="img"/);
+    expect(svg).toMatch(/aria-label="[^"]+"/);
+    expect(svg).toMatch(/<pattern[\s\S]*grain/i);
+  });
+});

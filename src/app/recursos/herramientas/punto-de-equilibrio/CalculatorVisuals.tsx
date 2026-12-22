@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Minus, TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
 import { Tooltip } from "@/components/ui";
 import type { PoolComponentKey } from "@/lib/analytics/unit-break-even";
 import { formatCop, formatQty, round2, type LineResult, type PeriodModel } from "./calculator-model";
@@ -13,6 +14,7 @@ export function Zone({
   id,
   title,
   caption,
+  icon: Icon,
   className,
   children,
 }: {
@@ -20,14 +22,29 @@ export function Zone({
   title: string;
   /** Dice qué pertenece acá, para que el rótulo no haya que deducirlo del contenido. */
   caption: string;
+  /**
+   * Se pasa el componente, no un nombre: `AppIcon` resuelve por string y lo que no conoce lo
+   * dibuja como `Package`, así que un icono escrito a mano saldría como una caja de cartón.
+   */
+  icon?: LucideIcon;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <section aria-labelledby={id} className={className}>
-      <h2 id={id} className="font-display text-xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">
-        {title}
-      </h2>
+      <div className="flex items-center gap-2.5">
+        {Icon ? (
+          <span
+            aria-hidden="true"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)]"
+          >
+            <Icon className="h-4 w-4" strokeWidth={2} />
+          </span>
+        ) : null}
+        <h2 id={id} className="font-display text-xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">
+          {title}
+        </h2>
+      </div>
       <p className="mt-1 max-w-prose text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{caption}</p>
       <div className="mt-4 space-y-4">{children}</div>
     </section>
@@ -48,6 +65,13 @@ export function GroupCalculation({ label, children }: { label: string; children:
   );
 }
 
+/** El veredicto se pinta también con forma: el color solo no puede cargar el estado (WCAG 1.4.1). */
+const GLIFO_TONO: Record<"neutral" | "good" | "bad", LucideIcon> = {
+  good: TrendingUp,
+  bad: TrendingDown,
+  neutral: Minus,
+};
+
 /**
  * Ficha de resultado. `StatCard` recorta la cifra cuando no cabe en la columna de resultados,
  * y un monto de granja como `$ 3.287.760` debe leerse completo: aquí el valor nunca se abrevia.
@@ -57,7 +81,7 @@ export function ResultTile({
   value,
   note,
   tip,
-  tone = "neutral",
+  tone,
   size = "body",
 }: {
   label: string;
@@ -65,6 +89,7 @@ export function ResultTile({
   note?: string;
   /** Cada cifra se entiende sola solo si dice de dónde salió: sin esto, un equilibrio parece un precio. */
   tip: string;
+  /** Sin valor por defecto: una ficha que no compara contra nada no debe fingir que falta un dato. */
   tone?: "neutral" | "good" | "bad";
   size?: "head" | "body";
 }) {
@@ -74,6 +99,7 @@ export function ResultTile({
       : tone === "good"
         ? "text-[var(--iw-semantic-status-success)]"
         : "text-[var(--iw-semantic-text-primary)]";
+  const Glifo = tone ? GLIFO_TONO[tone] : null;
   return (
     <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -81,8 +107,9 @@ export function ResultTile({
         <Tooltip text={tip} />
       </div>
       <p
-        className={`mt-1 font-bold leading-tight tabular-nums ${size === "head" ? "text-2xl" : "text-lg"} ${toneClass}`}
+        className={`mt-1 flex items-baseline gap-1.5 font-bold leading-tight tabular-nums ${size === "head" ? "text-2xl" : "text-lg"} ${toneClass}`}
       >
+        {Glifo ? <Glifo aria-hidden="true" className="h-[0.85em] w-[0.85em] shrink-0 self-center" strokeWidth={2.5} /> : null}
         {value}
       </p>
       {note ? <p className="mt-0.5 text-xs leading-tight text-[var(--iw-semantic-text-secondary)]">{note}</p> : null}

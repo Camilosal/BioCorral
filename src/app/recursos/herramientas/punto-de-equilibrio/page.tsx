@@ -71,12 +71,39 @@ export default function BreakEvenPage() {
         },
       ]}
     >
-      <section aria-label="Cómo se calcula">
-        <h2 className="font-display text-xl font-bold">Cinco pasos</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
-          {STEPS.map((step) => (
-            <li key={step.name}>
-              <strong className="font-semibold">{step.name}</strong>: {step.detail}
+      <section
+        aria-label="Cómo se calcula"
+        className="overflow-hidden rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
+      >
+        <div className="flex flex-col items-center gap-3 border-b border-[var(--iw-semantic-border-default)] px-4 py-4 sm:flex-row sm:justify-between sm:px-5">
+          <div>
+            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">Cinco pasos</h2>
+            <p className="mt-1 max-w-prose text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+              Del plantel al precio de equilibrio: cada paso toma lo que tú escribiste o lo que de ahí se multiplica.
+            </p>
+          </div>
+          <img
+            src="/images/herramientas/punto-de-equilibrio.svg"
+            alt=""
+            width={240}
+            height={160}
+            className="h-[124px] w-auto shrink-0"
+          />
+        </div>
+        <ol className="px-4 py-4 sm:px-5">
+          {STEPS.map((step, i) => (
+            <li key={step.name} className="grid grid-cols-[1.75rem_1fr] gap-x-3">
+              <span aria-hidden="true" className="flex flex-col items-center">
+                <span className="font-display text-2xl font-bold leading-none tabular-nums text-[var(--iw-semantic-accent-ochre)]">
+                  {i + 1}
+                </span>
+                {i < STEPS.length - 1 ? (
+                  <span className="mt-1.5 w-px grow bg-[var(--iw-semantic-border-default)]" />
+                ) : null}
+              </span>
+              <p className="pb-4 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+                <strong className="font-semibold">{step.name}</strong>: {step.detail}
+              </p>
             </li>
           ))}
         </ol>
