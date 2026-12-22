@@ -63,6 +63,15 @@ function mapRowToItem(row: typeof normativeCatalogItems.$inferSelect): Normative
 export async function getNormativeCatalogSnapshot(options?: {
   bypassCache?: boolean;
 }): Promise<NormativeCatalogSnapshot> {
+  // Guard de fase de build: el prerender estático de /bitacora/[slug] corre
+  // `next build` sin CONTROL_DATABASE_URL (y sin la tabla normativa en prod,
+  // que nace con la migración 0049 aplicada post-build). Devolvemos el vacío
+  // explícito de la doctrina DB-only —sin fallback stale— sin tocar la BD.
+  // En runtime NEXT_PHASE no está definido: el comportamiento no cambia.
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    return { source: "database_empty", items: [], syncedAt: null };
+  }
+
   if (!options?.bypassCache && cachedSnapshot && cachedSnapshot.expiresAt > Date.now()) {
     return cachedSnapshot.data;
   }
