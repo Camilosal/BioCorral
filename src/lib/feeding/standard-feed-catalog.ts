@@ -31,7 +31,10 @@ export interface StandardFeedItem extends RawStandardFeedEntry {
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-function inferDefaultCategory(entry: RawStandardFeedEntry): FeedCategoryCurrent {
+// Exportadas para el loader CSV → BD del maestro de alimentos
+// (scripts/load-feed-master-csv.ts): el enriquecimiento persistido en
+// feed_master_items debe reproducir exactamente estas inferencias.
+export function inferDefaultCategory(entry: RawStandardFeedEntry): FeedCategoryCurrent {
   if (entry.group === "Balanceados") return "Concentrado";
 
   const pres = (entry.presentation || "").toLocaleLowerCase("es");
@@ -63,7 +66,7 @@ function inferDefaultCategory(entry: RawStandardFeedEntry): FeedCategoryCurrent 
   return "Preparados";
 }
 
-function inferDefaultFeedType(entry: RawStandardFeedEntry): FeedTypeCurrent {
+export function inferDefaultFeedType(entry: RawStandardFeedEntry): FeedTypeCurrent {
   const name = entry.name.toLocaleLowerCase("es");
   const group = entry.group;
 

@@ -12,6 +12,7 @@ export const REFERENCE_DUMP_FILES = {
   icaVademecum: "db/seed/ica-vademecum-canonical.sql",
   normativeCatalog: "db/seed/normative-catalog-canonical.sql",
   divipola: "db/seed/divipola-municipalities-canonical.sql",
+  feedMaster: "db/seed/feed-master-canonical.sql",
 } as const;
 
 /** Parte el dump en sentencias: separador `--> statement-breakpoint`, ignora líneas `--`. */
@@ -38,14 +39,16 @@ export function lit(value: unknown): string {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-/** INSERT multi-fila idempotente (ON CONFLICT DO NOTHING sobre el target dado). */
+/** INSERT multi-fila idempotente (ON CONFLICT DO NOTHING sobre el target dado).
+ *  Los identificadores de columna se emiten entrecomillados: feed_master_items
+ *  tiene la columna reservada `group` y sin comillas el dump no es ejecutable. */
 export function buildInsertStatement(
   table: string,
   columns: readonly string[],
   rows: Array<Record<string, unknown>>,
   conflictTarget: string,
 ): string {
-  const header = `INSERT INTO ${table} (${columns.join(", ")}) VALUES`;
+  const header = `INSERT INTO ${table} (${columns.map((c) => `"${c}"`).join(", ")}) VALUES`;
   const tuples = rows.map((row) => `  (${columns.map((c) => lit(row[c])).join(", ")})`);
   return `${header}\n${tuples.join(",\n")}\nON CONFLICT ${conflictTarget} DO NOTHING;`;
 }
