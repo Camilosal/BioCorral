@@ -6,11 +6,13 @@ import { runWithFarmContext } from "@/db/tenant-context";
 import {
   appSettings,
   broilerBatches,
+  catalogos,
   eggProduction,
   farmLocations,
   farms,
   feedInventory,
   feedMovements,
+  hens,
   mortalityRecords,
   transactions,
   users,
@@ -28,7 +30,7 @@ import {
 import { KPI_CONFIG_KEY_PREFIX, KPI_DEFAULT_CONFIG_KEY } from "@/lib/kpi-dashboard-server";
 import { GET as configGET, PUT as configPUT } from "@/app/api/analisis/kpis/config/route";
 import { GET as kpisGET } from "@/app/api/analisis/kpis/route";
-import { mockRequest, parseJson } from "./helpers";
+import { cleanup, createCleanup, mockRequest, parseJson } from "./helpers";
 
 function isoDaysAgo(daysAgo: number): string {
   const d = new Date();
@@ -511,5 +513,117 @@ describe("API /api/analisis/kpis y /api/analisis/kpis/config conectados a granja
     expect(body.farmContext.activeBatches.some((b: any) => b.id === batchId)).toBe(true);
     expect(body.farmContext.recommendedPreset).toBe("postura");
     expect(body.customConfig.config.widgets).toHaveLength(KPI_WIDGET_IDS.length);
+  });
+});
+
+describe("benchmarks KPI-11: la referencia es la especie de la granja, no la primera del catálogo", () => {
+  const marca = `k11-${randomUUID().slice(0, 8)}`;
+  const granjas = new Map<"activa" | "descarte", { farmId: string; userId: string }>();
+  const c = createCleanup();
+
+  // `catalogos` tiene RLS por granja: los parámetros de una no los ve la otra, así que cada
+  // granja de prueba carga su propio catálogo con la carne primero, igual que el maestro.
+  async function sembrarReferencias(farmId: string) {
+    for (const p of [
+      { tipo: "pollo", value: `Pollo ${marca}`, sortOrder: 1, fcr: "1.90", huevo: "700", canal: "12000" },
+      { tipo: "gallina", value: `Gallina ${marca}`, sortOrder: 20, fcr: "2.05", huevo: "900", canal: "15000" },
+    ]) {
+      const [row] = await db
+        .insert(catalogos)
+        .values({
+          farmId,
+          category: "params_especie",
+          tipo: p.tipo,
+          value: p.value,
+          sortOrder: p.sortOrder,
+          isActive: true,
+          confirmedAt: new Date(),
+          feedConversionRatio: p.fcr,
+          eggPrice: p.huevo,
+          price: p.canal,
+        })
+        .returning({ id: catalogos.id });
+      c.catalogoIds.push(row.id);
+    }
+  }
+
+  beforeAll(async () => {
+    for (const status of ["activa", "descarte"] as const) {
+      const farmId = randomUUID();
+      const userId = randomUUID();
+      await db.insert(farms).values({
+        id: farmId,
+        slug: `k11-${status}-${farmId.slice(0, 8)}`,
+        name: `Benchmarks ${status}`,
+        deploymentMode: "saas",
+        planCode: "PRO_MEDIANA",
+      });
+      await runWithFarmContext(farmId, async () => {
+        await sembrarReferencias(farmId);
+        await db.insert(users).values({
+          id: userId,
+          farmId,
+          username: `k11_${userId.slice(0, 8)}`,
+          passwordHash: "hash",
+          name: "Benchmarks",
+          role: "propietario",
+        });
+        const [hen] = await db
+          .insert(hens)
+          .values({ farmId, code: `H-${marca}-${status}`, breed: `Raza ${marca}`, status })
+          .returning({ id: hens.id });
+        c.henIds.push(hen.id);
+      });
+      granjas.set(status, { farmId, userId });
+    }
+  });
+
+  afterAll(async () => {
+    await cleanup(c);
+    for (const { farmId } of granjas.values()) await db.delete(farms).where(eq(farms.id, farmId));
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: "test-user",
+      farmId: "00000000-0000-0000-0000-000000000001",
+      username: "test",
+      name: "Test User",
+      role: "admin",
+    });
+  });
+
+  async function benchmarks(status: "activa" | "descarte", query = "") {
+    const { farmId, userId } = granjas.get(status)!;
+    vi.mocked(authMod.getSessionUser).mockResolvedValue({
+      id: userId,
+      farmId,
+      username: `k11_${userId.slice(0, 8)}`,
+      name: "Benchmarks",
+      role: "propietario",
+    });
+    const res = await kpisGET(mockRequest(`http://localhost/api/analisis/kpis?period=30${query}`));
+    expect(res.status).toBe(200);
+    return (await parseJson(res)).benchmarks;
+  }
+
+  it("con aves en postura toma el renglón de gallina aunque nadie pida especie", async () => {
+    const sinFiltro = await benchmarks("activa");
+    const pedido = await benchmarks("activa", "&species=gallina");
+    expect(sinFiltro.breedLabel).toBe(pedido.breedLabel);
+    expect(sinFiltro.fcrTarget).toBe(pedido.fcrTarget);
+    expect(sinFiltro.referenceEggPrice).toBe(pedido.referenceEggPrice);
+    expect(sinFiltro.referenceMeatPriceKg).toBe(pedido.referenceMeatPriceKg);
+  });
+
+  it("el filtro explícito manda sobre la señal de postura", async () => {
+    const carne = await benchmarks("activa", "&species=pollo");
+    const sinFiltro = await benchmarks("activa");
+    expect(sinFiltro.breedLabel).not.toBe(carne.breedLabel);
+    expect(sinFiltro.fcrTarget).not.toBe(carne.fcrTarget);
+  });
+
+  it("sin aves en postura la referencia no salta a gallina", async () => {
+    const sinPostura = await benchmarks("descarte");
+    const carne = await benchmarks("descarte", "&species=pollo");
+    expect(sinPostura.breedLabel).toBe(carne.breedLabel);
+    expect(sinPostura.fcrTarget).toBe(carne.fcrTarget);
   });
 });

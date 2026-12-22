@@ -1391,7 +1391,12 @@ export async function buildKpiEnrichment(params: {
     warningThreshold: configured[kpiTargetKey(id, "warningThreshold")],
     criticalThreshold: configured[kpiTargetKey(id, "criticalThreshold")],
   }])) as Record<KpiWidgetId, KpiWidgetTargets>;
-  const primaryParam = speciesParamsList[0];
+  // Sin filtro, la referencia es la especie que está produciendo: el catálogo ordena el engorde
+  // primero por `sort_order`, y una granja de ponedoras no puede medirse contra ese renglón.
+  const referenceSpecies = effectiveSpecies || (hasLayingHensInFarm ? "gallina" : null);
+  const primaryParam =
+    (referenceSpecies ? speciesParamsList.find((p) => p.species === referenceSpecies) : undefined) ??
+    speciesParamsList[0];
   const benchmarks: KpiBenchmarks = {
     layingTargetPct: widgetTargets.laying_rate.defaultTarget,
     mortalityMaxPct: widgetTargets.mortality_rate.defaultTarget,
