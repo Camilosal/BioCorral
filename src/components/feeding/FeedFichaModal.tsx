@@ -7,17 +7,14 @@ import { Badge, Button, Modal } from "@/components/ui";
 import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
-  inferDefaultImageByFeed,
-  inferDefaultSpeciesByFeed,
+  findByIdInCatalog,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
-} from "@/lib/feeding/feed-catalog-metadata";
-import {
-  STANDARD_FEED_CATALOG,
-  findStandardFeedById,
-  searchStandardFeedCatalog,
+  resolveEffectiveFeedProfile,
+  searchStandardFeedItems,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
+import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import { FEED_CATALOG_GROUPS, feedCategoryLabel, feedTypeLabel } from "@/lib/feed-classification";
 import { matchesTextQuery } from "@/lib/text";
 import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
@@ -125,40 +122,38 @@ export function FeedFichaModal({
   onUseFeed?: (feed: FeedFichaRecord) => void;
   useFeedLabel?: string;
 }) {
+  // Catálogo estándar desde la API (caché de módulo compartida). El hook se
+  // llama incondicionalmente antes del early return (reglas de hooks).
+  const { items: feedCatalog } = useStandardFeedCatalog();
   if (!feed) return null;
 
-  const std = findStandardFeedById(feed.standardCatalogId);
+  const std = findByIdInCatalog(feedCatalog, feed.standardCatalogId);
   const profile = (feed.nutritionProfile ?? {}) as Record<string, unknown>;
   const resolvedGroup = feed.catalogGroup || (profile.group as string | undefined) || std?.group || null;
-  const resolvedSpecies =
-    normalizeFeedSpeciesList(feed.allowedSpecies).length > 0
-      ? normalizeFeedSpeciesList(feed.allowedSpecies)
-      : std?.targetSpecies ??
-        inferDefaultSpeciesByFeed({
-          standardCatalogId: feed.standardCatalogId,
-          group: resolvedGroup,
-          feedType: feed.feedType,
-          name: feed.name,
-          sanitaryStatus: feed.sanitaryStatus ?? std?.sanitaryStatus,
-        });
-  const resolvedRegional =
-    normalizeRegionalNamesList(feed.regionalNames).length > 0
-      ? normalizeRegionalNamesList(feed.regionalNames)
-      : std?.regionalNames ?? [];
+  // Enriquecimiento efectivo (especies, sinónimos, imagen, descripción) vía el
+  // resolver puro del catálogo: feed guardado > item estándar IG > inferencia.
+  const effective = resolveEffectiveFeedProfile(
+    {
+      name: feed.name,
+      feedType: feed.feedType,
+      catalogGroup: resolvedGroup,
+      standardCatalogId: feed.standardCatalogId,
+      sanitaryStatus: feed.sanitaryStatus,
+      nutritionProfile: feed.nutritionProfile ?? null,
+      allowedSpecies: feed.allowedSpecies,
+      regionalNames: feed.regionalNames,
+      description: feed.description,
+      imageUrl: feed.imageUrl,
+    },
+    feedCatalog,
+  );
+  const resolvedSpecies = effective.allowedSpecies;
+  const resolvedRegional = effective.regionalNames;
   const resolvedDescription =
     (typeof feed.description === "string" && feed.description.trim()) ||
-    std?.description ||
-    (profile.compositionNotes as string | undefined) ||
+    effective.description ||
     "Ficha de alimento de inventario. Completa la descripción y etiqueta nutricional para mejorar las recomendaciones.";
-  const resolvedImage =
-    (typeof feed.imageUrl === "string" && feed.imageUrl.trim()) ||
-    std?.imageUrl ||
-    inferDefaultImageByFeed({
-      standardCatalogId: feed.standardCatalogId,
-      group: resolvedGroup,
-      feedType: feed.feedType,
-      name: feed.name,
-    });
+  const resolvedImage = effective.imageUrl;
   const preparation =
     feed.preparation || (profile.preparation as string | undefined) || std?.preparation || null;
   const risks = feed.risks || (profile.risks as string | undefined) || std?.risks || null;
@@ -440,6 +435,7 @@ export function FeedCatalogExplorerModal({
   onInspectFeed: (feed: FeedFichaRecord) => void;
   onAddStandardFeed?: (item: StandardFeedItem) => void;
 }) {
+  const { items: feedCatalog } = useStandardFeedCatalog();
   const [sourceMode, setSourceMode] = useState<"inventario" | "estandar">("inventario");
   const [query, setQuery] = useState("");
   const [speciesFilter, setSpeciesFilter] = useState<string>(initialSpecies || "all");
@@ -451,7 +447,7 @@ export function FeedCatalogExplorerModal({
       if (speciesFilter !== "all" && speciesList.length > 0 && !speciesList.includes(speciesFilter as FeedingSpecies)) {
         return false;
       }
-      const group = feed.catalogGroup || findStandardFeedById(feed.standardCatalogId)?.group || "";
+      const group = feed.catalogGroup || findByIdInCatalog(feedCatalog, feed.standardCatalogId)?.group || "";
       if (groupFilter !== "all" && group !== groupFilter) return false;
       if (!query.trim()) return true;
       return matchesTextQuery(query, [
@@ -466,16 +462,16 @@ export function FeedCatalogExplorerModal({
         canSeeFinancials ? feed.supplier : "",
       ]);
     });
-  }, [feeds, query, speciesFilter, groupFilter, canSeeFinancials]);
+  }, [feeds, query, speciesFilter, groupFilter, canSeeFinancials, feedCatalog]);
 
   const filteredStandard = useMemo(
     () =>
-      searchStandardFeedCatalog(query, {
+      searchStandardFeedItems(query, {
         group: groupFilter,
         species: speciesFilter,
         includeBlocked: true,
-      }),
-    [query, groupFilter, speciesFilter],
+      }, feedCatalog),
+    [query, groupFilter, speciesFilter, feedCatalog],
   );
 
   return (
@@ -508,7 +504,7 @@ export function FeedCatalogExplorerModal({
                 : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
             }`}
           >
-            Catálogo estándar de referencia ({STANDARD_FEED_CATALOG.length})
+            Catálogo estándar de referencia ({feedCatalog.length})
           </button>
         </div>
 
@@ -589,19 +585,21 @@ export function FeedCatalogExplorerModal({
         {sourceMode === "inventario" ? (
           filteredInventory.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--iw-semantic-border-default)] p-8 text-center text-sm text-[var(--iw-semantic-text-secondary)]">
-              No se encontraron alimentos en tu inventario con esos filtros. Cambia a &ldquo;Catálogo estándar&rdquo; para explorar {STANDARD_FEED_CATALOG.length} ingredientes base.
+              No se encontraron alimentos en tu inventario con esos filtros. Cambia a &ldquo;Catálogo estándar&rdquo; para explorar {feedCatalog.length} ingredientes base.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filteredInventory.map((feed, idx) => {
-                const thumb =
-                  feed.imageUrl ||
-                  inferDefaultImageByFeed({
-                    standardCatalogId: feed.standardCatalogId,
-                    group: feed.catalogGroup,
-                    feedType: feed.feedType,
+                const thumb = resolveEffectiveFeedProfile(
+                  {
                     name: feed.name,
-                  });
+                    feedType: feed.feedType,
+                    catalogGroup: feed.catalogGroup,
+                    standardCatalogId: feed.standardCatalogId,
+                    imageUrl: feed.imageUrl,
+                  },
+                  feedCatalog,
+                ).imageUrl;
                 const regional = normalizeRegionalNamesList(feed.regionalNames);
                 return (
                   <article

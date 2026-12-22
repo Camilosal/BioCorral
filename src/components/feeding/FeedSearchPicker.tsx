@@ -9,11 +9,12 @@ import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
 import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
-  inferDefaultImageByFeed,
   isFeedCompatibleWithSpecies,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
-} from "@/lib/feeding/feed-catalog-metadata";
+  resolveEffectiveFeedProfile,
+} from "@/lib/feeding/standard-feed-catalog";
+import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import { SpeciesTagList, type FeedFichaRecord } from "@/components/feeding/FeedFichaModal";
 
 export interface SelectableFeedItem extends FeedFichaRecord {
@@ -110,6 +111,7 @@ export function FeedSearchPicker({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [speciesFilter, setSpeciesFilter] = useState<string>(targetSpecies || "all");
+  const { items: feedCatalog } = useStandardFeedCatalog();
 
   const selectedFeed = useMemo(
     () => feeds.find((f) => f.id === value) || null,
@@ -293,14 +295,16 @@ export function FeedSearchPicker({
               </p>
             ) : (
               results.map((feed) => {
-                const thumb =
-                  feed.imageUrl ||
-                  inferDefaultImageByFeed({
-                    standardCatalogId: feed.standardCatalogId,
-                    group: feed.catalogGroup,
-                    feedType: feed.feedType,
+                const thumb = resolveEffectiveFeedProfile(
+                  {
                     name: feed.name,
-                  });
+                    feedType: feed.feedType,
+                    catalogGroup: feed.catalogGroup,
+                    standardCatalogId: feed.standardCatalogId,
+                    imageUrl: feed.imageUrl,
+                  },
+                  feedCatalog,
+                ).imageUrl;
                 const regional = normalizeRegionalNamesList(feed.regionalNames);
                 const isSelected = feed.id === value;
                 return (

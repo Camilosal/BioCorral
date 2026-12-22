@@ -13,6 +13,10 @@ export const dynamic = "force-dynamic";
  * GET /api/produccion/alimentacion/catalogo-estandar
  * Consulta la base estandarizada de alimentos e ingredientes (IG-001..IG-126)
  * desde el maestro global en BD (feed_master_items, snapshot DB).
+ * Cada item incluye el enriquecimiento reconstruido por buildStandardFeedItem
+ * (builders puros, única fuente de esa lógica): targetSpecies, regionalNames,
+ * description, imageUrl, defaultCategory, defaultFeedType, además de métricas
+ * derivadas (crudeProteinAsFedPct, missingCriticalFields, isBlocked).
  */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);

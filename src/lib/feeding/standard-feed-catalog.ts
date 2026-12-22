@@ -10,6 +10,18 @@ import {
 
 export type SanitaryStatus = "CONDICIONAL" | "RESTRINGIDO" | "NO USAR";
 
+// Re-export de los helpers puros del catálogo que consumen los componentes
+// client (normalizadores, opciones de especie, presets de imagen). Así ningún
+// componente importa feed-catalog-metadata directamente; cuando ese archivo se
+// elimine, sus definiciones se mueven aquí y este re-export desaparece.
+export {
+  FEED_IMAGE_PRESETS,
+  FEED_SPECIES_SELECTOR_OPTIONS,
+  isFeedCompatibleWithSpecies,
+  normalizeFeedSpeciesList,
+  normalizeRegionalNamesList,
+} from "./feed-catalog-metadata";
+
 /**
  * Shape de entrada de los builders puros del catálogo: una fila cruda del
  * maestro global de alimentos. No es dato quemado — el contenido vive en la

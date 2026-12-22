@@ -31,21 +31,16 @@ import {
 } from "@/lib/feed-classification";
 import { getStageSpecies, type FeedingSpecies } from "@/lib/feeding/stage-species";
 import {
-  STANDARD_FEED_CATALOG,
-  STANDARD_FEED_GROUPS,
-  findStandardFeedById,
+  findByIdInCatalog,
   resolveEffectiveFeedProfile,
-  searchStandardFeedCatalog,
-  type StandardFeedItem,
-} from "@/lib/feeding/standard-feed-catalog";
-import {
+  searchStandardFeedItems,
   FEED_IMAGE_PRESETS,
   FEED_SPECIES_SELECTOR_OPTIONS,
-  inferDefaultImageByFeed,
-  inferDefaultSpeciesByFeed,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
-} from "@/lib/feeding/feed-catalog-metadata";
+  type StandardFeedItem,
+} from "@/lib/feeding/standard-feed-catalog";
+import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import {
   suggestSafeSubstitutesForStandardId,
   validateFeedingProgram,
@@ -327,6 +322,7 @@ const stageColors: Record<string, string> = {
 export default function AlimentacionPage({ catalogView }: { catalogView?: "programs" | "feeds" } = {}) {
   const catalogOnly = Boolean(catalogView);
   const { values: masterValues } = useMasterSettings();
+  const { items: feedCatalog, groups: feedGroups } = useStandardFeedCatalog();
   const varianceWarning = masterValues["feeding.comparison_variance_warning_pct"];
   const varianceLimit = varianceWarning === undefined ? null : Number(varianceWarning);
   const searchParams = useSearchParams();
@@ -576,18 +572,18 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   };
 
   const selectedStandardItem: StandardFeedItem | null = useMemo(
-    () => findStandardFeedById(form.standardCatalogId),
-    [form.standardCatalogId],
+    () => findByIdInCatalog(feedCatalog, form.standardCatalogId),
+    [feedCatalog, form.standardCatalogId],
   );
 
   const filteredStandardCatalog = useMemo(
     () =>
-      searchStandardFeedCatalog(catalogSearch, {
+      searchStandardFeedItems(catalogSearch, {
         group: catalogGroup,
         species: catalogSpecies,
         includeBlocked: true,
-      }),
-    [catalogSearch, catalogGroup, catalogSpecies],
+      }, feedCatalog),
+    [catalogSearch, catalogGroup, catalogSpecies, feedCatalog],
   );
 
   const applyStandardFeed = (stdId: string) => {
@@ -599,7 +595,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       }));
       return;
     }
-    const item = findStandardFeedById(stdId);
+    const item = findByIdInCatalog(feedCatalog, stdId);
     if (!item) return;
     setForm((prev) => ({
       ...prev,
@@ -668,26 +664,27 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   };
 
   const openEditFeed = (f: Feed) => {
+    const std = findByIdInCatalog(feedCatalog, f.standardCatalogId);
     const resolvedGroup =
       normalizeFeedCatalogGroup(f.catalogGroup) ??
-      findStandardFeedById(f.standardCatalogId)?.group ??
+      std?.group ??
       inferFeedCatalogGroup(f.feedType, f.name, f.category);
-    const std = findStandardFeedById(f.standardCatalogId);
-    const resolvedSpecies =
-      normalizeFeedSpeciesList(f.allowedSpecies).length > 0
-        ? normalizeFeedSpeciesList(f.allowedSpecies)
-        : std?.targetSpecies ??
-        inferDefaultSpeciesByFeed({
-          standardCatalogId: f.standardCatalogId,
-          group: resolvedGroup,
-          feedType: f.feedType,
-          name: f.name,
-          sanitaryStatus: f.sanitaryStatus,
-        });
-    const resolvedRegional =
-      normalizeRegionalNamesList(f.regionalNames).length > 0
-        ? normalizeRegionalNamesList(f.regionalNames)
-        : std?.regionalNames ?? [];
+    // Enriquecimiento efectivo (especies, sinónimos, imagen) vía el resolver
+    // puro del catálogo: feed guardado > item estándar IG > inferencia.
+    const profile = resolveEffectiveFeedProfile(
+      {
+        name: f.name,
+        feedType: f.feedType,
+        catalogGroup: resolvedGroup,
+        standardCatalogId: f.standardCatalogId,
+        sanitaryStatus: f.sanitaryStatus,
+        nutritionProfile: f.nutritionProfile ?? null,
+        allowedSpecies: f.allowedSpecies,
+        regionalNames: f.regionalNames,
+        imageUrl: f.imageUrl,
+      },
+      feedCatalog,
+    );
 
     setEditing(f);
     setFeedError("");
@@ -715,18 +712,10 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       lysineDigDmPct: f.lysineDigDmPct ?? "",
       metCysDigDmPct: f.metCysDigDmPct ?? "",
       crudeFiberDmPct: f.crudeFiberDmPct ?? "",
-      allowedSpecies: resolvedSpecies,
-      imageUrl:
-        f.imageUrl ||
-        std?.imageUrl ||
-        inferDefaultImageByFeed({
-          standardCatalogId: f.standardCatalogId,
-          group: resolvedGroup,
-          feedType: f.feedType,
-          name: f.name,
-        }),
+      allowedSpecies: profile.allowedSpecies,
+      imageUrl: profile.imageUrl,
       description: f.description || std?.description || "",
-      regionalNamesText: resolvedRegional.join(", "),
+      regionalNamesText: profile.regionalNames.join(", "),
     });
     setModalOpen(true);
   };
@@ -946,7 +935,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
           metCysDigDmPct: feed?.metCysDigDmPct,
           crudeFiberDmPct: feed?.crudeFiberDmPct,
           nutritionProfile: feed?.nutritionProfile ?? null,
-        });
+        }, feedCatalog);
         return {
           grams: Number(entry.dailyAmountPerHen) || 0,
           dryMatterPct: resolved.dryMatterPct,
@@ -972,9 +961,10 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         lines,
         masterValues,
         availableFeeds: feeds,
+        catalog: feedCatalog,
       });
     },
-    [feeds, masterValues],
+    [feeds, masterValues, feedCatalog],
   );
 
   const addRecommendedFeedToProgram = (feedId: string, suggestedGrams = 15) => {
@@ -1161,7 +1151,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     return feeds.filter((feed) => {
       const feedGroup =
         normalizeFeedCatalogGroup(feed.catalogGroup) ??
-        findStandardFeedById(feed.standardCatalogId)?.group ??
+        findByIdInCatalog(feedCatalog, feed.standardCatalogId)?.group ??
         inferFeedCatalogGroup(feed.feedType, feed.name, feed.category);
       if (feedGroupFilter !== "all" && feedGroup !== feedGroupFilter) return false;
       const speciesList = normalizeFeedSpeciesList(feed.allowedSpecies);
@@ -1187,7 +1177,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         Number(feed.currentStock) <= Number(feed.minStock) ? "stock bajo" : "",
       ]);
     });
-  }, [feeds, feedSearch, feedGroupFilter, feedSpeciesFilter]);
+  }, [feeds, feedSearch, feedGroupFilter, feedSpeciesFilter, feedCatalog]);
 
   const filteredMovements = useMemo(() => {
     if (!movementSearch.trim()) return movements;
@@ -1529,16 +1519,18 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                   !f.dryMatterPct || !f.energyKcalKgDm || !f.calciumDmPct || !f.availablePhosphorusDmPct;
                 const feedGroup =
                   normalizeFeedCatalogGroup(f.catalogGroup) ??
-                  findStandardFeedById(f.standardCatalogId)?.group ??
+                  findByIdInCatalog(feedCatalog, f.standardCatalogId)?.group ??
                   inferFeedCatalogGroup(f.feedType, f.name, f.category);
-                const thumb =
-                  f.imageUrl ||
-                  inferDefaultImageByFeed({
-                    standardCatalogId: f.standardCatalogId,
-                    group: feedGroup,
-                    feedType: f.feedType,
+                const thumb = resolveEffectiveFeedProfile(
+                  {
                     name: f.name,
-                  });
+                    feedType: f.feedType,
+                    catalogGroup: feedGroup,
+                    standardCatalogId: f.standardCatalogId,
+                    imageUrl: f.imageUrl,
+                  },
+                  feedCatalog,
+                ).imageUrl;
                 const regional = normalizeRegionalNamesList(f.regionalNames);
                 return (
                   <tr key={f.id} className={`hover:bg-slate-50 ${Number(f.currentStock) <= Number(f.minStock) ? "bg-red-50" : ""}`}>
@@ -2194,7 +2186,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-bold text-[var(--iw-semantic-text-primary)]">
-                  Base estandarizada de alimentos ({STANDARD_FEED_CATALOG.length} ingredientes · IG-001 a IG-126)
+                  Base estandarizada de alimentos ({feedCatalog.length} ingredientes · IG-001 a IG-126)
                 </p>
                 <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
                   Elige un ingrediente estándar (incluye concentrados por especie) para precargar imagen, especies, sinónimos y nutrición.
@@ -2276,8 +2268,8 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                 aria-label="Filtrar grupo de ingrediente estándar"
                 className="min-h-[42px] w-full rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-2.5 py-2 text-xs text-[var(--iw-semantic-text-primary)]"
               >
-                <option value="all">Todos los grupos ({STANDARD_FEED_CATALOG.length})</option>
-                {STANDARD_FEED_GROUPS.map((g) => (
+                <option value="all">Todos los grupos ({feedCatalog.length})</option>
+                {feedGroups.map((g) => (
                   <option key={g} value={g}>{g}</option>
                 ))}
               </select>
@@ -2349,7 +2341,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                   <div className="pt-1.5 border-t border-[var(--iw-semantic-status-danger)]/25 space-y-1.5">
                     <p className="text-[11px] font-bold">Sustitutos seguros recomendados:</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {suggestSafeSubstitutesForStandardId(selectedStandardItem.id, feeds).map((sub) => (
+                      {suggestSafeSubstitutesForStandardId(selectedStandardItem.id, feedCatalog, feeds).map((sub) => (
                         <button
                           key={sub.standardCatalogId || sub.name}
                           type="button"
@@ -2889,7 +2881,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         onUseFeed={
           !fichaFeed?.id && fichaFeed?.standardCatalogId
             ? (feed) => {
-              const std = findStandardFeedById(feed.standardCatalogId);
+              const std = findByIdInCatalog(feedCatalog, feed.standardCatalogId);
               if (std) openNewFeedFromStandard(std);
             }
             : undefined

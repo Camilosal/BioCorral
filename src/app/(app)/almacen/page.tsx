@@ -6,7 +6,8 @@ import { AlertTriangle, BookOpen, PackageOpen, Search, Wheat, Wrench, X } from "
 import { AppIcon } from "@/components/AppIcon";
 import { PageHeader, HeroActionLink, Card, StatCard, Badge, Button, EmptyState } from "@/components/ui";
 import { FeedFichaModal, SpeciesTagList, type FeedFichaRecord } from "@/components/feeding/FeedFichaModal";
-import { inferDefaultImageByFeed, normalizeFeedSpeciesList, normalizeRegionalNamesList } from "@/lib/feeding/feed-catalog-metadata";
+import { normalizeFeedSpeciesList, normalizeRegionalNamesList, resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
+import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import { apiFetch } from "@/lib/fetch";
 import { matchesTextQuery } from "@/lib/text";
 import { isHrefEnabledByFlags } from "@/lib/onboarding";
@@ -118,6 +119,7 @@ function normalizeList<T>(data: unknown): T[] {
 export default function AlmacenPage() {
   const role = useAppRole();
   const canSeeFinancials = canPerformAction(role, "finance:read");
+  const { items: feedCatalog } = useStandardFeedCatalog();
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [supplies, setSupplies] = useState<Supply[]>([]);
   const [maintenance, setMaintenance] = useState<MaintenanceSummary | null>(null);
@@ -402,14 +404,16 @@ export default function AlmacenPage() {
                 <div className="space-y-2">
                   {filteredFeeds.slice(0, 8).map((feed) => {
                     const isLow = Number(feed.currentStock) <= Number(feed.minStock);
-                    const thumb =
-                      feed.imageUrl ||
-                      inferDefaultImageByFeed({
-                        standardCatalogId: feed.standardCatalogId,
-                        group: feed.catalogGroup,
-                        feedType: feed.feedType,
+                    const thumb = resolveEffectiveFeedProfile(
+                      {
                         name: feed.name,
-                      });
+                        feedType: feed.feedType,
+                        catalogGroup: feed.catalogGroup,
+                        standardCatalogId: feed.standardCatalogId,
+                        imageUrl: feed.imageUrl,
+                      },
+                      feedCatalog,
+                    ).imageUrl;
                     return (
                       <div
                         key={feed.id}
