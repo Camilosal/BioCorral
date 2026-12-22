@@ -7,13 +7,13 @@
  *
  * Snapshot async con caché 60s (espejo de ica-vademecum-repository): sin
  * fallback silencioso a datos stale — la BD vacía produce el snapshot
- * `database_empty` explícito y los errores de BD se propagan. El enriquecimiento
- * (categoría/tipo default, especies, nombres regionales, descripción, imagen) se
- * reconstruye con los builders puros de standard-feed-catalog.ts, única fuente
- * de esa lógica; las columnas *_json/description/image_url de la tabla quedan
- * persistidas como copia denormalizada (fidelidad round-trip del dump); el
- * runtime hoy no las lee — el enriquecimiento que llega a consumidores siempre
- * se reconstruye con los builders.
+ * `database_empty` explícito y los errores de BD se propagan. Las columnas de
+ * enriquecimiento de la tabla (default_*, *_json, description, image_url) son
+ * la fuente de curación del runtime: un valor persistido presente y no vacío
+ * llega al usuario tal cual. Los builders puros de standard-feed-catalog.ts
+ * (categoría/tipo default, especies, nombres regionales, descripción, imagen)
+ * quedan como fallback cuando la fila no cura ese campo (NULL, '' o arreglo
+ * vacío), de modo que una edición manual en la BD sí llega a los consumidores.
  */
 import { asc, eq } from "drizzle-orm";
 import { controlDb } from "@/db/control";
@@ -76,10 +76,19 @@ function dbRowToRawEntry(row: typeof feedMasterItems.$inferSelect): RawStandardF
     compositionNotes: row.compositionNotes,
     formulationStatus: row.formulationStatus,
     priority: row.priority,
+    // Valores curados de la fila: buildStandardFeedItem los prefiere cuando están
+    // presentes y no vacíos, y cae a los builders cuando faltan (la BD cura).
+    defaultCategory: row.defaultCategory,
+    defaultFeedType: row.defaultFeedType,
+    targetSpecies: row.targetSpeciesJson,
+    regionalNames: row.regionalNamesJson,
+    description: row.description,
+    imageUrl: row.imageUrl,
   };
 }
 
-/** Fila DB → StandardFeedItem completo: numeric→number y enriquecimiento vía builders puros. */
+/** Fila DB → StandardFeedItem completo: numeric→number, curación de la fila como
+ *  fuente preferida de enriquecimiento con fallback a los builders puros. */
 export function dbRowToStandardFeedItem(
   row: typeof feedMasterItems.$inferSelect,
 ): StandardFeedItem {

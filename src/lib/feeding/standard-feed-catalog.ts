@@ -39,6 +39,19 @@ export interface RawStandardFeedEntry {
   compositionNotes: string | null;
   formulationStatus: string | null;
   priority: string | null;
+  /**
+   * Valores de curación persistidos en feed_master_items (columnas default_*,
+   * *_json, description, image_url). Opcionales: cuando vienen presentes y no
+   * vacíos, `buildStandardFeedItem` los prefiere sobre los builders — la BD cura,
+   * el código es fallback. El loader CSV y cualquier builder existente no los
+   * proveen y siguen obteniendo el enriquecimiento 100% por inferencia.
+   */
+  defaultCategory?: string | null;
+  defaultFeedType?: string | null;
+  targetSpecies?: readonly string[] | null;
+  regionalNames?: readonly string[] | null;
+  description?: string | null;
+  imageUrl?: string | null;
 }
 
 export type FeedCategoryCurrent = (typeof FEED_CURRENT_CATEGORIES)[number];
@@ -132,10 +145,37 @@ function collectMissingCriticalFields(entry: RawStandardFeedEntry): string[] {
   return missing;
 }
 
+/** Curación de strings (descripción, imagen): null/undefined/'' según trim()
+ *  es ausente y cede al builder; presente y no vacío gana, normalizado a trim(). */
+function curatedStringOrNull(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed !== "" ? trimmed : null;
+}
+
+/** Curación de enums (categoría, tipo): solo un valor no vacío que pertenezca al
+ *  vocabulario actual del dominio gana; cualquier otro (texto libre, valor
+ *  obsoleto) se trata como ausente y cede al builder para no romper el tipo. */
+function curatedEnumOrNull<T extends string>(
+  value: string | null | undefined,
+  allowed: readonly T[],
+): T | null {
+  const curated = curatedStringOrNull(value);
+  return curated !== null && (allowed as readonly string[]).includes(curated)
+    ? (curated as T)
+    : null;
+}
+
 /** Construye el item completo del catálogo desde una fila cruda del maestro:
  *  inferencias + enriquecimiento + métricas derivadas (PB tal-cual, campos
  *  críticos faltantes, bloqueo sanitario). Público: lo consume
- *  feed-master-repository.ts para mapear las filas de feed_master_items. */
+ *  feed-master-repository.ts para mapear las filas de feed_master_items.
+ *
+ *  Regla de curación: si la fila trae un valor curado persistido (columnas
+ *  default_*, *_json, description, image_url) presente y no vacío —strings con
+ *  trim() !== "", arreglos con longitud > 0 tras normalizar; null/undefined
+ *  cuentan como ausentes— ese valor gana; en caso contrario se cae al builder
+ *  puro. Así una edición manual en la BD llega al usuario sin repuntar código. */
 export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedItem {
   const defaultFeedType = inferDefaultFeedType(row);
   const enrichment = resolveStandardFeedEnrichment({
@@ -151,10 +191,16 @@ export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedIt
     compositionNotes: row.compositionNotes,
     defaultFeedType,
   });
+  // Especies y nombres curados se normalizan con los mismos validadores del
+  // runtime (alias → canónico, deduplicado): la curación inválida o vacía no
+  // rompe el contrato de tipos y cae al builder.
+  const curatedSpecies = normalizeFeedSpeciesList(row.targetSpecies ?? []);
+  const curatedRegionalNames = normalizeRegionalNamesList(row.regionalNames ?? []);
   return {
     ...row,
-    defaultCategory: inferDefaultCategory(row),
-    defaultFeedType,
+    defaultCategory: curatedEnumOrNull(row.defaultCategory, FEED_CURRENT_CATEGORIES)
+      ?? inferDefaultCategory(row),
+    defaultFeedType: curatedEnumOrNull(row.defaultFeedType, FEED_CURRENT_TYPES) ?? defaultFeedType,
     defaultUnit: "kg" as const,
     crudeProteinAsFedPct:
       row.dryMatterPct !== null && row.crudeProteinDmPct !== null
@@ -162,10 +208,10 @@ export function buildStandardFeedItem(row: RawStandardFeedEntry): StandardFeedIt
         : null,
     missingCriticalFields: collectMissingCriticalFields(row),
     isBlocked: row.sanitaryStatus === "NO USAR",
-    targetSpecies: enrichment.targetSpecies,
-    regionalNames: enrichment.regionalNames,
-    description: enrichment.description,
-    imageUrl: enrichment.imageUrl,
+    targetSpecies: curatedSpecies.length > 0 ? curatedSpecies : enrichment.targetSpecies,
+    regionalNames: curatedRegionalNames.length > 0 ? curatedRegionalNames : enrichment.regionalNames,
+    description: curatedStringOrNull(row.description) ?? enrichment.description,
+    imageUrl: curatedStringOrNull(row.imageUrl) ?? enrichment.imageUrl,
   };
 }
 

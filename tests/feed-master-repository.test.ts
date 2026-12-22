@@ -2,6 +2,8 @@
 // Parte 1 (B2): round-trip del dump canónico del maestro de alimentos.
 // Parte 2 (B3): snapshot DB del repository (caché 60s, database_empty,
 // findStandardFeedByIdAsync, idempotencia de seedFeedMasterIfEmpty).
+// Parte 3 (polimento): las columnas de curación de BD (default_*, *_json,
+// description, image_url) son fuente para el runtime, con fallback a builders.
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
@@ -134,5 +136,124 @@ describe("maestro de alimentos: snapshot del repository", () => {
     const restored = await getFeedMasterSnapshot({ bypassCache: true });
     expect(restored.source).toBe("database");
     expect(restored.items).toHaveLength(126);
+  });
+});
+
+describe("maestro de alimentos: curación en BD como fuente con fallback a builders", () => {
+  it("curación gana: columnas curadas editadas a mano (especies, nombres, descripción, imagen, categoría/tipo) llegan al snapshot", async () => {
+    await seedFeedMasterIfEmpty();
+    invalidateFeedMasterCache();
+    const [original] = await controlDb
+      .select()
+      .from(feedMasterItems)
+      .where(eq(feedMasterItems.id, "IG-015"));
+    expect(original).toBeTruthy();
+
+    try {
+      await controlDb
+        .update(feedMasterItems)
+        .set({
+          // Valores deliberadamente distintos de los que derivarían los builders.
+          targetSpeciesJson: ["conejo"],
+          regionalNamesJson: ["Choclo curado a mano"],
+          description: "Descripción curada a mano desde la mesa de control.",
+          imageUrl: "/images/alimentos/frutas.svg",
+          defaultCategory: "En Fresco",
+          defaultFeedType: "Otro",
+        })
+        .where(eq(feedMasterItems.id, "IG-015"));
+      invalidateFeedMasterCache();
+
+      const snapshot = await getFeedMasterSnapshot({ bypassCache: true });
+      const item = snapshot.items.find((feed) => feed.id === "IG-015");
+      expect(item).toBeTruthy();
+      expect(item?.targetSpecies).toEqual(["conejo"]);
+      expect(item?.regionalNames).toEqual(["Choclo curado a mano"]);
+      expect(item?.description).toBe("Descripción curada a mano desde la mesa de control.");
+      expect(item?.imageUrl).toBe("/images/alimentos/frutas.svg");
+      expect(item?.defaultCategory).toBe("En Fresco");
+      expect(item?.defaultFeedType).toBe("Otro");
+    } finally {
+      // Restaurar el estado del dump (convención de la parte 1: siempre en finally).
+      await controlDb
+        .update(feedMasterItems)
+        .set({
+          targetSpeciesJson: original.targetSpeciesJson,
+          regionalNamesJson: original.regionalNamesJson,
+          description: original.description,
+          imageUrl: original.imageUrl,
+          defaultCategory: original.defaultCategory,
+          defaultFeedType: original.defaultFeedType,
+        })
+        .where(eq(feedMasterItems.id, "IG-015"));
+      invalidateFeedMasterCache();
+    }
+  });
+
+  it("fallback a builders: curación ausente (arreglos [], strings ''/NULL) reconstruye el valor del builder", async () => {
+    await seedFeedMasterIfEmpty();
+    invalidateFeedMasterCache();
+    const [original] = await controlDb
+      .select()
+      .from(feedMasterItems)
+      .where(eq(feedMasterItems.id, "IG-015"));
+    expect(original).toBeTruthy();
+
+    // El dump escribió las columnas curadas derivadas de los mismos builders: la
+    // línea base del snapshot es exactamente el valor que el builder debe reconstruir.
+    const baseline = (await getFeedMasterSnapshot({ bypassCache: true })).items.find(
+      (feed) => feed.id === "IG-015",
+    );
+    expect(baseline?.targetSpecies).toEqual([
+      "gallina",
+      "gallo",
+      "pollo",
+      "codorniz",
+      "pato",
+      "conejo",
+      "cuy",
+    ]);
+    expect(baseline?.description).not.toBe("");
+    expect(baseline?.imageUrl).toBe("/images/alimentos/cereales-semillas.svg");
+
+    try {
+      await controlDb
+        .update(feedMasterItems)
+        .set({
+          targetSpeciesJson: [],
+          regionalNamesJson: [],
+          description: "",
+          imageUrl: null,
+          defaultCategory: null,
+          defaultFeedType: null,
+        })
+        .where(eq(feedMasterItems.id, "IG-015"));
+      invalidateFeedMasterCache();
+
+      const snapshot = await getFeedMasterSnapshot({ bypassCache: true });
+      const item = snapshot.items.find((feed) => feed.id === "IG-015");
+      expect(item).toBeTruthy();
+      // Sin curación, los builders reconstruyen el valor histórico de la fila.
+      expect(item?.targetSpecies).toEqual(baseline?.targetSpecies);
+      expect(item?.regionalNames).toEqual(baseline?.regionalNames);
+      expect(item?.regionalNames.length).toBeGreaterThan(0);
+      expect(item?.description).toBe(baseline?.description);
+      expect(item?.imageUrl).toBe("/images/alimentos/cereales-semillas.svg");
+      expect(item?.defaultCategory).toBe("Preparados");
+      expect(item?.defaultFeedType).toBe("Maiz en Grano");
+    } finally {
+      await controlDb
+        .update(feedMasterItems)
+        .set({
+          targetSpeciesJson: original.targetSpeciesJson,
+          regionalNamesJson: original.regionalNamesJson,
+          description: original.description,
+          imageUrl: original.imageUrl,
+          defaultCategory: original.defaultCategory,
+          defaultFeedType: original.defaultFeedType,
+        })
+        .where(eq(feedMasterItems.id, "IG-015"));
+      invalidateFeedMasterCache();
+    }
   });
 });
