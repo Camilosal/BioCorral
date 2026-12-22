@@ -72,7 +72,13 @@ a constantes). En instalaciones frescas el orden es obligatorio:
    `reference_settings_track_previous` guarda el valor viejo en `previous_value`)
    y regenerando el dump con `scripts/generate-reference-catalog-dumps.ts`, que
    reescribe `db/seed/reference-settings-canonical.sql` desde la BD curada
-   (`previous_value` queda fuera por ser contabilidad de runtime).
+   (`previous_value` queda fuera por ser contabilidad de runtime). Tras
+   regenerar el dump hay que reflejar los mismos valores nuevos en el bloque
+   `INSERT` de `drizzle/0056_reference_settings.sql`: el guard de paridad
+   (`tests/reference-catalog-dumps.test.ts`) compara dump y migración tupla por
+   tupla, así que omitir ese paso deja el repo rojo. Es seguro editarlo —la
+   siembra es `ON CONFLICT (key) DO NOTHING`— y mantiene la siembra inicial de
+   una instalación fresca coincidente con la referencia curada.
 4. App live.
 
 Sin el paso 2, los catálogos responden `source: "database_empty"` (vacío
@@ -109,7 +115,10 @@ histórica en el host sigue siendo válida para desarrollo y reparación puntual
 
 `scripts/apply-reference-to-farms.ts` (`npm run db:apply-reference`) lleva los cambios de
 `reference_settings` a `app_settings` de las granjas que siguen la referencia. La tabla se lee
-con el pool de control (el rol tenant solo tiene `SELECT`) y `app_settings` se lee y escribe
+con el pool de control: el rol tenant tiene `SELECT` y su `INSERT`/`UPDATE`/`DELETE` está
+revocado en `drizzle/0056_reference_settings.sql` (el `GRANT SELECT` no bastaba: los permisos por
+defecto de `drizzle/0001:169` ya le habían dado `ALL` al crearse la tabla), así que la curación escribe
+solo con el rol de control. `app_settings` se lee y escribe
 dentro de `runWithFarmContext`, porque el rol de control no tiene una política amplia sobre esa
 tabla. Candidata es toda clave con `previous_value` distinto de `value`: si el valor de la granja
 coincide con `previous_value` se actualiza, si la fila nunca existió se crea, y si la granja
@@ -125,7 +134,8 @@ desvió el valor a mano no se toca.
 
 - Cada granja se escribe en una transacción propia: un fallo no la deja a medias, no detiene el
   resto de la flota y se cuenta en `failed`. El proceso sale con código 1 si `failed > 0`, para
-  que un cron o un operador vea que la flota quedó a medias.
+  que un cron o un operador vea que la flota quedó a medias. **No hay transacción entre granjas**:
+  las granjas ya aplicadas conservan su escritura aunque una posterior falle.
 - Los flags mal escritos (desconocidos, repetidos o sin valor) abortan antes de conectar la BD:
   un flag ignorado convertiría un alcance pedido en un barrido silencioso de todas las granjas.
 - El resumen cierra con `dry-run`/`aplicado`, granjas recorridas, actualizaciones, filas nuevas,
@@ -133,15 +143,26 @@ desvió el valor a mano no se toca.
   `respeta desvio <granja> <clave>: <valor> (referencia anterior <valor>)`.
 - `confirmed_at` no se toca: limpiarlo dejaría a todas las granjas en estado *review* y los guards
   de `requireConfiguredNumbers` responderían 428 tras cada actualización legal.
-- Tras el commit de cada granja se invalida la caché de settings. Hacerlo antes permitiría que una
-  lectura concurrente recargue el valor viejo —su snapshot todavía no ve los UPDATE— y lo vuelva
+- Tras el commit de cada granja se invalida la caché de settings de ESA granja. La llamada va dentro
+  de `runWithFarmContext` y después del commit por dos razones: `invalidateSettingsCache()` borra
+  solo la clave de `getCurrentFarmId()` (`src/lib/settings.ts`), así que fuera del contexto limpiaba
+  la granja equivocada (`DEFAULT_FARM_ID`) y dejaba intacta la recién escrita; y antes del commit, una
+  lectura concurrente recargaría el valor viejo —su snapshot todavía no ve los UPDATE— y lo volvería
   a cachear.
+- Esa invalidación no llega al servidor web: la caché de settings vive **en el proceso** y dura
+  **30 s** (`CACHE_TTL_MS` en `src/lib/settings.ts`). El script corre en el contenedor del cron, de
+  modo que una petición ya en curso en el servidor puede seguir sirviendo el valor viejo hasta que
+  venza la TTL o se reinicie el proceso.
 
 **Estados del repositorio de referencia.**
 `src/lib/configuration/reference-settings-repository.ts` no tiene fallback silencioso: si
 `reference_settings` está vacía reporta `source: "database_empty"`, los parámetros marcados
-`requiresReference` pierden su columna de referencia (sin error HTTP; `getMasterReferenceValues()`
+`requiresReference` **desaparecen de la lista** que devuelve `getSettingsForApi` —el filtro es
+`isVisibleSetting` en `src/lib/settings.ts`, que excluye la def entera en vez de dejarla sin su
+columna de referencia— (sin error HTTP; `getMasterReferenceValues()`
 devuelve entonces solo el vocabulario nutricional de código) y el vacío se cachea 60 s.
+Arrancar un tenant con la tabla vacía sí se anuncia: `seedTenantMasterCatalog` registra el hueco en
+`stderr` y siembra únicamente la nutrición, sin abortar el registro.
 Recuperación: `npm run db:seed-reference-catalogs`, idempotente — siembra desde
 `db/seed/reference-settings-canonical.sql` solo si la tabla está vacía y limpia la caché al terminar,
 falle o no el dump. La siembra inicial de las 216 claves ya viaja dentro de `db:migrate`

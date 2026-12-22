@@ -114,7 +114,7 @@ const KPI_TARGET_LABELS = {
 // 16 widgets × 3 campos = 48 defs de vocabulario del tablero; la referencia de BD solo
 // tiene 33 de esas claves (chart_laying_curve, chart_mortality_causes, chart_cost_breakdown,
 // biological_value y patrimony_wealth no tienen metas), así que las 15 restantes quedan fuera
-// de `getSettingsForApi` por `requiresReference` y nunca se siembran.
+// de `getSettingsForApi` por `requiresReference` (el predicado es `isVisibleSetting`) y nunca se siembran.
 const kpiTargetSettings: SettingDef[] = Object.values(KPI_WIDGET_CATALOG).flatMap((widget) =>
   KPI_TARGET_FIELDS.map((field) => ({
     key: kpiTargetKey(widget.id, field),
@@ -1683,9 +1683,14 @@ export function invalidateSettingsCache(): void {
   settingsLoads.delete(farmId);
 }
 
+/** Una def es visible si no está oculta y, cuando exige referencia, si la referencia existe. */
+export function isVisibleSetting(def: SettingDef, referenceValues: Record<string, string>): boolean {
+  return !def.hidden && (!def.requiresReference || def.key in referenceValues);
+}
+
 export async function getSettingsForApi() {
   const [rows, referenceValues] = await Promise.all([loadStoredSettings(), getMasterReferenceValues()]);
-  return SETTING_DEFS.filter((def) => !def.hidden && (!def.requiresReference || def.key in referenceValues))
+  return SETTING_DEFS.filter((def) => isVisibleSetting(def, referenceValues))
     .map((def) => {
       const row = rows.get(def.key);
       const confirmed = !!row && isConfirmed(def, row);

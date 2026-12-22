@@ -6,9 +6,11 @@
  * limpiarlo dejaría a todas las granjas en estado "review" y los guards de
  * requireConfiguredNumbers responderían 428 tras cada actualización legal.
  *
- * reference_settings se lee con el pool de control (el rol tenant solo tiene
- * SELECT); app_settings se lee y escribe dentro de runWithFarmContext porque el
- * rol de control no tiene una política amplia sobre esa tabla
+ * reference_settings se lee con el pool de control: el rol tenant tiene SELECT y el
+ * INSERT/UPDATE/DELETE revocado por drizzle/0056_reference_settings.sql:43 (los permisos por
+ * defecto de drizzle/0001:169 le habían dado ALL al crearse la tabla), así que la curación
+ * escribe solo con el rol de control; app_settings se lee y escribe dentro de
+ * runWithFarmContext porque el rol de control no tiene una política amplia sobre esa tabla
  * (drizzle/0025_control_role_and_tenant_grants.sql:62-65).
  *
  * Este es el único script del plan que escribe filas de otros tenants en bucle, así que
@@ -136,7 +138,7 @@ export async function applyReferenceToFarms(options: {
       console.warn(
         `aviso: la granja ${requested[0].id} está en lifecycle_state=${requested[0].lifecycleState}, ` +
         "no 'active'; --farm es explícito así que se intenta igualmente, pero con `--apply` el trigger " +
-        "farm_lifecycle_write_guard (drizzle/0036_farm_lifecycle.sql:151-158) rechazará la escritura y " +
+        "farm_lifecycle_write_guard (drizzle/0036_farm_lifecycle.sql:158) rechazará la escritura y " +
         "la granja aparece como fallada. En dry-run no se escribe nada, así que el plan se imprime igual.",
       );
     }
@@ -167,35 +169,49 @@ export async function applyReferenceToFarms(options: {
     try {
       // El try/catch va POR GRANJA: un fallo en una no puede abortar el resto de la flota ni
       // quedarse sin resumen. El dry-run solo lee, así que no abre transacción.
-      const plan = await runWithFarmContext(farm.id, () => (options.apply
-        ? runInBusinessTransaction(async () => {
-            const result = await leerPlan();
-            for (const change of result.updates) {
-              await db
-                .update(appSettings)
-                .set({ value: change.to })
-                // La RLS de app_settings ya falla cerrada hoy: la política vigente compara
-                // farm_id = NULLIF(current_setting('app.current_farm_id', true),'')::uuid, sin el
-                // COALESCE a la granja 0001 con el que nació (drizzle/0001:130 frente a
-                // drizzle/0023:6,14), así que sin GUC de granja no actualiza ni una fila. El
-                // predicado no es redundancia sino segunda capa: gallinero_tenant_role tiene ALL
-                // PRIVILEGES sobre las tablas (drizzle/0001:167), de modo que la aislación de este
-                // UPDATE descansa hoy en una sola condición. Con el predicado de granja, una
-                // política mal aplicada ya no alcanza para reescribir el `key` en todas las granjas.
-                .where(and(eq(appSettings.farmId, farm.id), eq(appSettings.key, change.key)));
-            }
-            if (result.inserts.length > 0) {
-              await db
-                .insert(appSettings)
-                .values(result.inserts.map((row) => ({ farmId: farm.id, key: row.key, value: row.to })))
-                .onConflictDoNothing({ target: [appSettings.farmId, appSettings.key] });
-            }
-            return result;
-          })
-        : leerPlan()));
-      // Fuera de la transacción: invalidar antes del COMMIT permitiría que una lectura concurrente
-      // recargue el valor viejo (su snapshot todavía no ve los UPDATE) y lo re-cachee 60 s.
-      if (options.apply) invalidateSettingsCache();
+      const plan = await runWithFarmContext(farm.id, async () => {
+        if (!options.apply) return leerPlan();
+        const changes = await runInBusinessTransaction(async () => {
+          const result = await leerPlan();
+          for (const change of result.updates) {
+            await db
+              .update(appSettings)
+              .set({ value: change.to })
+              // La RLS de app_settings ya falla cerrada hoy: la política vigente compara
+              // farm_id = NULLIF(current_setting('app.current_farm_id', true),'')::uuid, sin el
+              // COALESCE a la granja 0001 con el que nació (drizzle/0001:130 frente a
+              // drizzle/0023:6,14), así que sin GUC de granja no actualiza ni una fila. El
+              // predicado no es redundancia sino segunda capa: gallinero_tenant_role conserva ALL
+              // PRIVILEGES sobre app_settings (drizzle/0001:167; el REVOKE de 0056 solo alcanzó a
+              // reference_settings), de modo que la aislación de este
+              // UPDATE descansa hoy en una sola condición. Con el predicado de granja, una
+              // política mal aplicada ya no alcanza para reescribir el `key` en todas las granjas.
+              .where(and(eq(appSettings.farmId, farm.id), eq(appSettings.key, change.key)));
+          }
+          if (result.inserts.length > 0) {
+            await db
+              .insert(appSettings)
+              .values(result.inserts.map((row) => ({ farmId: farm.id, key: row.key, value: row.to })))
+              .onConflictDoNothing({ target: [appSettings.farmId, appSettings.key] });
+          }
+          return result;
+        });
+        // Después del COMMIT y DENTRO del contexto de la granja. `invalidateSettingsCache()` borra
+        // únicamente la clave de `getCurrentFarmId()` (src/lib/settings.ts:1680-1684), así que
+        // llamada fuera de este `runWithFarmContext` limpiaba la caché de DEFAULT_FARM_ID y dejaba
+        // vigente el valor viejo de la granja recién escrita. Sigue post-commit: invalidar antes del
+        // COMMIT permitiría que una lectura concurrente recargue el valor viejo —su snapshot todavía
+        // no ve los UPDATE— y lo vuelva a cachear.
+        invalidateSettingsCache();
+        return changes;
+      });
+      // Alcance real de esa invalidación: la caché de settings vive EN EL PROCESO y dura
+      // CACHE_TTL_MS = 30 s (src/lib/settings.ts:1548). Este script corre en el contenedor del cron,
+      // no en el del servidor web, así que limpiar aquí NO toca la caché del servidor: una petición
+      // ya en curso puede servir el valor viejo hasta que venza la TTL o se reinicie el proceso.
+      // El script tampoco es transaccional entre granjas: cada granja confirma la suya y el bucle
+      // sigue tras un fallo, de modo que la flota puede quedar parcialmente curada (se cuenta en
+      // `failed` y el proceso sale con código 1).
       updates += plan.updates.length;
       inserts += plan.inserts.length;
       deviations += plan.deviations.length;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getMasterReferenceValues, SETTING_DEFS } from "@/lib/settings";
+import { getMasterReferenceValues, isVisibleSetting, SETTING_DEFS } from "@/lib/settings";
 
 describe("Valores maestros oficiales con vigencia y referencia", () => {
   it("usa los valores oficiales 2026 como referencia y permite revisar sus fuentes desde Catálogos", async () => {
@@ -25,9 +25,10 @@ describe("Valores maestros oficiales con vigencia y referencia", () => {
 
   it("mantiene las 33 defs de widget KPI visibles y las 381 claves sembrables", async () => {
     const reference = await getMasterReferenceValues();
-    const visibles = SETTING_DEFS.filter(
-      (def) => !def.hidden && (!def.requiresReference || def.key in reference),
-    );
+    // Se usa el predicado de producción (`isVisibleSetting`), no una copia local: si el filtro
+    // cambia en `getSettingsForApi`, este conteo tiene que moverse con él. Un filtro re-escrito
+    // aquí quedaría verde para siempre y no detectaría nada.
+    const visibles = SETTING_DEFS.filter((def) => isVisibleSetting(def, reference));
     expect(visibles.filter((def) => def.key.startsWith("kpi.widget."))).toHaveLength(33);
     expect(Object.keys(reference)).toHaveLength(381);
   });
