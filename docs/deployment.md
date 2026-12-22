@@ -50,6 +50,23 @@ ADMIN_USERNAME='admin' ADMIN_PASSWORD='elige-una-clave-segura-de-12-caracteres' 
 
 Usa `npm run db:bootstrap` solo para crear una instancia nueva o cuando hayas aprobado por separado la incorporación de configuración inicial. El parámetro `AUTO_MIGRATE_ON_BOOT=true` activa ese flujo completo y no debe usarse para desplegar sobre una granja personalizada.
 
+## Orden estricto de despliegue (catálogos DB-only)
+
+El runtime de ICA/normativa/DIVIPOLA lee exclusivamente de la BD (sin fallback
+a constantes). En instalaciones frescas el orden es obligatorio:
+
+1. Migraciones (`runPendingMigrations` / flujo de deploy existente).
+2. Seed de referencia: `npm run db:seed-reference-catalogs` (aplica
+   `db/seed/*.sql`, idempotente) y seed del maestro financiero si aplica
+   (`POST /api/superadmin/conceptos-maestros/seed` o
+   `CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-finance-masters.ts`).
+3. App live.
+
+Sin el paso 2, los catálogos responden `source: "database_empty"` (vacío
+explícito, no datos stale). Para regenerar dumps tras curaduría en BD:
+`DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts` y
+commitear el resultado.
+
 ## Variables de entorno
 
 Todas las variables de entorno requeridas y opcionales están documentadas en [`.env.example`](../.env.example):
