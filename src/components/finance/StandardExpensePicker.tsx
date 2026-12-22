@@ -83,11 +83,17 @@ export default function StandardExpensePicker({
     () => {
       const found = items.find((item) => item.id === value.expenseCatalogId);
       if (found) return found;
-      // El fallback proviene del índice estático, que solo contiene conceptos del
-      // maestro: su origen es "maestro" por construcción. El cast global a
+      // Fallback: el índice de catalogSource (payload DB) casa por trim/mayúsculas
+      // cuando la comparación exacta falla. El origen se deriva igual que en la
+      // ruta (LOC-### = propio del tenant, resto = maestro). El cast global a
       // ExpenseFinanceConcept era no sonoro (origin quedaba undefined).
       return resolvedCurrent.standardItem
-        ? { ...resolvedCurrent.standardItem, origin: "maestro" }
+        ? {
+            ...resolvedCurrent.standardItem,
+            origin: resolvedCurrent.standardItem.id.startsWith("LOC-")
+              ? ("propio" as const)
+              : ("maestro" as const),
+          }
         : null;
     },
     [items, value.expenseCatalogId, resolvedCurrent.standardItem],

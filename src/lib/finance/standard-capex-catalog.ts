@@ -317,7 +317,7 @@ export function lookupCapexFamily(
   const norm = normalizeText(input);
   return (
     families.find(
-      (f) => normalizeText(f.name) === norm || normalizeText(f.label) === norm || f.code === input.trim(),
+      (f) => normalizeText(f.name) === norm || normalizeText(f.label) === norm || normalizeText(f.code) === norm,
     ) ?? null
   );
 }
