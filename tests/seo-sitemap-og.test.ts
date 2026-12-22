@@ -103,3 +103,34 @@ describe("SEO-01 y SEO-02 — Sitemap granular y dimensiones OG reales", () => {
     }
   });
 });
+
+describe("SEO-03 — el encabezado visible nombra la página, no repite la marca", () => {
+  const SHELL = /<PublicPageShell[\s\S]{0,240}?\btitle=(?:"([^"]*)"|\{([A-Za-z_]\w*)\})/;
+
+  /** El encabezado llega como literal o como constante del propio archivo: hay que resolverla. */
+  function encabezadoDe(archivo: string, patron: RegExp): string {
+    const src = fs.readFileSync(path.join(process.cwd(), archivo), "utf8");
+    const m = src.match(patron);
+    expect(m, `${archivo} no declara su encabezado`).not.toBeNull();
+    const valor = (m![1] ?? m![2] ?? "").trim();
+    if (!/^[A-Za-z_]\w*$/.test(valor)) return valor;
+    return src.match(new RegExp(`const ${valor} = "([^"]*)"`))?.[1]?.trim() ?? valor;
+  }
+
+  const ENCABEZADOS: [string, RegExp][] = [
+    ["src/app/planes/page.tsx", SHELL],
+    ["src/app/funcionalidades/page.tsx", SHELL],
+    ["src/app/recursos/herramientas/punto-de-equilibrio/page.tsx", SHELL],
+    ["src/app/recursos/herramientas/costo-por-huevo/page.tsx", SHELL],
+    ["src/app/recursos/herramientas/presupuesto-seguimiento/page.tsx", SHELL],
+    ["src/components/guide/GuideIndexView.tsx", /<h1[^>]*>([^<]*)<\/h1>/],
+  ];
+
+  it("ninguna página pública abre con BioCorral en el <h1>", () => {
+    for (const [archivo, patron] of ENCABEZADOS) {
+      const encabezado = encabezadoDe(archivo, patron);
+      expect(encabezado, `${archivo} quedó sin encabezado reconocible`).not.toHaveLength(0);
+      expect(encabezado, `encabezado en ${archivo}`).not.toMatch(/BioCorral/);
+    }
+  });
+});

@@ -19,7 +19,7 @@ export const metadata: Metadata = buildPageMetadata({
 export default function PlanesIndexPage() {
   return (
     <PublicPageShell
-      title="Planes de BioCorral"
+      title="Planes"
       intro="Compara los planes para tu granja u organización. Configura cuántas personas lo usarán y por cuánto tiempo."
       path="/planes"
       description={DESCRIPTION}

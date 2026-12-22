@@ -85,7 +85,7 @@ const PLATFORM_TOOLS = [
 export default function FuncionalidadesPage() {
   return (
     <PublicPageShell
-      title="Funcionalidades de BioCorral"
+      title="Funcionalidades"
       intro="Comprueba si BioCorral cubre los animales y las tareas de tu granja. Algunas funciones dependen del plan y de cómo configures tu operación."
       path="/funcionalidades"
       description={DESCRIPTION}
