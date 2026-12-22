@@ -7,7 +7,7 @@
  *
  * Snapshot async con caché 60s (espejo de feed-master-repository): sin fallback
  * silencioso — tabla vacía produce `database_empty` y los errores de BD se
- * propagan sin cacheare. Los metadatos del parámetro (SETING_DEFS: etiqueta,
+ * propagan sin cacheare. Los metadatos del parámetro (SETTING_DEFS: etiqueta,
  * unidad, límites, procedencia legal) siguen en código a propósito.
  */
 import { asc } from "drizzle-orm";
@@ -26,18 +26,15 @@ export interface ReferenceSettingsSnapshot {
 
 const CACHE_TTL_MS = 60_000;
 let cachedSnapshot: { expiresAt: number; data: ReferenceSettingsSnapshot } | null = null;
+// Dedupe de lecturas en vuelo (espejo de `settingsLoads`, src/lib/settings.ts:1538): dos
+// registros concurrentes comparten UN solo SELECT de 216 filas en vez de uno cada uno.
+let pendingSnapshot: Promise<ReferenceSettingsSnapshot> | null = null;
 
 export function invalidateReferenceSettingsCache(): void {
   cachedSnapshot = null;
 }
 
-export async function getReferenceSettingsSnapshot(options?: {
-  bypassCache?: boolean;
-}): Promise<ReferenceSettingsSnapshot> {
-  if (!options?.bypassCache && cachedSnapshot && cachedSnapshot.expiresAt > Date.now()) {
-    return cachedSnapshot.data;
-  }
-
+async function loadReferenceSettingsSnapshot(): Promise<ReferenceSettingsSnapshot> {
   const rows = await controlDb
     .select({ key: referenceSettings.key, value: referenceSettings.value })
     .from(referenceSettings)
@@ -50,6 +47,27 @@ export async function getReferenceSettingsSnapshot(options?: {
 
   cachedSnapshot = { expiresAt: Date.now() + CACHE_TTL_MS, data };
   return data;
+}
+
+export async function getReferenceSettingsSnapshot(options?: {
+  bypassCache?: boolean;
+}): Promise<ReferenceSettingsSnapshot> {
+  if (!options?.bypassCache && cachedSnapshot && cachedSnapshot.expiresAt > Date.now()) {
+    return cachedSnapshot.data;
+  }
+
+  // `bypassCache` sigue saltándose la caché de datos: lo único que puede reutilizar
+  // es la lectura ya en vuelo, no un snapshot guardado (mismo matiz que
+  // `loadStoredSettings`, src/lib/settings.ts:1565).
+  if (pendingSnapshot) return pendingSnapshot;
+
+  const request = loadReferenceSettingsSnapshot();
+  pendingSnapshot = request;
+  try {
+    return await request;
+  } finally {
+    if (pendingSnapshot === request) pendingSnapshot = null;
+  }
 }
 
 /** Solo los valores: lo que necesita el seed de granja y la columna referencia. */
@@ -66,10 +84,15 @@ export async function seedReferenceSettingsIfEmpty(): Promise<{
     return { seeded: false, valuesCount: Object.keys(snapshot.values).length };
   }
 
-  const counts = await executeDumpStatementsGrouped(
-    readDumpStatements(REFERENCE_DUMP_FILES.referenceSettings),
-    controlDb,
-  );
-  invalidateReferenceSettingsCache();
-  return { seeded: true, valuesCount: counts["reference_settings"] ?? 0 };
+  try {
+    const counts = await executeDumpStatementsGrouped(
+      readDumpStatements(REFERENCE_DUMP_FILES.referenceSettings),
+      controlDb,
+    );
+    return { seeded: true, valuesCount: counts["reference_settings"] ?? 0 };
+  } finally {
+    // Si el dump falló a mitad, la lectura bypassCache de arriba no debe quedar
+    // sirviendo vacío 60 s: la caché se limpia siempre, con seed exitoso o no.
+    invalidateReferenceSettingsCache();
+  }
 }
