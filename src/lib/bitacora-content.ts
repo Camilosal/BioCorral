@@ -544,6 +544,98 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       },
     ],
   },
+  {
+    slug: "farmkeep-vs-biocorral",
+    title: "FarmKeep vs BioCorral: para quién sirve cada uno",
+    subtitle:
+      "Comparativo basado solo en lo que farmkeep.com y el producto BioCorral documentan a 22 de diciembre de 2026: amplitud de especies, sanidad, producción, costos y trabajo sin señal en el galpón.",
+    publishedAt: "2026-12-22",
+    reviewedAt: "2026-12-22",
+    readingMinutes: 5,
+    category: "Herramientas y comparativos",
+    topics: ["comparativos", "herramientas", "trazabilidad", "costos"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    relatedSlugs: [
+      "normas-y-guias-granja-mixta",
+      "cuanto-cuesta-producir-un-huevo",
+      "registrar-en-la-finca-sin-senal",
+    ],
+    relatedNormIds: ["norm-ica-3651-3652", "norm-ntc-1240"],
+    relatedGuideSlug: "escala-y-modulos",
+    summary:
+      "FarmKeep declara en su sitio más de 1.200 especies y razas, desde vacas y cerdos hasta emúes; BioCorral se concentra en seis especies de aves y conejos con la normativa colombiana incrustada. Este comparativo cita únicamente lo que cada proveedor publica y verifica, para que elijas según tu operación y no según la lista de funciones más larga.",
+    realFarmData: {
+      label: "Ficha de verificación del comparativo (fuentes de cada proveedor)",
+      kind: "ejemplo_metodologico",
+      fact: "Las afirmaciones sobre FarmKeep se tomaron literalmente de farmkeep.com (páginas de inicio y de livestock software) consultadas el 22 de diciembre de 2026; las funciones de BioCorral se verificaron en el producto mismo. No se probaron aplicaciones de terceros ni se estimaron cifras de rendimiento.",
+      observationPeriod: "Fuentes consultadas el 22 de diciembre de 2026",
+      contextAndSample:
+        "Dos páginas públicas de farmkeep.com contrastadas con los módulos verificados de BioCorral para una granja avícola y cunícola colombiana.",
+      unitAndMethod:
+        "Lectura directa de las afirmaciones publicadas por cada proveedor en su propio sitio o producto; se transcriben sin estimaciones propias, sin encuestas de usuarios y sin pruebas de usabilidad comparadas.",
+      sourceRef: "farmkeep.com (verificado el 22 de diciembre de 2026) · producto BioCorral (módulos verificados)",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
+      reviewedAt: "2026-12-22",
+      limitations:
+        "Las capacidades de FarmKeep son declaraciones de su propio sitio comercial y pueden cambiar sin aviso; no se probó su aplicación ni se verificaron precios, reseñas ni cifras de rendimiento. BioCorral se describe con lo que el producto hace hoy; ningún software reemplaza la prescripción veterinaria ni la contabilidad formal.",
+    },
+    image: {
+      src: "/images/guia/finanzas-contabilidad-analitica.webp",
+      alt: "Detalle analítico por especie y por galpón en BioCorral con ingresos, costos directos, gastos compartidos y margen, uno de los módulos contrastados con FarmKeep",
+    },
+    sources: [
+      {
+        institution: "FarmKeep",
+        title:
+          "Sitio principal: gestión de animales, reproducción, producción, finanzas y tareas (verificado el 22 de diciembre de 2026)",
+        url: "https://farmkeep.com",
+      },
+      {
+        institution: "FarmKeep",
+        title:
+          "Livestock Management Software: más de 1.200 especies y razas, pedigrí, salud, alimentación y finanzas (verificado el 22 de diciembre de 2026)",
+        url: "https://www.farmkeep.com/solutions/livestock-management-software",
+      },
+    ],
+    sections: [
+      {
+        heading: "1. Dos herramientas que responden preguntas distintas",
+        paragraphs: [
+          "FarmKeep se presenta como una aplicación integral de gestión para granjas, ranchos y huertas familiares: su propio sitio declara registro de animales, manejo de reproducción, seguimiento de producción, finanzas y tareas en un solo lugar, con aplicaciones para iOS y Android y acceso desde navegador (todo verificado en farmkeep.com el 22 de diciembre de 2026).",
+          "BioCorral parte de una pregunta más estrecha: cómo opera día a día una granja de aves y conejos en Colombia. No intenta cubrir todas las especies del mundo; intenta que la postura, el alimento, la sanidad con tiempos de retiro del ICA y los costos por lote queden registrados, cuadrados y consultables, incluso cuando en el galpón no hay señal.",
+        ],
+      },
+      {
+        heading: "2. La amplitud de especies de FarmKeep es real y conviene reconocerla",
+        paragraphs: [
+          "La página de livestock software de FarmKeep afirma que la herramienta administra más de 1.200 especies y razas, y enumera entre otras vacas, cabras, ovejas, cerdos, conejos, gallinas, pavos, patos, caballos, alpacas, llamas, emúes y avestruces. El mismo sitio dice que calcula períodos de gestación y tiempos de incubación para esas especies, con seguimiento de pedigrí y linaje descargable.",
+          "Si tu predio incluye ganado, cerdos, equinos o camélidos, esa amplitud es exactamente lo que necesitas y BioCorral no la ofrece: nuestro catálogo cubre pollo, gallina, codorniz, pato, conejo y cuy, con estándares y normativa de Colombia. Reconocerlo de entrada ahorra tiempo: un comparativo honesto empieza por admitir dónde una herramienta es claramente más amplia que la otra.",
+        ],
+      },
+      {
+        heading: "3. Qué cubre cada una según lo que documenta",
+        paragraphs: [
+          "En registros y sanidad, FarmKeep declara fichas por animal con historial, fotos, pesajes, vacunas, tratamientos, desparasitaciones y visitas veterinarias, más recordatorios de seguimiento. BioCorral organiza el control sanitario alrededor del vademécum ICA: al registrar un tratamiento con días de retiro, calcula la fecha límite y bloquea preventivamente la venta de huevo, la carne y el beneficio del lote hasta que vence la carencia.",
+          "En producción, FarmKeep menciona conteo de huevos, tasas de eclosión, producción de leche, lana y miel; BioCorral se concentra en postura clasificada bajo la NTC 1240, carne, incubación y reproducción cunícola, con inventario de alimento por bultos de 40 kilogramos y días de cobertura visibles. Ninguno de los dos diagnostica ni sustituye al médico veterinario: ambos registran, avisan y ordenan.",
+          "Para el trabajo en campo, FarmKeep publica aplicaciones móviles y acceso multiusuario con tareas compartidas entre familia y personal. BioCorral apuesta por la captura rápida offline-first: el registro se guarda cifrado en el celular y se sincroniza al volver la señal sin duplicar movimientos, con lectura de QR por estación de corral y cierre diario auditable.",
+        ],
+      },
+      {
+        heading: "4. Finanzas: anotar el dinero frente a entender el costo",
+        paragraphs: [
+          "FarmKeep declara registro de ingresos y gastos, categorización de egresos, adjunto de recibos a facturas y exportación a CSV para dejar los libros listos para la temporada de impuestos; son afirmaciones del proveedor y conviene confirmarlas con tu contador local antes de darlas por buenas.",
+          "BioCorral da un paso adentro de la granja: contabilidad analítica por especie, lote y calibre, con prorrateo de gastos compartidos, contraste entre costo unitario real y precio promedio de venta, alertas de venta bajo costo y una calculadora pública de punto de equilibrio. Los reportes sirven para decidir precios y cantidades dentro de la finca; no reemplazan la contabilidad tributaria ni la declaración de renta.",
+        ],
+      },
+      {
+        heading: "5. Cómo elegir entre ambas (y qué no promete ninguna)",
+        paragraphs: [
+          "Elige por tu operación, no por la lista de funciones. Si manejas especies más allá de aves y conejos, o necesitas pedigrí y control de gestación para ganado, FarmKeep documenta esa amplitud en su sitio. Si tu prioridad es evidenciar el manejo sanitario colombiano, clasificar huevo por norma local y conocer el costo real por huevo o por kilo de carne, BioCorral está construido alrededor de esas tareas. Y si trabajas sin señal dentro del galpón, revisa primero cómo guarda cada herramienta los registros sin conexión.",
+          "Sobre precios y condiciones: FarmKeep menciona un plan básico gratuito y una prueba de funciones premium en su página de livestock software; confirma los valores vigentes directamente en cada proveedor. Todo lo que aparece aquí sobre FarmKeep son citas de su propio sitio verificadas el 22 de diciembre de 2026 y pueden cambiar sin aviso; este comparativo no probó su aplicación ni tomó reseñas de terceros. Lo que describimos de BioCorral es lo que el producto hace hoy. Ninguna herramienta emite certificados oficiales, reemplaza la prescripción veterinaria ni sustituye la labor de tu contador.",
+        ],
+      },
+    ],
+  },
 ];
 
 export function getBitacoraArticleBySlug(slug: string): BitacoraArticle | undefined {

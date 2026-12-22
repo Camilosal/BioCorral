@@ -42,6 +42,10 @@ const RELATED_GUIDE_MAP: Record<string, { href: string; label: string }> = {
     href: "/guia/compostaje",
     label: "Guía: pilas de compostaje de gallinaza y manejo térmico",
   },
+  "farmkeep-vs-biocorral": {
+    href: "/guia/escala-y-modulos",
+    label: "Guía: escala Pequeño vs. Mediano y módulos progresivos",
+  },
 };
 
 export function generateStaticParams() {
