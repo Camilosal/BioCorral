@@ -12,9 +12,8 @@ import { useSearchParams } from "next/navigation";
 import { useActionQuery } from "@/lib/useActionQuery";
 import FeatureGateBanner from "@/components/FeatureGateBanner";
 import {
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
   TREATMENT_LABELS,
-  findStandardExpenseFamily,
+  lookupExpenseFamily,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
 
@@ -59,7 +58,8 @@ const initialBudgetForm = () => {
 };
 
 export default function PresupuestosPage() {
-  const { items: farmExpenseConcepts } = useFinanceConcepts("egresos");
+  // Ruling 21 (Fase 1, 1.C): familias y conceptos desde BD (payload Task-8).
+  const { items: farmExpenseConcepts, families: expenseFamilies } = useFinanceConcepts("egresos");
   const searchParams = useSearchParams();
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [loading, setLoading] = useState(true);
@@ -149,7 +149,7 @@ export default function PresupuestosPage() {
     setItems(b.items.map((item) => ({
       category: item.category,
       expenseCatalogId: item.expenseCatalogId || "",
-      expenseFamily: item.expenseFamily || findStandardExpenseFamily(item.category)?.name || "",
+      expenseFamily: item.expenseFamily || lookupExpenseFamily(expenseFamilies, item.category)?.name || "",
       description: item.description || "",
       monthlyTarget: item.monthlyTarget,
       unit: item.unit || "",
@@ -372,7 +372,7 @@ export default function PresupuestosPage() {
               <Button variant="secondary" onClick={addItem}>+ Item</Button>
             </div>
             {items.map((item, i) => {
-              const famMeta = findStandardExpenseFamily(item.expenseFamily || item.category);
+              const famMeta = lookupExpenseFamily(expenseFamilies, item.expenseFamily || item.category);
               const familyConcepts = famMeta
                 ? farmExpenseConcepts.filter((c) => c.family === famMeta.name)
                 : [];
@@ -393,7 +393,7 @@ export default function PresupuestosPage() {
                           value={item.expenseFamily || item.category}
                           onChange={(e) => {
                             const val = e.target.value;
-                            const fam = findStandardExpenseFamily(val);
+                            const fam = lookupExpenseFamily(expenseFamilies, val);
                             updateItem(i, {
                               category: val,
                               expenseFamily: fam ? fam.name : "",
@@ -405,13 +405,13 @@ export default function PresupuestosPage() {
                           <option value="">Selecciona familia o categoría...</option>
                           <option value="Compra de alimento">Compra de alimento</option>
                           <option value="Mano de obra">Mano de obra</option>
-                          {NON_FEED_STANDARD_EXPENSE_FAMILIES.map((fam) => (
+                          {expenseFamilies.filter((f) => f.isNonFeedExpense).map((fam) => (
                             <option key={fam.name} value={fam.name}>
                               {fam.name} · {TREATMENT_LABELS[fam.defaultTreatment as ExpenseTreatmentType] || fam.defaultTreatment}
                             </option>
                           ))}
                           {item.category &&
-                            !findStandardExpenseFamily(item.category) &&
+                            !lookupExpenseFamily(expenseFamilies, item.category) &&
                             item.category !== "Compra de alimento" &&
                             item.category !== "Mano de obra" && (
                               <option value={item.category}>{item.category}</option>

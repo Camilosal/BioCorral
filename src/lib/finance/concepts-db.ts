@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { budgetItems, costAllocations, farmAssets, financeCapexItems, financeConcepts, purchaseProducts, transactions } from "@/db/schema";
+import { budgetItems, costAllocations, farmAssets, financeCapexItems, financeConceptFamilies, financeConcepts, purchaseProducts, transactions } from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import {
   buildExpenseFamilies,
@@ -91,6 +91,37 @@ function compareCatalogRows(a: { farmId: string | null; sortOrder: number; code:
     || a.code.localeCompare(b.code, "es");
 }
 
+// ─── Familias desde DB (Ruling 21, Fase 1 bloque 1.C) ───
+
+/**
+ * Filas de familia de BD (maestro `farm_id IS NULL` + propias `T##` de la granja)
+ * indexadas por code; las filas del tenant ganan sobre el maestro (mismo criterio
+ * que `findConceptByCode`). Las familias gobiernan BANDERAS Y DEFAULTS:
+ * `isOpex`/`isNonFeedExpense` (egresos) y `defaultTreatment`/`defaultDriver`,
+ * `defaultClassification`/`defaultDestination` (capex). Nombres, label y estructura
+ * siguen derivándose de los conceptos (son la llave de unión con las categorías de
+ * transacciones). Reconcilia la divergencia fam-24: la BD curada tiene
+ * `is_opex=true` en "24 Alimentación", mientras `buildExpenseFamilies` deriva
+ * `false` (ALIMENTO ∉ OPEX_TREATMENTS).
+ */
+async function loadFamilyRowsByCode(
+  kind: ConceptKind,
+  farmId: string,
+): Promise<Map<string, typeof financeConceptFamilies.$inferSelect>> {
+  const rows = await db
+    .select()
+    .from(financeConceptFamilies)
+    .where(and(
+      eq(financeConceptFamilies.kind, kind),
+      or(isNull(financeConceptFamilies.farmId), eq(financeConceptFamilies.farmId, farmId)),
+    ));
+  const byCode = new Map<string, (typeof rows)[number]>();
+  for (const row of rows.sort((a, b) => (a.farmId === null ? 0 : 1) - (b.farmId === null ? 0 : 1))) {
+    byCode.set(row.code, row);
+  }
+  return byCode;
+}
+
 // ─── Loaders de catálogo (maestro + LOC de la granja) ───
 
 export interface LoadCatalogOptions {
@@ -126,7 +157,19 @@ export async function loadExpenseCatalog(
     rows.map((row) => buildExpenseItem(rowToRawExpense(row))),
     customizations,
   );
-  return { items, families: buildExpenseFamilies(items) };
+  const familyRows = await loadFamilyRowsByCode("egresos", farmId);
+  const families = buildExpenseFamilies(items).map((fam) => {
+    const row = familyRows.get(fam.code);
+    if (!row) return fam;
+    return {
+      ...fam,
+      isOpex: row.isOpex,
+      isNonFeedExpense: row.isNonFeedExpense,
+      defaultTreatment: (row.defaultTreatment as ExpenseTreatmentType | null) ?? fam.defaultTreatment,
+      defaultDriver: (row.defaultDriver as ExpenseDriverType | null) ?? fam.defaultDriver,
+    };
+  });
+  return { items, families };
 }
 
 export async function loadCapexCatalog(
@@ -150,7 +193,17 @@ export async function loadCapexCatalog(
     rows.map((row) => buildCapexItem(rowToRawCapex(row))),
     customizations,
   );
-  return { items, families: buildCapexFamilies(items), subfamilies: buildCapexSubfamilies(items) };
+  const familyRows = await loadFamilyRowsByCode("capex", farmId);
+  const families = buildCapexFamilies(items).map((fam) => {
+    const row = familyRows.get(fam.code);
+    if (!row) return fam;
+    return {
+      ...fam,
+      defaultClassification: (row.defaultClassification as CapexClassificationType | null) ?? fam.defaultClassification,
+      defaultDestination: (row.defaultDestination as CapexDestinationType | null) ?? fam.defaultDestination,
+    };
+  });
+  return { items, families, subfamilies: buildCapexSubfamilies(items) };
 }
 
 // ─── Lookup por código ───

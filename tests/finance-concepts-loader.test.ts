@@ -42,13 +42,16 @@ describe("Loader de conceptos desde BD", () => {
     // Familia 22 "Activos / inversión" retirada (sus duplicados viven en el catálogo CAPEX).
     expect(families.some((f) => f.code === "22")).toBe(false);
     // Familia 24 = Alimentación integrada (compra Y producción propia en finca).
-    // La fila DB tiene is_opex=true (verificado en finance-concepts-seed.test), pero el
-    // meta derivado de buildExpenseFamilies marca el tratamiento ALIMENTO como no-OPEX:
-    // divergencia transitoria que se reconcilia en el incremento 2 (consumidores de
-    // familias estáticas → familias DB).
+    // Ruling 21 (Fase 1, 1.C): las banderas de familia vienen SIEMPRE de BD
+    // (finance_concept_families overlayeado en el loader). La fila curada tiene
+    // is_opex=true (verificado en finance-concepts-seed.test); buildExpenseFamilies
+    // sola derivaría false (ALIMENTO ∉ OPEX_TREATMENTS) — la divergencia está
+    // reconciliada: el loader aplica la fila DB sobre el meta derivado.
     const feed = families.find((f) => f.code === "24");
     expect(feed?.name).toContain("Alimentación");
     expect(feed?.isNonFeedExpense).toBe(false);
+    expect(feed?.isOpex).toBe(true);
+    expect(feed?.defaultTreatment).toBe("ALIMENTO");
     expect(items.some((i) => i.id === "CST-283")).toBe(true); // costo de producción de forraje
     expect(items.some((i) => i.id === "CST-284")).toBe(true); // procesamiento de alimento propio
     // Maestro limpio: sin banderas de migración (csv_state vacío en todo el catálogo).

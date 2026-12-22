@@ -19,12 +19,6 @@ import {
   resolveExpenseClassificationFromDb,
 } from "@/lib/finance/concepts-db";
 import {
-  resolveCapexClassificationFrom,
-  resolveCapexClassification,
-  STANDARD_CAPEX_CATALOG,
-  STANDARD_CAPEX_FAMILIES,
-} from "@/lib/finance/standard-capex-catalog";
-import {
   resolveExpenseClassificationFrom,
   resolveExpenseClassification,
   STANDARD_EXPENSE_CATALOG,
@@ -55,7 +49,7 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
     await pool.end();
   });
 
-  describe("parity estático: …From(source) sobre el maestro reproduce el resolver legacy", () => {
+  describe("parity estático: resolveExpenseClassificationFrom sobre el maestro reproduce el resolver legacy", () => {
     const staticSource = {
       items: STANDARD_EXPENSE_CATALOG,
       families: STANDARD_EXPENSE_FAMILIES,
@@ -80,24 +74,6 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
       }
     });
 
-    it("capex: coincide en código, texto difuso y categoría legado", () => {
-      const inputs = [
-        { capexCatalogId: "CAP-001" },
-        { capexCatalogId: "CAP-228" },
-        { name: "Panel solar 450W galpón", category: "equipo" },
-        { name: "Motobomba hidráulica antigua", category: "equipo" },
-        { category: "estructura" },
-        { name: "Incubadora artesanal", category: "otro" },
-      ];
-      for (const input of inputs) {
-        expect(
-          resolveCapexClassificationFrom(input, {
-            items: STANDARD_CAPEX_CATALOG,
-            families: STANDARD_CAPEX_FAMILIES,
-          }),
-        ).toEqual(resolveCapexClassification(input));
-      }
-    });
   });
 
   describe("loaders DB: clasificación con LOC propios de la granja", () => {

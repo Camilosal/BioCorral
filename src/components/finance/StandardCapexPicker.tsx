@@ -9,12 +9,10 @@ import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   CAPEX_DESTINATION_LABELS,
-  PRODUCTIVE_CAPEX_FAMILIES,
-  STANDARD_CAPEX_FAMILIES,
   computeSuggestedResidualCop,
-  findStandardCapexFamily,
   getCapexFrontierRedirect,
-  resolveCapexClassification,
+  lookupCapexFamily,
+  resolveCapexClassificationFrom,
   searchStandardCapexCatalog,
   type CapexClassificationType,
   type CapexDestinationType,
@@ -67,12 +65,18 @@ export default function StandardCapexPicker({
   includeFrontierFamilies = true,
   compact = false,
 }: StandardCapexPickerProps) {
-  const { items } = useFinanceConcepts("capex");
+  const { items, families } = useFinanceConcepts("capex");
   const [search, setSearch] = useState("");
 
-  const familyList = includeFrontierFamilies
-    ? STANDARD_CAPEX_FAMILIES
-    : PRODUCTIVE_CAPEX_FAMILIES;
+  // Ruling 21 (Fase 1, 1.C): familias y clasificación SIEMPRE desde BD (payload de
+  // la ruta Task-8). La fuente se memoiza: `resolveCapexClassificationFrom` cachea
+  // su índice por objeto de fuente (WeakMap).
+  const catalogSource = useMemo(() => ({ items, families }), [items, families]);
+
+  const familyList = useMemo(
+    () => (includeFrontierFamilies ? families : families.filter((f) => !f.isFrontierFamily)),
+    [families, includeFrontierFamilies],
+  );
 
   const selectedItem = useMemo(
     () => items.find((item) => item.id === capexCatalogId) ?? null,
@@ -80,8 +84,8 @@ export default function StandardCapexPicker({
   );
 
   const selectedFamilyMeta = useMemo(
-    () => findStandardCapexFamily(capexFamily || selectedItem?.family),
-    [capexFamily, selectedItem],
+    () => lookupCapexFamily(families, capexFamily || selectedItem?.family),
+    [families, capexFamily, selectedItem],
   );
 
   const subfamiliesForFamily = useMemo(() => {
@@ -116,7 +120,7 @@ export default function StandardCapexPicker({
   };
 
   const handleFamilyChange = (nextFamilyName: string) => {
-    const fam = findStandardCapexFamily(nextFamilyName);
+    const fam = lookupCapexFamily(families, nextFamilyName);
     if (!fam) {
       onSelect({
         capexCatalogId: "",
@@ -131,12 +135,12 @@ export default function StandardCapexPicker({
       return;
     }
     const firstSub = fam.subfamilies[0] || "";
-    const resolved = resolveCapexClassification({
+    const resolved = resolveCapexClassificationFrom({
       capexFamily: fam.name,
       capexSubfamily: firstSub,
       category,
       name,
-    });
+    }, catalogSource);
     onSelect({
       capexCatalogId: "",
       capexFamily: fam.name,
@@ -158,12 +162,12 @@ export default function StandardCapexPicker({
             i.subfamily === nextSub,
         )
       : null;
-    const resolved = resolveCapexClassification({
+    const resolved = resolveCapexClassificationFrom({
       capexFamily: firstItem?.family || selectedFamilyMeta?.name || capexFamily,
       capexSubfamily: nextSub,
       category,
       name,
-    });
+    }, catalogSource);
     onSelect({
       capexCatalogId: "",
       capexFamily: resolved.capexFamily || "",

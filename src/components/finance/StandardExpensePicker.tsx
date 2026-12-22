@@ -7,12 +7,9 @@ import { AlertTriangle, BookOpen, CheckCircle2, Info, Search, X } from "lucide-r
 import { Input, Select } from "@/components/ui";
 import {
   DRIVER_LABELS,
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_FAMILIES,
   TREATMENT_LABELS,
-  findStandardExpenseById,
-  findStandardExpenseFamily,
-  resolveExpenseClassification,
+  lookupExpenseFamily,
+  resolveExpenseClassificationFrom,
   searchStandardExpenseCatalog,
   type StandardExpenseItem,
 } from "@/lib/finance/standard-expense-catalog";
@@ -58,31 +55,45 @@ export default function StandardExpensePicker({
 }: StandardExpensePickerProps) {
   const [searchQuery, setSearchQuery] = useState("");
 
-  const { items } = useFinanceConcepts("egresos");
+  const { items, families } = useFinanceConcepts("egresos");
+
+  // Ruling 21 (Fase 1, 1.C): familias y clasificación SIEMPRE desde BD (payload
+  // de las rutas Task-8). El índice de `resolveExpenseClassificationFrom` se cachea
+  // por objeto de fuente (WeakMap): se memoiza la fuente para no reindexar por render.
+  const catalogSource = useMemo(() => ({ items, families }), [items, families]);
 
   const resolvedCurrent = useMemo(
     () =>
-      resolveExpenseClassification({
-        type: "egreso",
-        category: value.category,
-        expenseCatalogId: value.expenseCatalogId || null,
-        expenseFamily: value.expenseFamily || null,
-        expenseConcept: value.expenseConcept || null,
-        expenseTreatment: value.expenseTreatment || null,
-        expenseDriver: value.expenseDriver || null,
-      }),
-    [value],
+      resolveExpenseClassificationFrom(
+        {
+          type: "egreso",
+          category: value.category,
+          expenseCatalogId: value.expenseCatalogId || null,
+          expenseFamily: value.expenseFamily || null,
+          expenseConcept: value.expenseConcept || null,
+          expenseTreatment: value.expenseTreatment || null,
+          expenseDriver: value.expenseDriver || null,
+        },
+        catalogSource,
+      ),
+    [value, catalogSource],
   );
 
   const selectedStandardItem = useMemo<ExpenseFinanceConcept | null>(
     () => {
       const found = items.find((item) => item.id === value.expenseCatalogId);
       if (found) return found;
-      // El fallback proviene del índice estático, que solo contiene conceptos del
-      // maestro: su origen es "maestro" por construcción. El cast global a
+      // Fallback: el índice de catalogSource (payload DB) casa por trim/mayúsculas
+      // cuando la comparación exacta falla. El origen se deriva igual que en la
+      // ruta (LOC-### = propio del tenant, resto = maestro). El cast global a
       // ExpenseFinanceConcept era no sonoro (origin quedaba undefined).
       return resolvedCurrent.standardItem
-        ? { ...resolvedCurrent.standardItem, origin: "maestro" }
+        ? {
+            ...resolvedCurrent.standardItem,
+            origin: resolvedCurrent.standardItem.id.startsWith("LOC-")
+              ? ("propio" as const)
+              : ("maestro" as const),
+          }
         : null;
     },
     [items, value.expenseCatalogId, resolvedCurrent.standardItem],
@@ -91,18 +102,18 @@ export default function StandardExpensePicker({
   const activeFamilyName = useMemo(() => {
     if (value.category === FEED_FAMILY_OPTION) return FEED_FAMILY_OPTION;
     if (value.category === LABOR_FAMILY_OPTION) return LABOR_FAMILY_OPTION;
-    if (value.expenseFamily && findStandardExpenseFamily(value.expenseFamily)) {
+    if (value.expenseFamily && lookupExpenseFamily(families, value.expenseFamily)) {
       return value.expenseFamily;
     }
-    if (resolvedCurrent.expenseFamily && findStandardExpenseFamily(resolvedCurrent.expenseFamily)) {
+    if (resolvedCurrent.expenseFamily && lookupExpenseFamily(families, resolvedCurrent.expenseFamily)) {
       return resolvedCurrent.expenseFamily;
     }
     return value.category;
-  }, [value.category, value.expenseFamily, resolvedCurrent.expenseFamily]);
+  }, [value.category, value.expenseFamily, resolvedCurrent.expenseFamily, families]);
 
   const activeFamilyMeta = useMemo(
-    () => findStandardExpenseFamily(activeFamilyName),
-    [activeFamilyName],
+    () => lookupExpenseFamily(families, activeFamilyName),
+    [families, activeFamilyName],
   );
 
   const familyConcepts = useMemo(() => {
@@ -117,17 +128,19 @@ export default function StandardExpensePicker({
     }, items).slice(0, compact ? 6 : 10) as ExpenseFinanceConcept[];
   }, [items, searchQuery, includeFeedCategory, compact]);
 
+  // Ruling 21: los grupos de familias vienen del payload DB (flags isOpex /
+  // isNonFeedExpense curados en finance_concept_families vía el loader).
   const opexFamilies = useMemo(
-    () => STANDARD_EXPENSE_FAMILIES.filter((f) => f.isOpex),
-    [],
+    () => families.filter((f) => f.isOpex),
+    [families],
   );
   const specialFamilies = useMemo(
-    () => NON_FEED_STANDARD_EXPENSE_FAMILIES.filter((f) => !f.isOpex),
-    [],
+    () => families.filter((f) => f.isNonFeedExpense && !f.isOpex),
+    [families],
   );
 
   const emitSelection = (next: StandardExpenseSelection, stdItem: StandardExpenseItem | null) => {
-    const famMeta = findStandardExpenseFamily(next.expenseFamily || next.category);
+    const famMeta = lookupExpenseFamily(families, next.expenseFamily || next.category);
     const isFeed = next.category === FEED_FAMILY_OPTION || famMeta?.code === "24";
     const isCapex = stdItem?.isCapexConcept || famMeta?.code === "22" || next.category === "Equipamiento";
     const isBio = stdItem?.isBiologicalConcept || famMeta?.code === "23" || next.category === "Compra de gallinas";
@@ -167,12 +180,14 @@ export default function StandardExpensePicker({
         {
           category: FEED_FAMILY_OPTION,
           expenseCatalogId: "CST-278",
-          expenseFamily: "24 Alimentación (en otro módulo)",
+          // Ruling 23 (Fase 1, 1.C): familia canónica del maestro (la cadena legacy
+          // "24 Alimentación (en otro módulo)" ya no existe en el catálogo DB).
+          expenseFamily: "24 Alimentación",
           expenseConcept: "Compra concentrado y granos",
           expenseTreatment: "ALIMENTO",
           expenseDriver: "EVENTO",
         },
-        findStandardExpenseById("CST-278"),
+        items.find((item) => item.id === "CST-278") ?? null,
       );
       return;
     }
@@ -191,7 +206,7 @@ export default function StandardExpensePicker({
       return;
     }
 
-    const famMeta = findStandardExpenseFamily(selected);
+    const famMeta = lookupExpenseFamily(families, selected);
     if (famMeta) {
       emitSelection(
         {
@@ -207,7 +222,7 @@ export default function StandardExpensePicker({
       return;
     }
 
-    const legacyResolved = resolveExpenseClassification({ type: "egreso", category: selected });
+    const legacyResolved = resolveExpenseClassificationFrom({ type: "egreso", category: selected }, catalogSource);
     emitSelection(
       {
         category: selected,
@@ -271,7 +286,7 @@ export default function StandardExpensePicker({
     (c) =>
       c !== FEED_FAMILY_OPTION &&
       c !== LABOR_FAMILY_OPTION &&
-      !findStandardExpenseFamily(c),
+      !lookupExpenseFamily(families, c),
   );
 
   return (

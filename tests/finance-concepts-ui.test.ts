@@ -140,10 +140,12 @@ describe("Fix-round 1 (review Task 9) — defectos corregidos", () => {
     expect(modal).toContain("farmExpenseConcepts.find((item) => item.id === expCatalogId)");
   });
 
-  it("StandardExpensePicker deriva origin del item DB y marca el fallback estático como maestro sin cast global", () => {
+  it("StandardExpensePicker deriva origin del item DB y etiqueta el fallback por prefijo LOC- sin cast global", () => {
     const picker = readSource("src/components/finance/StandardExpensePicker.tsx");
     expect(picker).not.toContain("as ExpenseFinanceConcept | null");
-    expect(picker).toContain('origin: "maestro"');
+    // M1 (review Fase 1): el fallback ya no asume "maestro" — el origen se deriva
+    // igual que en la ruta Task 8 (LOC-### = propio del tenant).
+    expect(picker).toContain('id.startsWith("LOC-")');
   });
 
   it("las pestañas de catálogos indican carga en vez del empty state mientras loading", () => {

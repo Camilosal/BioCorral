@@ -16,11 +16,11 @@ import { useOnboardingState } from "@/lib/useOnboardingState";
 import { canPerformAction } from "@/lib/rbac";
 import { useAppRole } from "@/lib/useAppRole";
 import {
-  STANDARD_EXPENSE_FAMILIES,
   TREATMENT_LABELS,
-  findStandardExpenseFamily,
+  lookupExpenseFamily,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 
 interface OperatingContext {
   operatingIncomeCop: number;
@@ -367,6 +367,8 @@ function ReportesPageInner() {
   const [includeProrated, setIncludeProrated] = useState(true);
 
   const [prModalOpen, setPrModalOpen] = useState(false);
+  // Ruling 21 (Fase 1, 1.C): familias OPEX del formulario de prorrateo desde BD.
+  const { families: expenseFamilies } = useFinanceConcepts("egresos");
   const [prForm, setPrForm] = useState({
     date: new Date().toISOString().split("T")[0],
     title: "",
@@ -1273,7 +1275,7 @@ ${netText}`);
               onChange={(e) => {
                 const txId = e.target.value;
                 const found = prorrateo.unallocatedTransactions.find((t) => t.id === txId);
-                const famMeta = findStandardExpenseFamily(found?.category);
+                const famMeta = lookupExpenseFamily(expenseFamilies, found?.category);
                 setPrForm((prev) => ({
                   ...prev,
                   sourceTransactionId: txId,
@@ -1299,7 +1301,7 @@ ${netText}`);
             value={prForm.expenseFamily}
             onChange={(e) => {
               const val = e.target.value;
-              const famMeta = findStandardExpenseFamily(val);
+              const famMeta = lookupExpenseFamily(expenseFamilies, val);
               setPrForm((prev) => ({
                 ...prev,
                 expenseFamily: val,
@@ -1311,7 +1313,7 @@ ${netText}`);
               }));
             }}
           >
-            {STANDARD_EXPENSE_FAMILIES.filter((f) => f.isOpex).map((f) => (
+            {expenseFamilies.filter((f) => f.isOpex).map((f) => (
               <option key={f.name} value={f.name}>
                 {f.name}{f.sharedConceptsCount > 0 ? " (Prorrateo recomendado)" : ""}
               </option>

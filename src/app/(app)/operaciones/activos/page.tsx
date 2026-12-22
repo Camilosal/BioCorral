@@ -18,7 +18,6 @@ import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATIONS,
   LEGACY_ASSET_CATEGORY_LABELS,
-  PRODUCTIVE_CAPEX_FAMILIES,
   computeSuggestedResidualCop,
   type CapexClassificationType,
 } from "@/lib/finance/standard-capex-catalog";
@@ -89,7 +88,8 @@ export default function ActivosPage() {
   const [error, setError] = useState("");
   const [qrAsset, setQrAsset] = useState<FarmAsset | null>(null);
   const { locations } = useFarmLocations();
-  const { items: capexConcepts } = useFinanceConcepts("capex");
+  // Ruling 21 (Fase 1, 1.C): familias CAPEX desde BD (payload Task-8).
+  const { items: capexConcepts, families: capexFamilies } = useFinanceConcepts("capex");
 
   const load = useCallback(async () => {
     try {
@@ -377,7 +377,7 @@ export default function ActivosPage() {
           </div>
           <Select label="Familia CapEx" value={familyFilter} onChange={(e) => setFamilyFilter(e.target.value)}>
             <option value="all">Todas las familias</option>
-            {PRODUCTIVE_CAPEX_FAMILIES.map((f) => (
+            {capexFamilies.filter((f) => !f.isFrontierFamily).map((f) => (
               <option key={f.code} value={f.name}>
                 {f.name}
               </option>

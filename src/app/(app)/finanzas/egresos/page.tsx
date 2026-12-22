@@ -28,13 +28,14 @@ import StandardExpensePicker, {
   type StandardExpenseSelection,
 } from "@/components/finance/StandardExpensePicker";
 import {
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_FAMILIES,
   TREATMENT_LABELS,
-  findStandardExpenseFamily,
-  resolveExpenseClassification,
+  buildExpenseCategoryNames,
+  lookupExpenseFamily,
+  resolveExpenseClassificationFrom,
   type ExpenseTreatmentType,
+  type StandardExpenseFamilyMeta,
 } from "@/lib/finance/standard-expense-catalog";
+import { useFinanceConcepts } from "@/lib/finance/use-finance-concepts";
 
 interface Transaction {
   id: string;
@@ -95,23 +96,24 @@ interface PurchaseProduct {
   notes: string | null;
 }
 
-const expenseCategories = [
-  "Compra de alimento",
-  "Mano de obra",
-  ...NON_FEED_STANDARD_EXPENSE_FAMILIES.map((f) => f.name),
-];
+// Ruling 21 (Fase 1, 1.C): las listas de categorías se derivan de las familias DB
+// (payload de useFinanceConcepts), no de los exports estáticos.
+const PURCHASE_WORKFLOW_CODES = ["01", "03", "04", "08", "22", "23", "24"];
+const SUPPLY_LINK_FAMILY_CODES = ["01", "02", "03", "04", "08", "09", "10", "11", "12", "13"];
 
-const purchaseCategories = [
-  "Compra de alimento",
-  ...STANDARD_EXPENSE_FAMILIES
-    .filter((f) => f.isPurchaseWorkflow || ["01", "03", "04", "08", "22", "23", "24"].includes(f.code))
-    .map((f) => f.name),
-  // Compatibilidad al editar egresos legados históricos
-  "Compra de insumos",
-  "Control sanitario",
-  "Equipamiento",
-  "Compra de gallinas",
-];
+function buildPurchaseCategories(families: readonly StandardExpenseFamilyMeta[]): string[] {
+  return [
+    "Compra de alimento",
+    ...families
+      .filter((f) => f.isPurchaseWorkflow || PURCHASE_WORKFLOW_CODES.includes(f.code))
+      .map((f) => f.name),
+    // Compatibilidad al editar egresos legados históricos
+    "Compra de insumos",
+    "Control sanitario",
+    "Equipamiento",
+    "Compra de gallinas",
+  ];
+}
 
 // Presentations grouped by compatible unit type
 const presentationsByUnit: Record<string, { label: string; factor: number }[]> = {
@@ -188,19 +190,26 @@ const defaultForm = (): EgresoForm => ({
   factor: "",
 });
 
-function isFormPurchaseWorkflow(form: Pick<EgresoForm, "category" | "expenseCatalogId" | "expenseFamily">): boolean {
+function isFormPurchaseWorkflow(
+  form: Pick<EgresoForm, "category" | "expenseCatalogId" | "expenseFamily">,
+  purchaseCategories: readonly string[],
+  families: readonly StandardExpenseFamilyMeta[],
+): boolean {
   if (purchaseCategories.includes(form.category)) return true;
-  const fam = findStandardExpenseFamily(form.expenseFamily || form.category);
-  if (fam && (fam.isPurchaseWorkflow || ["01", "03", "04", "08", "22", "23", "24"].includes(fam.code))) {
+  const fam = lookupExpenseFamily(families, form.expenseFamily || form.category);
+  if (fam && (fam.isPurchaseWorkflow || PURCHASE_WORKFLOW_CODES.includes(fam.code))) {
     return true;
   }
   return false;
 }
 
-function isFormSupplyCapable(form: Pick<EgresoForm, "category" | "expenseCatalogId" | "expenseFamily">): boolean {
+function isFormSupplyCapable(
+  form: Pick<EgresoForm, "category" | "expenseCatalogId" | "expenseFamily">,
+  families: readonly StandardExpenseFamilyMeta[],
+): boolean {
   if (form.category === "Compra de insumos" || form.category === "Control sanitario") return true;
-  const fam = findStandardExpenseFamily(form.expenseFamily || form.category);
-  return Boolean(fam && ["01", "02", "03", "04", "08", "09", "10", "11", "12", "13"].includes(fam.code));
+  const fam = lookupExpenseFamily(families, form.expenseFamily || form.category);
+  return Boolean(fam && SUPPLY_LINK_FAMILY_CODES.includes(fam.code));
 }
 
 export default function EgresosPage() {
@@ -228,11 +237,16 @@ export default function EgresosPage() {
   const [productForm, setProductForm] = useState({ name: "", defaultPresentation: "Unidad", defaultUnit: "unidades", lastPricePerPresentation: "", defaultSupplier: "", notes: "" });
   const [productEditingId, setProductEditingId] = useState<string | null>(null);
   const [productError, setProductError] = useState("");
-  const { values: expenseCats } = useCatalog("categoria_egreso", expenseCategories);
+  // Ruling 21 (Fase 1, 1.C): familias y clasificación desde BD (payload Task-8).
+  const { items: expenseConcepts, families: expenseFamilies } = useFinanceConcepts("egresos");
+  const catalogSource = useMemo(() => ({ items: expenseConcepts, families: expenseFamilies }), [expenseConcepts, expenseFamilies]);
+  const purchaseCategories = useMemo(() => buildPurchaseCategories(expenseFamilies), [expenseFamilies]);
+  const expenseCategoriesDefault = useMemo(() => buildExpenseCategoryNames(expenseFamilies), [expenseFamilies]);
+  const { values: expenseCats } = useCatalog("categoria_egreso", expenseCategoriesDefault);
 
   const isFeedPurchase = form.category === "Compra de alimento";
-  const isPurchase = isFormPurchaseWorkflow(form);
-  const isSupplyPurchase = isFormSupplyCapable(form);
+  const isPurchase = isFormPurchaseWorkflow(form, purchaseCategories, expenseFamilies);
+  const isSupplyPurchase = isFormSupplyCapable(form, expenseFamilies);
   const isNonFeedPurchase = isPurchase && !isFeedPurchase;
 
   // Load purchase products and supply inventory for non-feed purchase categories
@@ -475,7 +489,7 @@ export default function EgresosPage() {
     let factor = "";
     const qty = Number(t.quantity) || 0;
     const up = Number(t.unitPrice) || 0;
-    const resolvedTx = resolveExpenseClassification({
+    const resolvedTx = resolveExpenseClassificationFrom({
       type: t.type,
       category: t.category,
       expenseCatalogId: t.expenseCatalogId,
@@ -484,7 +498,7 @@ export default function EgresosPage() {
       expenseTreatment: t.expenseTreatment,
       expenseDriver: t.expenseDriver,
       description: t.description,
-    });
+    }, catalogSource);
     const txIsPurchase =
       purchaseCategories.includes(t.category) ||
       Boolean(resolvedTx.standardItem?.isPurchaseWorkflow) ||
@@ -569,18 +583,18 @@ export default function EgresosPage() {
     if (extracted.mode !== "factura_compra") return;
     setForm((prev) => {
       const nextCategory = extracted.expenseFamily || extracted.category || prev.category;
-      const resolved = resolveExpenseClassification({
+      const resolved = resolveExpenseClassificationFrom({
         type: "egreso",
         category: extracted.category || nextCategory,
         expenseCatalogId: extracted.expenseCatalogId || null,
         expenseFamily: extracted.expenseFamily || null,
         description: extracted.productName || extracted.summary || "",
-      });
-      const fam = findStandardExpenseFamily(resolved.expenseFamily || nextCategory);
+      }, catalogSource);
+      const fam = lookupExpenseFamily(expenseFamilies, resolved.expenseFamily || nextCategory);
       const isPurch =
         nextCategory === "Compra de alimento" ||
         purchaseCategories.includes(nextCategory) ||
-        Boolean(fam && (fam.isPurchaseWorkflow || ["01", "03", "04", "08", "22", "23", "24"].includes(fam.code)));
+        Boolean(fam && (fam.isPurchaseWorkflow || PURCHASE_WORKFLOW_CODES.includes(fam.code)));
       const nextPresentation = extracted.presentation || prev.presentation || (isPurch ? "Bulto 40kg" : "");
       const nextFactor = extracted.factor ? String(extracted.factor) : prev.factor || "40";
       const nextPresentations =
@@ -872,7 +886,7 @@ export default function EgresosPage() {
           </div>
           <Select value={familyFilter} onChange={(e) => setFamilyFilter(e.target.value)} aria-label="Filtrar por familia de egreso">
             <option value="all">Todas las familias / centros</option>
-            {STANDARD_EXPENSE_FAMILIES.map((f) => (
+            {expenseFamilies.map((f) => (
               <option key={f.name} value={f.name}>{f.name}</option>
             ))}
           </Select>
