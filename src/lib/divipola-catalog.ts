@@ -108,6 +108,21 @@ export interface ZoneResolutionResult {
   matchedRegion: ColombianRegion | "Nacional";
 }
 
+/**
+ * Error explícito lanzado cuando el catálogo DIVIPOLA está vacío y se intenta
+ * resolver una zona. Cumple el contrato de la spec: fallo visible y explícito
+ * (no TypeError opaco ni fallback silencioso a datos stale).
+ */
+export class EmptyDivipolaCatalogError extends Error {
+  constructor(context: string) {
+    super(
+      `Catálogo DIVIPOLA vacío: no se puede resolver zona (${context}). ` +
+      "Ejecuta el seed de referencia (npm run db:seed-reference) o sincroniza desde la UI.",
+    );
+    this.name = "EmptyDivipolaCatalogError";
+  }
+}
+
 function averageMunicipalities(
   items: DivipolaMunicipality[],
   fallbackLabel: string,
@@ -115,6 +130,9 @@ function averageMunicipalities(
   region: ColombianRegion,
   catalog: DivipolaMunicipality[],
 ): DivipolaMunicipality {
+  if (items.length === 0 && catalog.length === 0) {
+    throw new EmptyDivipolaCatalogError(fallbackLabel);
+  }
   const n = Math.max(1, items.length);
   const avgLat = Number((items.reduce((s, m) => s + m.latitude, 0) / n).toFixed(4));
   const avgLon = Number((items.reduce((s, m) => s + m.longitude, 0) / n).toFixed(4));

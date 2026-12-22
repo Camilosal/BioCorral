@@ -11,6 +11,7 @@ import {
   resolveZoneWithFallbackAsync,
   syncDivipolaFromPayload,
 } from "@/lib/divipola-catalog-repository";
+import { EmptyDivipolaCatalogError, resolveZoneWithFallback } from "@/lib/divipola-catalog";
 import { POST as syncPOST } from "@/app/api/superadmin/divipola/sync/route";
 
 // Conteo canónico del dump db/seed/divipola-municipalities-canonical.sql.
@@ -61,6 +62,21 @@ describe("Repositorio DIVIPOLA", () => {
     expect(zone.coverageScope).toBe("local");
     expect(zone.municipality.latitude).toBe(4.4389);
     expect(typeof zone.municipality.latitude).toBe("number");
+  });
+
+  it("catálogo vacío → EmptyDivipolaCatalogError explícito (no TypeError)", () => {
+    // Regression: catálogo vacío debe lanzar error descriptivo en vez de TypeError opaco
+    expect(() => resolveZoneWithFallback({}, [])).toThrow(EmptyDivipolaCatalogError);
+    expect(() => resolveZoneWithFallback({}, [])).toThrow(/Catálogo DIVIPOLA vacío/);
+    expect(() => resolveZoneWithFallback({ city: "Bogotá" }, [])).toThrow(EmptyDivipolaCatalogError);
+    expect(() => resolveZoneWithFallback({ department: "Tolima" }, [])).toThrow(EmptyDivipolaCatalogError);
+  });
+
+  it("catálogo vacío vía async → propaga EmptyDivipolaCatalogError", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM divipola_municipalities"));
+    invalidateDivipolaCache();
+
+    await expect(resolveZoneWithFallbackAsync({ daneCode: "73001" })).rejects.toThrow(EmptyDivipolaCatalogError);
   });
 });
 
