@@ -1,6 +1,4 @@
 import { __setSettingsCacheForTests } from "@/lib/settings";
-import fs from "node:fs";
-import path from "node:path";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db, pool } from "@/db";
@@ -31,7 +29,7 @@ import { parseColombianAgroDocument } from "@/lib/attachments-shared";
 import { DEFAULT_ERP_MAPPING, formatInventoryItemForProfile, formatTransactionForProfile } from "@/lib/integrations/profiles";
 import { AGENT_TOOLS } from "@/lib/agent/tools";
 
-describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
+describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
   const createdTxIds: string[] = [];
   const createdBudgetIds: string[] = [];
 
@@ -51,13 +49,13 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
     }
   });
 
-  it("carga íntegros los 303 conceptos y 26 familias de Catalogo Egresos.csv", () => {
-    const csvPath = path.join(process.cwd(), "docs/Catalogos/Catalogo Egresos.csv");
-    const rawLines = fs.readFileSync(csvPath).toString("latin1").trim().split(/\r?\n/);
-    expect(rawLines.length - 1).toBe(303);
-    expect(STANDARD_EXPENSE_CATALOG).toHaveLength(303);
-    expect(STANDARD_EXPENSE_FAMILIES).toHaveLength(26);
-    expect(NON_FEED_STANDARD_EXPENSE_FAMILIES).toHaveLength(25);
+  it("carga íntegros los 289 conceptos y 25 familias del maestro canónico", () => {
+    // Fuente canónica: BD curada → finance-master-map.ts (Fase 1, Rulings 15-17).
+    // La curaduría retiró la familia 22 "Activos / inversión" con sus 14 conceptos
+    // de referencia cruzada CST-255..CST-268 (303→289) y renombró la familia 24.
+    expect(STANDARD_EXPENSE_CATALOG).toHaveLength(289);
+    expect(STANDARD_EXPENSE_FAMILIES).toHaveLength(25);
+    expect(NON_FEED_STANDARD_EXPENSE_FAMILIES).toHaveLength(24);
 
     const cst090 = findStandardExpenseById("CST-090");
     expect(cst090).toMatchObject({
@@ -86,13 +84,17 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
     expect(rep.isOpex).toBe(true);
     expect(rep.accountingNature).toBe("operating_expense");
 
-    // 22 Activos / inversión = CapEx excluido de gasto operativo
-    const capex = resolveExpenseClassification({
+    // El maestro canónico (Ruling 17) ya no contiene conceptos con treatment
+    // CAPEX: la familia 22 "Activos / inversión" y sus códigos de referencia
+    // cruzada CST-255..CST-268 se retiraron en la curaduría. El CapEx se
+    // clasifica por el catálogo CAP-### (standard-capex-catalog); un código
+    // retirado no resuelve como ítem estándar, y un treatment CAPEX explícito
+    // (transacción histórica) sigue clasificando como capex.
+    const retired = resolveExpenseClassification({
       type: "egreso",
       expenseCatalogId: "CST-256",
     });
-    expect(capex.expenseTreatment).toBe("CAPEX");
-    expect(capex.accountingNature).toBe("capex");
+    expect(retired.standardItem).toBe(null);
     expect(classifyTransactionNature({ type: "egreso", expenseCatalogId: "CST-256", expenseFamily: "22 Activos / inversión", expenseTreatment: "CAPEX", amount: 500000 })).toBe("capex");
 
     // 26 Servicios no atribuibles al ave = No OPEX y excluido de impuestos de compras/servicios
@@ -373,8 +375,8 @@ describe("Catálogo estandarizado de egresos (Catalogo Egresos.csv)", () => {
     const gastoTool = AGENT_TOOLS.find((t) => t.name === "registrar_gasto");
     const feedTool = AGENT_TOOLS.find((t) => t.name === "gestionar_alimento");
     const budgetTool = AGENT_TOOLS.find((t) => t.name === "registrar_presupuesto");
-    expect((gastoTool?.parameters as any)?.properties?.familia?.enum).toHaveLength(26);
+    expect((gastoTool?.parameters as any)?.properties?.familia?.enum).toHaveLength(25);
     expect((feedTool?.parameters as any)?.properties?.grupo_catalogo?.enum).toHaveLength(9);
-    expect((budgetTool?.parameters as any)?.properties?.rubros?.items?.properties?.familia?.enum).toHaveLength(26);
+    expect((budgetTool?.parameters as any)?.properties?.rubros?.items?.properties?.familia?.enum).toHaveLength(25);
   });
 });
