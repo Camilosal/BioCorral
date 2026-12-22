@@ -62,7 +62,18 @@ a constantes). En instalaciones frescas el orden es obligatorio:
    maestro financiero si aplica
    (`POST /api/superadmin/conceptos-maestros/seed` o
    `CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-finance-masters.ts`).
-3. App live.
+3. Propagar la curación a las granjas (solo cuando haya cambios en
+   `reference_settings`):
+   `docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env -f deploy/biocorral.production.yml run --rm app npm run db:apply-reference`
+   para ver el plan, y la misma línea con `-- --apply` para escribir. En una
+   instalación fresca este paso no tiene nada que hacer: `db:migrate` ya siembra
+   las primeras 216 claves (migración 0056) y aún no hay `previous_value`. La
+   curación se hace UPDATEando `reference_settings` (el trigger
+   `reference_settings_track_previous` guarda el valor viejo en `previous_value`)
+   y regenerando el dump con `scripts/generate-reference-catalog-dumps.ts`, que
+   reescribe `db/seed/reference-settings-canonical.sql` desde la BD curada
+   (`previous_value` queda fuera por ser contabilidad de runtime).
+4. App live.
 
 Sin el paso 2, los catálogos responden `source: "database_empty"` (vacío
 explícito, no datos stale). Para regenerar dumps tras curaduría en BD:
@@ -93,6 +104,48 @@ e imprime una línea por catálogo (`ica_vademecum`, `normative_catalog`,
 `divipola`, `feed_master`) con `seeded` y el conteo de filas insertadas. La vía
 histórica en el host sigue siendo válida para desarrollo y reparación puntual:
 `CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-reference-catalogs.ts`.
+
+### Propagar la curación de la referencia (`db:apply-reference`)
+
+`scripts/apply-reference-to-farms.ts` (`npm run db:apply-reference`) lleva los cambios de
+`reference_settings` a `app_settings` de las granjas que siguen la referencia. La tabla se lee
+con el pool de control (el rol tenant solo tiene `SELECT`) y `app_settings` se lee y escribe
+dentro de `runWithFarmContext`, porque el rol de control no tiene una política amplia sobre esa
+tabla. Candidata es toda clave con `previous_value` distinto de `value`: si el valor de la granja
+coincide con `previous_value` se actualiza, si la fila nunca existió se crea, y si la granja
+desvió el valor a mano no se toca.
+
+| Flag | Efecto real |
+|---|---|
+| sin flags | **Dry-run**: lee, imprime el plan (`propondria …`) y no escribe nada ni abre transacción. |
+| `-- --apply` | Escribe. Es lo único que saca al script del dry-run. |
+| `-- --farm <id>` | Acota a una granja. Si el id no existe en `farms`, aborta antes de tocar la BD. Si existe y no está `active`, avisa e intenta igual: el trigger `farm_lifecycle_write_guard` rechaza esas escrituras, así que la granja aparece como fallada en el resumen (en dry-run el plan se imprime igual). |
+| `-- --family <prefijo>` | Filtro por **prefijo** de clave (`<familia>.`), no una lista cerrada: la migración 0056 siembra 21 familias (`alerts` … `valuation`) y cualquier prefijo adicional es válido. |
+| `-- --key <clave>` | Repetible. Cura un solo parámetro legal (p. ej. el SMLMV) sin tocar el resto. |
+
+- Cada granja se escribe en una transacción propia: un fallo no la deja a medias, no detiene el
+  resto de la flota y se cuenta en `failed`. El proceso sale con código 1 si `failed > 0`, para
+  que un cron o un operador vea que la flota quedó a medias.
+- Los flags mal escritos (desconocidos, repetidos o sin valor) abortan antes de conectar la BD:
+  un flag ignorado convertiría un alcance pedido en un barrido silencioso de todas las granjas.
+- El resumen cierra con `dry-run`/`aplicado`, granjas recorridas, actualizaciones, filas nuevas,
+  desviaciones respetadas y granjas falladas. Las desviaciones se linean como
+  `respeta desvio <granja> <clave>: <valor> (referencia anterior <valor>)`.
+- `confirmed_at` no se toca: limpiarlo dejaría a todas las granjas en estado *review* y los guards
+  de `requireConfiguredNumbers` responderían 428 tras cada actualización legal.
+- Tras el commit de cada granja se invalida la caché de settings. Hacerlo antes permitiría que una
+  lectura concurrente recargue el valor viejo —su snapshot todavía no ve los UPDATE— y lo vuelva
+  a cachear.
+
+**Estados del repositorio de referencia.**
+`src/lib/configuration/reference-settings-repository.ts` no tiene fallback silencioso: si
+`reference_settings` está vacía reporta `source: "database_empty"`, los parámetros marcados
+`requiresReference` pierden su columna de referencia (sin error HTTP; `getMasterReferenceValues()`
+devuelve entonces solo el vocabulario nutricional de código) y el vacío se cachea 60 s.
+Recuperación: `npm run db:seed-reference-catalogs`, idempotente — siembra desde
+`db/seed/reference-settings-canonical.sql` solo si la tabla está vacía y limpia la caché al terminar,
+falle o no el dump. La siembra inicial de las 216 claves ya viaja dentro de `db:migrate`
+(migración 0056).
 
 ## Variables de entorno
 
