@@ -3,6 +3,7 @@
 import { useMasterSettings } from "@/lib/use-master-settings";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, BookOpen, ClipboardList, Image as ImageIcon, Lightbulb, Package, Pencil, Search, ShoppingCart, Sparkles, TrendingDown, TrendingUp, Upload, X } from "lucide-react";
 import { PageHeader, HeroActionButton, Button, Card, Table, Badge, Modal, Input, Select, Textarea, EmptyState, StatCard, Tooltip as FieldTooltip } from "@/components/ui";
 import { AppIcon } from "@/components/AppIcon";
@@ -181,7 +182,9 @@ const movementTypeLabels: Record<string, string> = {
   otro: "Otro",
 };
 
-const entryMovementTypes = ["compra", "donacion", "traslado", "produccion_propia", "ajuste", "otro"];
+// Fase 3 (Ruling 17e): las compras NO se registran en el módulo — se hacen en
+// Finanzas → Egresos («Compra de alimento»). Las entradas aquí son solo operación.
+const entryMovementTypes = ["produccion_propia", "donacion", "traslado", "ajuste", "otro"];
 const exitMovementTypes = ["consumo_manual", "venta", "uso_interno", "merma", "traslado", "ajuste", "otro"];
 
 interface ComparativoItem {
@@ -403,7 +406,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   const [fichaFeed, setFichaFeed] = useState<FeedFichaRecord | null>(null);
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [movementBatches, setMovementBatches] = useState<{ id: string; code: string; locationId: string | null; status: string }[]>([]);
-  const [movForm, setMovForm] = useState({ feedId: "", quantity: "", isEntry: true, movementType: "compra", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
+  const [movForm, setMovForm] = useState({ feedId: "", quantity: "", isEntry: true, movementType: "produccion_propia", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
   const [movementError, setMovementError] = useState("");
   const [movementWarning, setMovementWarning] = useState<string | null>(null);
   const [lastInsight, setLastInsight] = useState<MicroInsightPayload | null>(null);
@@ -783,7 +786,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   };
 
   const openMovement = (entry = true) => {
-    setMovForm({ feedId: feeds[0]?.id || "", quantity: "", isEntry: entry, movementType: entry ? "compra" : "consumo_manual", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
+    setMovForm({ feedId: feeds[0]?.id || "", quantity: "", isEntry: entry, movementType: entry ? "produccion_propia" : "consumo_manual", stageCatalogoId: "", henCount: "", batchId: "", productionPurpose: "", date: new Date().toISOString().split("T")[0], locationId: "", notes: "" });
     setMovementError("");
     setMovModalOpen(true);
   };
@@ -1280,7 +1283,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         theme="alimentacion"
         title="Gestión de Alimentación"
         description="Alimentos, movimientos, programas por etapa y predicción de consumo"
-        help="Gestiona los alimentos de tus animales y su consumo.\n\n• Inventario: registra los alimentos que tienes (de granja o comprados), su stock y costo.\n• Movimientos: registra entradas (compras, donaciones) y salidas manuales. Para materializar el consumo, usa «Aplicar consumos del programa» en Inventario de Alimentación.\n• Etapas y Programas: define qué come cada grupo de animales según su etapa de crecimiento. La proyección muestra el consumo esperado; el kardex cambia cuando aplicas el programa.\n• Planificado vs Real: compara lo que debieron comer vs lo que realmente consumieron.\n• Predicción de Stock: proyecta cuándo se agotará cada alimento según el consumo actual.\n\nLa proyección de stock y la comparación con lo esperado viven solo en sus pestañas, para no duplicar información."
+        help="Gestiona los alimentos de tus animales y su consumo.\n\n• Inventario: registra los alimentos que tienes (de granja o comprados), su stock y costo.\n• Movimientos: registra entradas operativas (producción propia, donaciones, traslados, ajustes) y salidas manuales. Las compras de alimento se registran en Finanzas → Egresos («Compra de alimento»): ahí el egreso, el stock y el costo promedio se actualizan juntos. Para materializar el consumo, usa «Aplicar consumos del programa» en Inventario de Alimentación.\n• Etapas y Programas: define qué come cada grupo de animales según su etapa de crecimiento. La proyección muestra el consumo esperado; el kardex cambia cuando aplicas el programa.\n• Planificado vs Real: compara lo que debieron comer vs lo que realmente consumieron.\n• Predicción de Stock: proyecta cuándo se agotará cada alimento según el consumo actual.\n\nLa proyección de stock y la comparación con lo esperado viven solo en sus pestañas, para no duplicar información."
         actions={
           <div className="flex flex-wrap gap-2">
             <HeroActionButton tone="glass" onClick={() => openMovement(true)}>
@@ -1995,7 +1998,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                 <p className="text-2xl font-bold text-green-600">{comparativo.some((c) => c.actualTotal === null) ? "N/D por unidad sin equivalencia" : comparativo.reduce((s, c) => s + (c.actualTotal ?? 0), 0).toFixed(1) + " kg"}</p>
               </Card>
               <Card>
-                <p className="text-sm text-slate-500">Total Entradas (Compras)</p>
+                <p className="text-sm text-slate-500">Total Entradas</p>
                 <p className="text-2xl font-bold text-purple-600">{comparativo.some((c) => c.entryTotal === null) ? "N/D por unidad sin equivalencia" : comparativo.reduce((s, c) => s + (c.entryTotal ?? 0), 0).toFixed(1) + " kg"}</p>
               </Card>
             </div>
@@ -2583,7 +2586,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setMovForm((f) => ({ ...f, isEntry: true, movementType: "compra" }))}
+              onClick={() => setMovForm((f) => ({ ...f, isEntry: true, movementType: "produccion_propia" }))}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border ${movForm.isEntry ? "bg-green-600 text-white border-green-600" : "bg-white text-slate-600 border"}`}
             >
               <ArrowDown className="w-4 h-4" aria-hidden="true" />
@@ -2600,9 +2603,21 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
           </div>
           <p className="text-xs text-slate-500 bg-blue-50 border border-blue-100 rounded-lg p-3 flex items-start gap-2">
             <Lightbulb className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>El consumo diario por programa se registra automáticamente. Aquí registras compras,
-              donaciones, traslados, producción propia (entradas) y salidas manuales como uso interno o merma.</span>
+            <span>El consumo diario por programa se registra automáticamente. Aquí registras entradas
+              operativas (producción propia, donaciones, traslados, ajustes) y salidas manuales como uso interno o merma.</span>
           </p>
+          {movForm.isEntry && (
+            <p className="text-xs text-slate-600 bg-amber-50 border border-amber-100 rounded-lg p-3 flex items-start gap-2">
+              <ShoppingCart className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                ¿Compraste alimento? Regístralo en Finanzas → Egresos («Compra de alimento»): el egreso,
+                el stock y el costo promedio se actualizan en una sola operación, con el precio real.{" "}
+                <Link href="/finanzas/egresos?nuevo=compra-alimento" className="font-medium text-amber-800 underline">
+                  Registrar compra de alimento
+                </Link>
+              </span>
+            </p>
+          )}
           <FeedSearchPicker
             label="Alimento"
             help="Selecciona o busca directamente el alimento al que aplica este movimiento."
@@ -2612,14 +2627,14 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             onInspectFeed={(f) => setFichaFeed(f)}
             allowEmpty={false}
           />
-          <Select label="Motivo" help="Razón del movimiento: compra, donación, consumo manual, merma, etc." value={movForm.movementType} onChange={(e) => setMovForm({ ...movForm, movementType: e.target.value })}>
+          <Select label="Motivo" help="Razón del movimiento: producción propia, donación, traslado, ajuste, consumo manual, merma, etc." value={movForm.movementType} onChange={(e) => setMovForm({ ...movForm, movementType: e.target.value })}>
             {(movForm.isEntry ? entryMovementTypes : exitMovementTypes).map((mt) => (
               <option key={mt} value={mt}>{movementTypeLabels[mt] || mt}</option>
             ))}
           </Select>
           <Input label="Cantidad" help="Cantidad de alimento que entra o sale, en la unidad del alimento." type="number" step="0.00001" value={movForm.quantity} onChange={(e) => setMovForm({ ...movForm, quantity: e.target.value })} placeholder="Ej: 5.5" />
           <Input label="Fecha" help="Fecha del movimiento." type="date" value={movForm.date} onChange={(e) => setMovForm({ ...movForm, date: e.target.value })} />
-          <FarmLocationSelect value={movForm.locationId} onChange={(locationId) => setMovForm({ ...movForm, locationId, batchId: "" })} allowUnassigned={movForm.isEntry} label={movForm.isEntry ? "Lugar (opcional para una entrada)" : "Lugar donde se suministró *"} help={movForm.isEntry ? "Las compras pueden quedar en el inventario general." : "El consumo queda asociado a este lugar para comparar alimento por espacio."} />
+          <FarmLocationSelect value={movForm.locationId} onChange={(locationId) => setMovForm({ ...movForm, locationId, batchId: "" })} allowUnassigned={movForm.isEntry} label={movForm.isEntry ? "Lugar (opcional para una entrada)" : "Lugar donde se suministró *"} help={movForm.isEntry ? "Las entradas pueden quedar en el inventario general." : "El consumo queda asociado a este lugar para comparar alimento por espacio."} />
           {!movForm.isEntry && movForm.movementType === "consumo_manual" && (
             <>
               <Select label="Lote al que se suministró" value={movForm.batchId} onChange={(event) => setMovForm({ ...movForm, batchId: event.target.value })}>
