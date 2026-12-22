@@ -1,9 +1,11 @@
 import { PublicPageShell } from "@/components/LegalPage";
-import { buildPageMetadata, canonicalUrlFor } from "@/lib/seo";
+import { buildPageMetadata, canonicalUrlFor, SITE_NAME } from "@/lib/seo";
 import { BreakEvenCalculator } from "./BreakEvenCalculator";
 
 const path = "/recursos/herramientas/punto-de-equilibrio";
-const title = "Calculadora de punto de equilibrio por huevo y por kilo de canal · BioCorral";
+// El <h1> y el nombre del JSON-LD son el nombre de la página; la marca solo pertenece al título de la pestaña.
+const heading = "Calculadora de punto de equilibrio por huevo y por kilo de canal";
+const title = `${heading} · ${SITE_NAME}`;
 const description =
   "Parte de tus aves: cuántas están en postura, cuánto comen y cuánto cuesta el kilo de alimento. La calculadora reparte los gastos del período entre huevos y carne con los aves-día, descuenta lo que se queda en la casa y te da el precio de equilibrio por huevo, por cubeta de 30 y por kilo de canal.";
 
@@ -45,7 +47,7 @@ export default function BreakEvenPage() {
 
   return (
     <PublicPageShell
-      title={title}
+      title={heading}
       intro={description}
       path={path}
       description={description}

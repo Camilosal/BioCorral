@@ -582,6 +582,15 @@ describe("la vista de resultados", () => {
     expect(pageSource).toMatch(/comercializad/);
   });
 
+  it("la marca está en el título de la pestaña, no en el encabezado", () => {
+    // Medido en la página: el <h1> y el name del JSON-LD repetían "· BioCorral" que el <title> ya aporta.
+    expect(pageSource).toMatch(/title=\{heading\}/);
+    const heading = pageSource.match(/const heading = "([^"]*)";/);
+    expect(heading, "el encabezado sale de una sola cadena").not.toBeNull();
+    expect(heading![1]).not.toMatch(/BioCorral/);
+    expect(pageSource).toMatch(/heading\} · \$\{SITE_NAME\}/);
+  });
+
   it("las cifras del resultado no se recortan con truncate", () => {
     expect(calculatorSource).not.toMatch(/<StatCard/);
     expect(calculatorSource).not.toMatch(/\btruncate\b/);
