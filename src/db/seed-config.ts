@@ -27,7 +27,7 @@ export const NORMATIVE_PACK_VERSION = "2026.11-ICA-NTC1240";
  * Siembra técnica obligatoria e idempotente (Capa Core).
  *
  * - Crea la granja principal por defecto (`DEFAULT_FARM_ID`) y su suscripción base si faltan.
- * - Siembra parámetros globales (`MASTER_REFERENCES`) sin sobrescribir valores editados.
+ * - Siembra parámetros globales (referencia en BD: reference_settings) sin sobrescribir valores editados.
  * - Carga catálogos maestros multi-especie, razas, parámetros por especie, estándares de peso y vacunas.
  * - Precarga alimentos neutros (stock 0, sin proveedor), etapas y planes mixtos + factores base de gallinaza.
  *

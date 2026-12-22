@@ -31,12 +31,12 @@ describe("multi-product sales schemas, credit receivables, and calendar sync", (
   const createdTxIds: string[] = [];
 
   // Los masters confirmados evitan el 428 de MissingMasterSettings en los POST.
-  beforeAll(() => {
-    __setSettingsCacheForTests({});
+  beforeAll(async () => {
+    await __setSettingsCacheForTests({});
   });
 
   afterAll(async () => {
-    __setSettingsCacheForTests(null);
+    await __setSettingsCacheForTests(null);
     if (createdTxIds.length > 0) {
       await db.delete(accountsReceivable).where(inArray(accountsReceivable.transactionId, createdTxIds));
       await db.delete(transactions).where(inArray(transactions.id, createdTxIds));

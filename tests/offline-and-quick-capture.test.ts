@@ -79,9 +79,9 @@ afterAll(async () => {
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.mocked(getSessionUser).mockResolvedValue(activeSession);
-  __setSettingsCacheForTests({});
+  await __setSettingsCacheForTests({});
 });
 
 afterEach(async () => {

@@ -14,7 +14,7 @@ describe("paridad del punto de equilibrio: app ↔ función pura", () => {
   const ids: { prod?: string; tx?: string; sale?: string } = {};
 
   beforeAll(async () => {
-    __setSettingsCacheForTests({});
+    await __setSettingsCacheForTests({});
     const [prod] = await db
       .insert(eggProduction)
       .values({
@@ -74,7 +74,7 @@ describe("paridad del punto de equilibrio: app ↔ función pura", () => {
     if (ids.sale) await db.delete(eggSales).where(eq(eggSales.id, ids.sale));
     if (ids.tx) await db.delete(transactions).where(eq(transactions.id, ids.tx));
     if (ids.prod) await db.delete(eggProduction).where(eq(eggProduction.id, ids.prod));
-    __setSettingsCacheForTests(null);
+    await __setSettingsCacheForTests(null);
   });
 
   it("reproduce breakevenPricePerEgg, realCostPerTray30 y la alerta desde los componentes publicados", async () => {

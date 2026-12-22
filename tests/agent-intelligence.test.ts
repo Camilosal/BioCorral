@@ -275,7 +275,7 @@ describe("identidad de finca y memoria aislada por granja", () => {
 
   it("inyecta la identidad de la finca activa en el prompt del asistente", async () => {
     await runWithFarmContext(DEFAULT_FARM_ID, async () => {
-      __setSettingsCacheForTests({
+      await __setSettingsCacheForTests({
         "farm.name": "Granja La Esperanza",
         "farm.city": "Ibagué",
         "farm.department": "Tolima",
@@ -290,14 +290,14 @@ describe("identidad de finca y memoria aislada por granja", () => {
         expect(prompt).toContain("Altitud: 1285 msnm");
         expect(prompt).toContain("Actividad principal: gallinas ponedoras");
       } finally {
-        __setSettingsCacheForTests(null);
+        await __setSettingsCacheForTests(null);
       }
     });
   });
 
   it("omite la sección de identidad cuando la finca no tiene datos", async () => {
     const prompt = await runWithFarmContext(otherFarmId, async () => {
-      __setSettingsCacheForTests(null);
+      await __setSettingsCacheForTests(null);
       return buildSystemPrompt("Camilosal");
     });
     expect(prompt).not.toContain("## Identidad de la finca activa");

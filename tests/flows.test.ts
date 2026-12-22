@@ -87,7 +87,7 @@ async function createTestLayingHen() {
 beforeAll(async () => {
   // The seeded normative values remain unconfirmed in the database. These flow
   // tests exercise operational mutations, so inject an already-confirmed profile.
-  __setSettingsCacheForTests({});
+  await __setSettingsCacheForTests({});
   const pendingMasters = await db.select({ id: catalogos.id }).from(catalogos).where(and(
     eq(catalogos.category, "params_especie"),
     eq(catalogos.tipo, "pollo"),
@@ -140,7 +140,7 @@ afterAll(async () => {
   if (confirmedBroilerMasterIds.length) {
     await db.update(catalogos).set({ confirmedAt: null }).where(inArray(catalogos.id, confirmedBroilerMasterIds));
   }
-  __setSettingsCacheForTests(null);
+  await __setSettingsCacheForTests(null);
   await pool.end();
 });
 

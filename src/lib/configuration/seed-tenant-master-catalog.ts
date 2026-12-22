@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { appSettings, catalogos } from "@/db/schema";
-import { MASTER_REFERENCES } from "@/lib/settings";
+import { getMasterReferenceValues } from "@/lib/settings";
 import { DEFAULT_BREEDS_BY_SPECIES } from "@/lib/animal-breeds";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { HEN_STATUSES, MASTER_CATALOG_DEFS } from "./list-references";
@@ -10,7 +10,7 @@ export async function seedTenantMasterCatalog(
   farmId: string,
   executor: Pick<typeof db, "insert" | "select"> = db,
 ) {
-  const initialSettings = Object.entries(MASTER_REFERENCES).map(([key, value]) => ({ farmId, key, value }));
+  const initialSettings = Object.entries(await getMasterReferenceValues()).map(([key, value]) => ({ farmId, key, value }));
   const settings = await executor
     .insert(appSettings)
     .values(initialSettings)

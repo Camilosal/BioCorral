@@ -45,7 +45,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
   });
 
   afterAll(async () => {
-    __setSettingsCacheForTests(null);
+    await __setSettingsCacheForTests(null);
     if (createdStageIds.length > 0) {
       await db.delete(feedPrograms).where(inArray(feedPrograms.stageCatalogoId, createdStageIds));
       await db.delete(catalogos).where(inArray(catalogos.id, createdStageIds));
@@ -202,7 +202,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     const matchedStage = listBody.find((s: { id: string }) => s.id === createdStage.id);
     expect(matchedStage?.nutritionValidation?.status).toBe("advertencia");
     expect(matchedStage?.nutritionValidation?.requirement).toBeNull();
-    __setSettingsCacheForTests({});
+    await __setSettingsCacheForTests({});
     const reviewedResponse = await etapasGet(new NextRequest("http://localhost:3000/api/produccion/etapas"));
     const reviewedStage = (await reviewedResponse.json()).find((stage: { id: string }) => stage.id === createdStage.id);
     expect(reviewedStage?.nutritionValidation?.status).toBe("cumple");

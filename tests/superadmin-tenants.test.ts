@@ -1,4 +1,4 @@
-import { MASTER_REFERENCES } from "@/lib/settings";
+import { getMasterReferenceValues } from "@/lib/settings";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
@@ -159,8 +159,9 @@ describe("Super-Admin Panel de Granjas (Tenants) API", () => {
 
     const masterRows = await runWithFarmContext(newFarmId, () =>
       db.select().from(appSettings).where(eq(appSettings.farmId, newFarmId)));
-    const references = masterRows.filter((item) => Object.hasOwn(MASTER_REFERENCES, item.key));
-    expect(Object.fromEntries(references.map((row) => [row.key, row.value]))).toEqual(MASTER_REFERENCES);
+    const reference = await getMasterReferenceValues();
+    const references = masterRows.filter((item) => Object.hasOwn(reference, item.key));
+    expect(Object.fromEntries(references.map((row) => [row.key, row.value]))).toEqual(reference);
     expect(references.every((row) => row.confirmedAt === null)).toBe(true);
 
     // 2. Consultar inventario global (GET)

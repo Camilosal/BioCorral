@@ -6,7 +6,7 @@ import { getCurrentFarmId } from "@/db/tenant-context";
 import { appSettings } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { KPI_WIDGET_CATALOG, KPI_TARGET_FIELDS, kpiTargetKey } from "@/lib/kpi-dashboard";
-import masterReferences from "@/lib/configuration/master-references.json";
+import { getReferenceValues } from "@/lib/configuration/reference-settings-repository";
 import {
   DEFAULT_OWNER_LABOR_SPECIES_RULES,
   ownerLaborSpeciesSettingKeys,
@@ -34,6 +34,8 @@ export interface SettingDef {
   multiline?: boolean;
   setupRequired?: boolean;
   hidden?: boolean;
+  /** La def existe como vocabulario del tablero; solo se ofrece si la referencia tiene la clave. */
+  requiresReference?: boolean;
   sourceLabel?: string;
   sourceUrl?: string;
   effectiveFrom?: string;
@@ -109,18 +111,20 @@ const KPI_TARGET_LABELS = {
   criticalThreshold: "Umbral crítico",
 } as const;
 
+// 16 widgets × 3 campos = 48 defs de vocabulario del tablero; la referencia de BD solo
+// tiene 33 de esas claves (chart_laying_curve, chart_mortality_causes, chart_cost_breakdown,
+// biological_value y patrimony_wealth no tienen metas), así que las 15 restantes quedan fuera
+// de `getSettingsForApi` por `requiresReference` y nunca se siembran.
 const kpiTargetSettings: SettingDef[] = Object.values(KPI_WIDGET_CATALOG).flatMap((widget) =>
-  KPI_TARGET_FIELDS.flatMap((field) => {
-    const key = kpiTargetKey(widget.id, field);
-    return Object.hasOwn(masterReferences, key) ? [{
-      key,
-      label: `${widget.title} · ${KPI_TARGET_LABELS[field]}`,
-      description: "Referencia de la granja para clasificar el resultado del tablero de indicadores.",
-      group: "Metas y umbrales de indicadores",
-      unit: widget.unit,
-      type: "number" as const,
-    }] : [];
-  }),
+  KPI_TARGET_FIELDS.map((field) => ({
+    key: kpiTargetKey(widget.id, field),
+    label: `${widget.title} · ${KPI_TARGET_LABELS[field]}`,
+    description: "Referencia de la granja para clasificar el resultado del tablero de indicadores.",
+    group: "Metas y umbrales de indicadores",
+    unit: widget.unit,
+    type: "number" as const,
+    requiresReference: true,
+  })),
 );
 
 export const SETTING_DEFS: SettingDef[] = [
@@ -1526,10 +1530,20 @@ export const SETTING_DEFS: SettingDef[] = [
   },
 ];
 
-export const MASTER_REFERENCES: Readonly<Record<string, string>> = {
-  ...masterReferences,
-  ...Object.fromEntries(NUTRITION_SETTINGS.map(({ definition, value }) => [definition.key, value])),
-};
+/**
+ * Valores de referencia de los parámetros: la tabla de control
+ * reference_settings (dump canónico + siembra de la migración 0056) es la fuente
+ * de las 216 claves legales/económicas, y el vocabulario nutricional de
+ * NUTRITION_SETTINGS aporta las 165 `nutrition.*` hasta que el Plan D les dé
+ * tabla tipada. Gana BD cuando ambas cosas definan la misma clave.
+ */
+const NUTRITION_REFERENCES: Record<string, string> = Object.fromEntries(
+  NUTRITION_SETTINGS.map(({ definition, value }) => [definition.key, value]),
+);
+
+export async function getMasterReferenceValues(): Promise<Record<string, string>> {
+  return { ...NUTRITION_REFERENCES, ...(await getReferenceValues()) };
+}
 
 const CACHE_TTL_MS = 30_000;
 type StoredSetting = { value: string; confirmedAt: Date | null };
@@ -1670,16 +1684,17 @@ export function invalidateSettingsCache(): void {
 }
 
 export async function getSettingsForApi() {
-  const rows = await loadStoredSettings();
-  return SETTING_DEFS.filter((def) => !def.hidden).map((def) => {
-    const row = rows.get(def.key);
-    const confirmed = !!row && isConfirmed(def, row);
-    const storedProposal = def.key.startsWith("farm.") ? "" : row?.value;
-    const reference = MASTER_REFERENCES[def.key] ?? null;
-    const proposal = confirmed ? null : storedProposal || reference;
-    const value = confirmed ? row.value : "";
-    return { ...def, value, reference, proposal, status: confirmed ? "confirmed" : proposal ? "review" : "missing" };
-  });
+  const [rows, referenceValues] = await Promise.all([loadStoredSettings(), getMasterReferenceValues()]);
+  return SETTING_DEFS.filter((def) => !def.hidden && (!def.requiresReference || def.key in referenceValues))
+    .map((def) => {
+      const row = rows.get(def.key);
+      const confirmed = !!row && isConfirmed(def, row);
+      const storedProposal = def.key.startsWith("farm.") ? "" : row?.value;
+      const reference = referenceValues[def.key] ?? null;
+      const proposal = confirmed ? null : storedProposal || reference;
+      const value = confirmed ? row.value : "";
+      return { ...def, value, reference, proposal, status: confirmed ? "confirmed" : proposal ? "review" : "missing" };
+    });
 }
 
 /** Actualiza uno o varios parámetros validando tipo y límites. */
@@ -1983,15 +1998,18 @@ export async function getTaxAndPayrollConfig() {
   };
 }
 
-/** Helper para pruebas: permite inyectar valores sin tocar la DB. */
-export function __setSettingsCacheForTests(values: Record<string, string> | null): void {
+/** Helper para pruebas: permite inyectar valores sin tocar la DB. Parte de la referencia curada. */
+export async function __setSettingsCacheForTests(values: Record<string, string> | null): Promise<void> {
   const farmId = getCurrentFarmId();
-  if (values) {
-    const rows: StoredSettings = new Map(
-      Object.entries({ ...MASTER_REFERENCES, ...values }).map(([key, value]) => [key, { value, confirmedAt: new Date() }]),
-    );
-    cacheByFarm.set(farmId, { rows, loadedAt: Date.now() });
-  } else {
+  if (!values) {
     cacheByFarm.delete(farmId);
+    return;
   }
+  const rows: StoredSettings = new Map(
+    Object.entries({ ...(await getMasterReferenceValues()), ...values }).map(([key, value]) => [
+      key,
+      { value, confirmedAt: new Date() },
+    ]),
+  );
+  cacheByFarm.set(farmId, { rows, loadedAt: Date.now() });
 }
