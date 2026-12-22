@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import {
-  STANDARD_FEED_GROUPS,
-  searchStandardFeedCatalog,
+  deriveFeedGroups,
+  searchStandardFeedItems,
+  type SanitaryStatus,
 } from "@/lib/feeding/standard-feed-catalog";
-import type { SanitaryStatus } from "@/lib/feeding/standard-feed-catalog-data";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/produccion/alimentacion/catalogo-estandar
- * Consulta la base estandarizada de alimentos e ingredientes (IG-001..IG-126).
+ * Consulta la base estandarizada de alimentos e ingredientes (IG-001..IG-126)
+ * desde el maestro global en BD (feed_master_items, snapshot DB).
  */
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -26,16 +28,17 @@ export const GET = withApiHandler(async (req: NextRequest) => {
       ? (sanitaryStatusParam as SanitaryStatus)
       : undefined;
 
-  const items = searchStandardFeedCatalog(q, {
+  const { items } = await getFeedMasterSnapshot();
+  const filtered = searchStandardFeedItems(q, {
     group,
     species,
     includeBlocked,
     sanitaryStatus,
-  });
+  }, items);
 
   return NextResponse.json({
-    total: items.length,
-    groups: STANDARD_FEED_GROUPS,
-    items,
+    total: filtered.length,
+    groups: deriveFeedGroups(items),
+    items: filtered,
   });
 });

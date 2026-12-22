@@ -14,7 +14,8 @@ import {
   normalizeFeedType,
 } from "@/lib/feed-classification";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
-import { findStandardFeedById, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
+import { findByIdInCatalog, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import {
   inferDefaultImageByFeed,
   inferDefaultSpeciesByFeed,
@@ -109,7 +110,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Cuerpo inválido" }, { status: 400 });
 
   const requestedStdId = typeof body.standardCatalogId === "string" ? body.standardCatalogId.trim() : "";
-  const standardItem = requestedStdId ? findStandardFeedById(requestedStdId) : null;
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
+  const standardItem = requestedStdId ? findByIdInCatalog(feedCatalog, requestedStdId) : null;
   if (requestedStdId && !standardItem) {
     return NextResponse.json({ error: `Ingrediente base '${requestedStdId}' no encontrado en el catálogo estandarizado.` }, { status: 400 });
   }
@@ -249,7 +251,8 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       : typeof body.standardCatalogId === "string" && body.standardCatalogId.trim()
         ? body.standardCatalogId.trim()
         : null;
-  const standardItem = requestedStdId ? findStandardFeedById(requestedStdId) : null;
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
+  const standardItem = requestedStdId ? findByIdInCatalog(feedCatalog, requestedStdId) : null;
   if (requestedStdId && !standardItem) {
     return NextResponse.json({ error: `Ingrediente base '${requestedStdId}' no encontrado en el catálogo estandarizado.` }, { status: 400 });
   }

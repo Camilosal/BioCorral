@@ -1,9 +1,10 @@
 import { applyConfirmedNutrition, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { summarizeRation, type RationLine, type RationSummary } from "@/lib/feeding/ration";
 import {
-  findStandardFeedById,
+  findByIdInCatalog,
   resolveEffectiveFeedProfile,
   type FeedNutritionSourceInput,
+  type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
 import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 import { formatSpeciesBadgesLabel, isFeedCompatibleWithSpecies, normalizeFeedSpeciesList } from "@/lib/feeding/feed-catalog-metadata";
@@ -119,6 +120,7 @@ const SAFE_SUBSTITUTE_IDS: Record<string, string[]> = {
 
 export function suggestSafeSubstitutesForStandardId(
   standardCatalogId: string | null | undefined,
+  catalog: ReadonlyArray<StandardFeedItem>,
   availableFeeds: AvailableInventoryFeed[] = [],
 ): DietSubstituteCandidate[] {
   const normalizedId = (standardCatalogId || "").trim().toUpperCase();
@@ -126,7 +128,7 @@ export function suggestSafeSubstitutesForStandardId(
   const candidates: DietSubstituteCandidate[] = [];
 
   for (const stdId of preferredIds) {
-    const std = findStandardFeedById(stdId);
+    const std = findByIdInCatalog(catalog, stdId);
     if (!std || std.isBlocked) continue;
     const invMatch = availableFeeds.find((f) => f.standardCatalogId === std.id && f.sanitaryStatus !== "NO USAR");
     if (invMatch) {
@@ -190,6 +192,8 @@ export function validateFeedingProgram(params: {
   lines: RationLine[];
   availableFeeds?: AvailableInventoryFeed[];
   masterValues?: Readonly<Record<string, string>>;
+  /** Snapshot del maestro de alimentos (feed-master-repository) para resolver los IG-xxx de las líneas. */
+  catalog: ReadonlyArray<StandardFeedItem>;
 }): DietValidationResult {
   const reference = resolveStageNutritionRequirement(
     params.species,
@@ -222,7 +226,9 @@ export function validateFeedingProgram(params: {
     }
 
     const explicitLineSpecies = normalizeFeedSpeciesList(line.allowedSpecies);
-    const stdSpecies = line.standardCatalogId ? findStandardFeedById(line.standardCatalogId)?.targetSpecies ?? [] : [];
+    const stdSpecies = line.standardCatalogId
+      ? findByIdInCatalog(params.catalog, line.standardCatalogId)?.targetSpecies ?? []
+      : [];
     const checkedSpecies = explicitLineSpecies.length > 0 ? explicitLineSpecies : stdSpecies;
     if (checkedSpecies.length > 0 && !isFeedCompatibleWithSpecies(checkedSpecies, params.species)) {
       const targetLabel = SPECIES_LABELS[params.species]?.plural ?? params.species;
@@ -544,6 +550,7 @@ export function validateFeedingProgram(params: {
     checks,
     sanitaryAlerts,
     availableFeeds: params.availableFeeds || [],
+    catalog: params.catalog,
   });
 
   return {
@@ -565,8 +572,9 @@ function buildNutrientCandidates(params: {
   existingStandardIds: Set<string>;
   existingFeedIds: Set<string>;
   defaultGrams: number;
+  catalog: ReadonlyArray<StandardFeedItem>;
 }): DietSubstituteCandidate[] {
-  const { metric, availableFeeds, existingStandardIds, existingFeedIds, defaultGrams } = params;
+  const { metric, availableFeeds, existingStandardIds, existingFeedIds, defaultGrams, catalog } = params;
   const candidates: DietSubstituteCandidate[] = [];
 
   const scoreAndReason = (profile: ReturnType<typeof resolveEffectiveFeedProfile>): { score: number; reason: string } | null => {
@@ -608,7 +616,7 @@ function buildNutrientCandidates(params: {
   const inventoryScored = availableFeeds
     .filter((f) => !existingFeedIds.has(f.id))
     .map((f) => {
-      const profile = resolveEffectiveFeedProfile(f);
+      const profile = resolveEffectiveFeedProfile(f, catalog);
       const hit = scoreAndReason(profile);
       return hit ? { feed: f, profile, ...hit } : null;
     })
@@ -640,14 +648,14 @@ function buildNutrientCandidates(params: {
   for (const stdId of fallbackStdIds[metric]) {
     if (candidates.length >= 4) break;
     if (existingStandardIds.has(stdId)) continue;
-    const std = findStandardFeedById(stdId);
+    const std = findByIdInCatalog(catalog, stdId);
     if (!std || std.isBlocked) continue;
     if (candidates.some((c) => c.standardCatalogId === std.id)) continue;
 
     const alreadyInInv = availableFeeds.find((f) => f.standardCatalogId === std.id);
     if (alreadyInInv && existingFeedIds.has(alreadyInInv.id)) continue;
 
-    const profile = resolveEffectiveFeedProfile({ standardCatalogId: std.id });
+    const profile = resolveEffectiveFeedProfile({ standardCatalogId: std.id }, catalog);
     const hit = scoreAndReason(profile);
     const reasonText =
       hit?.reason ||
@@ -677,8 +685,9 @@ function buildDietRecommendations(params: {
   checks: NutritionMetricCheck[];
   sanitaryAlerts: SanitaryFeedAlert[];
   availableFeeds: AvailableInventoryFeed[];
+  catalog: ReadonlyArray<StandardFeedItem>;
 }): DietRecommendation[] {
-  const { species, requirement, summary, lines, checks, sanitaryAlerts, availableFeeds } = params;
+  const { species, requirement, summary, lines, checks, sanitaryAlerts, availableFeeds, catalog } = params;
   const recommendations: DietRecommendation[] = [];
 
   const existingStandardIds = new Set(
@@ -698,13 +707,13 @@ function buildDietRecommendations(params: {
       priority: "alta",
       title: `Reemplazar ingrediente bloqueado: ${alert.feedName}`,
       detail: "Retira este ingrediente de la receta y sustitúyelo por una alternativa inocua equivalente.",
-      candidates: suggestSafeSubstitutesForStandardId(alert.standardCatalogId, availableFeeds),
+      candidates: suggestSafeSubstitutesForStandardId(alert.standardCatalogId, catalog, availableFeeds),
     });
   }
 
   // 2. Condiciones obligatorias para ingredientes RESTRINGIDO o especie/sistema
   for (const line of lines) {
-    const std = findStandardFeedById(line.standardCatalogId);
+    const std = findByIdInCatalog(catalog, line.standardCatalogId);
     if (line.sanitaryStatus === "RESTRINGIDO" || std?.sanitaryStatus === "RESTRINGIDO") {
       recommendations.push({
         id: `cond-${line.standardCatalogId || line.feedName}`,
@@ -763,6 +772,7 @@ function buildDietRecommendations(params: {
         existingStandardIds,
         existingFeedIds,
         defaultGrams: Math.max(8, Math.round(requirement.dailyIntakeMinG * 0.15)),
+        catalog,
       }),
     });
   }
@@ -781,6 +791,7 @@ function buildDietRecommendations(params: {
         existingStandardIds,
         existingFeedIds,
         defaultGrams: Math.max(15, Math.round(requirement.dailyIntakeMinG * 0.25)),
+        catalog,
       }),
     });
   }
@@ -803,6 +814,7 @@ function buildDietRecommendations(params: {
         existingStandardIds,
         existingFeedIds,
         defaultGrams: suggestedCalciumGrams,
+        catalog,
       }),
     });
   }
@@ -821,6 +833,7 @@ function buildDietRecommendations(params: {
         existingStandardIds,
         existingFeedIds,
         defaultGrams: 2,
+        catalog,
       }),
     });
   }
@@ -846,6 +859,7 @@ function buildDietRecommendations(params: {
             existingStandardIds,
             existingFeedIds,
             defaultGrams: Math.max(20, Math.round(requirement.dailyIntakeMinG * 0.25)),
+            catalog,
           })
         : [],
     });

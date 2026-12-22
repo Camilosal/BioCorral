@@ -3,7 +3,8 @@ import { db } from "@/db";
 import { catalogos, feedInventory, feedPrograms } from "@/db/schema";
 import { withDerivedPercentages } from "@/lib/feeding/program-validation";
 import { inferFeedCatalogGroup } from "@/lib/feed-classification";
-import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
+import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { resolveStandardFeedEnrichment } from "@/lib/feeding/feed-catalog-metadata";
 import type { FeedingSpecies } from "@/lib/species";
 
@@ -608,6 +609,10 @@ export async function seedStarterFeedsAndPrograms(
   farmId: string,
   client: SeedDbClient = db,
 ): Promise<StarterSeedSummary> {
+  // Snapshot del maestro global de alimentos: UNA vez por seed, se usa para
+  // enriquecer las definiciones starter con el catálogo IG-xxx de la BD.
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
+
   const existingFeeds = await client
     .select({ id: feedInventory.id, name: feedInventory.name })
     .from(feedInventory)
@@ -627,7 +632,7 @@ export async function seedStarterFeedsAndPrograms(
       .insert(feedInventory)
       .values(
         missingFeeds.map((def) => {
-          const std = findStandardFeedById(def.standardCatalogId);
+          const std = findByIdInCatalog(feedCatalog, def.standardCatalogId);
           const group = std?.group ?? inferFeedCatalogGroup(def.feedType, def.name, def.category);
           const enrichment = resolveStandardFeedEnrichment({
             id: def.standardCatalogId || "",

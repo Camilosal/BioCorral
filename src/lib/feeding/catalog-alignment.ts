@@ -3,7 +3,8 @@ import { db } from "@/db";
 import { feedInventory } from "@/db/schema";
 import { currentFeedCategory, currentFeedType, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { STARTER_FEED_DEFINITIONS } from "@/lib/feeding/default-tenant-seed";
-import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
+import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { inferDefaultImageByFeed, inferDefaultSpeciesByFeed } from "@/lib/feeding/feed-catalog-metadata";
 
 type DbClient = Pick<typeof db, "select" | "update" | "insert">;
@@ -159,6 +160,9 @@ export async function alignFarmFeedsToStandardCatalog(
     .from(feedInventory)
     .where(eq(feedInventory.farmId, farmId));
 
+  // Snapshot del maestro de alimentos: una vez por corrida de alineación.
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
+
   let updatedFeeds = 0;
   const alignedStandardIds = new Set<string>();
 
@@ -172,7 +176,7 @@ export async function alignFarmFeedsToStandardCatalog(
     const nextStdId = upgradedDedicatedConcentrate
       ? inferred!.standardCatalogId
       : row.standardCatalogId ?? inferred?.standardCatalogId ?? null;
-    const std = findStandardFeedById(nextStdId);
+    const std = findByIdInCatalog(feedCatalog, nextStdId);
     const nextCategory = currentFeedCategory(row.category) ?? row.category;
     const rawFeedType = upgradedDedicatedConcentrate && inferred?.feedType ? inferred.feedType : row.feedType;
     const nextFeedType = currentFeedType(rawFeedType) ?? rawFeedType;
@@ -311,7 +315,7 @@ export async function alignFarmFeedsToStandardCatalog(
       if (existingStdSet.has(def.standardCatalogId)) continue;
       const nameHit = existing.some((r) => normalizeName(r.name) === normalizeName(def.name));
       if (nameHit) continue;
-      const stdSeed = findStandardFeedById(def.standardCatalogId);
+      const stdSeed = findByIdInCatalog(feedCatalog, def.standardCatalogId);
       await client.insert(feedInventory).values({
         farmId,
         name: def.name,

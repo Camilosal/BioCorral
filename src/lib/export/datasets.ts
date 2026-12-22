@@ -30,7 +30,8 @@ import {
 } from "@/db/schema";
 import { isDateOnly, todayColombiaIso } from "@/lib/date-validation";
 import { feedTypeLabel, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
-import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
+import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import {
   CAPEX_CLASSIFICATION_LABELS,
   resolveCapexClassificationFrom,
@@ -508,12 +509,13 @@ async function loadAlimentoInventario(): Promise<ExportDatasetResult> {
   const { rows, truncated } = await loadCapped((limit) =>
     db.select().from(feedInventory).orderBy(asc(feedInventory.name)).limit(limit),
   );
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
 
   return {
     headers: ALIMENTO_INVENTARIO_HEADERS,
     truncated,
     rows: rows.map((row) => {
-      const std = findStandardFeedById(row.standardCatalogId);
+      const std = findByIdInCatalog(feedCatalog, row.standardCatalogId);
       const group =
         std?.group ??
         normalizeFeedCatalogGroup(row.catalogGroup) ??

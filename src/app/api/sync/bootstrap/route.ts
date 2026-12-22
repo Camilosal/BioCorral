@@ -20,6 +20,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
 import { inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,7 @@ export const GET = withApiHandler(async () => {
     activeWithdrawals,
     onboardingState,
     speciesParams,
+    feedMasterSnapshot,
   ] = await Promise.all([
     db
       .select()
@@ -87,6 +89,7 @@ export const GET = withApiHandler(async () => {
       .orderBy(desc(healthControl.withdrawalUntilDate)),
     getProgressiveOnboardingState(),
     loadSpeciesParams(),
+    getFeedMasterSnapshot(),
   ]);
 
   const standardCurves = Object.fromEntries(
@@ -116,7 +119,7 @@ export const GET = withApiHandler(async () => {
       regionalNames: feed.regionalNames,
       description: feed.description,
       imageUrl: feed.imageUrl,
-    });
+    }, feedMasterSnapshot.items);
     return {
       ...feed,
       catalogGroup: resolvedGroup,

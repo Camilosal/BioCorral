@@ -11,6 +11,7 @@ import { ANIMAL_SPECIES, FEEDING_SPECIES } from "@/lib/species";
 import { findBlockedFeeds, findMissingFeeds, normalizeProgramEntries } from "@/lib/feeding/program-validation";
 import { validateFeedingProgram } from "@/lib/feeding/nutrition-validator";
 import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { markFeedingProgramsReviewed } from "@/lib/feeding/review";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,8 @@ export const GET = withApiHandler(async () => {
     ...f,
     nutritionProfile: (f.nutritionProfile ?? null) as Record<string, unknown> | null,
   }));
+  // Snapshot del maestro de alimentos: una vez por request, se reutiliza en todas las etapas.
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
   const result = [];
 
   for (const stage of stages) {
@@ -110,7 +113,7 @@ export const GET = withApiHandler(async () => {
         crudeFiberDmPct: p.crudeFiberDmPct,
         nutritionProfile: p.nutritionProfile as Record<string, unknown> | null,
         allowedSpecies: p.allowedSpecies,
-      });
+      }, feedCatalog);
       return {
         grams: Number(p.dailyAmountPerHen),
         dryMatterPct: resolved.dryMatterPct,
@@ -140,6 +143,7 @@ export const GET = withApiHandler(async () => {
             lines: rationLines,
             masterValues,
             availableFeeds,
+            catalog: feedCatalog,
           })
         : null;
 
