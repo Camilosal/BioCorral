@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
-import { icaVademecumItems, epidemiologicalAlerts, normativeCatalogItems, divipolaMunicipalities } from "@/db/schema";
+import { icaVademecumItems, epidemiologicalAlerts, normativeCatalogItems, divipolaMunicipalities, feedMasterItems } from "@/db/schema";
 
 const divipolaRow = {
   daneCode: "99999",
@@ -140,5 +140,23 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     expect(Number(found?.latitude)).toBe(4.5);
     expect(Number(found?.longitude)).toBe(-75.1);
     expect(Number(found?.avgTempC)).toBe(22.5);
+  });
+
+  it("feed_master_items: round-trip con conversión numérica y jsonb", async () => {
+    await controlDb.execute(
+      sql.raw(
+        `INSERT INTO feed_master_items (id, "group", name, sanitary_status, dry_matter_pct, target_species_json, regional_names_json, status)
+         VALUES ('IG-900', 'Balanceados', 'Test fixture', 'CONDICIONAL', 86.3, '["gallina"]'::jsonb, '[]'::jsonb, 'published')
+         ON CONFLICT (id) DO NOTHING`,
+      ),
+    );
+    const rows = await controlDb
+      .select()
+      .from(feedMasterItems)
+      .where(eq(feedMasterItems.id, "IG-900"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].dryMatterPct).toBe("86.3"); // numeric → string (patrón divipola)
+    expect(rows[0].targetSpeciesJson).toEqual(["gallina"]);
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-900'`));
   });
 });

@@ -47,6 +47,7 @@ export const LIFECYCLE_PURGE_SUBSCRIPTION_EVENTS_MIGRATION_FILE = "drizzle/0047_
 export const ICA_VADEMECUM_EPIDEMIOLOGY_MIGRATION_FILE = "drizzle/0048_ica_vademecum_epidemiology.sql";
 export const NORMATIVE_CATALOG_ITEMS_MIGRATION_FILE = "drizzle/0049_normative_catalog_items.sql";
 export const DIVIPOLA_MUNICIPALITIES_MIGRATION_FILE = "drizzle/0050_divipola_municipalities.sql";
+export const FEED_MASTER_ITEMS_MIGRATION_FILE = "drizzle/0055_feed_master_items.sql";
 
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
@@ -114,6 +115,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   "drizzle/0052_transactions_capex_catalog_loc.sql",
   "drizzle/0053_finance_catalog_loc_constraints.sql",
   "drizzle/0054_control_usage_read_extended.sql",
+  FEED_MASTER_ITEMS_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
