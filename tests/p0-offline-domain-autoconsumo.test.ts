@@ -165,7 +165,7 @@ const extraAutoconsumoIds: string[] = [];
 describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoconsumo", () => {
   let memoryStorage: ReturnType<typeof createMemoryStorage>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockOutbox.clear();
     mockRecords.clear();
     memoryStorage = createMemoryStorage();
@@ -184,7 +184,7 @@ describe("P0 Integridad Offline, Aislamiento Multi-Finca, Dominio Único y Autoc
       dispatchEvent: vi.fn(),
     });
     vi.stubGlobal("navigator", { onLine: true });
-    __setSettingsCacheForTests({});
+    await __setSettingsCacheForTests({});
     clearCachedActiveFarmMeta();
   });
 

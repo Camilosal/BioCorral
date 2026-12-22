@@ -34,11 +34,11 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
 
   beforeAll(async () => {
     await runPendingMigrations(pool);
-    __setSettingsCacheForTests({});
+    await __setSettingsCacheForTests({});
   });
 
   afterAll(async () => {
-    __setSettingsCacheForTests(null);
+    await __setSettingsCacheForTests(null);
     if (createdBudgetIds.length > 0) {
       await db.delete(budgetItems).where(inArray(budgetItems.budgetId, createdBudgetIds));
       await db.delete(budgets).where(inArray(budgets.id, createdBudgetIds));

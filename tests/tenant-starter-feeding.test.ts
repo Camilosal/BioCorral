@@ -3,14 +3,22 @@ import crypto from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db, pool } from "@/db";
+import { controlDb } from "@/db/control";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import {
+  appSettings,
   catalogos,
   farms,
   feedInventory,
   feedPrograms,
 } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
+import { getMasterReferenceValues } from "@/lib/settings";
+import {
+  getReferenceValues,
+  invalidateReferenceSettingsCache,
+} from "@/lib/configuration/reference-settings-repository";
+import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
 import { FEEDING_SPECIES } from "@/lib/species";
 import { getStageSpecies } from "@/lib/feeding/stage-species";
 import {
@@ -247,5 +255,63 @@ describe("Bloque A: Precarga de alimentos (sin proveedor), planes mixtos multies
       expect(stages.length).toBe(STARTER_STAGE_PROGRAMS.length);
       expect(programs.length).toBeGreaterThan(20);
     });
+  });
+});
+
+// ─── Arranque con la referencia legal vacía ───
+// El diseño de la referencia exige que el vacío de `reference_settings` sea visible: sin el aviso,
+// un tenant nuevo nace sin los 216 parámetros legales y sin ningún síntoma.
+describe("seedTenantMasterCatalog con reference_settings vacía", () => {
+  it("avisa por consola y siembra solo el vocabulario nutricional, sin claves legales", async () => {
+    // Referencia poblada ANTES de simular el vacío: la aserción compara contra lo que este
+    // seed sembraría hoy, no contra números mágicos.
+    const legales = new Set(Object.keys(await getReferenceValues()));
+    const nutricionales = Object.keys(await getMasterReferenceValues()).filter((key) => !legales.has(key));
+    expect(legales.size).toBe(216);
+    expect(nutricionales.length).toBeGreaterThan(0);
+
+    // El vacío se simula en la LECTURA del repositorio, no con un DELETE sobre la tabla:
+    // `reference_settings` es de control y está compartida con el resto de la corrida.
+    invalidateReferenceSettingsCache();
+    const selectSpy = vi.spyOn(controlDb, "select").mockImplementationOnce(() => ({
+      from: () => ({ orderBy: () => Promise.resolve([]) }),
+    }) as never);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    // Ejecutor falso: la firma ya expone `executor` justo para inspeccionar qué se sembró.
+    const sembradas: string[] = [];
+    const executor = {
+      insert(table: unknown) {
+        return {
+          values(rows: unknown) {
+            const list = (Array.isArray(rows) ? rows : [rows]) as Array<{ key?: string }>;
+            if (table === appSettings) sembradas.push(...list.map((row) => row.key ?? ""));
+            const devuelve = async () => list.map(() => ({ key: "ok", id: "ok" }));
+            return { onConflictDoNothing: () => ({ returning: devuelve }), returning: devuelve };
+          },
+        };
+      },
+      select() {
+        return { from: () => ({ where: async () => [] }) };
+      },
+    };
+
+    try {
+      await seedTenantMasterCatalog(
+        "00000000-0000-0000-0000-0000000000fe",
+        executor as unknown as Pick<typeof db, "insert" | "select">,
+      );
+      const mensajes = errorSpy.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(mensajes).toContain("reference_settings está vacía");
+      expect(mensajes).toContain("db:seed-reference-catalogs");
+      // Ninguna clave legal llega a `app_settings` con la referencia vacía…
+      expect(sembradas.filter((key) => legales.has(key))).toEqual([]);
+      // …y el subconjunto de nutrición se siembra igual (comportamiento existente sin cambios).
+      expect([...sembradas].sort()).toEqual([...nutricionales].sort());
+    } finally {
+      errorSpy.mockRestore();
+      selectSpy.mockRestore();
+      invalidateReferenceSettingsCache();
+    }
   });
 });

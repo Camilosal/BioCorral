@@ -419,10 +419,11 @@ export function buildFlockPlanProjection(input: BuildFlockPlanInput): FlockPlanP
 export function buildFlockPlanSummary(
   plan: FlockPlanGoal,
   live: FlockPlanLive,
+  finPosturaWeeks: number,
   today: Date = new Date(),
 ): FlockPlanPlanSummary {
   const start = parseISODate(plan.startDate);
-  const replacement = plan.replacementDate ? parseISODate(plan.replacementDate) : addDays(start, 80 * 7);
+  const replacement = plan.replacementDate ? parseISODate(plan.replacementDate) : addDays(start, finPosturaWeeks * 7);
   const totalDays = Math.max(1, Math.round((replacement.getTime() - start.getTime()) / MS_DAY));
   const elapsedDays = Math.round((atNoon(today).getTime() - start.getTime()) / MS_DAY);
   const progressPct = Math.max(0, Math.min(100, Math.round((elapsedDays / totalDays) * 1000) / 10));

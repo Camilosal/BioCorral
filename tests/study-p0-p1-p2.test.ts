@@ -93,12 +93,12 @@ describe("Integración integral P0 / P1 / P2 del estudio técnico", () => {
   };
 
   // Los masters confirmados evitan el 428 de MissingMasterSettings en los POST.
-  beforeAll(() => {
-    __setSettingsCacheForTests({});
+  beforeAll(async () => {
+    await __setSettingsCacheForTests({});
   });
 
   afterAll(async () => {
-    __setSettingsCacheForTests(null);
+    await __setSettingsCacheForTests(null);
     if (createdIds.sensorIds.length) {
       await db.delete(sensorReadings).where(inArray(sensorReadings.id, createdIds.sensorIds));
     }

@@ -50,15 +50,15 @@ Cada cálculo tiene un código estable por dominio (`HUE-03`, `FIN-05`, …) y u
 
 ## 1. Constantes y parámetros de referencia
 
-Estos valores no se calculan: se configuran y alimentan las fórmulas de los demás dominios. Los que viven en `app_settings` se leen con [`src/lib/settings.ts`](../src/lib/settings.ts).
+Estos valores no se calculan: se configuran y alimentan las fórmulas de los demás dominios. Los que viven en `app_settings` se leen con [`src/lib/settings.ts`](../src/lib/settings.ts), que ya no conserva ningún default en código: una clave sin valor confirmado responde `MissingMasterSettingsError` (HTTP 428). La columna **Valor vigente** muestra el valor hoy curado en la tabla de control `reference_settings` —las 216 claves legales/económicas del dump `db/seed/reference-settings-canonical.sql`, sembrado también por `drizzle/0056_reference_settings.sql`—, no un literal del motor; lo que consume un cálculo es el valor de la granja en `app_settings`. Las dos filas de objetivo de engorde vienen de la ficha de especie/raza y de las metas guardadas en el lote, no de `reference_settings`.
 
 | Constante | Valor vigente | Clave o fuente | Uso |
 |---|---:|---|---|
 | Gallinas por gallo | 10 | `flock.hens_per_rooster` | `CIC-02` |
-| Semanas objetivo de engorde | 7 | `flock.default_target_weeks` | Lotes nuevos |
-| Peso objetivo de engorde | 2,5 kg | `flock.default_target_weight_kg` | Lotes nuevos |
-| Fin de postura | 80 semanas | `lifecycle.fin_postura_weeks` | `CIC-01`, `PLA-03` |
-| Peso de venta de gallina | 2,5 kg | `lifecycle.peso_venta_kg` | `CIC-01` |
+| Semanas objetivo de engorde | el que declare la ficha de especie/raza | `broiler_batches.target_weeks`; si está vacía, `getBatchProductionTargets()` sobre `catalogos` (`cycle_weeks`/`max_weeks`) | Lotes nuevos |
+| Peso objetivo de engorde | el que declare la ficha de especie/raza | `broiler_batches.target_weight_kg`; si está vacío, `getBatchProductionTargets()` sobre la ficha de especie/raza | Lotes nuevos |
+| Fin de postura | valor de `app_settings.lifecycle.fin_postura_weeks` (referencia: `reference_settings`) | `getLifecycleRules()` → `evaluateLifecycle(hen, stages, rules)` | `CIC-01`, `PLA-03` |
+| Peso de venta de gallina | valor de `app_settings.lifecycle.peso_venta_kg` (referencia: `reference_settings`) | `getLifecycleRules()` → `evaluateLifecycle(hen, stages, rules)` | `CIC-01` |
 | Días de vacío sanitario | 21 | `sanitary.empty_days` | `SAN-05` |
 | Umbral de validación de postura | 1,5× | `eggs.validation_threshold` | Alerta de recolección anómala |
 | Horizonte de predicción de alimento | 14 días | `feeding.prediction_horizon_days` | `ALI-06` |
@@ -375,7 +375,7 @@ Los inventarios son **saldos por movimientos**: no se guarda un campo «stock» 
 | **Variable** | `status`, `ageWeeks`, `reasons[]` |
 | **Definición** | Resuelve el estado automático de una gallina (`activa` o `recomendada_sacrificio`) según edad y peso. |
 | **Fórmula** | `recomendada_sacrificio` si `edadSemanas ≥ finPosturaWeeks` **o** `peso ≥ pesoVentaKg`. |
-| **Cálculo** | `edadSemanas = (hoy − nacimiento) / (7 × 24 × 60 × 60 × 1000)` (semanas con decimales; se reporta `floor`). Los estados manuales (`enferma`, `descarte`, `empollando`) y terminales (`vendida`, `faena`, `muerta`) nunca son tocados. Recomienda si cualquiera de las dos condiciones se cumple, nunca ambas obligatorias. Valores por defecto: fin de postura 80 semanas, peso venta 2,5 kg. |
+| **Cálculo** | `edadSemanas = (hoy − nacimiento) / (7 × 24 × 60 × 60 × 1000)` (semanas con decimales; se reporta `floor`). Los estados manuales (`enferma`, `descarte`, `empollando`) y terminales (`vendida`, `faena`, `muerta`) nunca son tocados. Recomienda si cualquiera de las dos condiciones se cumple, nunca ambas obligatorias. Los umbrales no tienen default en código: `rules` llega de `getLifecycleRules()`, es decir de `app_settings.lifecycle.fin_postura_weeks` y `lifecycle.peso_venta_kg` (referencia curada en `reference_settings`, propagada con `npm run db:apply-reference`). |
 | **Origen** | `hens.birth_date`, `hens.weight`, `hens.status`, `catalogos` (etapas), `app_settings`. |
 | **Destino** | Estado de gallinas en pantalla y `PLA-03`. |
 | **Código** | [`src/lib/lifecycle.ts`](../src/lib/lifecycle.ts) → `evaluateLifecycle()`. |
@@ -447,10 +447,10 @@ Los inventarios son **saldos por movimientos**: no se guarda un campo «stock» 
 | **Variable** | `replacementDate`, `progressPct`, `daysToReplacement` |
 | **Definición` | Fecha estimada de reemplazo de la parvada y avance hacia ella. |
 | **Fórmula` | `replacementDate = startDate + finPosturaWeeks × 7 días`; `progreso% = (díasTranscurridos / díasTotales) × 100` |
-| **Cálculo` | `díasTotales` ≥ 1. Si la fecha planificada existe se usa; si no, 80 semanas desde el inicio. Aviso si falta ≤ 8 semanas. `daysToReplacement` redondeado a días enteros. |
+| **Cálculo` | `díasTotales` ≥ 1. Si la fecha planificada existe se usa; si no, `finPosturaWeeks × 7` días desde el inicio, con `finPosturaWeeks` leído de `app_settings.lifecycle.fin_postura_weeks` (referencia: `reference_settings`). Aviso si falta ≤ 8 semanas. `daysToReplacement` redondeado a días enteros. |
 | **Origen** | `flock_plans.start_date`, `flock_plans.replacement_date`, `app_settings.lifecycle.fin_postura_weeks`. |
 | **Destino` | Plan de parvada, alertas de reposición y `PLA-02`. |
-| **Código` | [`src/lib/flock-plan.ts`](../src/lib/flock-plan.ts) → `buildFlockPlan()`. |
+| **Código` | [`src/lib/flock-plan.ts`](../src/lib/flock-plan.ts) → `buildFlockPlanSummary()`, alimentado por `getLifecycleRules()`. |
 
 ## 6. Alimentación
 
@@ -1055,7 +1055,7 @@ Los KPIs se calculan en [`src/app/api/analisis/kpis/route.ts`](../src/app/api/an
 | `PLA-02` | Cumplimiento < 90 % | Postura baja | warning |
 | `PLA-02` | Cumplimiento > 110 % | Postura superior al estándar | info |
 | `PLA-03` | Reemplazo ≤ 8 semanas | Próximo reemplazo | info |
-| `CIC-01` | Edad ≥ 80 sem o peso ≥ 2,5 kg | Recomendada para sacrificio | info |
+| `CIC-01` | Edad ≥ `lifecycle.fin_postura_weeks` o peso ≥ `lifecycle.peso_venta_kg` | Recomendada para sacrificio | info |
 | `CIC-02` | Déficit de gallos | Falta relación 10:1 | warning |
 | `ZOO-02` | CV > 12 | Desuniforme | warning |
 | `ZOO-02` | CV ≤ 8 | Excelente | info |
@@ -1089,6 +1089,7 @@ app_settings / especies / catálogos   (valores de referencia y constantes)
 
 **Dependencias clave a tener en cuenta al modificar:**
 
+- La referencia curada de las 216 claves legales/económicas vive en `reference_settings`; cambiarla ahí **no** modifica `app_settings` de ninguna granja. La propagación es un paso explícito (`npm run db:apply-reference`, dry-run por defecto) que solo mueve las granjas cuyo valor coincide con `previous_value` y respeta las desviadas a mano. Ver [despliegue](deployment.md).
 - Cambiar `lifecycle.fin_postura_weeks` afecta `CIC-01`, `CIC-03`, `PLA-01`, `PLA-02`, `PLA-03` y `KPI-02`/`KPI-03`.
 - Cambiar `flock.hens_per_rooster` afecta `CIC-02` y las alertas de relación gallos/gallinas.
 - Cambiar `eggs.storage_*` de `app_settings` afecta `INV-03`.

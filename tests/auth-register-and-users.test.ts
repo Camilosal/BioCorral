@@ -1,7 +1,7 @@
 import { GET as readConceptCustomizations, PUT as saveConceptCustomization } from "@/app/api/configuracion/conceptos/route";
 import { GET as listCatalog, PUT as editCatalogValue } from "@/app/api/configuracion/catalogos/route";
 import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
-import { MASTER_REFERENCES, getSettings } from "@/lib/settings";
+import { getMasterReferenceValues, getSettings } from "@/lib/settings";
 import { SPECIES_PARAMS } from "@/lib/species-params";
 import { PUT as saveMasterParameters } from "@/app/api/configuracion/parametros/route";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -101,9 +101,10 @@ describe("Day 0 Registration (/registro) & Farm User/Role Management", () => {
 
     await runWithFarmContext(farmId, async () => {
       const settings = await db.select().from(appSettings).where(eq(appSettings.farmId, farmId));
-      expect(Object.fromEntries(settings.filter((row) => Object.hasOwn(MASTER_REFERENCES, row.key))
-        .map((row) => [row.key, row.value]))).toEqual(MASTER_REFERENCES);
-      expect(settings.filter((row) => Object.hasOwn(MASTER_REFERENCES, row.key))
+      const reference = await getMasterReferenceValues();
+      expect(Object.fromEntries(settings.filter((row) => Object.hasOwn(reference, row.key))
+        .map((row) => [row.key, row.value]))).toEqual(reference);
+      expect(settings.filter((row) => Object.hasOwn(reference, row.key))
         .every((row) => row.updatedBy === null && row.confirmedAt === null)).toBe(true);
       expect((await getSettings())["feeding.stock_critical_days"]).toBeUndefined();
       const species = (await db.select().from(catalogos).where(eq(catalogos.farmId, farmId)))

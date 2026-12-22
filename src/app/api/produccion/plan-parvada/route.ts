@@ -119,6 +119,7 @@ export const GET = withApiHandler(async () => {
         replacementDate: plan.replacementDate,
       },
       live,
+      lifecycleRules.finPosturaWeeks,
       today,
     ),
   }));

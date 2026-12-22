@@ -13,6 +13,7 @@ export const REFERENCE_DUMP_FILES = {
   normativeCatalog: "db/seed/normative-catalog-canonical.sql",
   divipola: "db/seed/divipola-municipalities-canonical.sql",
   feedMaster: "db/seed/feed-master-canonical.sql",
+  referenceSettings: "db/seed/reference-settings-canonical.sql",
 } as const;
 
 /** Parte el dump en sentencias: separador `--> statement-breakpoint`, ignora líneas `--`. */

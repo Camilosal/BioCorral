@@ -1,5 +1,7 @@
 // tests/reference-catalog-dumps.test.ts
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { readDumpStatements, executeDumpStatementsGrouped, REFERENCE_DUMP_FILES } from "@/lib/db/seed-dump";
@@ -44,5 +46,57 @@ describe("dumps canónicos de referencia", () => {
     } finally {
       await clearReferenceTables();
     }
+  });
+
+  it("round-trip de la referencia: 216 claves y los valores con JSON embebido sobreviven", async () => {
+    await controlDb.execute(sql.raw("DELETE FROM reference_settings"));
+    try {
+      const counts = await executeDumpStatementsGrouped(
+        readDumpStatements(REFERENCE_DUMP_FILES.referenceSettings),
+        controlDb,
+      );
+      expect(counts["reference_settings"]).toBe(216);
+
+      const res = await controlDb.execute(sql.raw(
+        `SELECT "key", "value" FROM reference_settings`,
+      ));
+      const rows = res.rows as unknown as Array<{ key: string; value: string }>;
+      const values = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+      expect(values["external.banrep_series_json"]).toBe('["DF_IBR","DF_DTF","DF_TPM","DF_TIB","DF_UVR"]');
+      expect(values["payroll.smlmv_cop"]).toBe("1750905");
+      expect(values["payroll.transport_allowance_cop"]).toBe("249095");
+      expect(values["external.tax_uvt_cop"]).toBe("52374");
+      expect(values["tax.ica_default_pct"]).toBe("0.4");
+      expect(values["lifecycle.fin_postura_weeks"]).toBe("80");
+      expect(Object.values(values).filter((v) => v.trim() === "")).toEqual([]);
+    } finally {
+      await executeDumpStatementsGrouped(
+        readDumpStatements(REFERENCE_DUMP_FILES.referenceSettings),
+        controlDb,
+      );
+    }
+  });
+
+  it("el dump excluye la contabilidad de runtime y coincide con la siembra de la migración", async () => {
+    const dump = fs.readFileSync(path.resolve(process.cwd(), REFERENCE_DUMP_FILES.referenceSettings), "utf8");
+    const migration = fs.readFileSync(path.resolve(process.cwd(), "drizzle/0056_reference_settings.sql"), "utf8");
+    // previous_value/updated_at son contabilidad de runtime (el trigger y el
+    // timestamp del entorno): si viajaran en el dump, restaurar la referencia
+    // borraría la historia de curación de cada granja.
+    expect(dump).not.toContain("previous_value");
+    expect(dump).not.toContain("updated_at");
+
+    // El prefijo "  ('" es el que emite buildInsertStatement: una línea por tupla
+    // con dos espacios de sangrado. La comparación es byte a byte de las tuplas,
+    // no un conteo: un valor divergente entre la migración y el dump rompe aquí.
+    const tuples = (sqlText: string) =>
+      sqlText
+        .split("\n")
+        .filter((line) => line.startsWith("  ('"))
+        .map((line) => line.replace(/,?$/, ""))
+        .sort();
+    const fromDump = tuples(dump);
+    expect(fromDump).toHaveLength(216);
+    expect(tuples(migration)).toEqual(fromDump);
   });
 });

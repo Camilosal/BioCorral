@@ -8,13 +8,6 @@ import {
   HEN_TERMINAL_STATUSES,
 } from "./animal-status";
 
-export const LIFECYCLE_RULES = {
-  /** Edad (semanas) a partir de la cual la etapa de postura se considera finalizada */
-  finPosturaWeeks: 80,
-  /** Peso (kg) considerado adecuado para venta/sacrificio */
-  pesoVentaKg: 2.5,
-};
-
 export interface LifecycleRules {
   finPosturaWeeks: number;
   pesoVentaKg: number;
@@ -92,11 +85,13 @@ export function stageForAge(stages: StageRange[], weeks: number): StageRange | n
  *  2. Tiene el peso adecuado para venta (peso ≥ pesoVentaKg)
  * El objetivo es liberar espacio en BioCorral cuando el ave ya cumplió
  * su ciclo productivo o cuando tiene el peso comercial deseado.
+ * Las reglas se inyectan siempre desde la configuración (`getLifecycleRules()`);
+ * este módulo no conserva valores de referencia propios.
  */
 export function evaluateLifecycle(
   hen: HenLike,
   stages: StageRange[],
-  rules: LifecycleRules = LIFECYCLE_RULES,
+  rules: LifecycleRules,
 ): LifecycleResult {
   const weeks = ageInWeeks(hen.birthDate);
   const stage = stageForAge(stages, weeks);
