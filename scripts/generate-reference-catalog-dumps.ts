@@ -1,0 +1,81 @@
+/**
+ * Genera los dumps canónicos de referencia (ICA vademécum + boletines,
+ * catálogo normativo, DIVIPOLA) desde la BD curada. Misma convención que
+ * scripts/generate-finance-master-dump.ts: la BD es la fuente única y el dump
+ * se commitea como fuente del seed (scripts/seed-reference-catalogs.ts y los
+ * modos seed_local de las rutas superadmin).
+ *
+ * Uso: DATABASE_URL=<url de BD con catálogos curados> npx tsx scripts/generate-reference-catalog-dumps.ts
+ * Prerrequisito: tablas sembradas (npm run db:seed-reference-catalogs sobre esa BD).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { Pool } from "pg";
+import { buildInsertStatement, REFERENCE_DUMP_FILES } from "@/lib/db/seed-dump";
+
+const TABLE_SPECS = [
+  { table: "ica_vademecum_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.icaVademecum, label: "ICA vademécum" },
+  { table: "epidemiological_alerts", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.icaVademecum, label: "boletines epidemiológicos" },
+  { table: "normative_catalog_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.normativeCatalog, label: "ítems del catálogo normativo" },
+  { table: "divipola_municipalities", conflict: "(dane_code)", orderBy: "dane_code", file: REFERENCE_DUMP_FILES.divipola, label: "municipios DIVIPOLA" },
+] as const;
+
+export async function generateReferenceDumps(pool: Pool): Promise<Record<string, number>> {
+  const statementsByFile = new Map<string, string[]>();
+  const labelsByFile = new Map<string, string[]>();
+  const counts: Record<string, number> = {};
+
+  for (const spec of TABLE_SPECS) {
+    const res = await pool.query(`SELECT * FROM ${spec.table} ORDER BY ${spec.orderBy}`);
+    if (res.rowCount === 0) {
+      throw new Error(
+        `Tabla ${spec.table} vacía en la BD — sembrar antes (npm run db:seed-reference-catalogs). El dump no puede generarse sin datos curados.`,
+      );
+    }
+    const columns = Object.keys(res.rows[0] as Record<string, unknown>);
+    statementsByFile.set(spec.file, [
+      ...(statementsByFile.get(spec.file) ?? []),
+      buildInsertStatement(spec.table, columns, res.rows as Array<Record<string, unknown>>, spec.conflict),
+    ]);
+    labelsByFile.set(spec.file, [...(labelsByFile.get(spec.file) ?? []), `${res.rowCount} ${spec.label}`]);
+    counts[spec.table] = res.rowCount ?? 0;
+  }
+
+  for (const [relFile, statements] of statementsByFile) {
+    const header = [
+      `-- ${relFile}`,
+      `-- Datos de referencia canónicos generados desde la BD curada el ${new Date().toISOString()}.`,
+      "-- Fuente del seed: npm run db:seed-reference-catalogs y modos seed_local de",
+      "-- /api/superadmin/{ica-vademecum,normativa,divipola}/sync. Regenerar tras curar:",
+      "-- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts",
+      `-- Contenido: ${(labelsByFile.get(relFile) ?? []).join(", ")}.`,
+      "--",
+    ].join("\n");
+    const body = statements.join("\n--> statement-breakpoint\n");
+    const outFile = path.resolve(process.cwd(), relFile);
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, `${header}\n${body}\n`, "utf8");
+  }
+  return counts;
+}
+
+const isDirectExecution = Boolean(process.argv[1] && process.argv[1].endsWith("generate-reference-catalog-dumps.ts"));
+if (isDirectExecution) {
+  (async () => {
+    if (!process.env.DATABASE_URL) {
+      console.error("[generate-ref-dumps] DATABASE_URL no está definida (BD con catálogos curados).");
+      process.exit(1);
+    }
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      const counts = await generateReferenceDumps(pool);
+      console.log("[generate-ref-dumps]", JSON.stringify(counts));
+      process.exit(0);
+    } catch (err) {
+      console.error("[generate-ref-dumps] Fallo:", err instanceof Error ? err.message : err);
+      process.exit(1);
+    } finally {
+      await pool.end();
+    }
+  })();
+}
