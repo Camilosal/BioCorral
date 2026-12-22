@@ -476,7 +476,17 @@ export default function EgresosPage() {
     setTaxFields(emptyTaxFields());
     setModalOpen(true);
   };
-  useActionQuery(searchParams.get("nuevo"), { "1": openNew, producto: openProductNew, proveedor: openSupplierNew });
+  // Fase 3 (Ruling 17e): deep-link desde el módulo de alimentación — abre el modal
+  // con el flujo central de compra de alimento preseleccionado (escritor único).
+  const openFeedPurchase = () => {
+    setEditing(null);
+    setDraftEntityId(createDraftEntityId("tx"));
+    setError("");
+    setForm({ ...defaultForm(), category: "Compra de alimento", expenseFamily: "24 Alimentación" });
+    setTaxFields(emptyTaxFields());
+    setModalOpen(true);
+  };
+  useActionQuery(searchParams.get("nuevo"), { "1": openNew, "compra-alimento": openFeedPurchase, producto: openProductNew, proveedor: openSupplierNew });
 
   const openEdit = (t: Transaction) => {
     setEditing(t);

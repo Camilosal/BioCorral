@@ -236,7 +236,7 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
     expect(created.locationId).toBe(loc.id);
   });
 
-  it("POST /api/sync/batch procesa sizes, valida locationId y vincula sourceId/sourceType en compras de alimento", async () => {
+  it("POST /api/sync/batch procesa sizes, valida locationId y las entradas de alimento offline no crean transacciones (Fase 3)", async () => {
     cleanupData = createCleanup();
     const loc = await createTestFarmLocation();
     cleanupData.locationIds.push(loc.id);
@@ -309,7 +309,7 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
                 feedId: feed.id,
                 quantity: "5",
                 isEntry: true,
-                movementType: "compra",
+                movementType: "donacion",
                 date: today,
                 locationId: loc.id,
               },
@@ -338,24 +338,20 @@ describe("Offline Idempotency, Batch Sync & Quick Capture Parity", () => {
       .where(eq(eggProductionDetails.productionId, eggId));
     expect(details).toHaveLength(2);
 
-    const [linkedTx] = await db
+    // Fase 3 (Ruling 17e): las entradas sincronizadas offline son solo operación —
+    // el módulo de alimentación no crea egresos; no queda transacción vinculada.
+    const linkedTx = await db
       .select()
       .from(transactions)
       .where(and(eq(transactions.sourceType, "alimento"), eq(transactions.sourceId, feedMovId)));
-    expect(linkedTx).toBeDefined();
-    expect(Number(linkedTx.amount)).toBe(10000);
-    cleanupData.transactionIds.push(linkedTx.id);
+    expect(linkedTx.length).toBe(0);
 
-    // Verificar que eliminar el movimiento revierte stock Y elimina la transacción vinculada
+    // Verificar que eliminar el movimiento revierte el stock (no hay transacción que eliminar)
     const delMovRes = await movimientosDELETE(
       mockRequest(`http://localhost/api/produccion/alimentacion/movimientos?id=${feedMovId}`, { method: "DELETE" }),
     );
     expect(delMovRes.status).toBe(200);
     cleanupData.movementIds = [];
-
-    const [txAfter] = await db.select().from(transactions).where(eq(transactions.id, linkedTx.id));
-    expect(txAfter).toBeUndefined();
-    cleanupData.transactionIds = [];
 
     const [feedAfter] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
     expect(Number(feedAfter.currentStock)).toBe(10);

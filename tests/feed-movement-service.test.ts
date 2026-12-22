@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
-import { catalogos, farms, feedInventory, feedMovements, feedPrograms, hens } from "@/db/schema";
+import { catalogos, farms, feedInventory, feedMovements, feedPrograms, hens, transactions } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { runFeedProgramCatchup } from "@/lib/feeding/runProgram";
@@ -153,6 +153,49 @@ describe("registerFeedMovement con descuento automático siempre activo", () => 
       expect(res.status).toBe(201);
       const body = await res.json();
       expect(body.warning).toContain("consumo automático");
+    });
+  });
+});
+
+// Fase 3 (Ruling 17e): el módulo de alimentación es solo operación — las compras se
+// registran únicamente como egreso central (Path B /api/finanzas con feedId), así que
+// una entrada del módulo nunca genera una transacción financiera.
+describe("registerFeedMovement — entradas son solo operación (sin egreso automático)", () => {
+  it("entrada de un alimento comprado (Concentrado, costo > 0) mueve stock pero no crea transacción", async () => {
+    const asOf = todayColombiaIso();
+    const { farmId, feed, location } = await seedServiceFarm();
+    await runWithFarmContext(farmId, async () => {
+      await runFeedProgramCatchup(asOf); // fija el checkpoint para que el stock inicial sea determinista
+      const [antes] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
+      const result = await registerFeedMovement({
+        feedId: feed.id,
+        quantity: "10",
+        isEntry: true,
+        movementType: "donacion",
+        locationId: location.id,
+        date: asOf,
+      });
+      expect(result.inserted).toBeTruthy();
+      const [stock] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
+      expect(Number(stock.currentStock)).toBeCloseTo(Number(antes.currentStock) + 10, 5);
+      const linked = await db.select().from(transactions)
+        .where(and(eq(transactions.sourceType, "alimento"), eq(transactions.sourceId, result.inserted.id)));
+      expect(linked.length).toBe(0);
+    });
+  });
+
+  it("entrada sin movementType explícito queda etiquetada 'otro' (Ruling 27: las compras no se registran en el módulo)", async () => {
+    const asOf = todayColombiaIso();
+    const { farmId, feed, location } = await seedServiceFarm();
+    await runWithFarmContext(farmId, async () => {
+      const result = await registerFeedMovement({
+        feedId: feed.id,
+        quantity: "5",
+        isEntry: true,
+        locationId: location.id,
+        date: asOf,
+      });
+      expect(result.inserted.movementType).toBe("otro");
     });
   });
 });

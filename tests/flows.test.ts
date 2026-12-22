@@ -365,7 +365,7 @@ describe("Income Flow (Ventas → Transactions)", () => {
 // EXPENSE FLOW: Alimentación → Stock + Transactions
 // ═══════════════════════════════════════════════════════════════
 describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
-  it("POST entry for suplementario feed auto-creates an expense transaction", async () => {
+  it("POST entry only moves stock: no expense is auto-created (purchases go through central egresos)", async () => {
     cleanupData = createCleanup();
     const feed = await createTestFeed({
       category: "suplementario",
@@ -376,15 +376,16 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     cleanupData.feedIds.push(feed.id);
     const today = new Date().toISOString().split("T")[0];
 
-    // Register a feed entry (purchase)
+    // Register an operational feed entry (donation — NOT a purchase)
     const res = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
       method: "POST",
       body: {
         feedId: feed.id,
         quantity: "25",
         isEntry: true,
+        movementType: "donacion",
         date: today,
-        notes: "Compra de prueba",
+        notes: "Entrada operativa de prueba",
       },
     }));
 
@@ -396,15 +397,12 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     const [updatedFeed] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
     expect(Number(updatedFeed.currentStock)).toBe(75); // 50 + 25
 
-    // Verify expense transaction was auto-created
-    const [linkedTx] = await db.select().from(transactions)
+    // Fase 3 (Ruling 17e): entradas del módulo de alimentación son solo operación.
+    // Ninguna transacción queda vinculada al movimiento; las compras se registran
+    // exclusivamente vía /api/finanzas con feedId (escritor único de compras).
+    const linkedTx = await db.select().from(transactions)
       .where(and(eq(transactions.sourceType, "alimento"), eq(transactions.sourceId, mov.id)));
-    expect(linkedTx).toBeDefined();
-    expect(linkedTx.type).toBe("egreso");
-    expect(linkedTx.category).toBe("Compra de alimento");
-    expect(Number(linkedTx.amount)).toBe(237500); // 25 × 9500
-    expect(linkedTx.counterparty).toBe("Test Supplier");
-    cleanupData.transactionIds.push(linkedTx.id);
+    expect(linkedTx.length).toBe(0);
   });
 
   it("POST consumption reduces stock correctly", async () => {
@@ -478,7 +476,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     expect(Number(f.currentStock)).toBe(100);
   });
 
-  it("POST entry for granja_fresco feed does NOT create expense (cost is 0)", async () => {
+  it("POST entry for granja_fresco feed does NOT create expense (operational entry)", async () => {
     cleanupData = createCleanup();
     const feed = await createTestFeed({
       category: "granja_fresco",
@@ -497,7 +495,7 @@ describe("Expense Flow (Alimentación → Stock + Transactions)", () => {
     const mov = await parseJson(res);
     cleanupData.movementIds.push(mov.id);
 
-    // Verify NO transaction was created (cost is 0)
+    // Verify NO transaction was created (desde Fase 3: ninguna entrada del módulo crea egresos)
     const linkedTx = await db.select().from(transactions)
       .where(and(eq(transactions.sourceType, "alimento"), eq(transactions.sourceId, mov.id)));
     expect(linkedTx.length).toBe(0);
@@ -777,7 +775,9 @@ describe("Cross-Module Correlations", () => {
     cleanupData = createCleanup();
     const today = new Date().toISOString().split("T")[0];
 
-    // 1. Create a feed purchase (expense)
+    // 1. Create a feed purchase through the CENTRAL expense flow (Path B — escritor
+    //    único de compras desde Fase 3 / Ruling 17e): transacción + movimiento de
+    //    entrada + stock + costo promedio en una sola operación.
     const feed = await createTestFeed({
       category: "suplementario",
       costPerUnit: "10000",
@@ -786,18 +786,25 @@ describe("Cross-Module Correlations", () => {
     });
     cleanupData.feedIds.push(feed.id);
 
-    const movRes = await movimientosPOST(mockRequest("http://localhost/api/produccion/alimentacion/movimientos", {
+    const purchaseRes = await finanzasPOST(mockRequest("http://localhost/api/finanzas/finanzas", {
       method: "POST",
-      body: { feedId: feed.id, quantity: "50", isEntry: true, date: today },
+      body: {
+        type: "egreso",
+        category: "Compra de alimento",
+        description: "Concentrado postura",
+        counterparty: "Test Farm",
+        feedId: feed.id,
+        presentation: "Kg",
+        presentations: 50,
+        pricePerPresentation: 10000,
+        factor: 1,
+        date: today,
+      },
     }));
-    const mov = await parseJson(movRes);
-    cleanupData.movementIds.push(mov.id);
-
-    // Verify expense transaction
-    const [expenseTx] = await db.select().from(transactions)
-      .where(and(eq(transactions.sourceType, "alimento"), eq(transactions.sourceId, mov.id)));
-    expect(Number(expenseTx.amount)).toBe(500000); // 50 × 10000
+    expect(purchaseRes.status).toBe(201);
+    const expenseTx = await parseJson(purchaseRes);
     cleanupData.transactionIds.push(expenseTx.id);
+    expect(Number(expenseTx.amount)).toBe(500000); // 50 kg × 10000
 
     const [grandeProd] = await db.insert(eggProduction).values({
       date: today, totalCollected: 24, broken: 0, forIncubation: 0,
@@ -980,9 +987,10 @@ describe("Expense Presentations (Finanzas)", () => {
     expect(createRes.status).toBe(201);
     const tx = await parseJson(createRes);
 
-    // Stock should be 100 + 50 = 150
+    // Stock should be 100 + 50 = 150 y costo promedio (100×5000 + 50×2000)/150 = 4000
     let [f] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
     expect(Number(f.currentStock)).toBe(150);
+    expect(Number(f.costPerUnit)).toBeCloseTo(4000, 2);
 
     // Delete the transaction
     const deleteRes = await finanzasDELETE(mockRequest(`http://localhost/api/finanzas/finanzas?id=${tx.id}`, {
@@ -990,9 +998,10 @@ describe("Expense Presentations (Finanzas)", () => {
     }));
     expect(deleteRes.status).toBe(200);
 
-    // Stock should revert to 100
+    // Stock should revert to 100 y el costo promedio a 5000 (reversión de la compra)
     [f] = await db.select().from(feedInventory).where(eq(feedInventory.id, feed.id));
     expect(Number(f.currentStock)).toBe(100);
+    expect(Number(f.costPerUnit)).toBeCloseTo(5000, 2);
 
     // Verify transaction is gone
     const [deletedTx] = await db.select().from(transactions).where(eq(transactions.id, tx.id));

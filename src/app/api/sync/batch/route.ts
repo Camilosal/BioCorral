@@ -154,7 +154,6 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         } else if (item.entity === "alimentacion") {
           const res = await registerFeedMovement(item.payload || {}, {
             id: item.id,
-            isOfflineSync: true,
           });
           deduplicated = res.deduplicated;
           operationDetails = { date: res.inserted.date, isEntry: res.inserted.isEntry, movementType: res.inserted.movementType };
