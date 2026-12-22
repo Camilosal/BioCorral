@@ -3,6 +3,7 @@ import { feedInventory, feedMovements } from "@/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import type { FeedingSpecies } from "@/lib/species";
 
 import { normalizeFeedQuantityToKg } from "./units";
@@ -74,6 +75,9 @@ export async function getFeedInventoryProjection(
       ),
     );
 
+  // Snapshot del maestro de alimentos: una vez por consulta, no por ítem.
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
+
   // Consumo promedio diario por alimento en unidad original del ítem
   const consumptionByFeed = new Map<string, number>();
   for (const m of movements) {
@@ -117,7 +121,7 @@ export async function getFeedInventoryProjection(
       regionalNames: f.regionalNames,
       description: f.description,
       imageUrl: f.imageUrl,
-    });
+    }, feedCatalog);
 
     return {
       id: f.id,

@@ -1,7 +1,8 @@
 import { db } from "@/db";
 import { feedInventory, feedPrograms } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
-import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
+import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 
 type Client = Pick<typeof db, "select" | "update">;
 
@@ -75,9 +76,10 @@ export async function findBlockedFeeds(
     .from(feedInventory)
     .where(inArray(feedInventory.id, feedIds));
 
+  const { items: feedCatalog } = await getFeedMasterSnapshot();
   return rows.filter((row) => {
     if (row.sanitaryStatus === "NO USAR") return true;
-    const std = findStandardFeedById(row.standardCatalogId);
+    const std = findByIdInCatalog(feedCatalog, row.standardCatalogId);
     return std?.isBlocked === true;
   });
 }

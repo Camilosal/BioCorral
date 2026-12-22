@@ -20,7 +20,7 @@ import { getSettings, invalidateSettingsCache } from "@/lib/settings";
 import { speciesLabel } from "@/lib/species-db";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { seedBiologicalPreloadInTx } from "@/lib/biological-preload";
-import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
+import { findStandardFeedByIdAsync } from "@/lib/feeding/feed-master-repository";
 import { assertCanCreateActiveBatch, assertCanCreateFarmLocation, PlanLimitExceededError } from "@/lib/subscription";
 import {
   ACTIVATION_HISTORY_SETTING_KEY,
@@ -962,7 +962,7 @@ export async function executeDay1Setup(
         String(payload.nombreAlimentoInicial || "").trim() ||
         `Concentrado Base (${speciesList.map((s) => speciesLabel(s)).join(" / ") || "Granja"})`;
       const defaultStdId = defaultStandardCatalogForSpecies(speciesList);
-      const stdFeed = findStandardFeedById(defaultStdId);
+      const stdFeed = await findStandardFeedByIdAsync(defaultStdId);
       const [createdFeed] = await tx
         .insert(feedInventory)
         .values({

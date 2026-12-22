@@ -18,6 +18,7 @@ const TABLE_SPECS = [
   { table: "epidemiological_alerts", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.icaVademecum, label: "boletines epidemiológicos" },
   { table: "normative_catalog_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.normativeCatalog, label: "ítems del catálogo normativo" },
   { table: "divipola_municipalities", conflict: "(dane_code)", orderBy: "dane_code", file: REFERENCE_DUMP_FILES.divipola, label: "municipios DIVIPOLA" },
+  { table: "feed_master_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.feedMaster, label: "ingredientes del maestro de alimentos" },
 ] as const;
 
 export async function generateReferenceDumps(pool: Pool): Promise<Record<string, number>> {

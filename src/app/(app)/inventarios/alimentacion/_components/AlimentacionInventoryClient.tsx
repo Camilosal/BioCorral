@@ -14,10 +14,11 @@ import { matchesTextQuery } from "@/lib/text";
 import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
-  inferDefaultImageByFeed,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
-} from "@/lib/feeding/feed-catalog-metadata";
+  resolveEffectiveFeedProfile,
+} from "@/lib/feeding/standard-feed-catalog";
+import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import type { FeedingSpecies } from "@/lib/species";
 import {
   FeedCatalogExplorerModal,
@@ -78,6 +79,7 @@ export function AlimentacionInventoryClient({
   const [speciesFilter, setSpeciesFilter] = useState<string>("all");
   const [selectedFicha, setSelectedFicha] = useState<FeedFichaRecord | null>(null);
   const [explorerOpen, setExplorerOpen] = useState(false);
+  const { items: feedCatalog } = useStandardFeedCatalog();
 
   const filtered = items.filter((f) => {
     const spList = normalizeFeedSpeciesList(f.allowedSpecies);
@@ -209,14 +211,16 @@ export function AlimentacionInventoryClient({
           ]}
         >
           {filtered.map((f) => {
-            const thumb =
-              f.imageUrl ||
-              inferDefaultImageByFeed({
-                standardCatalogId: f.standardCatalogId,
-                group: f.catalogGroup,
-                feedType: f.feedType,
+            const thumb = resolveEffectiveFeedProfile(
+              {
                 name: f.name,
-              });
+                feedType: f.feedType,
+                catalogGroup: f.catalogGroup,
+                standardCatalogId: f.standardCatalogId,
+                imageUrl: f.imageUrl,
+              },
+              feedCatalog,
+            ).imageUrl;
             const regional = normalizeRegionalNamesList(f.regionalNames);
             return (
               <tr key={f.id} className={f.isLow ? "bg-red-50" : "hover:bg-slate-50"}>

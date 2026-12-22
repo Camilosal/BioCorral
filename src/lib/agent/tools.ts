@@ -7,7 +7,7 @@ import { jevRerankCandidates } from "./jev-routing";
 import { searchNavigation } from "@/lib/navigation";
 import { FEATURE_FLAG_CATALOG } from "@/lib/onboarding";
 import { FEED_CATALOG_GROUPS, FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
-import { findStandardFeedById } from "@/lib/feeding/standard-feed-catalog";
+import { findStandardFeedByIdAsync } from "@/lib/feeding/feed-master-repository";
 import { STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
 import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
 
@@ -3563,7 +3563,7 @@ const gestionarAlimento: AgentTool = {
       throw new Error(`No encontré un alimento llamado "${args.nombre}" para actualizar.`);
     }
 
-    const stdFeed = args.codigo_estandar ? findStandardFeedById(String(args.codigo_estandar)) : null;
+    const stdFeed = args.codigo_estandar ? await findStandardFeedByIdAsync(String(args.codigo_estandar)) : null;
 
     if (isUpdate && existing) {
       const payload = {

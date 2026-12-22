@@ -8,11 +8,15 @@ import { runPendingMigrations } from "@/db/migrate-prod";
 import { catalogos, feedInventory, feedMovements, feedPrograms } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import {
-  STANDARD_FEED_CATALOG,
-  findStandardFeedById,
   resolveEffectiveFeedProfile,
-  searchStandardFeedCatalog,
+  searchStandardFeedItems,
 } from "@/lib/feeding/standard-feed-catalog";
+import {
+  findStandardFeedByIdAsync,
+  getFeedMasterSnapshot,
+  invalidateFeedMasterCache,
+  seedFeedMasterIfEmpty,
+} from "@/lib/feeding/feed-master-repository";
 import {
   suggestSafeSubstitutesForStandardId,
   validateFeedingProgram,
@@ -35,6 +39,9 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
 
   beforeAll(async () => {
     await runPendingMigrations(pool);
+    // Garantiza el maestro de alimentos sembrado (dump canónico, idempotente)
+    await seedFeedMasterIfEmpty();
+    invalidateFeedMasterCache();
   });
 
   afterAll(async () => {
@@ -49,19 +56,21 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     }
   });
 
-  it("sincroniza los ingredientes base y concentrados multi-especie de docs/Catalogos/Catalogo Alimentos.csv", () => {
+  it("sincroniza los ingredientes base y concentrados multi-especie de docs/Catalogos/Catalogo Alimentos.csv", async () => {
     const csvPath = path.join(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
     const rawLines = fs.readFileSync(csvPath).toString("latin1").trim().split(/\r?\n/);
     expect(rawLines.length - 1).toBe(126);
-    expect(STANDARD_FEED_CATALOG).toHaveLength(126);
-    expect(findStandardFeedById("IG-120")?.targetSpecies).toContain("pollo");
-    expect(findStandardFeedById("IG-122")?.targetSpecies).toContain("codorniz");
-    expect(findStandardFeedById("IG-123")?.targetSpecies).toContain("pato");
-    expect(findStandardFeedById("IG-124")?.targetSpecies).toContain("conejo");
-    expect(findStandardFeedById("IG-125")?.targetSpecies).toContain("cuy");
-    expect(findStandardFeedById("IG-126")?.targetSpecies).toEqual(["conejo", "cuy"]);
+    const snapshot = await getFeedMasterSnapshot({ bypassCache: true });
+    expect(snapshot.source).toBe("database");
+    expect(snapshot.items).toHaveLength(126);
+    expect((await findStandardFeedByIdAsync("IG-120"))?.targetSpecies).toContain("pollo");
+    expect((await findStandardFeedByIdAsync("IG-122"))?.targetSpecies).toContain("codorniz");
+    expect((await findStandardFeedByIdAsync("IG-123"))?.targetSpecies).toContain("pato");
+    expect((await findStandardFeedByIdAsync("IG-124"))?.targetSpecies).toContain("conejo");
+    expect((await findStandardFeedByIdAsync("IG-125"))?.targetSpecies).toContain("cuy");
+    expect((await findStandardFeedByIdAsync("IG-126"))?.targetSpecies).toEqual(["conejo", "cuy"]);
 
-    const maize = findStandardFeedById("IG-015");
+    const maize = await findStandardFeedByIdAsync("IG-015");
     expect(maize).toMatchObject({
       id: "IG-015",
       name: "Maíz amarillo seco en grano",
@@ -76,7 +85,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     });
     expect(maize?.crudeProteinAsFedPct).toBeCloseTo(7.59, 2);
 
-    const blocked = searchStandardFeedCatalog("", { sanitaryStatus: "NO USAR" });
+    const blocked = searchStandardFeedItems("", { sanitaryStatus: "NO USAR" }, snapshot.items);
     expect(blocked.length).toBeGreaterThanOrEqual(8);
     expect(blocked.some((item) => item.id === "IG-027")).toBe(true); // Soya cruda
     expect(blocked.some((item) => item.id === "IG-106")).toBe(true); // Aguacate
@@ -272,13 +281,15 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(blockedConfigProg.status).toBe(400);
   });
 
-  it("evalúa dietas de conejos/cuyes por fibra mínima y reporta datos faltantes en concentrados sin etiqueta", () => {
-    const stdConc = findStandardFeedById("IG-001")!;
-    const resolvedIncomplete = resolveEffectiveFeedProfile({ standardCatalogId: stdConc.id });
+  it("evalúa dietas de conejos/cuyes por fibra mínima y reporta datos faltantes en concentrados sin etiqueta", async () => {
+    const { items: catalog } = await getFeedMasterSnapshot();
+    const stdConc = (await findStandardFeedByIdAsync("IG-001"))!;
+    const resolvedIncomplete = resolveEffectiveFeedProfile({ standardCatalogId: stdConc.id }, catalog);
     const incompleteValidation = validateFeedingProgram({
       species: "gallina",
       stageName: "Postura",
       minWeeks: 20,
+      catalog,
       lines: [
         {
           grams: 115,
@@ -296,12 +307,12 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     });
     expect(incompleteValidation.status).toBe("advertencia");
     expect(incompleteValidation.missingNutrients.length).toBeGreaterThanOrEqual(4);
-
     // Conejo con fibra demasiado baja (2.6% MS) dispara advertencia de fibra mínima
     const lowFiberRabbit = validateFeedingProgram({
       species: "conejo",
       stageName: "Conejo Engorde",
       minWeeks: 10,
+      catalog,
       lines: [
         {
           grams: 140,
@@ -322,9 +333,9 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(lowFiberRabbit.recommendations.some((r) => r.id === "adjust-fiber" && r.candidates.length > 0)).toBe(true);
 
     // Sustitutos seguros cuando se selecciona ingrediente NO USAR (ej: soya cruda o aguacate)
-    const soySubs = suggestSafeSubstitutesForStandardId("IG-027");
+    const soySubs = suggestSafeSubstitutesForStandardId("IG-027", catalog);
     expect(soySubs.some((s) => s.standardCatalogId === "IG-025")).toBe(true);
-    const avocadoSubs = suggestSafeSubstitutesForStandardId("IG-106");
+    const avocadoSubs = suggestSafeSubstitutesForStandardId("IG-106", catalog);
     expect(avocadoSubs.some((s) => s.standardCatalogId === "IG-082")).toBe(true);
 
     // Condición obligatoria al formular con ingrediente RESTRINGIDO (ej: IG-067 Leucaena)
@@ -332,6 +343,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       species: "conejo",
       stageName: "Conejo Engorde",
       minWeeks: 10,
+      catalog,
       lines: [
         {
           grams: 140,
@@ -355,7 +367,8 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     ).toBe(true);
   });
 
-  it("valida que todas las dietas base multi-especie (STARTER_STAGE_PROGRAMS) cumplen sus metas", () => {
+  it("valida que todas las dietas base multi-especie (STARTER_STAGE_PROGRAMS) cumplen sus metas", async () => {
+    const { items: starterCatalog } = await getFeedMasterSnapshot();
     const defsByKey = new Map(STARTER_FEED_DEFINITIONS.map((d) => [d.key, d]));
     const availableFeeds = STARTER_FEED_DEFINITIONS.map((d) => ({
       id: d.key,
@@ -381,6 +394,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
         minWeeks: program.minWeeks,
         maxWeeks: program.maxWeeks,
         availableFeeds,
+        catalog: starterCatalog,
         lines: program.items.map((item) => {
           const def = defsByKey.get(item.feedKey)!;
           return {
@@ -511,10 +525,11 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(created.description).toContain("conejos y cuyes");
 
     // Búsqueda por alias regionales y filtro por especie
-    expect(searchStandardFeedCatalog("zapallo").some((item) => item.id === "IG-082")).toBe(true);
-    expect(searchStandardFeedCatalog("chonque").some((item) => item.id === "IG-042")).toBe(true);
-    expect(searchStandardFeedCatalog("cuyina").some((item) => item.id === "IG-125")).toBe(true);
-    const cuyOnly = searchStandardFeedCatalog("", { species: "cuy" });
+    const { items: searchCatalog } = await getFeedMasterSnapshot();
+    expect(searchStandardFeedItems("zapallo", {}, searchCatalog).some((item) => item.id === "IG-082")).toBe(true);
+    expect(searchStandardFeedItems("chonque", {}, searchCatalog).some((item) => item.id === "IG-042")).toBe(true);
+    expect(searchStandardFeedItems("cuyina", {}, searchCatalog).some((item) => item.id === "IG-125")).toBe(true);
+    const cuyOnly = searchStandardFeedItems("", { species: "cuy" }, searchCatalog);
     expect(cuyOnly.some((item) => item.id === "IG-125")).toBe(true);
     expect(cuyOnly.some((item) => item.id === "IG-007")).toBe(false); // BSF no aplica a cuyes
     expect(cuyOnly.some((item) => item.id === "IG-001")).toBe(false); // Ponedoras no aplica a cuyes
@@ -524,6 +539,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       species: "cuy",
       stageName: "Cuy Engorde",
       minWeeks: 8,
+      catalog: searchCatalog,
       lines: [
         {
           feedName: "Larvas BSF",

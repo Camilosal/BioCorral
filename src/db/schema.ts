@@ -2000,3 +2000,44 @@ export const divipolaMunicipalities = pgTable("divipola_municipalities", {
   syncedAt: timestamp("synced_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Maestro global de alimentos (IG-###): tabla de control SIN farm_id, dato de
+// referencia global como ICA/normativa/DIVIPOLA. El seed canónico vive en
+// db/seed/feed-master-canonical.sql (generado desde la BD curada; ver
+// scripts/generate-reference-catalog-dumps.ts). `numeric` devuelve string en
+// node-postgres: el mapeo del repositorio convierte con Number(...).
+export const feedMasterItems = pgTable("feed_master_items", {
+  id: varchar("id", { length: 20 }).primaryKey(),
+  group: varchar("group", { length: 80 }).notNull(),
+  name: varchar("name", { length: 200 }).notNull(),
+  botanicalName: varchar("botanical_name", { length: 200 }),
+  presentation: varchar("presentation", { length: 120 }),
+  origin: varchar("origin", { length: 40 }),
+  sanitaryStatus: varchar("sanitary_status", { length: 24 }).notNull().default("CONDICIONAL"),
+  preparation: text("preparation"),
+  dryMatterPct: numeric("dry_matter_pct"),
+  crudeProteinDmPct: numeric("crude_protein_dm_pct"),
+  energyKcalKgDm: numeric("energy_kcal_kg_dm"),
+  calciumDmPct: numeric("calcium_dm_pct"),
+  lysineDigDmPct: numeric("lysine_dig_dm_pct"),
+  metCysDigDmPct: numeric("met_cys_dig_dm_pct"),
+  availablePhosphorusDmPct: numeric("available_phosphorus_dm_pct"),
+  totalPhosphorusDmPct: numeric("total_phosphorus_dm_pct"),
+  fatDmPct: numeric("fat_dm_pct"),
+  crudeFiberDmPct: numeric("crude_fiber_dm_pct"),
+  evidenceQuality: text("evidence_quality"),
+  risks: text("risks"),
+  sourceUrl: text("source_url"),
+  compositionNotes: text("composition_notes"),
+  formulationStatus: varchar("formulation_status", { length: 40 }),
+  priority: varchar("priority", { length: 20 }),
+  defaultCategory: varchar("default_category", { length: 40 }),
+  defaultFeedType: varchar("default_feed_type", { length: 40 }),
+  targetSpeciesJson: jsonb("target_species_json").$type<string[]>().notNull().default([]),
+  regionalNamesJson: jsonb("regional_names_json").$type<string[]>().notNull().default([]),
+  description: text("description"),
+  imageUrl: text("image_url"),
+  status: varchar("status", { length: 24 }).notNull().default("published"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
