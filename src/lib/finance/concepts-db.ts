@@ -31,6 +31,7 @@ import {
 } from "./standard-capex-catalog";
 import { loadConceptCustomizations } from "./concept-customizations-db";
 import { applyConceptCustomizations } from "./concept-customizations";
+import { invalidateFinanceCatalogCache } from "./finance-catalog-snapshot";
 
 export { seedFinanceMasters, type SeedSummary } from "../../../scripts/seed-finance-masters";
 
@@ -165,6 +166,7 @@ export async function loadExpenseCatalog(
       ...fam,
       isOpex: row.isOpex,
       isNonFeedExpense: row.isNonFeedExpense,
+      isQuickCapture: row.isQuickCapture,
       defaultTreatment: (row.defaultTreatment as ExpenseTreatmentType | null) ?? fam.defaultTreatment,
       defaultDriver: (row.defaultDriver as ExpenseDriverType | null) ?? fam.defaultDriver,
     };
@@ -499,6 +501,9 @@ export async function createLocalConcept(
       sortOrder: 0,
     });
   }
+  // El snapshot tiene TTL: sin esto, la app seguiría ofreciendo el catálogo viejo hasta
+  // 60 s después de que el usuario creó o desactivó un concepto propio.
+  invalidateFinanceCatalogCache(farmId);
   return code;
 }
 
@@ -573,6 +578,9 @@ export async function updateLocalConcept(
       .returning({ code: financeCapexItems.code });
     if (!updated.length) throw new Error("Concepto no encontrado");
   }
+  // El snapshot tiene TTL: sin esto, la app seguiría ofreciendo el catálogo viejo hasta
+  // 60 s después de que el usuario creó o desactivó un concepto propio.
+  invalidateFinanceCatalogCache(farmId);
 }
 
 /**
@@ -598,4 +606,7 @@ export async function deleteLocalConcept(farmId: string, kind: ConceptKind, code
       .returning({ code: financeCapexItems.code });
     if (!deleted.length) throw new Error("Concepto no encontrado");
   }
+  // El snapshot tiene TTL: sin esto, la app seguiría ofreciendo el catálogo viejo hasta
+  // 60 s después de que el usuario creó o desactivó un concepto propio.
+  invalidateFinanceCatalogCache(farmId);
 }

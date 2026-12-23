@@ -62,6 +62,7 @@ export interface StandardExpenseFamilyMeta {
   defaultDriver: ExpenseDriverType;
   isOpex: boolean;
   isNonFeedExpense: boolean;
+  isQuickCapture: boolean;
   conceptsCount: number;
   p1Count: number;
   sharedConceptsCount: number;
@@ -217,6 +218,9 @@ export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): Sta
       defaultDriver: first.driver,
       isOpex: hasOpex,
       isNonFeedExpense: first.familyCode !== "24",
+      // El builder puro no conoce la curaduría: siempre false. El valor real lo pone el
+      // loader desde finance_concept_families.is_quick_capture, igual que isOpex.
+      isQuickCapture: false,
       conceptsCount: familyItems.length,
       p1Count,
       sharedConceptsCount,
