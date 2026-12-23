@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
@@ -177,6 +177,21 @@ describe("core seed auto-suficiente con el maestro financiero", () => {
     for (const script of ["db:bootstrap", "db:seed", "db:seed-config"]) {
       expect(pkg.scripts[script]).toContain("--tsconfig tsconfig.cli.json");
     }
-    expect(cli.compilerOptions.paths["server-only"]).toEqual(["./tests/stubs/server-only.ts"]);
+
+    // El alias debe existir y viajar en la imagen: la etapa runner copia una lista
+    // explícita de rutas (no `COPY . .`) y .dockerignore excluye tests/, así que un
+    // stub bajo tests/ deja db:bootstrap fuera de servicio dentro del contenedor.
+    const stub = cli.compilerOptions.paths["server-only"][0].replace(/^\.\//, "");
+    const raiz = stub.split("/")[0];
+    expect(existsSync(path.resolve(process.cwd(), stub))).toBe(true);
+    expect(raiz).not.toBe("tests");
+    const dockerignore = leer(".dockerignore")
+      .split("\n")
+      .map((linea) => linea.trim())
+      .filter((linea) => linea && !linea.startsWith("#"));
+    expect(dockerignore).not.toContain(raiz);
+    const dockerfile = leer("Dockerfile");
+    expect(dockerfile).toContain("COPY --from=builder /app/tsconfig.cli.json ./tsconfig.cli.json");
+    expect(dockerfile).toContain(`COPY --from=builder /app/${raiz} ./${raiz}`);
   });
 });

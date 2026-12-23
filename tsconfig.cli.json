@@ -8,11 +8,15 @@
   // no puede resolverlo y la cadena de seed (`seed-config` → `finance-catalog-snapshot` →
   // `concepts-db`) moriría en el import. Se mapea al mismo stub vacío que usan las pruebas
   // (vitest.config.ts), sin tocar la resolución de la app ni del typecheck.
+  //
+  // El stub vive bajo scripts/ —no tests/— y este archivo se copia en la etapa runner del
+  // Dockerfile, porque `docker-entrypoint.sh` ejecuta db:bootstrap dentro de la imagen y
+  // .dockerignore excluye tests/. tests/seed-core-finance-master.test.ts fija esa invariante.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"],
-      "server-only": ["./tests/stubs/server-only.ts"]
+      "server-only": ["./scripts/stubs/server-only.ts"]
     }
   }
 }

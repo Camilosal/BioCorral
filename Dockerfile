@@ -42,6 +42,10 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
+# tsconfig.cli.json: los CLI db:bootstrap/db:seed/db:seed-config lo pasan a tsx con
+# --tsconfig para resolver el marcador server-only (stub en scripts/stubs/). Sin este
+# archivo, docker-entrypoint.sh con AUTO_MIGRATE_ON_BOOT=true aborta el arranque.
+COPY --from=builder /app/tsconfig.cli.json ./tsconfig.cli.json
 COPY --from=builder /app/postcss.config.mjs ./postcss.config.mjs
 COPY --from=builder /app/eslint.config.mjs ./eslint.config.mjs
 COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
