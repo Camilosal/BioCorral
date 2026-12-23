@@ -147,6 +147,11 @@ fila de ACL para el rol de control, y como el fixture de pruebas entra al pool d
 de la BD, ese error solo aparecería en producción. El inventario y la sonda funcional los sostienen
 `tests/reference-catalog-privileges.test.ts` y `tests/reference-curator-rbac.test.ts`.
 
+- El maestro CAPEX/OPEX no tiene copia en código: se borraron `finance-master-map.ts` y las dos hojas `standard-*-catalog-data.ts`; la única fuente es `db/seed/finance-master-canonical.sql` vía `seedFinanceMasters` (`POST /api/superadmin/conceptos-maestros/seed`, que rechaza con 409 si el maestro ya tiene filas).
+- `finance_concept_families.is_quick_capture` (0059) es la dueña de la lista de 1 toque, poblada solo en `farm_id IS NULL`; instalar sin sembrar el maestro deja esa lista vacía y la UI lo dice en vez de ofrecer familias inventadas.
+- Los dos endpoints financieros entran al espejo offline; un dispositivo sin señal conserva catálogo y familias desde la caché por granja.
+- El snapshot (`src/lib/finance/finance-catalog-snapshot.ts`) cachea 60 s por `farmId:includeInactive`: tras curar el maestro global en producción, la propagación tarda hasta un minuto por proceso (o se fuerza con una escritura/`invalidateFinanceCatalogCache`).
+
 | Flag | Efecto real |
 |---|---|
 | sin flags | **Dry-run**: lee, imprime el plan (`propondria …`) y no escribe nada ni abre transacción. |

@@ -318,6 +318,9 @@ describe("Offline Sync Architecture", () => {
     expect(endpoints).toContain("/api/finanzas/finanzas?period=7");
     expect(endpoints).toContain("/api/produccion/carne/perdidas");
     expect(endpoints).toContain("/api/produccion/sacrificio");
+    // Plan D, bloque 1 (D3): los selectores CAPEX/OPEX tienen que seguir funcionando sin señal.
+    expect(endpoints).toContain("/api/finanzas/catalogo-egresos");
+    expect(endpoints).toContain("/api/operaciones/activos/catalogo-capex");
     expect(endpoints).not.toContain("/api/produccion/carne");
 
     // Verificar que cada endpoint GET del espejo offline existe realmente en src/app/api/**/route.ts
