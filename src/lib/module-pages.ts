@@ -310,6 +310,114 @@ export const MODULE_PAGES: ModulePage[] = [
       "No reemplaza el documento original: el escáner OCR digitaliza lo que fotografías para abrir el módulo correspondiente, pero el soporte oficial sigue siendo la factura o la etiqueta física.",
     ],
   },
+  {
+    slug: "usuarios-y-permisos",
+    title: "Usuarios y permisos por rol",
+    summary:
+      "Crea una cuenta por persona, asígnale uno de los siete roles y consulta la matriz que define qué puede registrar, consultar o cerrar.",
+    queResuelve:
+      "La pantalla de usuarios asigna accesos por función: cada cuenta recibe uno de los siete roles —Operario de Granja, Veterinario / Zootecnista, Comercial / Ventas, Finanzas / Nómina, Gerente, Directivo o Propietario— y la matriz de permisos muestra, acción por acción, quién puede registrar producción, aplicar tratamientos, vender, registrar pagos, exportar datos o cerrar la jornada. El encabezado indica la granja activa y el cupo de cuentas usado frente al que permite el plan.",
+    captura: {
+      src: "/images/guia/usuarios-y-permisos.webp",
+      alt:
+        "Matriz de permisos por rol en BioCorral: acciones de campo y oficina en las filas y los roles Operario de Granja, Veterinario / Zootecnista, Comercial / Ventas y Finanzas / Nómina en las columnas, marcadas con Sí o con un guion",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Crea la cuenta",
+        detalle:
+          "Registra el nombre, el usuario y una contraseña propia de la persona, sin compartir tu clave ni que todo el equipo entre con el mismo acceso.",
+      },
+      {
+        paso: "Asigna el rol",
+        detalle:
+          "Escoge el rol según el trabajo real —campo, veterinaria, ventas, finanzas, gerencia, consulta o propiedad— y con eso quedan habilitadas sus acciones.",
+      },
+      {
+        paso: "Verifica la matriz",
+        detalle:
+          "Abre la matriz de permisos por rol y revisa fila por fila quién puede hacer qué antes de repartir el trabajo, incluidas las diferencias entre ventas y finanzas.",
+      },
+    ],
+    guiaSlug: "usuarios-y-roles",
+    queNoHace: [
+      "No administra varias granjas desde una cuenta ni un padrón de beneficiarios: esa capacidad todavía no está disponible en la app.",
+      "No decide qué módulos aparecen en el menú: eso se configura en Escala y Módulos; el rol define qué puede hacer cada persona dentro de lo activo.",
+    ],
+  },
+  {
+    slug: "exportaciones-y-conectores",
+    title: "Exportaciones y conectores ERP",
+    summary:
+      "Descarga la operación en CSV o Excel, respalda la granja en JSON y conecta tu ERP o dashboard con tokens de solo lectura.",
+    queResuelve:
+      "La exportación entrega la operación en el formato que uses: cada dataset sale en CSV o en Excel —resumen diario de operación, huevos, gallinas, lotes, pesajes, gallinaza, sacrificio, sanidad, mortalidad, alimento, ventas, finanzas, cierres, activos y sensores— o se descarga de una vez el libro XLSX con las dieciocho hojas analíticas. Junto a eso, el respaldo en JSON cubre todas las tablas de la granja y los tokens de solo lectura permiten que un ERP o un dashboard consulte los datos sin compartir tu contraseña.",
+    captura: {
+      src: "/images/guia/exportaciones-y-conectores.webp",
+      alt:
+        "Pestaña de exportación de BioCorral con los datasets agrupados por categoría —Operación diaria, 2 archivos, y Producción, 6 archivos—; las tarjetas de Resumen diario de operación, Cierres diarios, Producción de huevos y Gallinas muestran su granularidad y sus botones de CSV y Excel",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Delimita el período",
+        detalle:
+          "Elige el rango de fechas o usa los atajos de últimos 30 días, últimos 90 días, este mes o este año, con una ventana máxima de 731 días por descarga.",
+      },
+      {
+        paso: "Descarga en tu formato",
+        detalle:
+          "Cada dataset tiene su botón de CSV y de Excel con la granularidad y las columnas a la vista; el libro XLSX reúne las dieciocho hojas analíticas en un solo archivo.",
+      },
+      {
+        paso: "Conecta el sistema externo",
+        detalle:
+          "Genera un token de solo lectura con los alcances que necesites para SIIGO, Alegra, Odoo, Zoho o una API JSON propia, y prueba cada endpoint desde la misma pantalla.",
+      },
+    ],
+    guiaSlug: "integraciones-erp-agentes",
+    queNoHace: [
+      "No reemplaza el respaldo íntegro de datos: el token sirve para alimentar Power BI, Looker Studio o tu propio tablero, no para restaurar la granja.",
+      "No escribe en tu contabilidad: los conectores son de solo lectura, así que la sincronización hacia el ERP la ejecutan tu software o tu integrador.",
+    ],
+  },
+  {
+    slug: "escuela-biocorral",
+    title: "Prácticas de campo en microlecciones",
+    summary:
+      "Catorce prácticas de granja en microlecciones cortas: qué observar, cómo hacerlo, un ejemplo en campo y una tarea para probar.",
+    queResuelve:
+      "La Escuela agrupa catorce prácticas en cinco etapas —del punto de partida a la evaluación— y cubren el trabajo real del galpón: diagnóstico, registro sin señal, instalaciones, alimentación y bodega, sanidad y bioseguridad, producción y trazabilidad, reproducción, autoconsumo, costos y comercialización. Cada microlección abre con una pregunta de campo, explica cómo hacerlo en lenguaje sencillo, trae un ejemplo por especie y etapa, una lista de verificación y una tarea para probar en la granja, con un botón que lleva al módulo donde se registra.",
+    captura: {
+      src: "/images/guia/escuela-biocorral.webp",
+      alt:
+        "Pantalla Escuela BioCorral con el catálogo de prácticas agrupado por etapa: bajo el encabezado Punto de partida aparecen las tarjetas ilustradas de Diagnóstico y plan de mejora y de Registro, identidad y trabajo sin señal, cada una con su botón Abrir práctica",
+      dims: { width: 1200, height: 750 },
+    },
+    flujo: [
+      {
+        paso: "Elige la práctica",
+        detalle:
+          "Las tarjetas se agrupan por etapa de la ruta y cada una dice qué dificultad de la granja atiende, sin imponer el mismo curso a todas las unidades.",
+      },
+      {
+        paso: "Abre la microlección",
+        detalle:
+          "Adentro está la pregunta de campo, para qué sirve, cómo hacerlo, el ejemplo en una especie y etapa concretas, la lista de verificación y los minutos que toma.",
+      },
+      {
+        paso: "Pruébala en el módulo",
+        detalle:
+          "El botón de práctica abre el módulo donde se registra el cambio, y el material de consulta enlaza la guía de uso, la ficha QR de la estación y la lección ampliada en Formación.",
+      },
+    ],
+    guiaSlug: "primeros-pasos",
+    queNoHace: [
+      "No entrega certificados ni avales oficiales: es material de práctica interna del equipo, no un diploma ni un registro ante autoridad.",
+      "No sustituye la visita técnica ni la prescripción veterinaria: orienta qué observar y qué registrar, pero el diagnóstico y el tratamiento los define un profesional.",
+    ],
+  },
 ];
 
 export function getModulePage(slug: string): ModulePage | undefined {

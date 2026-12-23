@@ -74,18 +74,20 @@ const MODULES: {
   },
   {
     title: "Análisis, reportes y exportación",
+    links: [{ href: "/funcionalidades/exportaciones-y-conectores", label: "Ver exportaciones y conectores" }],
     summary: "Consulta indicadores y prepara datos para revisión o uso en otros sistemas.",
     features: ["Indicadores productivos y financieros", "Curvas de referencia y análisis", "Reportes descargables", "Exportación, API de herramientas del agente y servidor MCP"],
   },
 ];
 
-const PLATFORM_TOOLS = [
+const PLATFORM_TOOLS: { title: string; summary: string; links?: { href: string; label: string }[] }[] = [
   {
     title: "Configuración y catálogos",
     summary: "Ajusta parámetros de producción, estándares y listas que alimentan los cálculos de la granja.",
   },
   {
     title: "Usuarios, roles y granjas",
+    links: [{ href: "/funcionalidades/usuarios-y-permisos", label: "Ver usuarios y permisos" }],
     summary: "Administra accesos y configura las unidades de trabajo disponibles para la cuenta.",
   },
   {
@@ -96,7 +98,7 @@ const PLATFORM_TOOLS = [
     title: "Copias y conectores",
     summary: "Respaldo y exportación de datos, tokens con scopes para ERP y agentes de IA, y canal bidireccional de Telegram.",
   },
-] as const;
+];
 
 export default function FuncionalidadesPage() {
   return (
@@ -210,6 +212,7 @@ export default function FuncionalidadesPage() {
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link href="/funcionalidades/offline-y-qr" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Ver el módulo offline y QR <ArrowRight className="h-4 w-4" /></Link>
+            <Link href="/funcionalidades/escuela-biocorral" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Ver la Escuela BioCorral <ArrowRight className="h-4 w-4" /></Link>
             <Link href="/#como-funciona" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Probar la demostración <ArrowRight className="h-4 w-4" /></Link>
             <Link href="/realidad-campo" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-4">Leer sobre los retos de campo <ArrowRight className="h-4 w-4" /></Link>
           </div>
@@ -242,6 +245,15 @@ export default function FuncionalidadesPage() {
               <article key={item.title} className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
                 <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">{item.title}</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{item.summary}</p>
+                {item.links?.length ? (
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                    {item.links.map((link) => (
+                      <Link key={link.href} href={link.href} className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                        {link.label} <ArrowRight size={14} aria-hidden="true" />
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
               </article>
             ))}
           </div>
