@@ -51,6 +51,7 @@ export const FEED_MASTER_ITEMS_MIGRATION_FILE = "drizzle/0055_feed_master_items.
 export const REFERENCE_SETTINGS_MIGRATION_FILE = "drizzle/0056_reference_settings.sql";
 export const REFERENCE_CATALOGS_WRITE_LOCK_MIGRATION_FILE = "drizzle/0057_reference_catalogs_write_lock.sql";
 export const WEIGHT_VACCINE_REFERENCE_WRITE_LOCK_MIGRATION_FILE = "drizzle/0058_weight_vaccine_reference_write_lock.sql";
+export const FINANCE_QUICK_CAPTURE_FAMILY_MIGRATION_FILE = "drizzle/0059_finance_quick_capture_family.sql";
 
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
@@ -122,6 +123,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   REFERENCE_SETTINGS_MIGRATION_FILE,
   REFERENCE_CATALOGS_WRITE_LOCK_MIGRATION_FILE,
   WEIGHT_VACCINE_REFERENCE_WRITE_LOCK_MIGRATION_FILE,
+  "drizzle/0059_finance_quick_capture_family.sql",
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

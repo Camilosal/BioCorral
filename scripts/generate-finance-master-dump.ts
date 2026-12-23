@@ -25,7 +25,7 @@ export const FINANCE_MASTER_DUMP_FILE = "db/seed/finance-master-canonical.sql";
 const FAMILY_COLUMNS = [
   "kind", "code", "name", "label",
   "default_treatment", "default_driver", "default_classification", "default_destination",
-  "is_opex", "is_non_feed_expense", "sort_order",
+  "is_opex", "is_non_feed_expense", "is_quick_capture", "sort_order",
 ] as const;
 
 const EXPENSE_COLUMNS = [
