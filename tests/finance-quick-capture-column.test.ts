@@ -10,8 +10,8 @@ import {
 import { readDumpStatements } from "@/lib/db/seed-dump";
 import { FINANCE_MASTER_DUMP_FILE, seedFinanceMasters } from "../scripts/seed-finance-masters";
 
-// Las nueve familias hoy quemadas en QUICK_CAPTURE_STANDARD_FAMILY_NAMES
-// (src/lib/finance/finance-conventions.ts:76-86).
+// Las nueve familias que estaban quemadas en la UI de QuickCapture; hoy la
+// lista vive solo en BD (finance_concept_families.is_quick_capture).
 const CANONICAS = [
   "01 Sanidad preventiva",
   "03 Bioseguridad",

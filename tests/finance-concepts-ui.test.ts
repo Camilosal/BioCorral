@@ -120,6 +120,22 @@ describe("Consumidores client restantes migrated", () => {
   });
 });
 
+describe("QuickCapture con lista de 1 toque curada en BD", () => {
+  it("ni el modal ni las convenciones conocen familias por literal", () => {
+    const modal = readSource("src/components/QuickCaptureModal.tsx");
+    const conventions = readSource("src/lib/finance/finance-conventions.ts");
+    const wrapper = readSource("src/lib/finance/standard-expense-catalog.ts");
+    for (const src of [modal, conventions, wrapper]) {
+      expect(src.includes("QUICK_CAPTURE_STANDARD_FAMILY_NAMES")).toBe(false);
+    }
+    expect(modal).toContain("quickCaptureFamilies");
+    expect(modal.includes('"16 Administración y TIC"')).toBe(false);
+    // La ruta debe servir la bandera y el hook debe exponerla.
+    expect(readSource("src/app/api/finanzas/catalogo-egresos/route.ts")).toContain("isQuickCapture");
+    expect(readSource("src/lib/finance/use-finance-concepts.ts")).toContain("quickCaptureFamilies");
+  });
+});
+
 describe("Catálogos estáticos permanecen como semilla", () => {
   it("los exports STANDARD_*_CATALOG siguen existiendo (fuente de seed)", () => {
     expect(readSource("src/lib/finance/standard-expense-catalog.ts")).toContain(

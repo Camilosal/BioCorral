@@ -30,6 +30,8 @@ export interface FinanceConceptsResult<TItem, TFamilies, TSubfamilies> {
   items: TItem[];
   families: TFamilies[];
   subfamilies: TSubfamilies[];
+  /** Familias marcadas de 1 toque en BD (ruta de egresos; capex devuelve []). */
+  quickCaptureFamilies: string[];
   loading: boolean;
   error: string;
   reload: () => Promise<void>;
@@ -77,6 +79,7 @@ export function useFinanceConcepts(
   const [items, setItems] = useState<ExpenseFinanceConcept[]>([]);
   const [families, setFamilies] = useState<StandardExpenseFamilyMeta[]>([]);
   const [subfamilies, setSubfamilies] = useState<StandardCapexSubfamilyMeta[]>([]);
+  const [quickCaptureFamilies, setQuickCaptureFamilies] = useState<string[]>([]);
   // Estado interno del fetch; `loading` expuesto se deriva abajo para que
   // deshabilitado reporte false de inmediato (antes quedaba colgado en true).
   const [fetching, setFetching] = useState(enabled);
@@ -96,6 +99,7 @@ export function useFinanceConcepts(
       setItems(data.items ?? []);
       setFamilies(data.families ?? []);
       setSubfamilies(data.subfamilies ?? []);
+      setQuickCaptureFamilies(data.quickCaptureFamilies ?? []);
       setError("");
     } catch (cause) {
       if (seq !== requestSeq.current) return; // respuesta obsoleta
@@ -123,6 +127,7 @@ export function useFinanceConcepts(
     items,
     families,
     subfamilies,
+    quickCaptureFamilies,
     loading,
     error,
     reload,
