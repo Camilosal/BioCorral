@@ -1,4 +1,5 @@
-import { HEN_STATUSES, MASTER_CATALOG_DEFS } from "@/lib/configuration/list-references";
+import { HEN_STATUSES, buildMasterCatalogDefs } from "@/lib/configuration/list-references";
+import { getFinanceExpenseSnapshot, getFinanceCapexSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
 import path from "node:path";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
@@ -160,7 +161,14 @@ async function ensureAnimalBreeds(): Promise<{ added: number; associated: number
 
 async function ensureMasterCatalogs(): Promise<number> {
   let added = 0;
-  for (const item of MASTER_CATALOG_DEFS) {
+  // Familias del maestro desde BD; sin maestro sembrado, las dos categorías de catálogo
+  // quedan vacías y el resto de listas se siembra igual (no se inventan familias).
+  const expenseSnapshot = await getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID, includeInactive: true });
+  const capexSnapshot = await getFinanceCapexSnapshot({ farmId: DEFAULT_FARM_ID, includeInactive: true });
+  for (const item of buildMasterCatalogDefs({
+    expenses: expenseSnapshot.families,
+    capex: capexSnapshot.families,
+  })) {
     const [inserted] = await db
       .insert(catalogos)
       .values({

@@ -1,5 +1,5 @@
-import { PRODUCTIVE_CAPEX_FAMILIES } from "@/lib/finance/standard-capex-catalog";
-import { NON_FEED_STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
+import type { StandardCapexFamilyMeta } from "@/lib/finance/standard-capex-catalog";
+import type { StandardExpenseFamilyMeta } from "@/lib/finance/standard-expense-catalog";
 export const HEN_STATUSES = [
   { value: "activa", sortOrder: 0 },
   { value: "empollando", sortOrder: 1 },
@@ -11,7 +11,7 @@ export const HEN_STATUSES = [
   { value: "muerta", sortOrder: 7 },
 ];
 
-interface MasterCatalogDef {
+export interface MasterCatalogDef {
   category: string;
   value: string;
   description?: string;
@@ -87,21 +87,6 @@ export const MASTER_CATALOG_DEFS: MasterCatalogDef[] = [
 
   { category: "categoria_egreso", value: "Compra de alimento", tipo: "ALIMENTO", sortOrder: 0 },
   { category: "categoria_egreso", value: "Mano de obra", tipo: "FIJO", sortOrder: 1 },
-  ...NON_FEED_STANDARD_EXPENSE_FAMILIES.map((fam, idx) => ({
-    category: "categoria_egreso",
-    value: fam.name,
-    tipo: fam.defaultTreatment,
-    description: `${fam.conceptsCount} conceptos (${fam.p1Count} P1) del Catálogo Maestro de Egresos`,
-    sortOrder: idx + 2,
-  })),
-
-  ...PRODUCTIVE_CAPEX_FAMILIES.map((fam, idx) => ({
-    category: "categoria_capex",
-    value: fam.name,
-    tipo: fam.defaultClassification,
-    description: `${fam.conceptsCount} conceptos (${fam.p1Count} P1) del Catálogo Maestro de CapEx e Inversiones`,
-    sortOrder: idx,
-  })),
 
   // Sanidad y mantenimiento
   { category: "tipo_sanidad", value: "vacunacion", sortOrder: 0 },
@@ -227,3 +212,43 @@ export const MASTER_CATALOG_DEFS: MasterCatalogDef[] = [
   { category: "continuidad_proyecto", value: "Formación de refuerzo", description: "Plan para capacitar nuevos usuarios y reforzar rutinas de registro cuando sea necesario.", sortOrder: 3 },
   { category: "continuidad_proyecto", value: "Responsable operativo después del cierre", description: "Persona u organización que asumirá la continuidad de la práctica y del servicio al terminar el financiamiento.", sortOrder: 4 },
 ];
+
+/**
+ * Las categorías `categoria_egreso` y `categoria_capex` son los nombres del Catálogo
+ * Maestro, así que salen de BD (Plan D, bloque 1). Antes este módulo los expandía a
+ * nivel de módulo desde NON_FEED_STANDARD_EXPENSE_FAMILIES / PRODUCTIVE_CAPEX_FAMILIES,
+ * lo que arrastraba el maestro embebido a todo importador (seed-config, registro de granjas).
+ */
+export function buildFinanceReferenceEntries(families: {
+  expenses: readonly StandardExpenseFamilyMeta[];
+  capex: readonly StandardCapexFamilyMeta[];
+}): MasterCatalogDef[] {
+  return [
+    ...families.expenses
+      .filter((fam) => fam.isNonFeedExpense)
+      .map((fam, idx) => ({
+        category: "categoria_egreso",
+        value: fam.name,
+        tipo: fam.defaultTreatment,
+        description: `${fam.conceptsCount} conceptos (${fam.p1Count} P1) del Catálogo Maestro de Egresos`,
+        sortOrder: idx + 2,
+      })),
+    ...families.capex
+      .filter((fam) => !fam.isFrontierFamily)
+      .map((fam, idx) => ({
+        category: "categoria_capex",
+        value: fam.name,
+        tipo: fam.defaultClassification,
+        description: `${fam.conceptsCount} conceptos (${fam.p1Count} P1) del Catálogo Maestro de CapEx e Inversiones`,
+        sortOrder: idx,
+      })),
+  ];
+}
+
+/** Composición canónica de las listas de referencia: estáticas + familias de BD. */
+export function buildMasterCatalogDefs(families: {
+  expenses: readonly StandardExpenseFamilyMeta[];
+  capex: readonly StandardCapexFamilyMeta[];
+}): MasterCatalogDef[] {
+  return [...MASTER_CATALOG_DEFS, ...buildFinanceReferenceEntries(families)];
+}
