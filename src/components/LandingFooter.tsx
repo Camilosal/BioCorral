@@ -9,6 +9,7 @@ const FOOTER_GROUPS = [
     links: [
       { href: "/#como-funciona", label: "Cómo funciona" },
       { href: "/funcionalidades", label: "Funcionalidades" },
+      { href: "/especies", label: "Especies que gestiona" },
       { href: "/guia", label: "Guía de uso" },
       { href: "/realidad-campo", label: "Realidad del campo" },
     ],

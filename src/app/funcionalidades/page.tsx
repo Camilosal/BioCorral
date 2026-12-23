@@ -114,9 +114,14 @@ export default function FuncionalidadesPage() {
           <div>
             <h2 id="funcionalidades-especies" className="font-display text-2xl font-bold">Seis especies en una sola granja</h2>
             <p className="mt-2 max-w-prose text-[var(--iw-semantic-text-secondary)]">Compara lotes sin mezclar sus registros. Revisa postura en ponedoras y codornices, pesajes en lotes de engorde o reproducción en conejos, y consulta las existencias por especie.</p>
-            <Link href="/#como-funciona" className="mt-3 inline-flex min-h-12 items-center gap-2 font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
-              Probar la granja multiespecie <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+              <Link href="/#como-funciona" className="inline-flex min-h-12 items-center gap-2 font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                Probar la granja multiespecie <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <Link href="/especies" className="inline-flex min-h-12 items-center gap-2 font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                Ver qué hace con cada especie <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
           <div className="overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">
             <AnimalRadar />
