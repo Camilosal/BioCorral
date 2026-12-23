@@ -2,6 +2,7 @@ import { resolveDimensions } from "@/lib/analytics-dimensions";
 import { isDateOnly } from "@/lib/date-validation";
 import { resolveExpenseClassificationFrom } from "@/lib/finance/standard-expense-catalog";
 import { loadExpenseCatalog, resolveExpenseClassificationFromDb } from "@/lib/finance/concepts-db";
+import { getFinanceExpenseSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 import { db } from "@/db";
 import {
   transactions,
@@ -450,6 +451,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         };
 
   const taxConfig = await getTaxAndPayrollConfig();
+  const expenseCatalog = await getFinanceExpenseSnapshot({ includeInactive: true });
   const taxResolved = resolveManagedTransactionTaxColumns(
     body as Record<string, unknown>,
     amount,
@@ -457,6 +459,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     inferManagedTaxProfile(
       txType,
       resolvedCategory,
+      // Universo de historia: un egreso registrado con un concepto hoy inactivo debe
+      // seguir resolviendo su perfil fiscal (mismo criterio de concepts-db.ts:130-137).
+      expenseCatalog,
       expenseCatalogCols.expenseCatalogId,
       expenseCatalogCols.expenseFamily,
     ),
@@ -849,6 +854,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     });
     const effectiveType = body.type ?? current.type;
     const taxConfig = await getTaxAndPayrollConfig();
+    const expenseCatalog = await getFinanceExpenseSnapshot({ includeInactive: true });
     const taxResolved = resolveManagedTransactionTaxColumns(
       body as Record<string, unknown>,
       amount,
@@ -856,6 +862,9 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       inferManagedTaxProfile(
         effectiveType,
         resolvedPutExpense.category,
+        // Universo de historia: un egreso registrado con un concepto hoy inactivo debe
+        // seguir resolviendo su perfil fiscal (mismo criterio de concepts-db.ts:130-137).
+        expenseCatalog,
         resolvedPutExpense.expenseCatalogId,
         resolvedPutExpense.expenseFamily,
       ),

@@ -28,6 +28,11 @@ import { parseColombianAgroDocument } from "@/lib/attachments-shared";
 import { DEFAULT_ERP_MAPPING, formatInventoryItemForProfile, formatTransactionForProfile } from "@/lib/integrations/profiles";
 import { AGENT_TOOLS } from "@/lib/agent/tools";
 
+// Fuente embebida inyectada (no fallback implícito): las funciones de clasificación son
+// sync y sin catálogo omiten el match del maestro. El maestro embebido aún existe como
+// referencia y se volcará a BD/repuntará en tareas siguientes.
+const embeddedSource = { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES };
+
 describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
   const createdTxIds: string[] = [];
   const createdBudgetIds: string[] = [];
@@ -104,7 +109,7 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     expect(noCosto.expenseTreatment).toBe("NO_COSTO");
     expect(noCosto.isOpex).toBe(false);
     expect(await isNonOperatingCatalogueExpense({ type: "egreso", expenseCatalogId: "CST-300", expenseFamily: noCosto.expenseFamily, expenseTreatment: "NO_COSTO", amount: 80000 })).toBe(true);
-    expect(inferManagedTaxProfile("egreso", "26 Servicios no atribuibles al ave", "CST-300", "26 Servicios no atribuibles al ave")).toBe("none");
+    expect(inferManagedTaxProfile("egreso", "26 Servicios no atribuibles al ave", embeddedSource, "CST-300", "26 Servicios no atribuibles al ave")).toBe("none");
 
     // Desambiguación automática de categorías históricas
     const agua = resolveExpenseClassification({ type: "egreso", category: "Servicios (agua/luz)", description: "Factura acueducto" });
@@ -292,6 +297,8 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     const ocrVet = parseColombianAgroDocument(
       "factura_compra",
       "FACTURA FE-991 Proveedor: VetMarket NIT: 900111222-3 Producto: Vacuna Newcastle B1 ICA Cantidad: 2 Total: $180.000",
+      "",
+      embeddedSource,
     );
     expect(ocrVet.mode).toBe("factura_compra");
     if (ocrVet.mode === "factura_compra") {

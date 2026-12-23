@@ -7,7 +7,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { hashPassword } from "@/lib/auth";
 import { DEFAULT_FARM_ID } from "./tenant-context";
 import { runCoreSeed } from "./seed-config";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { resolveExpenseClassificationFrom } from "@/lib/finance/standard-expense-catalog";
 
 async function main() {
   if (process.env.NODE_ENV === "production") {
@@ -442,6 +443,8 @@ async function main() {
   // ——— Finanzas ———
   // Todas las transacciones vinculadas a sus registros de origen (sourceType/sourceId),
   // igual que lo hacen los módulos al operar, para que ingresos/egresos coincidan con finanzas.
+  // Fuente única del seed de demostración: el maestro de esta BD (no una copia en el bundle).
+  const expenseSource = await loadExpenseCatalog(DEFAULT_FARM_ID, { includeInactive: true });
   await db.insert(transactions).values([
     // Ingresos por venta de huevos (una transacción por venta)
     ...createdEggSales.map((s) => ({
@@ -493,12 +496,15 @@ async function main() {
       { date: daysAgo(25), type: "egreso", category: "07 Equipos e infraestructura", description: "Reparación de cerca perimetral", amount: "120000", expenseCatalogId: "CST-079" },
       { date: daysAgo(28), type: "egreso", category: "07 Equipos e infraestructura", description: "Comederos nuevos", counterparty: "Agrocentro El Campo", amount: "95000", quantity: "10", unitPrice: "9500", unit: "unidades", presentation: "Unidad", expenseCatalogId: "CST-080" },
     ].map((tx) => {
-      const resolved = resolveExpenseClassification({
-        type: "egreso",
-        category: tx.category,
-        expenseCatalogId: tx.expenseCatalogId,
-        description: tx.description,
-      });
+      const resolved = resolveExpenseClassificationFrom(
+        {
+          type: "egreso",
+          category: tx.category,
+          expenseCatalogId: tx.expenseCatalogId,
+          description: tx.description,
+        },
+        expenseSource,
+      );
       return {
         ...tx,
         expenseCatalogId: resolved.expenseCatalogId,

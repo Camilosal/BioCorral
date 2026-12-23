@@ -15,10 +15,15 @@ import {
   computeTransactionTaxBreakdown,
   computeWeightedAverageUnitCost,
   computeUnitCostAfterRemovingStockEntry,
+  inferManagedTaxProfile,
   resolveTransactionTaxColumns,
   resolveTransactionTaxValues,
 } from "@/lib/analytics/payroll-tax-supplies";
-import { STANDARD_EXPENSE_CATALOG, STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
+import {
+  STANDARD_EXPENSE_CATALOG,
+  STANDARD_EXPENSE_FAMILIES,
+  resolveExpenseClassification,
+} from "@/lib/finance/standard-expense-catalog";
 
 describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos", () => {
   it("calcula IVA, ReteFuente, ICA y neto pagado/cobrado en transacciones", () => {
@@ -232,5 +237,24 @@ describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos",
       expect(row.relrowsecurity).toBe(true);
       expect(row.relforcerowsecurity).toBe(true);
     }
+  });
+});
+
+describe("inferManagedTaxProfile con catálogo inyectado", () => {
+  const source = { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES };
+
+  it("sin catálogo conserva la heurística de texto y omite el match del maestro", () => {
+    // "servicio" lo decide el regex de categoría (:185), no el maestro.
+    expect(inferManagedTaxProfile("egreso", "Servicio veterinario", null, "CST-001", "01 Sanidad preventiva")).toBe(
+      "services",
+    );
+  });
+
+  it("con catálogo devuelve exactamente el perfil del maestro", () => {
+    // Se deriva del propio maestro en vez de fijar un perfil literal: si la curaduría cambia,
+    // el test sigue afirmando el enlace función→fuente y no una coincidencia de casualidad.
+    const esperado = resolveExpenseClassification({ type: "egreso", expenseCatalogId: "CST-001" });
+    expect(esperado.isStandardMatched).toBe(true);
+    expect(inferManagedTaxProfile("egreso", "Insumo varios", source, "CST-001", null)).toBe(esperado.taxProfile);
   });
 });

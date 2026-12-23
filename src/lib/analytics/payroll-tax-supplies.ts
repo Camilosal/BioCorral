@@ -1,4 +1,4 @@
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFrom, type ExpenseCatalogSource } from "@/lib/finance/standard-expense-catalog";
 
 export function round2(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -161,6 +161,7 @@ export interface PreviousTransactionTaxValues {
 export function inferManagedTaxProfile(
   type: unknown,
   category: unknown,
+  catalog: ExpenseCatalogSource | null = null,
   standardCatalogId?: string | null,
   expenseFamily?: string | null,
 ): ManagedTaxProfile {
@@ -173,13 +174,18 @@ export function inferManagedTaxProfile(
     if (/(venta|huevo|ave|pollo|gallina|carne|gallinaza|abono|subproducto|producto agro)/.test(normalizedCategory)) return "agro";
     return "general";
   }
-  if (standardCatalogId || expenseFamily) {
-    const resolved = resolveExpenseClassification({
-      type: "egreso",
-      category: typeof category === "string" ? category : null,
-      expenseCatalogId: standardCatalogId ?? null,
-      expenseFamily: expenseFamily ?? null,
-    });
+  // Sin catálogo no hay maestro que consultar: se degrada a la heurística de categoría,
+  // igual que antes de la conversión para un llamador que no trabaja con el Catálogo Maestro.
+  if ((standardCatalogId || expenseFamily) && catalog) {
+    const resolved = resolveExpenseClassificationFrom(
+      {
+        type: "egreso",
+        category: typeof category === "string" ? category : null,
+        expenseCatalogId: standardCatalogId ?? null,
+        expenseFamily: expenseFamily ?? null,
+      },
+      catalog,
+    );
     if (resolved.isStandardMatched) {
       return resolved.taxProfile;
     }

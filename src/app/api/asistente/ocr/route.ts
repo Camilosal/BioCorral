@@ -12,7 +12,8 @@ import {
   type OcrExtractedPayload,
   type OcrExtractionMode,
 } from "@/lib/attachments-shared";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFrom } from "@/lib/finance/standard-expense-catalog";
+import { getFinanceExpenseSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 import { getIcaVademecumSnapshot } from "@/lib/ica-vademecum-repository";
 
 const MODE_PROMPTS: Record<OcrExtractionMode, string> = {
@@ -171,7 +172,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     mode = jevSuggestions.detectedMode;
   }
 
-  const deterministic = parseColombianAgroDocument(mode, combinedText, fileName);
+  const expenseCatalog = await getFinanceExpenseSnapshot({ includeInactive: true });
+  const deterministic = parseColombianAgroDocument(mode, combinedText, fileName, expenseCatalog);
   const extracted = mergeVisionWithDeterministic(deterministic, visionResult?.parsedJson);
 
   if (mode === "factura_compra" && extracted && typeof extracted === "object") {
@@ -182,13 +184,16 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     if (!rec.suggestedSpecies && jevSuggestions.suggestedSpecies) {
       rec.suggestedSpecies = jevSuggestions.suggestedSpecies;
     }
-    const resolved = resolveExpenseClassification({
-      type: "egreso",
-      category: typeof rec.category === "string" ? rec.category : jevSuggestions.suggestedExpenseCategory,
-      expenseCatalogId: typeof rec.expenseCatalogId === "string" ? rec.expenseCatalogId : null,
-      expenseFamily: typeof rec.expenseFamily === "string" ? rec.expenseFamily : null,
-      description: [rec.productName, combinedText].filter(Boolean).join(" ").slice(0, 200),
-    });
+    const resolved = resolveExpenseClassificationFrom(
+      {
+        type: "egreso",
+        category: typeof rec.category === "string" ? rec.category : jevSuggestions.suggestedExpenseCategory,
+        expenseCatalogId: typeof rec.expenseCatalogId === "string" ? rec.expenseCatalogId : null,
+        expenseFamily: typeof rec.expenseFamily === "string" ? rec.expenseFamily : null,
+        description: [rec.productName, combinedText].filter(Boolean).join(" ").slice(0, 200),
+      },
+      expenseCatalog,
+    );
     rec.expenseCatalogId = rec.expenseCatalogId || resolved.expenseCatalogId;
     rec.expenseFamily = rec.expenseFamily || resolved.expenseFamily;
     rec.expenseConcept = rec.expenseConcept || resolved.expenseConcept;
