@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { APP_DEVELOPER } from "@/lib/branding";
 import { LEGAL } from "@/lib/legal";
+import { ultimaVersionPublicada } from "@/lib/novedades";
 
 export const SITE_URL = "https://biocorral.iwage.co";
 export const SITE_NAME = "BioCorral";
@@ -41,9 +42,10 @@ export const STATIC_ROUTE_LAST_MODIFIED: Record<string, string> = {
   "/borrar-cuenta": "2026-12-23",
   "/metodologia": "2026-12-23",
   "/normativa": "2026-12-23",
+  "/prensa": "2026-12-23",
   "/recursos": "2026-11-18",
   "/recursos/herramientas": "2026-11-18",
-  "/recursos/novedades": "2026-11-18",
+  "/recursos/novedades": "2026-12-23",
   "/recursos/herramientas/costo-por-huevo": "2026-12-03",
   "/recursos/herramientas/presupuesto-seguimiento": "2026-12-03",
   "/recursos/herramientas/p1": "2026-11-18",
@@ -320,6 +322,7 @@ export function buildSoftwareNode(): Record<string, unknown> {
     "@type": "SoftwareApplication",
     "@id": ENTITY_IDS.software,
     name: "BioCorral",
+    softwareVersion: ultimaVersionPublicada(),
     description:
       "Gestión de granjas multiespecie: identificación animal, trazabilidad financiera, sanidad, inventarios y modo sin conexión. En producción en Ibagué, Colombia.",
     applicationCategory: "BusinessApplication",

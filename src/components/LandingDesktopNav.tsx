@@ -70,7 +70,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
     id: "mas",
     label: "Más",
     width: "w-[min(42rem,calc(100vw-2rem))]",
-    prefixes: ["/nosotros", "/open-source", "/contacto", "/ayuda", "/metodologia", "/normativa", "/glosario", "/borrar-cuenta", "/terminos", "/privacidad", "/retracto"],
+    prefixes: ["/nosotros", "/open-source", "/contacto", "/prensa", "/ayuda", "/metodologia", "/normativa", "/glosario", "/borrar-cuenta", "/terminos", "/privacidad", "/retracto"],
     columns: [
       {
         title: "Sobre BioCorral",
@@ -78,6 +78,11 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
           { href: "/nosotros", label: "Quiénes somos" },
           { href: "/open-source", label: "Código abierto y participación" },
           { href: "/contacto", label: "Contacto y acompañamiento" },
+          {
+            href: "/prensa",
+            label: "Kit de prensa",
+            description: "Logos, cifras con su fuente y contacto para quien escriba sobre BioCorral.",
+          },
         ],
       },
       {

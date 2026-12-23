@@ -32,6 +32,7 @@ const FOOTER_GROUPS = [
       { href: "/nosotros", label: "Quiénes somos" },
       { href: "/open-source", label: "Código abierto" },
       { href: "/contacto", label: "Contacto y acompañamiento" },
+      { href: "/prensa", label: "Kit de prensa" },
       { href: "/ayuda", label: "Ayuda y preguntas frecuentes" },
       { href: "/metodologia", label: "Cómo calcula BioCorral" },
       { href: "/normativa", label: "Normativa aplicada" },
