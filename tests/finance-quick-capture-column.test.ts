@@ -68,7 +68,7 @@ describe("curación de la lista de 1 toque", () => {
       WHERE farm_id IS NULL AND kind = 'egresos' AND is_quick_capture
       ORDER BY code
     `));
-    const pobladas = res.rows.map((r: { name: string }) => r.name);
+    const pobladas = (res.rows as Array<{ name: string }>).map((r) => r.name);
     expect(pobladas).toEqual(expect.arrayContaining(CANONICAS));
     expect(pobladas, `is_quick_capture = ${pobladas.join(" | ")}`).toHaveLength(9);
   });
