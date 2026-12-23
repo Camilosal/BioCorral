@@ -3,7 +3,8 @@ import { appSettings, catalogos } from "@/db/schema";
 import { getMasterReferenceValues } from "@/lib/settings";
 import { DEFAULT_BREEDS_BY_SPECIES } from "@/lib/animal-breeds";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
-import { HEN_STATUSES, MASTER_CATALOG_DEFS } from "./list-references";
+import { HEN_STATUSES, buildMasterCatalogDefs } from "./list-references";
+import { getFinanceExpenseSnapshot, getFinanceCapexSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 import { seedSpeciesReferences } from "./seed-species-references";
 import { getReferenceSettingsSnapshot } from "./reference-settings-repository";
 
@@ -30,7 +31,13 @@ export async function seedTenantMasterCatalog(
     .returning({ key: appSettings.key });
 
   if (farmId !== DEFAULT_FARM_ID) {
-    const lists = MASTER_CATALOG_DEFS.filter((entry) => entry.category !== "etapa_crecimiento")
+    const expenseSnapshot = await getFinanceExpenseSnapshot({ farmId, includeInactive: true });
+    const capexSnapshot = await getFinanceCapexSnapshot({ farmId, includeInactive: true });
+    const lists = buildMasterCatalogDefs({
+      expenses: expenseSnapshot.families,
+      capex: capexSnapshot.families,
+    })
+      .filter((entry) => entry.category !== "etapa_crecimiento")
       .map((entry) => ({ ...entry, farmId, price: null }));
     const breeds = Object.entries(DEFAULT_BREEDS_BY_SPECIES).flatMap(([tipo, entries]) =>
       entries.map((value, sortOrder) => ({ farmId, category: "raza", tipo, value, sortOrder })),

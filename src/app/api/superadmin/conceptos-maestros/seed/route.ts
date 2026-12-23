@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/auth";
 import { controlDb } from "@/db/control";
 import { financeCapexItems, financeConcepts } from "@/db/schema";
 import { seedFinanceMasters } from "@/lib/finance/concepts-db";
+import { invalidateFinanceCatalogCache } from "@/lib/finance/finance-catalog-snapshot";
 
 export const dynamic = "force-dynamic";
 
@@ -49,5 +50,8 @@ export const POST = withApiHandler(async () => {
   }
 
   const summary = await seedFinanceMasters(controlDb);
+  // Maestro global escrito: cae el caché de todas las granjas (sin `farmId`) para que la
+  // siembra de arranque se vea al instante en vez de esperar la TTL de 60 s.
+  invalidateFinanceCatalogCache();
   return NextResponse.json({ ok: true, ...summary });
 });

@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { pool } from "@/db";
+import { controlDb } from "@/db/control";
+import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
+import { runPendingMigrations } from "@/db/migrate-prod";
+import { seedFinanceMasters } from "../scripts/seed-finance-masters";
+import { loadCapexCatalog, loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import type { StandardExpenseFamilyMeta, StandardExpenseItem } from "@/lib/finance/standard-expense-catalog";
+import type { StandardCapexFamilyMeta, StandardCapexItem } from "@/lib/finance/standard-capex-catalog";
 import {
   type BiologicalOperationSettings,
   classifyTransactionNature,
@@ -7,8 +15,20 @@ import {
   computeThreeLayerFinancials,
   evaluateBiologicalPortfolio,
 } from "@/lib/analytics/biological-valuation";
-import { STANDARD_EXPENSE_CATALOG, STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
-import { STANDARD_CAPEX_CATALOG, STANDARD_CAPEX_FAMILIES } from "@/lib/finance/standard-capex-catalog";
+
+let source: { items: StandardExpenseItem[]; families: StandardExpenseFamilyMeta[] };
+let capexSource: { items: StandardCapexItem[]; families: StandardCapexFamilyMeta[] };
+
+beforeAll(async () => {
+  await runPendingMigrations(pool);
+  await seedFinanceMasters(controlDb);
+  source = await runWithFarmContext(DEFAULT_FARM_ID, () =>
+    loadExpenseCatalog(DEFAULT_FARM_ID, { includeInactive: true }),
+  );
+  capexSource = await runWithFarmContext(DEFAULT_FARM_ID, () =>
+    loadCapexCatalog(DEFAULT_FARM_ID, { includeInactive: true }),
+  );
+});
 
 const confirmedValuation: BiologicalOperationSettings = {
   "valuation.asset_cycle_days": 42,
@@ -67,7 +87,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
         },
       ],
       { fromDate: "2026-01-01", toDate: "2026-01-07", operationalSettings: confirmedValuation },
-      { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
+      capexSource,
     );
     // 7 días / (18 * 42 días) * 1,800,000 = 16,666.67 COP
     expect(assetsSummaryWeek1.periodDepreciationCop).toBeCloseTo(16666.67, 1);
@@ -116,7 +136,7 @@ describe("Contabilidad AgroIntegral y Variabilidad Biológica Multi-Especie", ()
         { type: "egreso", category: "Compra de alimento", amount: 1200000, date: "2026-01-01" },
         { type: "egreso", category: "Control sanitario", amount: 160000, date: "2026-01-01" },
       ],
-      expenseSource: { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES },
+      expenseSource: source,
       accruedFeedConsumedCostCop: 35 * 2500,
       hasFeedConsumptionRecords: true,
       assetsSummary: assetsSummaryWeek1,

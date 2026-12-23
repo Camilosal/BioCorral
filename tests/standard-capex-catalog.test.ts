@@ -6,14 +6,17 @@ import { runPendingMigrations } from "@/db/migrate-prod";
 import { catalogos, farmAssets, transactions } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import {
-  STANDARD_CAPEX_CATALOG,
-  STANDARD_CAPEX_FAMILIES,
-  PRODUCTIVE_CAPEX_FAMILIES,
   buildCapexSubfamilies,
+  buildProductiveCapexFamilies,
   computeSuggestedResidualCop,
   resolveCapexClassificationFrom,
   searchStandardCapexCatalog,
+  type StandardCapexFamilyMeta,
+  type StandardCapexItem,
 } from "@/lib/finance/standard-capex-catalog";
+import { loadCapexCatalog } from "@/lib/finance/concepts-db";
+import { seedFinanceMasters } from "../scripts/seed-finance-masters";
+import { controlDb } from "@/db/control";
 import { alignFarmCapexCatalog } from "@/lib/finance/capex-catalog-alignment";
 import { computeAssetsDepreciationSummary } from "@/lib/analytics/biological-valuation";
 import { computeThreeLayerFinancials } from "@/lib/analytics/biological-valuation";
@@ -28,10 +31,15 @@ import { GET as contabilidadAnaliticaGet } from "@/app/api/analisis/contabilidad
 
 const createdAssetIds: string[] = [];
 const createdTxIds: string[] = [];
+let capexSource: { items: StandardCapexItem[]; families: StandardCapexFamilyMeta[] };
 
 describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => {
   beforeAll(async () => {
     await runPendingMigrations(pool);
+    await seedFinanceMasters(controlDb);
+    capexSource = await runWithFarmContext(DEFAULT_FARM_ID, () =>
+      loadCapexCatalog(DEFAULT_FARM_ID, { includeInactive: true }),
+    );
   });
 
   afterAll(async () => {
@@ -47,12 +55,12 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
   });
 
   it("carga exactamente los 242 conceptos, 21 familias y 20 subfamilias del maestro canónico (generado desde BD curada)", () => {
-    expect(STANDARD_CAPEX_CATALOG.length).toBe(242);
-    expect(STANDARD_CAPEX_FAMILIES.length).toBe(21);
-    expect(PRODUCTIVE_CAPEX_FAMILIES.length).toBe(20);
-    expect(buildCapexSubfamilies(STANDARD_CAPEX_CATALOG).length).toBeGreaterThanOrEqual(20);
+    expect(capexSource.items.length).toBe(242);
+    expect(capexSource.families.length).toBe(21);
+    expect(buildProductiveCapexFamilies(capexSource.families).length).toBe(20);
+    expect(buildCapexSubfamilies(capexSource.items).length).toBeGreaterThanOrEqual(20);
 
-    const estructura = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-001");
+    const estructura = capexSource.items.find((i) => i.id === "CAP-001");
     expect(estructura).toMatchObject({
       id: "CAP-001",
       family: "01 Estructuras avícolas",
@@ -65,7 +73,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       defaultLegacyCategory: "estructura",
     });
 
-    const terreno = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-228");
+    const terreno = capexSource.items.find((i) => i.id === "CAP-228");
     expect(terreno).toMatchObject({
       id: "CAP-228",
       family: "20 Activos no depreciables",
@@ -78,7 +86,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       isPhysicalOrIntangibleCapex: true,
     });
 
-    const intangible = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-224");
+    const intangible = capexSource.items.find((i) => i.id === "CAP-224");
     expect(intangible).toMatchObject({
       id: "CAP-224",
       family: "19 Intangibles capitalizables",
@@ -87,11 +95,11 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       isDepreciable: true,
     });
 
-    const fronteraBio = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-230");
+    const fronteraBio = capexSource.items.find((i) => i.id === "CAP-230");
     expect(fronteraBio?.isFrontierExclusion).toBe(true);
     expect(fronteraBio?.frontierRedirect?.href).toBe("/produccion/adquisiciones");
 
-    const fronteraOpex = STANDARD_CAPEX_CATALOG.find((i) => i.id === "CAP-236");
+    const fronteraOpex = capexSource.items.find((i) => i.id === "CAP-236");
     expect(fronteraOpex?.classification).toBe("OPEX_NO_CAPEX");
     expect(fronteraOpex?.frontierRedirect?.href).toBe("/operaciones/mantenimiento");
 
@@ -99,14 +107,14 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
   });
 
   it("filtra correctamente por familia, clasificación, destino y exclusión de fronteras", () => {
-    const prodOnly = searchStandardCapexCatalog("", { excludeFrontier: true });
+    const prodOnly = searchStandardCapexCatalog("", { excludeFrontier: true }, capexSource.items);
     expect(prodOnly.some((item) => item.id === "CAP-235")).toBe(false);
     expect(prodOnly.some((item) => item.id === "CAP-228")).toBe(true);
 
-    const landOnly = searchStandardCapexCatalog("", { classification: "CAPEX_NO_DEPRECIABLE" });
+    const landOnly = searchStandardCapexCatalog("", { classification: "CAPEX_NO_DEPRECIABLE" }, capexSource.items);
     expect(landOnly.map((i) => i.id)).toEqual(["CAP-228", "CAP-229"]);
 
-    const huevos = searchStandardCapexCatalog("huevo", { destination: "Huevos" });
+    const huevos = searchStandardCapexCatalog("huevo", { destination: "Huevos" }, capexSource.items);
     expect(huevos.length).toBeGreaterThan(0);
     expect(huevos.every((i) => i.destination === "Huevos")).toBe(true);
   });
@@ -152,7 +160,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
         },
       ],
       { operationalSettings: { "kpi.monthly_projection_days": 30.4375 }, fromDate: "2026-06-01", toDate: "2026-06-30" },
-      { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
+      capexSource,
     );
 
     expect(summary.totalAcquisitionCostCop).toBe(62_000_000);
@@ -398,7 +406,7 @@ describe("Catálogo Estándar de CapEx e Inversiones (CAP-001..CAP-242)", () => 
       // Resolver heurístico legado
       const fuzzy = resolveCapexClassificationFrom(
         { name: "Panel solar 450W galpón", category: "equipo" },
-        { items: STANDARD_CAPEX_CATALOG, families: STANDARD_CAPEX_FAMILIES },
+        capexSource,
       );
       expect(fuzzy.capexFamily).toBe("05 Energía y ambiente");
     });

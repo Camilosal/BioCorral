@@ -531,6 +531,9 @@ export const financeConceptFamilies = pgTable("finance_concept_families", {
   defaultDestination: varchar("default_destination", { length: 40 }),
   isOpex: boolean("is_opex").notNull().default(true),
   isNonFeedExpense: boolean("is_non_feed_expense").notNull().default(true),
+  // Lista de "1 toque" de QuickCapture. Curada solo en el maestro global (farm_id NULL);
+  // reemplaza los 9 nombres que vivían en finance-conventions.ts (Plan D, bloque 1).
+  isQuickCapture: boolean("is_quick_capture").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

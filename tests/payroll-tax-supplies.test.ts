@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, pool } from "@/db";
+import { controlDb } from "@/db/control";
+import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
+import { runPendingMigrations } from "@/db/migrate-prod";
+import { seedFinanceMasters } from "../scripts/seed-finance-masters";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import type { StandardExpenseFamilyMeta, StandardExpenseItem } from "@/lib/finance/standard-expense-catalog";
 import {
   classifyTransactionNature,
   computeAssetsDepreciationSummary,
@@ -15,10 +21,23 @@ import {
   computeTransactionTaxBreakdown,
   computeWeightedAverageUnitCost,
   computeUnitCostAfterRemovingStockEntry,
+  inferManagedTaxProfile,
   resolveTransactionTaxColumns,
   resolveTransactionTaxValues,
 } from "@/lib/analytics/payroll-tax-supplies";
-import { STANDARD_EXPENSE_CATALOG, STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
+import {
+  resolveExpenseClassificationFrom,
+} from "@/lib/finance/standard-expense-catalog";
+
+let source: { items: StandardExpenseItem[]; families: StandardExpenseFamilyMeta[] };
+
+beforeAll(async () => {
+  await runPendingMigrations(pool);
+  await seedFinanceMasters(controlDb);
+  source = await runWithFarmContext(DEFAULT_FARM_ID, () =>
+    loadExpenseCatalog(DEFAULT_FARM_ID, { includeInactive: true }),
+  );
+});
 
 describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos", () => {
   it("calcula IVA, ReteFuente, ICA y neto pagado/cobrado en transacciones", () => {
@@ -138,7 +157,7 @@ describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos",
         { type: "ingreso", category: "Venta de huevos", amount: 900000 },
         { type: "egreso", category: "Compra de insumos", amount: 300000 },
       ],
-      expenseSource: { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES },
+      expenseSource: source,
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,
       accruedSupplyConsumedCostCop: 65000,
@@ -232,5 +251,22 @@ describe("Personal, trabajo propio, impuestos/deducciones y devengo de insumos",
       expect(row.relrowsecurity).toBe(true);
       expect(row.relforcerowsecurity).toBe(true);
     }
+  });
+});
+
+describe("inferManagedTaxProfile con catálogo inyectado", () => {
+  it("sin catálogo conserva la heurística de texto y omite el match del maestro", () => {
+    // "servicio" lo decide el regex de categoría (:185), no el maestro.
+    expect(inferManagedTaxProfile("egreso", "Servicio veterinario", null, "CST-001", "01 Sanidad preventiva")).toBe(
+      "services",
+    );
+  });
+
+  it("con catálogo devuelve exactamente el perfil del maestro", () => {
+    // Se deriva del propio maestro en vez de fijar un perfil literal: si la curaduría cambia,
+    // el test sigue afirmando el enlace función→fuente y no una coincidencia de casualidad.
+    const esperado = resolveExpenseClassificationFrom({ type: "egreso", expenseCatalogId: "CST-001" }, source);
+    expect(esperado.isStandardMatched).toBe(true);
+    expect(inferManagedTaxProfile("egreso", "Insumo varios", source, "CST-001", null)).toBe(esperado.taxProfile);
   });
 });

@@ -53,10 +53,7 @@ import { useCatalog } from "@/lib/useCatalog";
 import { useFarmLocations } from "@/lib/useFarmLocations";
 import { useSpeciesCatalog } from "@/lib/use-species-params";
 import { syncManager } from "@/lib/offline/syncManager";
-import {
-  QUICK_CAPTURE_STANDARD_FAMILY_NAMES,
-  lookupExpenseFamily,
-} from "@/lib/finance/standard-expense-catalog";
+import { lookupExpenseFamily } from "@/lib/finance/standard-expense-catalog";
 import { getCachedCatalog, getCachedRecords } from "@/lib/offline/db";
 import { trackAdoptionSample } from "@/lib/offline/telemetry";
 import { OPEN_ASSISTANT_VOICE_EVENT } from "@/lib/offline/voiceNotes";
@@ -253,8 +250,6 @@ const MORTALITY_CAUSES = [
   { value: "otro", label: "Otro" },
 ];
 
-const DEFAULT_EXPENSE_CATEGORIES = [...QUICK_CAPTURE_STANDARD_FAMILY_NAMES];
-
 const DEFAULT_INCOME_CATEGORIES = [
   "Venta de subproductos",
   "Venta de carne",
@@ -356,7 +351,18 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
     value: item.value, label: item.customLabel || MORTALITY_CAUSES.find((cause) => cause.value === item.value)?.label || item.value,
   })) : MORTALITY_CAUSES;
   const { items: sizeCatalog } = useCatalog("tamano_huevo");
-  const { values: expenseCategories } = useCatalog("categoria_egreso", DEFAULT_EXPENSE_CATEGORIES);
+  const {
+    items: farmExpenseConcepts,
+    families: expenseFamilies,
+    quickCaptureFamilies,
+    loading: expenseCatalogLoading,
+    error: expenseCatalogError,
+    reload: reloadExpenseCatalog,
+  } = useFinanceConcepts("egresos", open);
+  // Sin lista curada todavía (carga en vuelo o BD sin maestro) no se ofrece una familia
+  // inventada: se muestra el estado y el resto de categorías del catálogo sigue usable.
+  const quickFamilies = quickCaptureFamilies;
+  const { values: expenseCategories } = useCatalog("categoria_egreso", quickFamilies);
   const { values: incomeCategories } = useCatalog("categoria_ingreso", DEFAULT_INCOME_CATEGORIES);
   const { priceEgg } = useSpeciesCatalog();
 
@@ -418,7 +424,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
 
   // Expense state
   const [expDate, setExpDate] = useState(todayIso);
-  const [expCategory, setExpCategory] = useState<string>(QUICK_CAPTURE_STANDARD_FAMILY_NAMES[0]);
+  const [expCategory, setExpCategory] = useState("");
   const [expCatalogId, setExpCatalogId] = useState("");
   const [expAmount, setExpAmount] = useState("");
   const [expDescription, setExpDescription] = useState("");
@@ -426,6 +432,12 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
   const [expSpecies, setExpSpecies] = useState("");
   const [expLocationId, setExpLocationId] = useState("");
   const [draftExpenseId, setDraftExpenseId] = useState(() => createDraftEntityId("qexp"));
+
+  useEffect(() => {
+    if (expCategory || quickFamilies.length === 0) return;
+    // Microtask, mismo patrón que setOnline: sin setState síncrono en el efecto.
+    void Promise.resolve().then(() => setExpCategory(quickFamilies[0]));
+  }, [expCategory, quickFamilies]);
 
   // Sale state (5 líneas comerciales)
   const [saleType, setSaleType] = useState<QuickCaptureSaleType>("huevos");
@@ -834,10 +846,9 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
   }, [locations, feedLocationId, effectiveDefaultLocation]);
   const categoriesList = useMemo(() => {
     const filteredExpenseCategories = expenseCategories.filter((c) => c !== "Compra de alimento");
-    const merged = new Set<string>([...QUICK_CAPTURE_STANDARD_FAMILY_NAMES, ...filteredExpenseCategories]);
+    const merged = new Set<string>([...quickFamilies, ...filteredExpenseCategories]);
     return Array.from(merged);
-  }, [expenseCategories]);
-  const { items: farmExpenseConcepts, families: expenseFamilies } = useFinanceConcepts("egresos", open);
+  }, [quickFamilies, expenseCategories]);
   const selectedQuickFamilyMeta = useMemo(
     () => lookupExpenseFamily(expenseFamilies, expCategory),
     [expenseFamilies, expCategory],
@@ -1234,7 +1245,7 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
       // expenseCatalogId/expenseConcept nulos (linkage silencioso perdido).
       const selectedStd = farmExpenseConcepts.find((item) => item.id === expCatalogId) ?? null;
       const selectedFam = lookupExpenseFamily(expenseFamilies, expCategory);
-      const effectiveCat = selectedFam?.name || expCategory || "16 Administración y TIC";
+      const effectiveCat = selectedFam?.name || expCategory || "Otro egreso";
       const res = await apiFetch("/api/finanzas/finanzas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2210,23 +2221,47 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
                     <Tooltip text="Clasifica tu gasto según el Catálogo Maestro para agrupar costos, prorrateos y reportes automáticamente." />
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_CAPTURE_STANDARD_FAMILY_NAMES.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setExpCategory(cat);
-                          setExpCatalogId("");
-                        }}
-                        className={`min-h-[40px] rounded-[var(--iw-radius-control)] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                          expCategory === cat
-                            ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-                            : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-subtle)]"
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
+                    {quickFamilies.length === 0 ? (
+                      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--iw-semantic-text-muted)]">
+                        {expenseCatalogLoading ? (
+                          <span>Cargando familias…</span>
+                        ) : expenseCatalogError ? (
+                          // Error ≠ vacío (spec §3.5): un fallo de red no es una curación
+                          // pendiente; decirlo y ofrecer reintento evita mandar al usuario a
+                          // Superadmin a sembrar un maestro que sí está sembrado.
+                          <>
+                            <span>No se pudo cargar el maestro de egresos ({expenseCatalogError}).</span>
+                            <button
+                              type="button"
+                              onClick={() => void reloadExpenseCatalog()}
+                              className="min-h-[32px] font-semibold underline underline-offset-2 hover:text-[var(--iw-semantic-text-primary)]"
+                            >
+                              Reintentar
+                            </button>
+                          </>
+                        ) : (
+                          <span>Sin familias curadas: siémbralas desde Superadmin &gt; Conceptos maestro.</span>
+                        )}
+                      </span>
+                    ) : (
+                      quickFamilies.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => {
+                            setExpCategory(cat);
+                            setExpCatalogId("");
+                          }}
+                          className={`min-h-[40px] rounded-[var(--iw-radius-control)] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                            expCategory === cat
+                              ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
+                              : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-subtle)]"
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))
+                    )}
                   </div>
                 </div>
 

@@ -1,4 +1,10 @@
-import { HEN_STATUSES, MASTER_CATALOG_DEFS } from "@/lib/configuration/list-references";
+import { HEN_STATUSES, buildMasterCatalogDefs } from "@/lib/configuration/list-references";
+import {
+  getFinanceCapexSnapshot,
+  getFinanceExpenseSnapshot,
+  invalidateFinanceCatalogCache,
+} from "@/lib/finance/finance-catalog-snapshot";
+import { seedFinanceMasters } from "../../scripts/seed-finance-masters";
 import { seedTenantMasterCatalog } from "@/lib/configuration/seed-tenant-master-catalog";
 import path from "node:path";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
@@ -11,6 +17,8 @@ import {
   catalogos,
   farmSubscriptions,
   farms,
+  financeCapexItems,
+  financeConcepts,
   manureFactors,
   vaccinationTemplates,
 } from "@/db/schema";
@@ -42,6 +50,38 @@ const BREED_SPECIES: Record<string, string> = {
   "Ross 308": "pollo",
   "Cuy Mejorado": "cuy",
 };
+
+/**
+ * El maestro financiero es prerequisito de la Capa Core, no un paso externo: desde el
+ * bloque 1 del Plan D ya no hay hoja embebida a la que caer, así que sin filas
+ * `farm_id IS NULL` las listas `categoria_egreso`/`categoria_capex` nacen vacías y la
+ * clasificación de los egresos demo (`src/db/seed.ts`) cae a la heurística legacy.
+ *
+ * Se siembra SOLO si el maestro global está vacío — mismo guard que
+ * `POST /api/superadmin/conceptos-maestros/seed`, que responde 409 si ya hay filas: sobre
+ * un maestro curado el dump resucitaría conceptos que la curaduría borró. Idempotente por
+ * código (`ON CONFLICT DO NOTHING` en el dump) y en el pool de control, que es el único
+ * que puede escribir `farm_id NULL` (RLS de 0048/0049).
+ */
+async function ensureFinanceMasterSeeded(): Promise<number> {
+  const [expenses, capex] = await Promise.all([
+    controlDb
+      .select({ n: sql<number>`count(*)::int` })
+      .from(financeConcepts)
+      .where(isNull(financeConcepts.farmId)),
+    controlDb
+      .select({ n: sql<number>`count(*)::int` })
+      .from(financeCapexItems)
+      .where(isNull(financeCapexItems.farmId)),
+  ]);
+  const existing = Number(expenses[0]?.n ?? 0) + Number(capex[0]?.n ?? 0);
+  if (existing > 0) return 0;
+
+  const summary = await seedFinanceMasters(controlDb);
+  // Las lecturas anteriores de este proceso pudieron cachear el maestro vacío.
+  invalidateFinanceCatalogCache();
+  return summary.expenses + summary.capex + summary.families;
+}
 
 async function ensureDefaultFarmAndSubscription(): Promise<void> {
   await controlDb
@@ -160,7 +200,14 @@ async function ensureAnimalBreeds(): Promise<{ added: number; associated: number
 
 async function ensureMasterCatalogs(): Promise<number> {
   let added = 0;
-  for (const item of MASTER_CATALOG_DEFS) {
+  // Familias del maestro desde BD; sin maestro sembrado, las dos categorías de catálogo
+  // quedan vacías y el resto de listas se siembra igual (no se inventan familias).
+  const expenseSnapshot = await getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID, includeInactive: true });
+  const capexSnapshot = await getFinanceCapexSnapshot({ farmId: DEFAULT_FARM_ID, includeInactive: true });
+  for (const item of buildMasterCatalogDefs({
+    expenses: expenseSnapshot.families,
+    capex: capexSnapshot.families,
+  })) {
     const [inserted] = await db
       .insert(catalogos)
       .values({
@@ -282,6 +329,7 @@ export interface CoreSeedOptions {
 
 export interface CoreSeedResult {
   settingsCreated: number;
+  financeMasterRowsSeeded: number;
   speciesParamsAdded: number;
   vaccinationTemplatesCreated: number;
   statusesAdded: number;
@@ -298,6 +346,9 @@ export async function runCoreSeed(options: CoreSeedOptions = {}): Promise<CoreSe
   const includeStarterFeeding = options.includeStarterFeeding ?? true;
 
   await ensureDefaultFarmAndSubscription();
+  // El maestro va primero: `ensureMasterCatalogs` y la clasificación de los egresos demo
+  // leen el snapshot, y un snapshot cacheado vacío envenenaría el resto del seed.
+  const financeMasterRowsSeeded = await ensureFinanceMasterSeeded();
 
   return await runWithFarmContext(DEFAULT_FARM_ID, async () => {
     const { settingsCreated, speciesParamsAdded } = await seedTenantMasterCatalog(DEFAULT_FARM_ID);
@@ -362,6 +413,7 @@ export async function runCoreSeed(options: CoreSeedOptions = {}): Promise<CoreSe
 
     return {
       settingsCreated,
+      financeMasterRowsSeeded,
       speciesParamsAdded,
       vaccinationTemplatesCreated: insertedTemplates.length,
       statusesAdded,
@@ -385,6 +437,7 @@ if (isSeedCli) {
   runCoreSeed()
     .then((res) => {
       console.log(`Parámetros globales creados: ${res.settingsCreated}.`);
+      console.log(`Filas del maestro financiero sembradas (0 = ya curado): ${res.financeMasterRowsSeeded}.`);
       console.log(`Parámetros por especie agregados: ${res.speciesParamsAdded}.`);
       console.log(`Plantillas de vacunación creadas: ${res.vaccinationTemplatesCreated}.`);
       console.log(`Estados de gallina agregados: ${res.statusesAdded}.`);

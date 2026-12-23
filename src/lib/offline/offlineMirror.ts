@@ -205,6 +205,12 @@ export function buildCoreApiEndpoints(now = new Date()): string[] {
     "/api/dashboard/setup/sanitary-review",
     "/api/configuracion/catalogos",
     "/api/configuracion/parametros",
+    // Maestro financiero: el payload de las dos rutas ya es DB-first (maestro + LOC de la
+    // granja) y el almacenamiento del espejo es por granja (getCachedCatalog/setCachedCatalog,
+    // src/lib/offline/db.ts:516,539). Con esto QuickCapture y los pickers siguen ofreciendo
+    // familias y conceptos sin señal, sin llevar el maestro en el bundle.
+    "/api/finanzas/catalogo-egresos",
+    "/api/operaciones/activos/catalogo-capex",
     "/api/configuracion/vacunas",
     "/api/configuracion/estandares-peso",
     "/api/configuracion/factores-gallinaza",

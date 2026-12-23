@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/fetch";
-import { resolveExpenseClassification } from "@/lib/finance/standard-expense-catalog";
+import { resolveExpenseClassificationFrom, type ExpenseCatalogSource } from "@/lib/finance/standard-expense-catalog";
 
 export const ATTACHMENT_ENTITY_TYPES = [
   "transaction",
@@ -344,6 +344,7 @@ export function parseColombianAgroDocument(
   mode: OcrExtractionMode,
   rawText: string,
   fileName = "",
+  catalog: ExpenseCatalogSource | null = null,
 ): OcrExtractedPayload {
   const combined = `${rawText || ""}\n${fileName || ""}`.trim();
   const lower = combined.toLowerCase();
@@ -410,11 +411,18 @@ export function parseColombianAgroDocument(
     } else if (/(transporte|flete|acarreo|peaje|combustible)/i.test(lower)) {
       legacyHint = "Transporte";
     }
-    const resolvedExpense = resolveExpenseClassification({
-      type: "egreso",
-      category: legacyHint,
-      description: productMatch?.[1]?.trim() || combined.slice(0, 120),
-    });
+    // Sin catálogo (p. ej. parseo local sin conexión) la heurística de texto sigue valiendo;
+    // solo no se propone concepto del Catálogo Maestro. Preferible a un maestro embebido viejo.
+    const resolvedExpense = catalog
+      ? resolveExpenseClassificationFrom(
+          {
+            type: "egreso",
+            category: legacyHint,
+            description: productMatch?.[1]?.trim() || combined.slice(0, 120),
+          },
+          catalog,
+        )
+      : { expenseCatalogId: null, expenseFamily: null, expenseConcept: null, expenseTreatment: null, expenseDriver: null };
     const category = isFeed
       ? "Compra de alimento"
       : resolvedExpense.expenseFamily || legacyHint;

@@ -72,19 +72,6 @@ export const DRIVER_LABELS: Record<ExpenseDriverType, string> = {
   HUEVO_VENDIDO: "Por huevo vendido",
 };
 
-/** Familias operativas de consumo rápido en campo (1 toque en QuickCapture y móviles). */
-export const QUICK_CAPTURE_STANDARD_FAMILY_NAMES = [
-  "01 Sanidad preventiva",
-  "03 Bioseguridad",
-  "04 Cama y limpieza",
-  "06 Energía y clima",
-  "07 Equipos e infraestructura",
-  "08 Clasificación y empaque",
-  "14 Comercialización",
-  "15 Transporte y logística",
-  "16 Administración y TIC",
-] as const;
-
 export const LEGACY_EXPENSE_CATEGORY_TO_FAMILY: Record<string, { family: string; defaultCatalogId?: string; treatment?: ExpenseTreatmentType }> = {
   "control sanitario": { family: "01 Sanidad preventiva", defaultCatalogId: "CST-001", treatment: "VARIABLE" },
   "compra de insumos": { family: "03 Bioseguridad", treatment: "VARIABLE" },

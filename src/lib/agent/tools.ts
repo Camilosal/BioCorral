@@ -8,8 +8,7 @@ import { searchNavigation } from "@/lib/navigation";
 import { FEATURE_FLAG_CATALOG } from "@/lib/onboarding";
 import { FEED_CATALOG_GROUPS, FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
 import { findStandardFeedByIdAsync } from "@/lib/feeding/feed-master-repository";
-import { STANDARD_EXPENSE_FAMILIES } from "@/lib/finance/standard-expense-catalog";
-import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { getFinanceExpenseSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 
 /**
  * Herramientas del asistente.
@@ -1764,24 +1763,24 @@ function prepareFinanceTool(type: "ingreso" | "egreso") {
 }
 
 /**
- * Enum estático de familias del maestro: fallback del contrato síncrono de
- * `AGENT_TOOLS` (schema construido en el init del módulo). El runtime LLM
- * inyecta las familias de BD (maestro + LOC) vía `llmToolDefinitions` async.
+ * El enum de familias lo decide la BD: `llmToolDefinitions` inyecta las del maestro + LOC
+ * de la granja. El schema síncrono de `AGENT_TOOLS` ya no publica una lista embebida — sin
+ * datos no hay lista, y el modelo se guía por `familia` como string libre.
  */
-const EXPENSE_FAMILY_ENUM = STANDARD_EXPENSE_FAMILIES.map((f) => f.name);
+export async function agentExpenseFamilyEnum(options: { farmId?: string } = {}): Promise<string[]> {
+  const { families } = await getFinanceExpenseSnapshot({ ...options, includeInactive: false });
+  return families.map((f) => f.name);
+}
 
 function financeParameters(familyNames: readonly string[]) {
+  const familia = { type: "string", description: "Familia del Catálogo Maestro" };
   return {
     type: "object",
     properties: {
       fecha: { type: "string", description: "Fecha AAAA-MM-DD. Por defecto hoy." },
       categoria: { type: "string", description: "Categoría o Familia del movimiento (ej: '01 Sanidad preventiva', '08 Clasificación y empaque')." },
       codigo_concepto: { type: "string", description: "Opcional (egresos): Código estándar del Catálogo de Egresos (CST-001..CST-303)." },
-      familia: {
-        type: "string",
-        enum: [...familyNames],
-        description: "Opcional (egresos): Familia / centro estándar (01..26) del Catálogo Maestro de Egresos.",
-      },
+      familia: familyNames.length > 0 ? { ...familia, enum: [...familyNames] } : familia,
       descripcion: { type: "string", description: "Descripción del movimiento." },
       monto: { type: "number", minimum: 0.01, description: "Monto total en COP. Alternativa a cantidad × precio_unitario." },
       cantidad: { type: "number", minimum: 0.01 },
@@ -1800,7 +1799,7 @@ function financeParameters(familyNames: readonly string[]) {
 const registrarGasto: AgentTool = {
   name: "registrar_gasto",
   description: "Propone registrar un gasto o compra. Requiere confirmación del usuario.",
-  parameters: financeParameters(EXPENSE_FAMILY_ENUM),
+  parameters: financeParameters([]),
   kind: "write",
   requiresConfirmation: true,
   prepare: prepareFinanceTool("egreso"),
@@ -1814,7 +1813,7 @@ const registrarIngreso: AgentTool = {
   description:
     "Propone registrar un ingreso o venta de otro producto o subproducto que no sea huevo, carne, animal en pie ni gallinaza (esos tienen herramientas propias). " +
     "Requiere confirmación del usuario.",
-  parameters: financeParameters(EXPENSE_FAMILY_ENUM),
+  parameters: financeParameters([]),
   kind: "write",
   requiresConfirmation: true,
   prepare: prepareFinanceTool("ingreso"),
@@ -3972,6 +3971,7 @@ const registrarPagoPersonal: AgentTool = {
 };
 
 function presupuestoParameters(familyNames: readonly string[]) {
+  const familia = { type: "string", description: "Opcional (egresos): Familia / centro estándar (01..26)." };
   return {
     type: "object",
     properties: {
@@ -3987,7 +3987,7 @@ function presupuestoParameters(familyNames: readonly string[]) {
           properties: {
             categoria: { type: "string", description: "Familia del catálogo de egresos (01..26), 'Compra de alimento', 'Mano de obra' o categoría de ingreso." },
             codigo_concepto: { type: "string", description: "Opcional (egresos): Código estándar del Catálogo de Egresos (CST-001..CST-303)." },
-            familia: { type: "string", enum: [...familyNames], description: "Opcional (egresos): Familia / centro estándar (01..26)." },
+            familia: familyNames.length > 0 ? { ...familia, enum: [...familyNames] } : familia,
             meta_mensual: { type: "number", description: "Meta mensual en COP (>= 0)." },
             unidad: { type: "string" },
             notas: { type: "string" },
@@ -4006,7 +4006,7 @@ const registrarPresupuesto: AgentTool = {
   name: "registrar_presupuesto",
   description:
     "Crea un presupuesto formal con rubros y metas mensuales para un período (complementa consultar_presupuestos). Requiere confirmación humana.",
-  parameters: presupuestoParameters(EXPENSE_FAMILY_ENUM),
+  parameters: presupuestoParameters([]),
   kind: "write",
   requiresConfirmation: true,
   async prepare(args, ctx) {
@@ -4430,12 +4430,11 @@ export function getAgentTool(name: string): AgentTool | undefined {
 /**
  * Definiciones de tools para el LLM: async porque inyecta las familias de egresos
  * cargadas desde BD (maestro global + LOC/familias propias de la granja) en los
- * enums `familia` de las tools financieras. `AGENT_TOOLS` conserva el schema
- * estático del maestro para los contratos síncronos (MCP, listado, delegación).
+ * enums `familia` de las tools financieras vía `agentExpenseFamilyEnum`. El schema
+ * síncrono de `AGENT_TOOLS` va sin enum (ver `financeParameters`).
  */
 export async function llmToolDefinitions(): Promise<LlmToolDefinition[]> {
-  const { families } = await loadExpenseCatalog();
-  const familyNames = families.map((f) => f.name);
+  const familyNames = await agentExpenseFamilyEnum();
   const dbBackedParameters = new Map<string, Record<string, unknown>>([
     ["registrar_gasto", financeParameters(familyNames)],
     ["registrar_ingreso", financeParameters(familyNames)],

@@ -62,6 +62,13 @@ a constantes). En instalaciones frescas el orden es obligatorio:
    maestro financiero si aplica
    (`POST /api/superadmin/conceptos-maestros/seed` o
    `CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-finance-masters.ts`).
+   Prerrequisito del paso: `npm run db:seed`, `db:seed-config` y `db:bootstrap`
+   ya siembran el maestro financiero por su cuenta cuando está vacío (vía
+   `runCoreSeed` → `ensureFinanceMasterSeeded`, dump
+   `db/seed/finance-master-canonical.sql`), así que no requieren este paso
+   previo; sobre un maestro ya curado no tocan nada. Requieren, eso sí, el dump
+   en el árbol de trabajo y `CONTROL_DATABASE_URL` (el maestro son filas
+   `farm_id NULL` que solo escribe el rol de control).
 3. Propagar la curación a las granjas (solo cuando haya cambios en
    `reference_settings`):
    `docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env -f deploy/biocorral.production.yml run --rm app npm run db:apply-reference`
@@ -146,6 +153,11 @@ es de espejado por `GET`, no de reenvío de escrituras, y esas lecturas siguen a
 fila de ACL para el rol de control, y como el fixture de pruebas entra al pool de control como dueño
 de la BD, ese error solo aparecería en producción. El inventario y la sonda funcional los sostienen
 `tests/reference-catalog-privileges.test.ts` y `tests/reference-curator-rbac.test.ts`.
+
+- El maestro CAPEX/OPEX no tiene copia en código: se borraron `finance-master-map.ts` y las dos hojas `standard-*-catalog-data.ts`; la única fuente es `db/seed/finance-master-canonical.sql` vía `seedFinanceMasters` (`POST /api/superadmin/conceptos-maestros/seed`, que rechaza con 409 si el maestro ya tiene filas).
+- `finance_concept_families.is_quick_capture` (0059) es la dueña de la lista de 1 toque, poblada solo en `farm_id IS NULL`; instalar sin sembrar el maestro deja esa lista vacía y la UI lo dice en vez de ofrecer familias inventadas.
+- Los dos endpoints financieros entran al espejo offline; un dispositivo sin señal conserva catálogo y familias desde la caché por granja.
+- El snapshot (`src/lib/finance/finance-catalog-snapshot.ts`) cachea 60 s por `farmId:includeInactive`: tras curar el maestro global en producción, la propagación tarda hasta un minuto por proceso (o se fuerza con una escritura/`invalidateFinanceCatalogCache`).
 
 | Flag | Efecto real |
 |---|---|

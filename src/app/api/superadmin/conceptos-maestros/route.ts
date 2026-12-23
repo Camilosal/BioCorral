@@ -28,6 +28,13 @@ import {
   type ExpensePriority,
   type ExpenseTreatmentType,
 } from "@/lib/finance/standard-expense-catalog";
+import { invalidateFinanceCatalogCache } from "@/lib/finance/finance-catalog-snapshot";
+
+// Curación del maestro global: las filas `farm_id IS NULL` afectan a TODAS las granjas,
+// así que cada escritura confirmada invalida sin `farmId` (cae el caché completo y se
+// suelta la lectura en vuelo). Sin esto la TTL dejaría hasta 60 s sirviendo a todas las
+// granjas un catálogo que la BD ya no tiene — mismo contrato de los mutadores LOC en
+// concepts-db.ts (create/update/delete), que ya invalidan al terminar.
 
 export const dynamic = "force-dynamic";
 
@@ -294,6 +301,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         sortOrder,
       })
       .returning();
+    invalidateFinanceCatalogCache();
     return NextResponse.json({ ok: true, code, item: row }, { status: 201 });
   }
 
@@ -327,6 +335,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       sortOrder,
     })
     .returning();
+  invalidateFinanceCatalogCache();
   return NextResponse.json({ ok: true, code, item: row }, { status: 201 });
 });
 
@@ -401,6 +410,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     if (!row) {
       return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
     }
+    invalidateFinanceCatalogCache();
     return NextResponse.json({ ok: true, item: row });
   }
   const [row] = await controlDb
@@ -411,6 +421,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   if (!row) {
     return NextResponse.json({ error: "Concepto maestro no encontrado" }, { status: 404 });
   }
+  invalidateFinanceCatalogCache();
   return NextResponse.json({ ok: true, item: row });
 });
 
@@ -460,5 +471,6 @@ export const DELETE = withApiHandler(async (req: NextRequest) => {
   }
 
   await controlDb.delete(table).where(and(isNull(table.farmId), eq(table.code, code)));
+  invalidateFinanceCatalogCache();
   return NextResponse.json({ ok: true, code });
 });

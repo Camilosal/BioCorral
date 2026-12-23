@@ -158,6 +158,7 @@ export default function AttachmentPanel({
         ocrMode,
         params.hint ?? textHint,
         params.fileName || "",
+        null, // sin conexión no se consulta el maestro: mejor heurística de texto que datos embebidos posiblemente viejos
       );
       setOcrSummary(localExtracted.summary);
       onOcrExtracted?.(localExtracted);
@@ -167,6 +168,7 @@ export default function AttachmentPanel({
         ocrMode,
         params.hint ?? textHint,
         params.fileName || "",
+        null, // sin conexión no se consulta el maestro: mejor heurística de texto que datos embebidos posiblemente viejos
       );
       setOcrSummary(localExtracted.summary);
       onOcrExtracted?.(localExtracted);

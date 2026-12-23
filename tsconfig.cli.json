@@ -1,0 +1,22 @@
+{
+  // tsconfig de los CLI de base de datos (`npm run db:bootstrap`, `db:seed`,
+  // `db:seed-config`), que corren con tsx fuera del bundler de Next.
+  //
+  // `server-only` es un marcador que Next resuelve en el compilador
+  // (node_modules/next/dist/build/create-compiler-aliases.js:232) y que `tsc` ve gracias a
+  // `next/types/global.d.ts`; fuera del bundler el paquete no está instalado, así que tsx
+  // no puede resolverlo y la cadena de seed (`seed-config` → `finance-catalog-snapshot` →
+  // `concepts-db`) moriría en el import. Se mapea al mismo stub vacío que usan las pruebas
+  // (vitest.config.ts), sin tocar la resolución de la app ni del typecheck.
+  //
+  // El stub vive bajo scripts/ —no tests/— y este archivo se copia en la etapa runner del
+  // Dockerfile, porque `docker-entrypoint.sh` ejecuta db:bootstrap dentro de la imagen y
+  // .dockerignore excluye tests/. tests/seed-core-finance-master.test.ts fija esa invariante.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "server-only": ["./scripts/stubs/server-only.ts"]
+    }
+  }
+}

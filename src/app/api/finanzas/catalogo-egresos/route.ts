@@ -55,5 +55,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     total: items.length,
     families: excludeFood ? families.filter((f) => f.isNonFeedExpense) : families,
     items,
+    // Lista de "1 toque": curada en finance_concept_families.is_quick_capture (0059).
+    // Se deriva de `families` sin filtrar para que excludeFood no cambie los botones.
+    quickCaptureFamilies: families.filter((f) => f.isQuickCapture).map((f) => f.name),
   });
 });

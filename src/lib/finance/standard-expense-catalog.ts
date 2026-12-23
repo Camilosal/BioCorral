@@ -1,11 +1,9 @@
 import {
-  RAW_STANDARD_EXPENSE_CATALOG,
-  type RawStandardExpenseEntry,
-} from "./standard-expense-catalog-data";
-import {
   LEGACY_EXPENSE_CATEGORY_TO_FAMILY,
   OPEX_TREATMENTS,
+  type ExpenseCsvState,
   type ExpenseDriverType,
+  type ExpensePriority,
   type ExpenseTreatmentType,
 } from "./finance-conventions";
 
@@ -18,12 +16,10 @@ export type {
   ExpensePriority,
   ExpenseTreatmentType,
 } from "./finance-conventions";
-export type { RawStandardExpenseEntry } from "./standard-expense-catalog-data";
 export {
   DRIVER_LABELS,
   LEGACY_EXPENSE_CATEGORY_TO_FAMILY,
   OPEX_TREATMENTS,
-  QUICK_CAPTURE_STANDARD_FAMILY_NAMES,
   TREATMENT_LABELS,
 } from "./finance-conventions";
 
@@ -36,6 +32,30 @@ export type ExpenseAccountingNature =
   | "operating_expense";
 
 export type ExpenseTaxProfileHint = "agro" | "purchases" | "services" | "general" | "none";
+
+export interface RawStandardExpenseEntry {
+  id: string;
+  family: string;
+  familyCode: string;
+  familyLabel: string;
+  concept: string;
+  treatment: ExpenseTreatmentType;
+  driver: ExpenseDriverType;
+  costUnit: string;
+  measurementEvidence: string;
+  csvState: ExpenseCsvState;
+  poultryAllocationPct: number;
+  controlNote: string;
+  noDuplicateWith: string;
+  sourceUrl: string;
+  priority: ExpensePriority;
+  /**
+   * Estado de activación de la fila (presente en el mapa generado y en los items
+   * cargados desde BD; el maestro canónico está entero activo). Permite a la UI
+   * de Configuración (Ruling 11) marcar LOC inactivos.
+   */
+  isActive?: boolean;
+}
 
 export interface StandardExpenseItem extends RawStandardExpenseEntry {
   localNote?: string;
@@ -62,6 +82,7 @@ export interface StandardExpenseFamilyMeta {
   defaultDriver: ExpenseDriverType;
   isOpex: boolean;
   isNonFeedExpense: boolean;
+  isQuickCapture: boolean;
   conceptsCount: number;
   p1Count: number;
   sharedConceptsCount: number;
@@ -192,10 +213,6 @@ export function buildExpenseItem(entry: RawStandardExpenseEntry): StandardExpens
   };
 }
 
-export const STANDARD_EXPENSE_CATALOG: ReadonlyArray<StandardExpenseItem> = RAW_STANDARD_EXPENSE_CATALOG.map(buildExpenseItem);
-
-const ITEM_BY_ID = new Map(STANDARD_EXPENSE_CATALOG.map((item) => [item.id.toUpperCase(), item]));
-
 /** Builder puro: agrupa items por familia y deriva los metadatos de familia. */
 export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): StandardExpenseFamilyMeta[] {
   const byFamily = new Map<string, StandardExpenseItem[]>();
@@ -217,6 +234,9 @@ export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): Sta
       defaultDriver: first.driver,
       isOpex: hasOpex,
       isNonFeedExpense: first.familyCode !== "24",
+      // El builder puro no conoce la curaduría: siempre false. El valor real lo pone el
+      // loader desde finance_concept_families.is_quick_capture, igual que isOpex.
+      isQuickCapture: false,
       conceptsCount: familyItems.length,
       p1Count,
       sharedConceptsCount,
@@ -227,11 +247,6 @@ export function buildExpenseFamilies(items: readonly StandardExpenseItem[]): Sta
     };
   });
 }
-
-export const STANDARD_EXPENSE_FAMILIES: ReadonlyArray<StandardExpenseFamilyMeta> = buildExpenseFamilies(STANDARD_EXPENSE_CATALOG);
-
-/** Familias estándar no alimentarias (excluye 24 Alimentación) — infra de seed (list-references). */
-export const NON_FEED_STANDARD_EXPENSE_FAMILIES = STANDARD_EXPENSE_FAMILIES.filter((f) => f.isNonFeedExpense);
 
 /**
  * Lookup puro sobre una lista de familias INYECTADA (payload DB de las rutas
@@ -265,16 +280,25 @@ export function buildExpenseCategoryNames(families: readonly StandardExpenseFami
   ];
 }
 
+/** Familias no alimentarias (los "egresos que no son comida") sobre fuente inyectada. */
+export function buildNonFeedFamilies(
+  families: readonly StandardExpenseFamilyMeta[],
+): StandardExpenseFamilyMeta[] {
+  return families.filter((f) => f.isNonFeedExpense);
+}
+
 export function searchStandardExpenseCatalog(
   query: string,
-  filters?: {
-    family?: string;
-    treatment?: string;
-    priority?: string;
-    opexOnly?: boolean;
-    excludeFood?: boolean;
-  },
-  items = STANDARD_EXPENSE_CATALOG,
+  filters:
+    | {
+        family?: string;
+        treatment?: string;
+        priority?: string;
+        opexOnly?: boolean;
+        excludeFood?: boolean;
+      }
+    | undefined,
+  items: readonly StandardExpenseItem[],
 ): StandardExpenseItem[] {
   const q = normalizeText(query);
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -302,8 +326,8 @@ export function searchStandardExpenseCatalog(
 
 function inferConceptByDescription(
   description: string,
-  family?: string | null,
-  lookup: (code: string) => StandardExpenseItem | null = (code) => ITEM_BY_ID.get(code) || null,
+  family: string | null | undefined,
+  lookup: (code: string) => StandardExpenseItem | null,
 ): StandardExpenseItem | null {
   const desc = normalizeText(description);
   if (!desc) return null;
@@ -336,7 +360,7 @@ function inferConceptByDescription(
 
 /**
  * Fuente de datos del catálogo de egresos para la clasificación: items y familias
- * ya cargados (maestro estático o maestro+LOC desde BD vía `loadExpenseCatalog`).
+ * ya cargados (maestro + LOC desde BD vía `loadExpenseCatalog`).
  */
 export interface ExpenseCatalogSource {
   items: readonly StandardExpenseItem[];
@@ -380,12 +404,6 @@ function expenseIndexFor(source: ExpenseCatalogSource): ExpenseCatalogIndex {
   return index;
 }
 
-/** Índice estático del maestro, construido una sola vez por módulo. */
-const STATIC_EXPENSE_INDEX: ExpenseCatalogIndex = expenseIndexFor({
-  items: STANDARD_EXPENSE_CATALOG,
-  families: STANDARD_EXPENSE_FAMILIES,
-});
-
 export interface ResolvedExpenseClassification {
   category: string;
   expenseCatalogId: string | null;
@@ -401,32 +419,12 @@ export interface ResolvedExpenseClassification {
 }
 
 /**
- * Resuelve de manera unificada la clasificación estándar de cualquier egreso,
- * presupuesto, prorrateo o transacción histórica sin romper categorías legadas.
- * Usa el maestro estático (compatibilidad cliente/seed); en runtime server-side
- * usar `resolveExpenseClassificationFrom` / `resolveExpenseClassificationFromDb`.
- */
-export function resolveExpenseClassification(input: {
-  type?: string | null;
-  category?: string | null;
-  expenseCatalogId?: string | null;
-  expenseFamily?: string | null;
-  expenseConcept?: string | null;
-  expenseTreatment?: string | null;
-  expenseDriver?: string | null;
-  description?: string | null;
-  sourceType?: string | null;
-}): ResolvedExpenseClassification {
-  return resolveExpenseClassificationImpl(input, STATIC_EXPENSE_INDEX);
-}
-
-/**
- * Variante DB-aware: misma heurística que `resolveExpenseClassification` pero sobre
+ * Variante DB-aware: misma heurística de clasificación pero sobre
  * una fuente de catálogo inyectada (maestro + LOC cargados con `loadExpenseCatalog`).
  * Los índices se cachean por objeto de fuente (WeakMap) para llamadas por fila.
  */
 export function resolveExpenseClassificationFrom(
-  input: Parameters<typeof resolveExpenseClassification>[0],
+  input: Parameters<typeof resolveExpenseClassificationImpl>[0],
   source: ExpenseCatalogSource,
 ): ResolvedExpenseClassification {
   return resolveExpenseClassificationImpl(input, expenseIndexFor(source));
@@ -602,7 +600,11 @@ function resolveExpenseClassificationImpl(
 
   return {
     category: rawCategory,
-    expenseCatalogId: resolvedItem?.id || inferredCatalogId || null,
+    // Código solo si está verificado en la fuente inyectada: si la heurística nombró un
+    // CST-### que la curaduría ya no tiene, la columna queda null en vez de escribir en la
+    // historia un código inexistente (solo `assertConceptCodeAllowed` casa el del cliente).
+    // Se conserva el id pedido por el cliente, que la ruta valida antes de insertar.
+    expenseCatalogId: resolvedItem?.id ?? (input.expenseCatalogId?.trim() || null),
     expenseFamily: resolvedFamMeta?.name || inferredFamily || null,
     expenseConcept: resolvedItem?.concept || input.expenseConcept?.trim() || null,
     expenseTreatment: finalTreatment,
