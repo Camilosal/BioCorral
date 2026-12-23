@@ -12,6 +12,7 @@ const FOOTER_GROUPS = [
       { href: "/especies", label: "Especies que gestiona" },
       { href: "/perfiles", label: "Perfiles de granja" },
       { href: "/tour", label: "Tour del producto" },
+      { href: "/demo", label: "Demo con datos de ejemplo" },
       { href: "/guia", label: "Guía de uso" },
       { href: "/realidad-campo", label: "Realidad del campo" },
     ],

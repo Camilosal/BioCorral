@@ -9,8 +9,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const entries: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
     url: `${SITE_URL}${route}`,
     lastModified: new Date(STATIC_ROUTE_LAST_MODIFIED[route]),
-    changeFrequency: ["", "/funcionalidades", "/especies", "/perfiles", "/tour", "/recursos", "/recursos/herramientas", "/recursos/novedades", "/bitacora", "/guia"].includes(route) ? "weekly" : "monthly",
-    priority: route === "" ? 1 : ["/registro", "/funcionalidades", "/especies", "/perfiles", "/tour", "/recursos", "/recursos/herramientas", "/recursos/novedades", "/bitacora", "/guia"].includes(route) ? 0.9 : 0.7,
+    changeFrequency: ["", "/funcionalidades", "/especies", "/perfiles", "/tour", "/demo", "/recursos", "/recursos/herramientas", "/recursos/novedades", "/bitacora", "/guia"].includes(route) ? "weekly" : "monthly",
+    priority: route === "" ? 1 : ["/registro", "/funcionalidades", "/especies", "/perfiles", "/tour", "/demo", "/recursos", "/recursos/herramientas", "/recursos/novedades", "/bitacora", "/guia"].includes(route) ? 0.9 : 0.7,
   }));
 
   for (const article of BITACORA_ARTICLES) {

@@ -101,6 +101,9 @@ export default function TourPage() {
                 ))}
               </ul>
               <div className="mt-4 flex flex-wrap gap-3">
+                <Link href="/demo" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                  Probar la demo con datos de ejemplo <ArrowRight size={16} aria-hidden="true" />
+                </Link>
                 <Link href="/funcionalidades" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
                   Ver todos los módulos <ArrowRight size={16} aria-hidden="true" />
                 </Link>

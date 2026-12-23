@@ -21,7 +21,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
     id: "app",
     label: "La app",
     width: "w-[min(42rem,calc(100vw-2rem))]",
-    prefixes: ["/funcionalidades", "/especies", "/perfiles", "/tour", "/realidad-campo", "/guia"],
+    prefixes: ["/funcionalidades", "/especies", "/perfiles", "/tour", "/demo", "/realidad-campo", "/guia"],
     columns: [
       {
         title: "Conoce la aplicación",
@@ -32,6 +32,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
           { href: "/especies", label: "Especies que gestiona", description: "Mira el trabajo diario con cada especie." },
           { href: "/perfiles", label: "Perfiles de granja", description: "Mira qué hace la app según tu propósito." },
           { href: "/tour", label: "Tour del producto", description: "Recorre las seis pantallas de tu primera semana." },
+          { href: "/demo", label: "Demo con datos de ejemplo", description: "Prueba el registro diario sin crear cuenta." },
         ],
       },
       {
