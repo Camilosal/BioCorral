@@ -15,7 +15,24 @@ docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose
 
 El archivo de entorno externo fija las imágenes locales y las rutas a la configuración privada. Para publicar otra imagen, actualiza `BIOCORRAL_IMAGE` y ejecuta `up -d --wait` con los mismos argumentos. Comprueba la salud pública en `https://biocorral.iwage.co/api/health` y revisa el primer ciclo del programador.
 
-Para revertir solo la aplicación al corte compatible anterior, conserva una copia del valor actual de `BIOCORRAL_IMAGE`, apunta ese parámetro en `compose.env` a `biocorral-app:bc5fd28-fix` y ejecuta `up -d --no-deps --wait app` con los argumentos de arriba. Verifica salud, login y el acceso a la app. El programador y Valkey siguen en el proyecto central. Si hace falta revertir también el programador, revisa primero que la imagen de reversión incluya los tres scripts y sea compatible con el esquema instalado.
+Para revertir solo la aplicación al corte compatible anterior, conserva una copia del valor actual de `BIOCORRAL_IMAGE`, apunta ese parámetro en `compose.env` a la imagen de ese corte y ejecuta `up -d --no-deps --wait app` con los argumentos de arriba. Verifica salud, login y el acceso a la app. El programador y Valkey siguen en el proyecto central. Si hace falta revertir también el programador, revisa primero que la imagen de reversión incluya los tres scripts y sea compatible con el esquema instalado.
+
+### Despliegue del 2026-12-23: `biocorral-app:4c0f23f`
+
+Reemplazó a `biocorral-app:4d68ec7`. El delta son tres commits de superficie pública y documentación —la ola 11 (`/recursos/descargables` y el artículo `/bitacora/planilla-de-excel-vs-biocorral`) y dos correcciones de este documento—, sin cambios bajo `drizzle/`, `db/`, `src/db/` ni `package.json`. Por eso **no corrió migración ni hubo cambio de esquema** y no hizo falta respaldo de PostgreSQL.
+
+Se construyó una sola imagen, desde un árbol limpio del commit para que la etiqueta coincida con lo que corre:
+
+```sh
+git worktree add --detach /tmp/build-4c0f23f 4c0f23f
+docker build --build-arg BUILD_REVISION=4c0f23f -t biocorral-app:4c0f23f /tmp/build-4c0f23f
+```
+
+Dos riesgos que esta ola sí traía y que se confirmaron dentro de la imagen antes de publicar: el generador de `src/lib/export/xlsx.ts` no usa dependencias de terceros, así que sobrevive al `npm prune --omit=dev` de la etapa runner, y el `fs.statSync` de `src/app/recursos/descargables/page.tsx` sobre `public/descargables` resuelve porque la etapa runner copia `./public`. También se vio el prerender de `recursos/descargables.html` y `bitacora/planilla-de-excel-vs-biocorral.html` y los cuerpos de `sitemap.xml` y `llms.txt` ya dentro de la imagen.
+
+Verificación en vivo tras `up -d --wait`: `/api/health` en 200; las dos rutas nuevas respondieron 200 (estaban en 404 antes de desplegar); los cuatro artefactos bajaron con su MIME correcto y **sha256 idéntico al del repositorio** (435 B y 7 839 B la planilla, 2 156 B y 9 503 B el checklist); el sitemap lista `/recursos/descargables` con `lastmod` 2026-12-23 entre 117 `<url>` y `llms.txt` enlaza la ruta. El primer ciclo del programador cerró sin fallos (`[suscripciones-vencidas] vencidas=0 pendientes=0`, `[feed-program-catchup] granjas=2 fallos=0`), con los cuatro procesos hijos vivos y `RestartCount=0` en app y scheduler. Sin regresión: `/`, `/planes`, `/recursos`, `/bitacora`, `/guia`, `/login` y `/registro` en 200, `/api/export` sigue exigiendo sesión (401) y los logs de la app no registraron errores.
+
+Reversión disponible: `biocorral-app:4d68ec7` es el corte compatible y quedó intacto en el almacén local. Las únicas imágenes de la app que existen son `4c0f23f`, `4d68ec7` y `bb595f7`; la referencia anterior a `biocorral-app:bc5fd28-fix` ya no existe en esta máquina, por eso se reemplazó en el párrafo de arriba. El disco quedó al 95 % (11 G libres) tras compilar y borrar los árboles de compilación de `/tmp`.
 
 ## Inicialización limpia en una instancia nueva
 
