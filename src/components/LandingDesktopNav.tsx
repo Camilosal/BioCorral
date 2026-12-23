@@ -70,7 +70,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
     id: "mas",
     label: "Más",
     width: "w-[min(42rem,calc(100vw-2rem))]",
-    prefixes: ["/nosotros", "/open-source", "/contacto", "/prensa", "/ayuda", "/metodologia", "/normativa", "/glosario", "/borrar-cuenta", "/terminos", "/privacidad", "/retracto"],
+    prefixes: ["/nosotros", "/open-source", "/contacto", "/prensa", "/transparencia", "/ayuda", "/metodologia", "/normativa", "/glosario", "/borrar-cuenta", "/terminos", "/privacidad", "/retracto"],
     columns: [
       {
         title: "Sobre BioCorral",
@@ -93,6 +93,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
           { href: "/normativa", label: "Normativa aplicada", description: "ICA, INVIMA, DIAN, NTC 1240 y guías de manejo, con su verificación real." },
           { href: "/glosario", label: "Glosario técnico", description: "FCR, HD%, PEPS, NTC 1240 y más, con su fórmula real." },
           { href: "/borrar-cuenta", label: "Borrado de cuenta y datos", description: "Cómo ejercer tu derecho de supresión, sin rodeos." },
+          { href: "/transparencia", label: "Transparencia comercial", description: "Tarifas por tramo, cómo se cobra de verdad y qué no publicamos." },
           { href: "/terminos", label: "Términos y condiciones" },
           { href: "/privacidad", label: "Privacidad y datos personales" },
           { href: "/retracto", label: "Retracto y reembolsos" },

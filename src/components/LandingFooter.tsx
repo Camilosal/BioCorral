@@ -21,6 +21,7 @@ const FOOTER_GROUPS = [
     title: "Planes y recursos",
     links: [
       { href: "/planes", label: "Planes" },
+      { href: "/transparencia", label: "Transparencia comercial" },
       { href: "/recursos", label: "Centro de recursos" },
       { href: "/bitacora", label: "Artículos y bitácoras" },
       { href: "/recursos/herramientas", label: "Herramientas y calculadoras" },
