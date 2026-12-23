@@ -10,12 +10,15 @@ ALTER TABLE public.finance_concept_families
 --> statement-breakpoint
 -- Solo el maestro global (farm_id IS NULL): una granja no decide qué familias se ofrecen de
 -- 1 toque en una UI compartida; si quiere otra lista, edita sus LOC (eso ya puede hoy).
+-- El backfill casa por `code`, no por `name`: el nombre es texto curable y Superadmin lo
+-- cambia (la familia 24 ya aparece como "Alimentación", sin el prefijo numérico), así que
+-- una renormalización de nombres convertiría este UPDATE en un no-op silencioso que dejaría
+-- QuickCapture sin lista. `code` es la clave estable que el dump regenera desde la BD curada
+-- y la que usa el loader para sobre-escribir los flags de familia.
 UPDATE public.finance_concept_families
 SET is_quick_capture = true, updated_at = now()
 WHERE farm_id IS NULL
   AND kind = 'egresos'
-  AND name IN (
-    '01 Sanidad preventiva', '03 Bioseguridad', '04 Cama y limpieza',
-    '06 Energía y clima', '07 Equipos e infraestructura', '08 Clasificación y empaque',
-    '14 Comercialización', '15 Transporte y logística', '16 Administración y TIC'
+  AND code IN (
+    '01', '03', '04', '06', '07', '08', '14', '15', '16'
   );

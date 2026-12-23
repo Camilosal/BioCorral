@@ -62,6 +62,13 @@ a constantes). En instalaciones frescas el orden es obligatorio:
    maestro financiero si aplica
    (`POST /api/superadmin/conceptos-maestros/seed` o
    `CONTROL_DATABASE_URL=<url> npx tsx scripts/seed-finance-masters.ts`).
+   Prerrequisito del paso: `npm run db:seed`, `db:seed-config` y `db:bootstrap`
+   ya siembran el maestro financiero por su cuenta cuando está vacío (vía
+   `runCoreSeed` → `ensureFinanceMasterSeeded`, dump
+   `db/seed/finance-master-canonical.sql`), así que no requieren este paso
+   previo; sobre un maestro ya curado no tocan nada. Requieren, eso sí, el dump
+   en el árbol de trabajo y `CONTROL_DATABASE_URL` (el maestro son filas
+   `farm_id NULL` que solo escribe el rol de control).
 3. Propagar la curación a las granjas (solo cuando haya cambios en
    `reference_settings`):
    `docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env -f deploy/biocorral.production.yml run --rm app npm run db:apply-reference`

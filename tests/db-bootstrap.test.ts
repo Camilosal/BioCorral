@@ -45,6 +45,8 @@ describe("Cadena unificada de migración, semilla base y bootstrap", () => {
     const second = await runCoreSeed();
 
     expect(second.settingsCreated).toBe(0);
+    // El maestro ya está curado: la segunda pasada no re-siembra (no resucita filas borradas).
+    expect(second.financeMasterRowsSeeded).toBe(0);
     expect(second.masterCatalogsAdded).toBe(0);
     expect(second.breedsAdded).toBe(0);
     expect(second.weightStandardsAdded).toBe(0);

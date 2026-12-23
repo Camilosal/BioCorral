@@ -123,7 +123,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   REFERENCE_SETTINGS_MIGRATION_FILE,
   REFERENCE_CATALOGS_WRITE_LOCK_MIGRATION_FILE,
   WEIGHT_VACCINE_REFERENCE_WRITE_LOCK_MIGRATION_FILE,
-  "drizzle/0059_finance_quick_capture_family.sql",
+  FINANCE_QUICK_CAPTURE_FAMILY_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
