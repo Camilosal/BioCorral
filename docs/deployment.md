@@ -47,6 +47,14 @@ ADMIN_USERNAME='admin' ADMIN_PASSWORD='elige-una-clave-segura-de-12-caracteres' 
    docker compose --profile migrate run --rm migrate
    ```
    El servicio `migrate` ejecuta solo `db:migrate`. Al arrancar, la aplicación no migra ni siembra datos.
+   - Ojo con el alcance: ese servicio está definido en `docker-compose.yml` (el stack auto-hospedado con su
+     propia base `app_db`), **no** en `deploy/biocorral.production.yml`, que tampoco declara perfiles. En el
+     proyecto `biocorral` de producción la migración se corre contra la base viva desde un árbol limpio del
+     commit desplegado (`git worktree add --detach /tmp/migrate <sha>`, copiar ahí `.env.local` y
+     `npm run db:migrate`), porque `runPendingMigrations` lee `DATABASE_URL` (`src/db/migrate-prod.ts:187`)
+     y el env del servicio `app` solo define `TENANT_DATABASE_URL` / `CONTROL_DATABASE_URL` / `IDENTITY_DATABASE_URL`.
+     Pasar `DATABASE_URL="$TENANT_DATABASE_URL"` dentro del contenedor no sustituye este paso: el rol tenant
+     no tiene DDL sobre tablas de `admin`. Medido y aplicado así el 2026-12-23 con `4d68ec7`.
 
 Usa `npm run db:bootstrap` solo para crear una instancia nueva o cuando hayas aprobado por separado la incorporación de configuración inicial. El parámetro `AUTO_MIGRATE_ON_BOOT=true` activa ese flujo completo y no debe usarse para desplegar sobre una granja personalizada.
 

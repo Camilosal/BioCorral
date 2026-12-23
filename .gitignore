@@ -31,3 +31,5 @@ tests/e2e/.auth/
 docs/superpowers/
 docs/plan-maestro-adopcion-y-analisis-brechas.md
 .worktrees/
+# Respaldos locales de PostgreSQL: volcados de producción con datos reales de granjas.
+backups/
