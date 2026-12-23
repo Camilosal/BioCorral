@@ -121,6 +121,9 @@ export default function FuncionalidadesPage() {
               <Link href="/especies" className="inline-flex min-h-12 items-center gap-2 font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
                 Ver qué hace con cada especie <ArrowRight size={16} aria-hidden="true" />
               </Link>
+              <Link href="/perfiles" className="inline-flex min-h-12 items-center gap-2 font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+                Ver perfiles de granja <ArrowRight size={16} aria-hidden="true" />
+              </Link>
             </div>
           </div>
           <div className="overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">

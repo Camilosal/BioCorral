@@ -21,7 +21,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
     id: "app",
     label: "La app",
     width: "w-[min(42rem,calc(100vw-2rem))]",
-    prefixes: ["/funcionalidades", "/especies", "/realidad-campo", "/guia"],
+    prefixes: ["/funcionalidades", "/especies", "/perfiles", "/realidad-campo", "/guia"],
     columns: [
       {
         title: "Conoce la aplicación",
@@ -30,6 +30,7 @@ const MENUS: { id: string; label: string; columns: MenuColumn[]; width: string; 
           { href: "/#modulos", label: "Módulos y normas", description: "Explora los módulos y referencias técnicas." },
           { href: "/funcionalidades", label: "Todas las funcionalidades", description: "Consulta el alcance por área y proceso." },
           { href: "/especies", label: "Especies que gestiona", description: "Mira el trabajo diario con cada especie." },
+          { href: "/perfiles", label: "Perfiles de granja", description: "Mira qué hace la app según tu propósito." },
         ],
       },
       {

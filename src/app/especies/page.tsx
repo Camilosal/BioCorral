@@ -99,6 +99,9 @@ export default function EspeciesPage() {
             <Link href="/funcionalidades/registros-por-especie" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
               Ver registros por especie <ArrowRight size={16} aria-hidden="true" />
             </Link>
+            <Link href="/perfiles" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+              Ver perfiles de granja <ArrowRight size={16} aria-hidden="true" />
+            </Link>
             <Link href="/planes" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
               Comparar planes <ArrowRight size={16} aria-hidden="true" />
             </Link>

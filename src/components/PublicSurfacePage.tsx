@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { BookOpen, Calculator, CircleSlash2, ListChecks, Monitor } from "lucide-react";
+import { BookOpen, Calculator, CircleSlash2, LayoutGrid, ListChecks, Monitor } from "lucide-react";
 import type { Guide } from "@/lib/guide-data";
 import type { ModulePage } from "@/lib/module-pages";
 
@@ -13,10 +13,13 @@ export function SurfacePageBody({
   page,
   guide,
   resuelveTitle,
+  modulo,
 }: {
   page: ModulePage;
   guide?: Guide;
   resuelveTitle: string;
+  /** Enlace a la página del módulo documentado; lo usan los perfiles de comprador. */
+  modulo?: { href: string; label: string };
 }) {
   return (
     <div className="space-y-10">
@@ -69,6 +72,11 @@ export function SurfacePageBody({
           {page.herramienta ? (
             <Link href={page.herramienta.href} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
               <Calculator size={16} aria-hidden="true" /> {page.herramienta.label}
+            </Link>
+          ) : null}
+          {modulo ? (
+            <Link href={modulo.href} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+              <LayoutGrid size={16} aria-hidden="true" /> {modulo.label}
             </Link>
           ) : null}
           <Link href="/recursos/herramientas" className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
