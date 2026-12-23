@@ -68,6 +68,7 @@ export const OG_IMAGE_DIMENSIONS: Record<string, { width: number; height: number
   "/images/guia/asistente-ia.webp": { width: 1366, height: 860 },
   "/images/guia/configuracion-modulos.webp": { width: 1366, height: 860 },
   "/images/guia/configuracion-panel.webp": { width: 1366, height: 860 },
+  "/images/guia/catalogo-normas.webp": { width: 1200, height: 820 },
   "/images/heroes/inicio-2x.webp": { width: 1600, height: 560 },
   "/images/heroes/inicio-1x.webp": { width: 800, height: 280 },
   "/traceability-flow.png": { width: 1792, height: 1024 },

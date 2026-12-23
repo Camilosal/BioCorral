@@ -22,6 +22,8 @@ export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: "/normativa",
+  ogImage: NORMATIVA_IMAGEN.src,
+  ogImageAlt: NORMATIVA_IMAGEN.alt,
 });
 
 const ESTADO: Record<string, { etiqueta: string; clase: string }> = {

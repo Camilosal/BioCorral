@@ -11,6 +11,7 @@ import {
   METODOLOGIA_PREFIJOS,
 } from "@/lib/metodologia";
 import { NORMATIVE_CATALOG_VERSION } from "@/lib/normative-catalog";
+import { resolveOgImageDimensions } from "@/lib/seo";
 import { NORMATIVA_ADVERTENCIA, NORMATIVA_IMAGEN, NORMATIVA_ITEMS, NORMATIVA_PANEL, NORMATIVA_RESUMEN, NORMATIVA_VERSION } from "@/lib/normativa";
 
 const read = (relative: string) => fs.readFileSync(path.join(process.cwd(), relative), "utf-8");
@@ -201,6 +202,9 @@ describe("normativa — espejo verificado del catálogo curado de la app", () =>
     expect(fs.existsSync(path.join(process.cwd(), "public", NORMATIVA_IMAGEN.src)), "falta la captura").toBe(true);
     expect(NORMATIVA_IMAGEN.pie.includes("Configuración")).toBe(true);
     expect(read("src/app/normativa/page.tsx")).toContain("NORMATIVA_IMAGEN");
+    // La captura mide 1200×820 en disco: sin registro propio, SEO-02 le aplicaría el fallback 1200×750.
+    expect(resolveOgImageDimensions(NORMATIVA_IMAGEN.src), "dimensiones OG declaradas").toEqual({ width: 1200, height: 820 });
+    expect(read("src/app/normativa/page.tsx")).toContain("ogImage: NORMATIVA_IMAGEN.src");
   });
 });
 
