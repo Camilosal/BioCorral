@@ -356,10 +356,12 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
     families: expenseFamilies,
     quickCaptureFamilies,
     loading: expenseCatalogLoading,
+    error: expenseCatalogError,
+    reload: reloadExpenseCatalog,
   } = useFinanceConcepts("egresos", open);
   // Sin lista curada todavía (carga en vuelo o BD sin maestro) no se ofrece una familia
   // inventada: se muestra el estado y el resto de categorías del catálogo sigue usable.
-  const quickFamilies = useMemo(() => quickCaptureFamilies, [quickCaptureFamilies]);
+  const quickFamilies = quickCaptureFamilies;
   const { values: expenseCategories } = useCatalog("categoria_egreso", quickFamilies);
   const { values: incomeCategories } = useCatalog("categoria_ingreso", DEFAULT_INCOME_CATEGORIES);
   const { priceEgg } = useSpeciesCatalog();
@@ -2220,8 +2222,26 @@ export default function QuickCaptureModal({ allowedModes, recoveryRole }: QuickC
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {quickFamilies.length === 0 ? (
-                      <span className="text-xs text-[var(--iw-semantic-text-muted)]">
-                        {expenseCatalogLoading ? "Cargando familias…" : "Sin familias curadas: siémbralas desde Superadmin > Conceptos maestro."}
+                      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--iw-semantic-text-muted)]">
+                        {expenseCatalogLoading ? (
+                          <span>Cargando familias…</span>
+                        ) : expenseCatalogError ? (
+                          // Error ≠ vacío (spec §3.5): un fallo de red no es una curación
+                          // pendiente; decirlo y ofrecer reintento evita mandar al usuario a
+                          // Superadmin a sembrar un maestro que sí está sembrado.
+                          <>
+                            <span>No se pudo cargar el maestro de egresos ({expenseCatalogError}).</span>
+                            <button
+                              type="button"
+                              onClick={() => void reloadExpenseCatalog()}
+                              className="min-h-[32px] font-semibold underline underline-offset-2 hover:text-[var(--iw-semantic-text-primary)]"
+                            >
+                              Reintentar
+                            </button>
+                          </>
+                        ) : (
+                          <span>Sin familias curadas: siémbralas desde Superadmin &gt; Conceptos maestro.</span>
+                        )}
                       </span>
                     ) : (
                       quickFamilies.map((cat) => (

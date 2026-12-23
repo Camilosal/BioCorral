@@ -31,7 +31,11 @@ import {
 } from "./standard-capex-catalog";
 import { loadConceptCustomizations } from "./concept-customizations-db";
 import { applyConceptCustomizations } from "./concept-customizations";
-import { invalidateFinanceCatalogCache } from "./finance-catalog-snapshot";
+import {
+  getFinanceCapexSnapshot,
+  getFinanceExpenseSnapshot,
+  invalidateFinanceCatalogCache,
+} from "./finance-catalog-snapshot";
 
 export { seedFinanceMasters, type SeedSummary } from "../../../scripts/seed-finance-masters";
 
@@ -242,33 +246,33 @@ export async function findConceptByCode(
 // ─── Clasificación DB-aware (misma heurística pura, datos de BD: maestro + LOC) ───
 
 /**
- * Clasifica un egreso contra el catálogo cargado de BD (maestro global + LOC de la
+ * Clasifica un egreso contra el snapshot del catálogo en BD (maestro global + LOC de la
  * granja, INCLUYENDO inactivos: la desactivación no invalida la historia de códigos
- * ya escritos). Para bucles, cargar la fuente una vez con
- * `loadExpenseCatalog(farmId, { includeInactive: true })` y usar
- * `resolveExpenseClassificationFrom` para evitar N queries.
+ * ya escritos). Se consume el snapshot, no el loader crudo: por fila el loader eran 3
+ * consultas, y el caché por granja las reduce a una lectura cada 60 s (más el índice
+ * memoizado del WeakMap). Los mutadores invalidan la clave de la granja al escribir.
+ * El ciclo de imports con `finance-catalog-snapshot` es inocuo: solo referencias
+ * resueltas en tiempo de llamada.
  */
 export async function resolveExpenseClassificationFromDb(
   input: Parameters<typeof resolveExpenseClassificationFrom>[0],
   farmId: string = getCurrentFarmId(),
 ) {
-  const { items, families } = await loadExpenseCatalog(farmId, { includeInactive: true });
-  return resolveExpenseClassificationFrom(input, { items, families });
+  const snapshot = await getFinanceExpenseSnapshot({ farmId, includeInactive: true });
+  return resolveExpenseClassificationFrom(input, snapshot);
 }
 
 /**
- * Clasifica un activo CAPEX contra el catálogo cargado de BD (maestro global + LOC de
- * la granja, INCLUYENDO inactivos: la desactivación no invalida la historia de códigos
- * ya escritos). Para bucles, cargar la fuente una vez con
- * `loadCapexCatalog(farmId, { includeInactive: true })` y usar
- * `resolveCapexClassificationFrom` para evitar N queries.
+ * Clasifica un activo CAPEX contra el snapshot del catálogo en BD (maestro global + LOC
+ * de la granja, INCLUYENDO inactivos: la desactivación no invalida la historia de códigos
+ * ya escritos). Mismo criterio de caché que su equivalente de egresos.
  */
 export async function resolveCapexClassificationFromDb(
   input: Parameters<typeof resolveCapexClassificationFrom>[0],
   farmId: string = getCurrentFarmId(),
 ) {
-  const { items, families } = await loadCapexCatalog(farmId, { includeInactive: true });
-  return resolveCapexClassificationFrom(input, { items, families });
+  const snapshot = await getFinanceCapexSnapshot({ farmId, includeInactive: true });
+  return resolveCapexClassificationFrom(input, snapshot);
 }
 
 // ─── Validación de códigos de concepto en escrituras ───

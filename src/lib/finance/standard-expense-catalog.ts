@@ -600,7 +600,11 @@ function resolveExpenseClassificationImpl(
 
   return {
     category: rawCategory,
-    expenseCatalogId: resolvedItem?.id || inferredCatalogId || null,
+    // Código solo si está verificado en la fuente inyectada: si la heurística nombró un
+    // CST-### que la curaduría ya no tiene, la columna queda null en vez de escribir en la
+    // historia un código inexistente (solo `assertConceptCodeAllowed` casa el del cliente).
+    // Se conserva el id pedido por el cliente, que la ruta valida antes de insertar.
+    expenseCatalogId: resolvedItem?.id ?? (input.expenseCatalogId?.trim() || null),
     expenseFamily: resolvedFamMeta?.name || inferredFamily || null,
     expenseConcept: resolvedItem?.concept || input.expenseConcept?.trim() || null,
     expenseTreatment: finalTreatment,
