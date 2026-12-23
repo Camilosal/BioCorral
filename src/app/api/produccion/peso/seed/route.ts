@@ -1,7 +1,7 @@
-import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { breedWeightStandards } from "@/db/schema";
 import { ALL_BREED_STANDARD_DEFS, inferSpeciesForBreed } from "@/lib/breed-standards";
-import { requirePermission } from "@/lib/rbac-server";
+import { requirePlatformCurator } from "@/lib/rbac-server";
 import { withApiHandler } from "@/lib/api-handler";
 import { eq, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -9,16 +9,16 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 export const POST = withApiHandler(async () => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
 
-  const missingSpecies = await db
+  const missingSpecies = await controlDb
     .select({ id: breedWeightStandards.id, breed: breedWeightStandards.breed })
     .from(breedWeightStandards)
     .where(isNull(breedWeightStandards.species));
 
   for (const row of missingSpecies) {
-    await db
+    await controlDb
       .update(breedWeightStandards)
       .set({ species: inferSpeciesForBreed(row.breed) })
       .where(eq(breedWeightStandards.id, row.id));
@@ -39,7 +39,7 @@ export const POST = withApiHandler(async () => {
     }));
     total += rows.length;
 
-    const inserted = await db
+    const inserted = await controlDb
       .insert(breedWeightStandards)
       .values(rows)
       .onConflictDoNothing()

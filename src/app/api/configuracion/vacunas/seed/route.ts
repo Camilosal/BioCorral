@@ -1,15 +1,15 @@
-import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { vaccinationTemplates } from "@/db/schema";
 import { VACCINATION_SCHEDULES, VACCINATION_SCHEDULE_SPECIES } from "@/lib/vaccination-schedules";
 import { NextResponse } from "next/server";
-import { requirePermission } from "@/lib/rbac-server";
+import { requirePlatformCurator } from "@/lib/rbac-server";
 import { withApiHandler } from "@/lib/api-handler";
 
 export const dynamic = "force-dynamic";
 
 /** POST /api/configuracion/vacunas/seed — carga idempotente de planes de referencia. */
 export const POST = withApiHandler(async () => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const rows = Object.entries(VACCINATION_SCHEDULES).flatMap(([breed, events]) =>
     events.map((event) => ({
@@ -28,6 +28,6 @@ export const POST = withApiHandler(async () => {
     return NextResponse.json({ created: 0 });
   }
 
-  const inserted = await db.insert(vaccinationTemplates).values(rows).onConflictDoNothing().returning();
+  const inserted = await controlDb.insert(vaccinationTemplates).values(rows).onConflictDoNothing().returning();
   return NextResponse.json({ created: inserted.length, total: rows.length });
 });

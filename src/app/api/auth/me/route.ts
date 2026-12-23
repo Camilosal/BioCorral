@@ -5,6 +5,7 @@ import { farms } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { withErrorHandler } from "@/lib/api-handler";
 import { getPermissionsForRole } from "@/lib/rbac";
+import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 
 export const dynamic = "force-dynamic";
 
@@ -47,5 +48,8 @@ export const GET = withErrorHandler(async () => {
     lifecycleEpoch,
     lifecycleGeneration,
     permissions: getPermissionsForRole(user.role),
+    // Curaduría de referencia global: se expone el mismo predicado que exige la API (no un rol)
+    // para que el UI de granja no pueda contradecir al servidor.
+    isPlatformCurator: canManagePlatformTenants(user),
   });
 });

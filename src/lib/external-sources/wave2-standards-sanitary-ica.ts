@@ -1,5 +1,6 @@
 import { count } from "drizzle-orm";
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { appSettings, breedWeightStandards, vaccinationTemplates } from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import { ALL_BREED_STANDARD_DEFS } from "@/lib/breed-standards";
@@ -249,7 +250,9 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
       (s) => !weightKeys.has(`${s.breed}|${s.gender}|${s.weekNumber}`),
     );
     if (missingWeights.length > 0) {
-      await db
+      // Referencia global (sin farm_id): la siembra del catálogo compartido es del rol de
+      // control, no del pool de la granja (mig 0058).
+      await controlDb
         .insert(breedWeightStandards)
         .values(missingWeights)
         .onConflictDoNothing();
@@ -283,7 +286,7 @@ export interface StandardsFeedSnapshotPayload extends Record<string, unknown> {
       }
     }
     if (missingVaccines.length > 0) {
-      await db.insert(vaccinationTemplates).values(missingVaccines).onConflictDoNothing();
+      await controlDb.insert(vaccinationTemplates).values(missingVaccines).onConflictDoNothing();
     }
 
     const normativePayload = JSON.stringify({

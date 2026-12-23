@@ -185,13 +185,13 @@ async function ensureMasterCatalogs(): Promise<number> {
 }
 
 async function ensureBreedWeightStandards(): Promise<number> {
-  const existingMissingSpecies = await db
+  const existingMissingSpecies = await controlDb
     .select({ id: breedWeightStandards.id, breed: breedWeightStandards.breed })
     .from(breedWeightStandards)
     .where(isNull(breedWeightStandards.species));
 
   for (const row of existingMissingSpecies) {
-    await db
+    await controlDb
       .update(breedWeightStandards)
       .set({ species: inferSpeciesForBreed(row.breed) })
       .where(eq(breedWeightStandards.id, row.id));
@@ -208,7 +208,7 @@ async function ensureBreedWeightStandards(): Promise<number> {
       minWeightG: p.minG != null ? String(p.minG) : null,
       maxWeightG: p.maxG != null ? String(p.maxG) : null,
     }));
-    const inserted = await db
+    const inserted = await controlDb
       .insert(breedWeightStandards)
       .values(rows)
       .onConflictDoNothing()
@@ -316,7 +316,7 @@ export async function runCoreSeed(options: CoreSeedOptions = {}): Promise<CoreSe
     );
 
     const insertedTemplates = templateRows.length
-      ? await db
+      ? await controlDb
           .insert(vaccinationTemplates)
           .values(templateRows)
           .onConflictDoNothing()

@@ -126,16 +126,26 @@ desvió el valor a mano no se toca.
 
 **Invariante general de las tablas de referencia global.** El mismo hueco de `0056` no era aislado:
 `drizzle/0001:169` (`ALTER DEFAULT PRIVILEGES ... GRANT ALL PRIVILEGES ON TABLES`) concede escritura
-al rol tenant a *toda* tabla creada después, así que las 91 de 95 tablas del esquema son editables
-desde runtime y las 83 con `farm_id` están cubiertas por RLS con `FORCE ROW SECURITY`, pero las
-globales (sin `farm_id`) no tienen filtro que las proteja. `drizzle/0057_reference_catalogs_write_lock.sql`
-revoca `INSERT`/`UPDATE`/`DELETE` sobre las siete que solo cura el rol de control:
-`ica_vademecum_items`, `epidemiological_alerts`, `normative_catalog_items`, `divipola_municipalities`,
-`feed_master_items`, `school_modules`, `school_microlessons`. Quedan por fuera, a propósito,
-`breed_weight_standards` y `vaccination_templates`: también son globales, pero las editan las granjas
-desde `PesosTab`/`VacunasTab` por el pool tenant con espejo offline, y cerrarlas exige decidir antes
-entre curación central (las granjas pierden personalización) o granja-escoparlas con `farm_id` e
-herencia de la referencia. El inventario lo sostiene `tests/reference-catalog-privileges.test.ts`.
+al rol tenant a *toda* tabla creada después. De las 95 tablas del esquema, 83 tienen `farm_id` y están
+cubiertas por RLS con `FORCE ROW SECURITY`; las 12 globales no tienen filtro que las proteja, así que
+la única barrera real es el catálogo de permisos. Hoy el inventario medido es: diez tablas de lectura
+tenant / escritura control, `farms` (la escribe el alta de granja y sí tiene RLS) y `schema_migrations`
+(sin acceso para ninguno de los dos roles; la toca el dueño de la BD). Se cerraron en tres pasos —
+`0056` (`reference_settings`), `drizzle/0057_reference_catalogs_write_lock.sql` (`ica_vademecum_items`,
+`epidemiological_alerts`, `normative_catalog_items`, `divipola_municipalities`, `feed_master_items`,
+`school_modules`, `school_microlessons`) y `drizzle/0058_weight_vaccine_reference_write_lock.sql`
+(`breed_weight_standards`, `vaccination_templates`). Las dos últimas eran las únicas globales que
+editaba una granja desde la UI; se optó por curación central en lugar de granja-escoparlas, porque la
+curva de peso es justo el umbral contra el que se calculan las alertas de desviación (bajarla silencia
+la propia alarma) y la biblioteca de vacunación es compartida. Las rutas de escritura
+(`/api/configuracion/estandares-peso`, `/api/configuracion/vacunas` y sus dos `seed`) quedaron tras
+`requirePlatformCurator()` y escriben por `controlDb`; `PesosTab`/`VacunasTab` siguen leyendo por el
+pool tenant y muestran la tabla de solo lectura a una granja. `offlineMirror.ts` no se toca: su lista
+es de espejado por `GET`, no de reenvío de escrituras, y esas lecturas siguen abiertas. En 0058 el
+`GRANT` a `gallinero_control_role` va *antes* del `REVOKE` al tenant: esas dos tablas no tenían ninguna
+fila de ACL para el rol de control, y como el fixture de pruebas entra al pool de control como dueño
+de la BD, ese error solo aparecería en producción. El inventario y la sonda funcional los sostienen
+`tests/reference-catalog-privileges.test.ts` y `tests/reference-curator-rbac.test.ts`.
 
 | Flag | Efecto real |
 |---|---|

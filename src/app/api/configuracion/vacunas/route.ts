@@ -1,11 +1,18 @@
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { vaccinationTemplates } from "@/db/schema";
 import { and, asc, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission } from "@/lib/rbac-server";
+import { requirePlatformCurator } from "@/lib/rbac-server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 
 export const dynamic = "force-dynamic";
+
+// Biblioteca de plantillas de referencia, GLOBAL (sin farm_id). El calendario real de cada
+// granja vive en sanitary_calendar, que sí tiene farm_id y copia de aquí; no hay FK. Por eso
+// cerrar la escritura del tenant no le quita a la granja administrar su sanidad, solo le
+// quita reescribir la biblioteca de las demás. Escritura por controlDb + plataforma.
+
 
 export const GET = withApiHandler(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -39,7 +46,7 @@ function normalize(body: Record<string, unknown>) {
 }
 
 export const POST = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const body = await safeParseJson(req);
   const data = normalize(body);
@@ -50,7 +57,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   }
 
   try {
-    const [created] = await db.insert(vaccinationTemplates).values(data).returning();
+    const [created] = await controlDb.insert(vaccinationTemplates).values(data).returning();
     return NextResponse.json(created, { status: 201 });
   } catch {
     return NextResponse.json({ error: "Ya existe una plantilla con esa especie, raza, semana y nombre" }, { status: 409 });
@@ -58,7 +65,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 });
 
 export const PUT = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const body = await safeParseJson(req);
   if (!body.id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
@@ -70,7 +77,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   }
 
   try {
-    const [updated] = await db
+    const [updated] = await controlDb
       .update(vaccinationTemplates)
       .set({ ...data, updatedAt: new Date() })
       .where(eq(vaccinationTemplates.id, body.id))
@@ -84,10 +91,10 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
 });
 
 export const DELETE = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
-  await db.delete(vaccinationTemplates).where(eq(vaccinationTemplates.id, id));
+  await controlDb.delete(vaccinationTemplates).where(eq(vaccinationTemplates.id, id));
   return NextResponse.json({ ok: true });
 });

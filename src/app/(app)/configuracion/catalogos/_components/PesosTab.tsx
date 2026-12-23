@@ -5,6 +5,7 @@ import { Card, Button, Input, Select, Modal, Badge, EmptyState } from "@/compone
 import TableSearch from "@/components/TableSearch";
 import { AppIcon } from "@/components/AppIcon";
 import { apiFetch } from "@/lib/fetch";
+import { usePlatformCurator } from "@/lib/usePlatformCurator";
 import { MANAGED_SPECIES, normalizeManagedSpecies, speciesLabelEs } from "@/lib/animal-breeds";
 import { matchesTextQuery } from "@/lib/text";
 import {
@@ -50,7 +51,11 @@ function getManagedSpeciesLabel(raw: string | null | undefined): string {
   return norm ? speciesLabelEs(norm) : raw || "Pollo";
 }
 
+// Las curvas son GLOBAL (sin farm_id) y son la referencia contra la que se calculan las alertas de
+// desviación de todas las granjas: bajarla silencia la propia. La curación es de plataforma (la API
+// responde 403) y la granja conserva lectura, gráficos y sus pesajes en /produccion/peso.
 export function PesosTab() {
+  const canCurate = usePlatformCurator();
   const [rows, setRows] = useState<BreedStandard[]>([]);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
@@ -260,6 +265,12 @@ export function PesosTab() {
         Curvas centralizadas por especie y raza. Cada edición o curva nueva impacta automáticamente{" "}
         <span className="font-semibold">Curvas de Peso</span>, <span className="font-semibold">Comparación de Desempeño</span> y las{" "}
         <span className="font-semibold">alertas de desviación de peso</span>.
+        {!canCurate && (
+          <>
+            {" "}La referencia la cura la plataforma, así que aquí es de solo lectura; tus pesajes se
+            registran igual en <span className="font-semibold">Curvas de Peso</span>.
+          </>
+        )}
       </div>
 
       {/* Cobertura por especie */}
@@ -336,13 +347,15 @@ export function PesosTab() {
           />
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={handleSeedAll} disabled={seeding}>
-            <AppIcon icon="sparkles" className="w-4 h-4 mr-1 inline" />
-            {seeding ? "Sincronizando..." : "Cargar referencias (6 especies)"}
-          </Button>
-          <Button onClick={openNew}>+ Nuevo punto</Button>
-        </div>
+        {canCurate && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={handleSeedAll} disabled={seeding}>
+              <AppIcon icon="sparkles" className="w-4 h-4 mr-1 inline" />
+              {seeding ? "Sincronizando..." : "Cargar referencias (6 especies)"}
+            </Button>
+            <Button onClick={openNew}>+ Nuevo punto</Button>
+          </div>
+        )}
       </div>
 
       {statusMsg && (
@@ -414,7 +427,7 @@ export function PesosTab() {
                   <th className="py-2 pr-3 font-medium text-right">Mín (g)</th>
                   <th className="py-2 pr-3 font-medium text-right">Objetivo (g)</th>
                   <th className="py-2 pr-3 font-medium text-right">Máx (g)</th>
-                  <th className="py-2 font-medium text-right">Acciones</th>
+                  {canCurate && <th className="py-2 font-medium text-right">Acciones</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -436,15 +449,17 @@ export function PesosTab() {
                       <td className="py-2 pr-3 text-right text-slate-500">{r.minWeightG || "—"}</td>
                       <td className="py-2 pr-3 text-right font-semibold text-green-700">{r.targetWeightG} g</td>
                       <td className="py-2 pr-3 text-right text-slate-500">{r.maxWeightG || "—"}</td>
-                      <td className="py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(r)}
-                          className="text-xs text-blue-600 hover:underline font-medium inline-flex items-center gap-1"
-                        >
-                          <AppIcon icon="edit" className="w-3.5 h-3.5" /> Editar
-                        </button>
-                      </td>
+                      {canCurate && (
+                        <td className="py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(r)}
+                            className="text-xs text-blue-600 hover:underline font-medium inline-flex items-center gap-1"
+                          >
+                            <AppIcon icon="edit" className="w-3.5 h-3.5" /> Editar
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

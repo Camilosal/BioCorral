@@ -1,12 +1,19 @@
 import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { breedWeightStandards } from "@/db/schema";
 import { inferSpeciesForBreed, type StandardWeightSpecies } from "@/lib/breed-standards";
 import { and, asc, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission } from "@/lib/rbac-server";
+import { requirePlatformCurator } from "@/lib/rbac-server";
 import { withApiHandler, safeParseJson } from "@/lib/api-handler";
 
 export const dynamic = "force-dynamic";
+
+// Las curvas de peso por raza son referencia GLOBAL (sin farm_id): lo que se compara en
+// /api/produccion/alertas. Cualquier granja que la edite cambia las alertas de las demás —y las
+// suyas propias, porque bajar la curva silencia la desviación—, así que la escritura es de
+// plataforma (requirePlatformCurator) y corre por el pool de control; el REVOKE de
+// drizzle/0058 lo sostiene también en el catálogo de postgres. La lectura sigue por `db`.
 
 const ALLOWED_SPECIES = new Set<StandardWeightSpecies>([
   "gallina",
@@ -74,7 +81,7 @@ function validate(data: ReturnType<typeof normalize>): string | null {
 }
 
 export const POST = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const body = await safeParseJson(req);
   const data = normalize(body);
@@ -82,7 +89,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   if (error) return NextResponse.json({ error }, { status: 400 });
 
   try {
-    const [created] = await db.insert(breedWeightStandards).values(data).returning();
+    const [created] = await controlDb.insert(breedWeightStandards).values(data).returning();
     return NextResponse.json(created, { status: 201 });
   } catch {
     return NextResponse.json({ error: "Ya existe un estándar para esa raza, sexo y semana" }, { status: 409 });
@@ -90,7 +97,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 });
 
 export const PUT = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const body = await safeParseJson(req);
   if (!body.id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
@@ -100,7 +107,7 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   if (error) return NextResponse.json({ error }, { status: 400 });
 
   try {
-    const [updated] = await db
+    const [updated] = await controlDb
       .update(breedWeightStandards)
       .set(data)
       .where(eq(breedWeightStandards.id, body.id))
@@ -114,10 +121,10 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
 });
 
 export const DELETE = withApiHandler(async (req: NextRequest) => {
-  const denied = await requirePermission("catalogs:write");
+  const denied = await requirePlatformCurator();
   if (denied) return denied;
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
-  await db.delete(breedWeightStandards).where(eq(breedWeightStandards.id, id));
+  await controlDb.delete(breedWeightStandards).where(eq(breedWeightStandards.id, id));
   return NextResponse.json({ ok: true });
 });

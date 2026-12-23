@@ -5,6 +5,7 @@ import { Syringe } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Input, Modal, Select, Table, Textarea } from "@/components/ui";
 import TableSearch from "@/components/TableSearch";
 import { apiFetch } from "@/lib/fetch";
+import { usePlatformCurator } from "@/lib/usePlatformCurator";
 import { matchesTextQuery } from "@/lib/text";
 
 interface VaccineTemplate {
@@ -31,7 +32,11 @@ const EMPTY = {
   isActive: "true",
 };
 
+// La biblioteca es GLOBAL (sin farm_id): reescribirla cambia el plan sugerido a todas las granjas,
+// así que la curación es de plataforma y la API responde 403 a una granja. La granja conserva la
+// lectura y sigue armando su propio calendario en /sanidad/calendario.
 export default function VacunasTab() {
+  const canCurate = usePlatformCurator();
   const [items, setItems] = useState<VaccineTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -153,10 +158,20 @@ export default function VacunasTab() {
               Plantillas por especie, raza y semana. El botón “Plan sanitario automático” usa estas plantillas
               para crear los eventos del calendario.
             </p>
+            {!canCurate && (
+              <p className="text-xs text-slate-500 mt-1">
+                Biblioteca compartida: la cura la plataforma. Tu plan se gestiona en
+                <a href="/sanidad/calendario" className="underline font-medium">Calendario Sanitario</a>.
+              </p>
+            )}
           </div>
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={seed} disabled={seeding}>{seeding ? "Cargando..." : "Cargar referencias"}</Button>
-            <Button onClick={openNew}>+ Agregar evento</Button>
+            {canCurate && (
+              <>
+                <Button variant="secondary" onClick={seed} disabled={seeding}>{seeding ? "Cargando..." : "Cargar referencias"}</Button>
+                <Button onClick={openNew}>+ Agregar evento</Button>
+              </>
+            )}
           </div>
         </div>
         {error && <p className="mt-3 text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
@@ -177,11 +192,17 @@ export default function VacunasTab() {
         {loading ? (
           <p className="text-center py-8 text-slate-400">Cargando...</p>
         ) : items.length === 0 ? (
-          <EmptyState icon="vaccine" message="No hay plantillas de vacunación. Usa “Cargar referencias” o agrega una." />
+          <EmptyState icon="vaccine" message={canCurate
+            ? "No hay plantillas de vacunación. Usa “Cargar referencias” o agrega una."
+            : "No hay plantillas de vacunación cargadas. La plataforma las cura; tu calendario propio no depende de ellas."} />
         ) : visibleItems.length === 0 ? (
           <EmptyState icon="vaccine" message="No hay plantillas que coincidan con la búsqueda" />
         ) : (
-          <Table headers={["Especie", "Raza", "Semana", "Evento", "Descripción", "Frecuencia", "Estado", ""]}>
+          <Table
+            headers={canCurate
+              ? ["Especie", "Raza", "Semana", "Evento", "Descripción", "Frecuencia", "Estado", ""]
+              : ["Especie", "Raza", "Semana", "Evento", "Descripción", "Frecuencia", "Estado"]}
+          >
             {visibleItems.map((item) => (
               <tr key={item.id} className="hover:bg-slate-50">
                 <td className="px-4 py-3 capitalize">{item.species}</td>
@@ -191,12 +212,14 @@ export default function VacunasTab() {
                 <td className="px-4 py-3 text-slate-600">{item.description || "—"}</td>
                 <td className="px-4 py-3">{item.frequencyDays ? `Cada ${item.frequencyDays} días` : "Única"}</td>
                 <td className="px-4 py-3"><Badge color={item.isActive ? "green" : "gray"}>{item.isActive ? "Activo" : "Inactivo"}</Badge></td>
-                <td className="px-4 py-3">
-                  <div className="flex gap-2 text-xs">
-                    <button onClick={() => openEdit(item)} className="text-blue-600 hover:underline">Editar</button>
-                    <button onClick={() => remove(item.id)} className="text-red-600 hover:underline">Eliminar</button>
-                  </div>
-                </td>
+                {canCurate && (
+                  <td className="px-4 py-3">
+                    <div className="flex gap-2 text-xs">
+                      <button onClick={() => openEdit(item)} className="text-blue-600 hover:underline">Editar</button>
+                      <button onClick={() => remove(item.id)} className="text-red-600 hover:underline">Eliminar</button>
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </Table>
