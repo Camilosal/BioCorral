@@ -19,3 +19,5 @@ test-results
 playwright.config.ts
 vitest.config.ts
 tsconfig.tsbuildinfo
+backups
+auditoria-biocorral
