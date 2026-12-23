@@ -39,6 +39,8 @@ export const STATIC_ROUTE_LAST_MODIFIED: Record<string, string> = {
   "/demo": "2026-12-23",
   "/glosario": "2026-12-23",
   "/borrar-cuenta": "2026-12-23",
+  "/metodologia": "2026-12-23",
+  "/normativa": "2026-12-23",
   "/recursos": "2026-11-18",
   "/recursos/herramientas": "2026-11-18",
   "/recursos/novedades": "2026-11-18",

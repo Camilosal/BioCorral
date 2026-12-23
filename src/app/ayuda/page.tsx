@@ -35,6 +35,12 @@ export default function AyudaPage() {
         <Link href="/glosario" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
           Consultar el glosario técnico →
         </Link>
+        <Link href="/metodologia" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
+          Ver cómo calcula BioCorral →
+        </Link>
+        <Link href="/normativa" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
+          Consultar la normativa aplicada →
+        </Link>
         <Link href="/borrar-cuenta" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
           Borrado de cuenta y datos →
         </Link>
