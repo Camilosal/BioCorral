@@ -1,14 +1,11 @@
 import {
-  RAW_STANDARD_CAPEX_CATALOG,
-  type RawStandardCapexEntry,
-} from "./standard-capex-catalog-data";
-import {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATION_LABELS,
   DEPRECIABLE_CAPEX_CLASSIFICATIONS,
   NON_CAPEX_FRONTIER_CLASSIFICATIONS,
   PHYSICAL_CAPEX_CLASSIFICATIONS,
   type CapexClassificationType,
+  type CapexCsvState,
   type CapexDestinationType,
   type CapexPriority,
   type LegacyAssetCategory,
@@ -24,7 +21,6 @@ export type {
   CapexPriority,
   LegacyAssetCategory,
 } from "./finance-conventions";
-export type { RawStandardCapexEntry } from "./standard-capex-catalog-data";
 export {
   CAPEX_CLASSIFICATION_LABELS,
   CAPEX_DESTINATION_LABELS,
@@ -39,6 +35,34 @@ export interface CapexFrontierRedirect {
   href: string;
   moduleLabel: string;
   reason: string;
+}
+
+export interface RawStandardCapexEntry {
+  id: string;
+  family: string;
+  familyCode: string;
+  familyLabel: string;
+  subfamily: string;
+  concept: string;
+  classification: CapexClassificationType;
+  destination: CapexDestinationType;
+  unit: string;
+  suggestedLifeMonths: number;
+  suggestedResidualRate: number;
+  driver: string;
+  priority: CapexPriority;
+  csvState: CapexCsvState;
+  classificationNote: string;
+  sourceUrl: string;
+  noDuplicateWith: string;
+  evidence: string;
+  priceHint: string;
+  /**
+   * Estado de activación de la fila (presente en el mapa generado y en los items
+   * cargados desde BD; el maestro canónico está entero activo). Permite a la UI
+   * de Configuración (Ruling 11) marcar LOC inactivos.
+   */
+  isActive?: boolean;
 }
 
 export interface StandardCapexItem extends RawStandardCapexEntry {
@@ -249,8 +273,6 @@ export function buildCapexItem(entry: RawStandardCapexEntry): StandardCapexItem 
   };
 }
 
-export const STANDARD_CAPEX_CATALOG: readonly StandardCapexItem[] = RAW_STANDARD_CAPEX_CATALOG.map(buildCapexItem);
-
 /** Builder puro: agrupa items por familia CAPEX y deriva los metadatos de familia. */
 export function buildCapexFamilies(items: readonly StandardCapexItem[]): StandardCapexFamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
@@ -280,6 +302,13 @@ export function buildCapexFamilies(items: readonly StandardCapexItem[]): Standar
     });
 }
 
+/** Familias CAPEX productivas (sin frontera) sobre fuente inyectada. */
+export function buildProductiveCapexFamilies(
+  families: readonly StandardCapexFamilyMeta[],
+): StandardCapexFamilyMeta[] {
+  return families.filter((f) => !f.isFrontierFamily);
+}
+
 /** Builder puro: agrupa items por familia+subfamilia CAPEX y deriva los metadatos de subfamilia. */
 export function buildCapexSubfamilies(items: readonly StandardCapexItem[]): StandardCapexSubfamilyMeta[] {
   const map = new Map<string, StandardCapexItem[]>();
@@ -297,11 +326,6 @@ export function buildCapexSubfamilies(items: readonly StandardCapexItem[]): Stan
     defaultClassification: familyItems[0].classification,
   }));
 }
-
-export const STANDARD_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] = buildCapexFamilies(STANDARD_CAPEX_CATALOG);
-/** Familias CAPEX productivas (no frontera) — infra de seed (list-references). */
-export const PRODUCTIVE_CAPEX_FAMILIES: readonly StandardCapexFamilyMeta[] =
-  STANDARD_CAPEX_FAMILIES.filter((f) => !f.isFrontierFamily);
 
 /**
  * Lookup puro sobre una lista de familias CAPEX INYECTADA (payload DB de la
@@ -323,7 +347,7 @@ export function lookupCapexFamily(
 }
 
 export function searchStandardCapexCatalog(
-  query = "",
+  query: string,
   filters: {
     family?: string;
     subfamily?: string;
@@ -331,8 +355,8 @@ export function searchStandardCapexCatalog(
     destination?: string;
     priority?: string;
     excludeFrontier?: boolean;
-  } = {},
-  items = STANDARD_CAPEX_CATALOG,
+  },
+  items: readonly StandardCapexItem[],
 ): StandardCapexItem[] {
   const normQ = normalizeText(query);
   return items.filter((item) => {
@@ -368,7 +392,7 @@ export function searchStandardCapexCatalog(
 
 /**
  * Fuente de datos del catálogo CAPEX para la clasificación: items y familias
- * ya cargados (maestro estático o maestro+LOC desde BD vía `loadCapexCatalog`).
+ * ya cargados (maestro + LOC desde BD vía `loadCapexCatalog`).
  */
 export interface CapexCatalogSource {
   items: readonly StandardCapexItem[];

@@ -13,6 +13,7 @@ import type {
   CapexCsvState,
   CapexPriority,
 } from "./finance-conventions";
+import type { RawStandardCapexEntry } from "./standard-capex-catalog";
 import { CAPEX_MAP_ROWS, type CapexMapRow } from "./finance-master-map";
 
 export type {
@@ -21,34 +22,6 @@ export type {
   CapexCsvState,
   CapexPriority,
 } from "./finance-conventions";
-
-export interface RawStandardCapexEntry {
-  id: string;
-  family: string;
-  familyCode: string;
-  familyLabel: string;
-  subfamily: string;
-  concept: string;
-  classification: CapexClassificationType;
-  destination: CapexDestinationType;
-  unit: string;
-  suggestedLifeMonths: number;
-  suggestedResidualRate: number;
-  driver: string;
-  priority: CapexPriority;
-  csvState: CapexCsvState;
-  classificationNote: string;
-  sourceUrl: string;
-  noDuplicateWith: string;
-  evidence: string;
-  priceHint: string;
-  /**
-   * Estado de activación de la fila (presente en el mapa generado y en los items
-   * cargados desde BD; el maestro canónico está entero activo). Permite a la UI
-   * de Configuración (Ruling 11) marcar LOC inactivos.
-   */
-  isActive?: boolean;
-}
 
 /** Mapea una tupla del mapa generado a la entrada cruda del maestro (orden = CapexMapRow). */
 function capexRowToEntry(row: CapexMapRow): RawStandardCapexEntry {

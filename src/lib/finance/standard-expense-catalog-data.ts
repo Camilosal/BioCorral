@@ -15,6 +15,7 @@ import type {
   ExpenseCsvState,
   ExpenseTreatmentType,
 } from "./finance-conventions";
+import type { RawStandardExpenseEntry } from "./standard-expense-catalog";
 import { EXPENSE_MAP_ROWS, type ExpenseMapRow } from "./finance-master-map";
 
 export type {
@@ -23,30 +24,6 @@ export type {
   ExpenseCsvState,
   ExpenseTreatmentType,
 } from "./finance-conventions";
-
-export interface RawStandardExpenseEntry {
-  id: string;
-  family: string;
-  familyCode: string;
-  familyLabel: string;
-  concept: string;
-  treatment: ExpenseTreatmentType;
-  driver: ExpenseDriverType;
-  costUnit: string;
-  measurementEvidence: string;
-  csvState: ExpenseCsvState;
-  poultryAllocationPct: number;
-  controlNote: string;
-  noDuplicateWith: string;
-  sourceUrl: string;
-  priority: ExpensePriority;
-  /**
-   * Estado de activación de la fila (presente en el mapa generado y en los items
-   * cargados desde BD; el maestro canónico está entero activo). Permite a la UI
-   * de Configuración (Ruling 11) marcar LOC inactivos.
-   */
-  isActive?: boolean;
-}
 
 /** Mapea una tupla del mapa generado a la entrada cruda del maestro (orden = ExpenseMapRow). */
 function expenseRowToEntry(row: ExpenseMapRow): RawStandardExpenseEntry {

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "@/db";
+import { controlDb } from "@/db/control";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import {
   catalogos,
@@ -20,10 +21,8 @@ import {
 } from "@/lib/finance/concepts-db";
 import {
   resolveExpenseClassificationFrom,
-  resolveExpenseClassification,
-  STANDARD_EXPENSE_CATALOG,
-  STANDARD_EXPENSE_FAMILIES,
 } from "@/lib/finance/standard-expense-catalog";
+import type { StandardExpenseFamilyMeta, StandardExpenseItem } from "@/lib/finance/standard-expense-catalog";
 import { alignFarmExpenseCatalog } from "@/lib/finance/expense-catalog-alignment";
 import { alignFarmCapexCatalog } from "@/lib/finance/capex-catalog-alignment";
 import { isNonOperatingCatalogueExpense } from "@/lib/analytics/biological-valuation";
@@ -31,10 +30,14 @@ import { seedFinanceMasters } from "../scripts/seed-finance-masters";
 
 describe("Task 7 — libs server-side sobre conceptos de BD", () => {
   const createdFarmIds: string[] = [];
+  let source: { items: StandardExpenseItem[]; families: StandardExpenseFamilyMeta[] };
 
   beforeAll(async () => {
     await runPendingMigrations(pool);
-    await seedFinanceMasters();
+    await seedFinanceMasters(controlDb);
+    source = await runWithFarmContext(DEFAULT_FARM_ID, () =>
+      loadExpenseCatalog(DEFAULT_FARM_ID, { includeInactive: true }),
+    );
   });
 
   afterAll(async () => {
@@ -49,13 +52,16 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
     await pool.end();
   });
 
-  describe("parity estático: resolveExpenseClassificationFrom sobre el maestro reproduce el resolver legacy", () => {
-    const staticSource = {
-      items: STANDARD_EXPENSE_CATALOG,
-      families: STANDARD_EXPENSE_FAMILIES,
-    };
-
+  // El resolver legacy (embebido) ya no existe; la paridad de comportamiento con el
+  // maestro previo la congela tests/finance-catalog-golden.test.ts contra su fixture.
+  // Este loop queda como consistencia de resolveExpenseClassificationFrom sobre la
+  // fuente inyectada (objeto literal vs. resultado del loader).
+  describe("consistencia: resolveExpenseClassificationFrom sobre la fuente inyectada", () => {
     it("egresos: coincide en código, familia, legado y descripción", () => {
+      const staticSource = {
+        items: source.items,
+        families: source.families,
+      };
       const inputs = [
         { type: "egreso" as const, expenseCatalogId: "CST-001" },
         { type: "egreso" as const, category: "Servicios (agua/luz)", description: "Factura acueducto" },
@@ -69,7 +75,7 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
       ];
       for (const input of inputs) {
         expect(resolveExpenseClassificationFrom(input, staticSource)).toEqual(
-          resolveExpenseClassification(input),
+          resolveExpenseClassificationFrom(input, source),
         );
       }
     });

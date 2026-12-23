@@ -2,17 +2,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pool } from "@/db";
+import { controlDb } from "@/db/control";
 import { runPendingMigrations } from "@/db/migrate-prod";
+import { seedFinanceMasters } from "../scripts/seed-finance-masters";
+import { getFinanceCapexSnapshot, getFinanceExpenseSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 import {
-  STANDARD_EXPENSE_CATALOG,
-  STANDARD_EXPENSE_FAMILIES,
   buildExpenseCategoryNames,
-  resolveExpenseClassification,
+  resolveExpenseClassificationFrom,
   searchStandardExpenseCatalog,
 } from "@/lib/finance/standard-expense-catalog";
 import {
-  STANDARD_CAPEX_CATALOG,
-  buildCapexFamilies,
   computeSuggestedResidualCop,
   resolveCapexClassificationFrom,
   searchStandardCapexCatalog,
@@ -73,40 +72,38 @@ const CAPEX_SEARCH_CASES = [
 
 beforeAll(async () => {
   await runPendingMigrations(pool);
+  await seedFinanceMasters(controlDb);
 });
 
 afterAll(async () => {
   await pool.end();
 });
 
-function buildGolden() {
+async function buildGolden() {
+  const expense = await getFinanceExpenseSnapshot({ includeInactive: true });
+  const capex = await getFinanceCapexSnapshot({ includeInactive: true });
   return {
-    meta: { expenses: STANDARD_EXPENSE_CATALOG.length, capex: STANDARD_CAPEX_CATALOG.length },
-    expenses: EXPENSE_INPUTS.map(({ label, input }) => ({ label, out: resolveExpenseClassification(input) })),
-    capex: CAPEX_INPUTS.map(({ label, input }) => ({
+    meta: { expenses: expense.items.length, capex: capex.items.length },
+    expenses: EXPENSE_INPUTS.map(({ label, input }) => ({
       label,
-      out: resolveCapexClassificationFrom(input, {
-        items: STANDARD_CAPEX_CATALOG,
-        families: buildCapexFamilies(STANDARD_CAPEX_CATALOG),
-      }),
+      out: resolveExpenseClassificationFrom(input, expense),
     })),
+    capex: CAPEX_INPUTS.map(({ label, input }) => ({ label, out: resolveCapexClassificationFrom(input, capex) })),
     families: {
-      expenseNames: STANDARD_EXPENSE_FAMILIES.map((f) => f.name),
-      expenseCategoryNames: buildExpenseCategoryNames(STANDARD_EXPENSE_FAMILIES),
-      nonFeedNames: STANDARD_EXPENSE_FAMILIES.filter((f) => f.isNonFeedExpense).map((f) => f.name),
-      capexNames: buildCapexFamilies(STANDARD_CAPEX_CATALOG).map((f) => f.name),
-      productiveCapexNames: buildCapexFamilies(STANDARD_CAPEX_CATALOG)
-        .filter((f) => !f.isFrontierFamily)
-        .map((f) => f.name),
+      expenseNames: expense.families.map((f) => f.name),
+      expenseCategoryNames: buildExpenseCategoryNames(expense.families),
+      nonFeedNames: expense.families.filter((f) => f.isNonFeedExpense).map((f) => f.name),
+      capexNames: capex.families.map((f) => f.name),
+      productiveCapexNames: capex.families.filter((f) => !f.isFrontierFamily).map((f) => f.name),
     },
     search: [
       ...EXPENSE_SEARCH_CASES.map(({ label, q, filters }) => ({
         label: `egreso · ${label}`,
-        ids: searchStandardExpenseCatalog(q, filters).map((i) => i.id),
+        ids: searchStandardExpenseCatalog(q, filters, expense.items).map((i) => i.id),
       })),
       ...CAPEX_SEARCH_CASES.map(({ label, q, filters }) => ({
         label: `capex · ${label}`,
-        ids: searchStandardCapexCatalog(q, filters).map((i) => i.id),
+        ids: searchStandardCapexCatalog(q, filters, capex.items).map((i) => i.id),
       })),
     ],
     residual: [0, 100000, 850000].map((cost) => computeSuggestedResidualCop(cost, 0.1)),
@@ -114,8 +111,8 @@ function buildGolden() {
 }
 
 describe("golden del maestro financiero", () => {
-  it("congela conteos, clasificaciones, familias y búsquedas", () => {
-    const actual = buildGolden();
+  it("congela conteos, clasificaciones, familias y búsquedas", async () => {
+    const actual = await buildGolden();
     if (GENERATE || !existsSync(FIXTURE)) {
       mkdirSync(path.dirname(FIXTURE), { recursive: true });
       writeFileSync(FIXTURE, `${JSON.stringify(actual, null, 2)}\n`);

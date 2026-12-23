@@ -7,12 +7,15 @@ import { budgetItems, budgets, transactions } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { inArray, eq } from "drizzle-orm";
 import {
-  NON_FEED_STANDARD_EXPENSE_FAMILIES,
-  STANDARD_EXPENSE_CATALOG,
-  STANDARD_EXPENSE_FAMILIES,
-  resolveExpenseClassification,
+  buildNonFeedFamilies,
+  resolveExpenseClassificationFrom,
   searchStandardExpenseCatalog,
+  type StandardExpenseFamilyMeta,
+  type StandardExpenseItem,
 } from "@/lib/finance/standard-expense-catalog";
+import { loadExpenseCatalog } from "@/lib/finance/concepts-db";
+import { seedFinanceMasters } from "../scripts/seed-finance-masters";
+import { controlDb } from "@/db/control";
 import { classifyTransactionNature, computeThreeLayerFinancials, isNonOperatingCatalogueExpense } from "@/lib/analytics/biological-valuation";
 import { inferManagedTaxProfile } from "@/lib/analytics/payroll-tax-supplies";
 import { GET as catalogoEgresosGet } from "@/app/api/finanzas/catalogo-egresos/route";
@@ -26,12 +29,11 @@ import { loadExportDataset } from "@/lib/export/datasets";
 import { FEED_CATALOG_GROUPS, currentFeedType, inferFeedCatalogGroup } from "@/lib/feed-classification";
 import { parseColombianAgroDocument } from "@/lib/attachments-shared";
 import { DEFAULT_ERP_MAPPING, formatInventoryItemForProfile, formatTransactionForProfile } from "@/lib/integrations/profiles";
-import { AGENT_TOOLS } from "@/lib/agent/tools";
+import { llmToolDefinitions } from "@/lib/agent/tools";
 
-// Fuente embebida inyectada (no fallback implícito): las funciones de clasificación son
-// sync y sin catálogo omiten el match del maestro. El maestro embebido aún existe como
-// referencia y se volcará a BD/repuntará en tareas siguientes.
-const embeddedSource = { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES };
+// Fuente inyectada desde BD (maestro CAPEX/OPEX DB-only): las funciones de
+// clasificación son sync y exigen el catálogo; se carga una vez en beforeAll.
+let source: { items: StandardExpenseItem[]; families: StandardExpenseFamilyMeta[] };
 
 describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
   const createdTxIds: string[] = [];
@@ -40,6 +42,10 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
   beforeAll(async () => {
     await runPendingMigrations(pool);
     await __setSettingsCacheForTests({});
+    await seedFinanceMasters(controlDb);
+    source = await runWithFarmContext(DEFAULT_FARM_ID, () =>
+      loadExpenseCatalog(DEFAULT_FARM_ID, { includeInactive: true }),
+    );
   });
 
   afterAll(async () => {
@@ -57,11 +63,11 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     // Fuente canónica: BD curada → finance-master-map.ts (Fase 1, Rulings 15-17).
     // La curaduría retiró la familia 22 "Activos / inversión" con sus 14 conceptos
     // de referencia cruzada CST-255..CST-268 (303→289) y renombró la familia 24.
-    expect(STANDARD_EXPENSE_CATALOG).toHaveLength(289);
-    expect(STANDARD_EXPENSE_FAMILIES).toHaveLength(25);
-    expect(NON_FEED_STANDARD_EXPENSE_FAMILIES).toHaveLength(24);
+    expect(source.items).toHaveLength(289);
+    expect(source.families).toHaveLength(25);
+    expect(buildNonFeedFamilies(source.families)).toHaveLength(24);
 
-    const cst090 = STANDARD_EXPENSE_CATALOG.find((i) => i.id === "CST-090");
+    const cst090 = source.items.find((i) => i.id === "CST-090");
     expect(cst090).toMatchObject({
       id: "CST-090",
       family: "08 Clasificación y empaque",
@@ -72,17 +78,17 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
       priority: "P1",
     });
 
-    const p1Bio = searchStandardExpenseCatalog("", { family: "03 Bioseguridad", priority: "P1" });
+    const p1Bio = searchStandardExpenseCatalog("", { family: "03 Bioseguridad", priority: "P1" }, source.items);
     expect(p1Bio.some((item) => item.id === "CST-024")).toBe(true);
   });
 
   it("resuelve clasificación contable, tributaria y exclusiones No-OPEX correctamente", async () => {
     // 07 Equipos e infraestructura = reparación OPEX (no confundir con CapEx 22)
-    const rep = resolveExpenseClassification({
+    const rep = resolveExpenseClassificationFrom({
       type: "egreso",
       expenseCatalogId: "CST-076",
       description: "Reparación de comederos",
-    });
+    }, source);
     expect(rep.expenseFamily).toBe("07 Equipos e infraestructura");
     expect(rep.expenseTreatment).toBe("VARIABLE");
     expect(rep.isOpex).toBe(true);
@@ -94,27 +100,27 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     // clasifica por el catálogo CAP-### (standard-capex-catalog); un código
     // retirado no resuelve como ítem estándar, y un treatment CAPEX explícito
     // (transacción histórica) sigue clasificando como capex.
-    const retired = resolveExpenseClassification({
+    const retired = resolveExpenseClassificationFrom({
       type: "egreso",
       expenseCatalogId: "CST-256",
-    });
+    }, source);
     expect(retired.standardItem).toBe(null);
     expect(classifyTransactionNature({ type: "egreso", expenseCatalogId: "CST-256", expenseFamily: "22 Activos / inversión", expenseTreatment: "CAPEX", amount: 500000 })).toBe("capex");
 
     // 26 Servicios no atribuibles al ave = No OPEX y excluido de impuestos de compras/servicios
-    const noCosto = resolveExpenseClassification({
+    const noCosto = resolveExpenseClassificationFrom({
       type: "egreso",
       expenseCatalogId: "CST-300",
-    });
+    }, source);
     expect(noCosto.expenseTreatment).toBe("NO_COSTO");
     expect(noCosto.isOpex).toBe(false);
     expect(await isNonOperatingCatalogueExpense({ type: "egreso", expenseCatalogId: "CST-300", expenseFamily: noCosto.expenseFamily, expenseTreatment: "NO_COSTO", amount: 80000 })).toBe(true);
-    expect(inferManagedTaxProfile("egreso", "26 Servicios no atribuibles al ave", embeddedSource, "CST-300", "26 Servicios no atribuibles al ave")).toBe("none");
+    expect(inferManagedTaxProfile("egreso", "26 Servicios no atribuibles al ave", source, "CST-300", "26 Servicios no atribuibles al ave")).toBe("none");
 
     // Desambiguación automática de categorías históricas
-    const agua = resolveExpenseClassification({ type: "egreso", category: "Servicios (agua/luz)", description: "Factura acueducto" });
+    const agua = resolveExpenseClassificationFrom({ type: "egreso", category: "Servicios (agua/luz)", description: "Factura acueducto" }, source);
     expect(agua.expenseFamily).toBe("05 Agua y suministro");
-    const luz = resolveExpenseClassification({ type: "egreso", category: "Servicios (agua/luz)", description: "Recibo energía kWh" });
+    const luz = resolveExpenseClassificationFrom({ type: "egreso", category: "Servicios (agua/luz)", description: "Recibo energía kWh" }, source);
     expect(luz.expenseFamily).toBe("06 Energía y clima");
 
     // Three-layer financials separa OPEX vs No-OPEX (FINANCIERO / NO_COSTO / MERMA)
@@ -124,7 +130,7 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
         { type: "egreso", category: "08 Clasificación y empaque", expenseCatalogId: "CST-090", expenseFamily: "08 Clasificación y empaque", expenseTreatment: "VARIABLE", amount: 100000 },
         { type: "egreso", category: "26 Servicios no atribuibles al ave", expenseCatalogId: "CST-300", expenseFamily: "26 Servicios no atribuibles al ave", expenseTreatment: "NO_COSTO", amount: 250000 },
       ],
-      expenseSource: { items: STANDARD_EXPENSE_CATALOG, families: STANDARD_EXPENSE_FAMILIES },
+      expenseSource: source,
       accruedFeedConsumedCostCop: 0,
       hasFeedConsumptionRecords: false,
       assetsSummary: { totalAcquisitionCostCop: 0, totalDepreciableCop: 0, periodDepreciationCop: 0, accumulatedDepreciationCop: 0, netBookValueCop: 0, capexRecoveryPct: 0, activeAssetCount: 0, breakdown: [], pendingAssetIds: [] },
@@ -298,7 +304,7 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
       "factura_compra",
       "FACTURA FE-991 Proveedor: VetMarket NIT: 900111222-3 Producto: Vacuna Newcastle B1 ICA Cantidad: 2 Total: $180.000",
       "",
-      embeddedSource,
+      source,
     );
     expect(ocrVet.mode).toBe("factura_compra");
     if (ocrVet.mode === "factura_compra") {
@@ -377,12 +383,15 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     expect(feedExp?.headers).toContain("Código estándar (IG)");
     expect(feedExp?.headers).toContain("Grupo catálogo");
 
-    // 5. Esquemas de herramientas del agente expuestos con enums estándar
-    const gastoTool = AGENT_TOOLS.find((t) => t.name === "registrar_gasto");
-    const feedTool = AGENT_TOOLS.find((t) => t.name === "gestionar_alimento");
-    const budgetTool = AGENT_TOOLS.find((t) => t.name === "registrar_presupuesto");
-    expect((gastoTool?.parameters as any)?.properties?.familia?.enum).toHaveLength(25);
-    expect((feedTool?.parameters as any)?.properties?.grupo_catalogo?.enum).toHaveLength(9);
-    expect((budgetTool?.parameters as any)?.properties?.rubros?.items?.properties?.familia?.enum).toHaveLength(25);
+    // 5. Esquemas de herramientas del agente expuestos con enums estándar.
+    // El enum de familias lo inyecta la BD vía llmToolDefinitions (el schema
+    // síncrono de AGENT_TOOLS ya no publica la lista embebida).
+    const toolDefs = await runWithFarmContext(DEFAULT_FARM_ID, () => llmToolDefinitions());
+    const gastoTool = toolDefs.find((t) => t.function.name === "registrar_gasto");
+    const feedTool = toolDefs.find((t) => t.function.name === "gestionar_alimento");
+    const budgetTool = toolDefs.find((t) => t.function.name === "registrar_presupuesto");
+    expect((gastoTool?.function.parameters as any)?.properties?.familia?.enum).toHaveLength(25);
+    expect((feedTool?.function.parameters as any)?.properties?.grupo_catalogo?.enum).toHaveLength(9);
+    expect((budgetTool?.function.parameters as any)?.properties?.rubros?.items?.properties?.familia?.enum).toHaveLength(25);
   });
 });

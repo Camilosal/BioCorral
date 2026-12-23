@@ -136,12 +136,12 @@ describe("QuickCapture con lista de 1 toque curada en BD", () => {
   });
 });
 
-describe("Catálogos estáticos permanecen como semilla", () => {
-  it("los exports STANDARD_*_CATALOG siguen existiendo (fuente de seed)", () => {
-    expect(readSource("src/lib/finance/standard-expense-catalog.ts")).toContain(
+describe("Catálogos estáticos ya no existen", () => {
+  it("los exports STANDARD_*_CATALOG se borraron (la fuente es BD)", () => {
+    expect(readSource("src/lib/finance/standard-expense-catalog.ts")).not.toContain(
       "export const STANDARD_EXPENSE_CATALOG",
     );
-    expect(readSource("src/lib/finance/standard-capex-catalog.ts")).toContain(
+    expect(readSource("src/lib/finance/standard-capex-catalog.ts")).not.toContain(
       "export const STANDARD_CAPEX_CATALOG",
     );
   });
