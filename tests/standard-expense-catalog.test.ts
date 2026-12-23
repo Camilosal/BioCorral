@@ -60,7 +60,7 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
   });
 
   it("carga íntegros los 289 conceptos y 25 familias del maestro canónico", () => {
-    // Fuente canónica: BD curada → finance-master-map.ts (Fase 1, Rulings 15-17).
+    // Fuente canónica: BD curada → dump db/seed/finance-master-canonical.sql (Fase 1, Rulings 15-17).
     // La curaduría retiró la familia 22 "Activos / inversión" con sus 14 conceptos
     // de referencia cruzada CST-255..CST-268 (303→289) y renombró la familia 24.
     expect(source.items).toHaveLength(289);

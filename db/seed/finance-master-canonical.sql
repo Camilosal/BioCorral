@@ -1,5 +1,5 @@
 -- db/seed/finance-master-canonical.sql
--- Maestro financiero canónico generado desde la BD curada el 2026-12-23T04:05:13.765Z.
+-- Maestro financiero canónico generado desde la BD curada el 2026-12-23T06:41:05.967Z.
 -- Fuente única del seed (POST /api/superadmin/conceptos-maestros/seed y
 -- CONTROL_DATABASE_URL npx tsx scripts/seed-finance-masters.ts). Solo para
 -- instalaciones frescas: si el maestro ya tiene filas el seed rechaza con 409.

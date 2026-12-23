@@ -19,8 +19,8 @@ import {
 } from "@/lib/finance/concepts-db";
 
 /**
- * Único acceso a los datos del maestro financiero. Reemplaza la hoja embebida de
- * finance-master-map.ts (Plan D, bloque 1, decisión D2): si la BD está vacía la app lo
+ * Único acceso a los datos del maestro financiero. Reemplaza la hoja embebida del
+ * maestro (Plan D, bloque 1, decisión D2): si la BD está vacía la app lo
  * dice, no resuelve contra un catálogo copiado en el bundle.
  *
  * Espejo de src/lib/configuration/reference-settings-repository.ts (TTL, dedupe en vuelo,

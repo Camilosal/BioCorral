@@ -216,8 +216,9 @@ export const MASTER_CATALOG_DEFS: MasterCatalogDef[] = [
 /**
  * Las categorías `categoria_egreso` y `categoria_capex` son los nombres del Catálogo
  * Maestro, así que salen de BD (Plan D, bloque 1). Antes este módulo los expandía a
- * nivel de módulo desde NON_FEED_STANDARD_EXPENSE_FAMILIES / PRODUCTIVE_CAPEX_FAMILIES,
- * lo que arrastraba el maestro embebido a todo importador (seed-config, registro de granjas).
+ * nivel de módulo desde constantes estáticas de familias del maestro embebido
+ * (no alimentarias / CAPEX productivas), lo que arrastraba el maestro embebido a todo
+ * importador (seed-config, registro de granjas).
  */
 export function buildFinanceReferenceEntries(families: {
   expenses: readonly StandardExpenseFamilyMeta[];
