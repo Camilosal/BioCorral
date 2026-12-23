@@ -274,3 +274,37 @@ describe("Ruling 15 — el re-seed desde la app deja de existir (siembra única)
     expect(page).not.toContain("re-sembrar desde el código");
   });
 });
+
+describe("Spec §3.5 — QuickCapture distingue error de maestro vacío", () => {
+  const MODAL_PATH = "src/components/QuickCaptureModal.tsx";
+
+  it("las tres ramas existen: carga, fallo de red con reintento, vacío curable", () => {
+    const modal = readSource(MODAL_PATH);
+    expect(modal).toContain("quickFamilies.length === 0");
+    expect(modal).toContain("expenseCatalogLoading");
+    expect(modal).toContain("expenseCatalogError");
+    expect(modal).toContain("No se pudo cargar el maestro");
+    expect(modal).toContain("Reintentar");
+    expect(modal).toContain("reloadExpenseCatalog");
+    expect(modal).toContain("Sin familias curadas");
+  });
+
+  it("el fallo de red no reutiliza la copia de curación pendiente", () => {
+    // Fundir los dos estados manda al usuario a Superadmin a sembrar un maestro que
+    // ya está sembrado; cada estado tiene exactamente su propia copia.
+    const modal = readSource(MODAL_PATH);
+    const error = modal.indexOf("No se pudo cargar el maestro");
+    const vacio = modal.indexOf("Sin familias curadas");
+    expect(error).toBeGreaterThanOrEqual(0);
+    expect(vacio).toBeGreaterThan(error);
+    expect(modal.split("No se pudo cargar el maestro").length - 1).toBe(1);
+    expect(modal.split("Sin familias curadas").length - 1).toBe(1);
+  });
+
+  it("la lista de 1 toque no tiene respaldo embebido", () => {
+    const modal = readSource(MODAL_PATH);
+    expect(modal).not.toContain("QUICK_CAPTURE_STANDARD_FAMILY_NAMES");
+    expect(modal).not.toContain("DEFAULT_EXPENSE_CATEGORIES");
+    expect(modal).not.toContain("16 Administración y TIC");
+  });
+});
