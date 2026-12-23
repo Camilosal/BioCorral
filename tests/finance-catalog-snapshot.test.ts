@@ -163,14 +163,19 @@ describe("snapshot del maestro financiero", () => {
     // consulta como pool.query(...), así que fallar aquí falla la lectura del snapshot.
     invalidateFinanceCatalogCache();
     const spy = vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("boom"));
-    // drizzle envuelve el rechazo del pool en DrizzleQueryError (`cause` = boom): el
-    // contrato es que el fallo propaga sin cachearse, no el envoltorio del driver.
-    const fallo = await getFinanceCapexSnapshot({ bypassCache: true }).then(
-      () => { throw new Error("el fallo de BD no propagó"); },
-      (err: Error & { cause?: Error }) => err,
-    );
-    expect(fallo.cause?.message ?? fallo.message).toContain("boom");
-    spy.mockRestore();
+    try {
+      // drizzle envuelve el rechazo del pool en DrizzleQueryError (`cause` = boom): el
+      // contrato es que el fallo propaga sin cachearse, no el envoltorio del driver.
+      const fallo = await getFinanceCapexSnapshot({ bypassCache: true }).then(
+        () => { throw new Error("el fallo de BD no propagó"); },
+        (err: Error & { cause?: Error }) => err,
+      );
+      expect(fallo.cause?.message ?? fallo.message).toContain("boom");
+    } finally {
+      // Si la aserción falla, el spy se retira igual: sin esto el resto del archivo (y el
+      // pool compartido) quedaría con una consulta envenenada.
+      spy.mockRestore();
+    }
     const despues = await getFinanceCapexSnapshot({ bypassCache: true });
     expect(despues.source).toBe("database");
   });
@@ -187,5 +192,66 @@ describe("snapshot del maestro financiero", () => {
     // Con maestro curado activo, la diferencia de universo debe ser exactamente la de
     // las filas inactivas: si la clave estuviera mal indexada, las dos fotos coincidirían.
     expect(historia.items.length - activos.items.length).toBe(desactivados.length);
+  });
+
+  it("bypassCache comparte la lectura en vuelo y no sirve la foto cacheada", async () => {
+    // §3.6: `bypassCache` salta los datos, pero dos lecturas simultáneas no deben abrir dos
+    // consultas. El matiz que este caso fija es que SOLO reutiliza lo ya en vuelo: con una
+    // foto vigente en caché y una lectura en curso, el bypass devuelve la lectura en curso.
+    invalidateFinanceCatalogCache();
+    const fotoCacheada = await getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID });
+
+    const original = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+    let consultas = 0;
+    let soltar: () => void = () => {};
+    const bloqueo = new Promise<void>((resolve) => {
+      soltar = resolve;
+    });
+    const spy = vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) => {
+      consultas += 1;
+      return bloqueo.then(() => original(...args));
+    }) as unknown as typeof pool.query);
+
+    try {
+      const enVuelo = getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID, bypassCache: true });
+      // Cesión de microtasks para que drizzle despache la primera consulta antes de medir.
+      await Promise.resolve();
+      await Promise.resolve();
+      const consultasEnVuelo = consultas;
+      const segundoBypass = getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID, bypassCache: true });
+      const tercero = getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID, bypassCache: true });
+
+      expect(consultasEnVuelo).toBeGreaterThan(0);
+      // El dedupe en vuelo es lo que se prueba: ni el segundo ni el tercer bypass abren consulta.
+      expect(consultas).toBe(consultasEnVuelo);
+      // Identidad de promesa entre los que encuentran la lectura ya en vuelo. Quien la abrió
+      // recibe la cadena `.then` que escribe la caché, no el objeto crudo del mapa, así que su
+      // identidad se compara por valor resuelto (las tres dan el mismo snapshot).
+      expect(tercero).toBe(segundoBypass);
+      soltar();
+      const [primera, segunda] = await Promise.all([enVuelo, segundoBypass]);
+      expect(segunda).toBe(primera);
+      // Si el bypass hubiera caído en la rama de caché fresco, `primera` sería `fotoCacheada`.
+      expect(primera).not.toBe(fotoCacheada);
+      expect(primera.items.length).toBeGreaterThanOrEqual(289);
+    } finally {
+      soltar();
+      spy.mockRestore();
+    }
+  });
+
+  it("invalidar una granja conserva la foto cacheada de la otra", async () => {
+    // §3.6: la clave `farmId:activo` es por granja. Sin este aislamiento, curar el LOC de A
+    // descartaría también la foto de B y cada request de B pagaría una lectura completa.
+    const fotoA = await getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID });
+    const fotoB = await runWithFarmContext(OTHER_FARM, () => getFinanceExpenseSnapshot({ farmId: OTHER_FARM }));
+
+    invalidateFinanceCatalogCache(DEFAULT_FARM_ID);
+
+    expect(await getFinanceExpenseSnapshot({ farmId: OTHER_FARM })).toBe(fotoB);
+    // Contraprueba: la granja invalidada sí se relée (objeto nuevo, misma data).
+    const releidaA = await getFinanceExpenseSnapshot({ farmId: DEFAULT_FARM_ID });
+    expect(releidaA).not.toBe(fotoA);
+    expect(releidaA.items.map((i) => i.id)).toEqual(fotoA.items.map((i) => i.id));
   });
 });

@@ -2,8 +2,20 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  buildExpenseCategoryNames,
+  resolveExpenseClassificationFrom,
+  searchStandardExpenseCatalog,
+} from "@/lib/finance/standard-expense-catalog";
+import {
+  resolveCapexClassificationFrom,
+  searchStandardCapexCatalog,
+} from "@/lib/finance/standard-capex-catalog";
 
-const SRC = path.join(process.cwd(), "src");
+// Los scripts de CLI también cargan el maestro: si algún día un `scripts/*.ts` vuelve a
+// traer una hoja embebida, el bundle del servidor no la ve pero el seed sí, y la divergencia
+// aparece como datos huérfanos en vez de como error.
+const RAICES = [path.join(process.cwd(), "src"), path.join(process.cwd(), "scripts")];
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -11,7 +23,7 @@ function walk(dir: string): string[] {
   );
 }
 
-const files = () => walk(SRC).filter((f) => /\.(ts|tsx)$/.test(f));
+const files = () => RAICES.flatMap(walk).filter((f) => /\.(ts|tsx)$/.test(f));
 
 // Símbolos y literales que el bloque 1 saca del código. `resolveExpenseClassification(`
 // no coincide con `resolveExpenseClassificationFrom(` porque exige el paréntesis.
@@ -49,12 +61,15 @@ describe("el maestro financiero no vive en el código", () => {
     expect(ofensores).toEqual([]);
   });
 
-  it("los wrappers no tienen defaults de datos", () => {
-    for (const rel of ["src/lib/finance/standard-expense-catalog.ts", "src/lib/finance/standard-capex-catalog.ts"]) {
-      const src = readFileSync(path.join(process.cwd(), rel), "utf8");
-      expect(src.match(/=\s*STANDARD_/g), rel).toBeNull();
-      expect(src.match(/items\s*=\s*[A-Z_]+/g), rel).toBeNull();
-    }
+  it("los wrappers exigen el catálogo inyectado", () => {
+    // Aritidad exacta en vez de adivinar la forma del código: un parámetro con valor por
+    // defecto no cuenta en `Function.length`, así que estos números prueban que la fuente es
+    // obligatoria. Un default re-empaquetaría una hoja de datos con cada import.
+    expect(resolveExpenseClassificationFrom.length).toBe(2);
+    expect(searchStandardExpenseCatalog.length).toBe(3);
+    expect(buildExpenseCategoryNames.length).toBe(1);
+    expect(resolveCapexClassificationFrom.length).toBe(2);
+    expect(searchStandardCapexCatalog.length).toBe(3);
   });
 
   it("la fuente canónica del maestro sigue siendo el dump", () => {

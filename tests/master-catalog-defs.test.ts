@@ -28,10 +28,12 @@ describe("listas derivadas del maestro", () => {
     const capex = entries.filter((e) => e.category === "categoria_capex").map((e) => e.value);
     // Las dos fijas van primero (sortOrder 0 y 1) y luego las familias no alimentarias.
     expect(egresos.slice(0, 2)).toEqual(["Compra de alimento", "Mano de obra"]);
-    expect(egresos.length).toBeGreaterThan(10);
+    // Conteos exactos del maestro canónico: 24 familias no alimentarias + 2 fijas, y las
+    // 20 familias CAPEX productivas (la 21 es la frontera y no es categoría de catálogo).
+    expect(egresos).toHaveLength(26);
+    expect(capex).toHaveLength(20);
     expect(egresos).not.toContain("24 Alimentación");
     expect(egresos).not.toContain("22 Activos / inversión");
-    expect(capex.length).toBeGreaterThan(10);
   });
 
   it("sin maestro no se siembran esas dos categorías (y el resto sigue)", async () => {
@@ -41,7 +43,9 @@ describe("listas derivadas del maestro", () => {
       "Mano de obra",
     ]);
     expect(entries.some((e) => e.category === "categoria_capex")).toBe(false);
-    expect(entries.length).toBeLessThan(MASTER_CATALOG_DEFS.length + 50);
+    // Sin familias de BD la composición debe ser exactamente la hoja estática: ni una entrada
+    // de más (no se inventan categorías) ni una de menos.
+    expect(entries).toEqual(MASTER_CATALOG_DEFS);
   });
 
   it("MASTER_CATALOG_DEFS ya no arranca el maestro en el import", () => {

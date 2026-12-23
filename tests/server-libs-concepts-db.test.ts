@@ -54,13 +54,14 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
 
   // El resolver legacy (embebido) ya no existe; la paridad de comportamiento con el
   // maestro previo la congela tests/finance-catalog-golden.test.ts contra su fixture.
-  // Este loop queda como consistencia de resolveExpenseClassificationFrom sobre la
-  // fuente inyectada (objeto literal vs. resultado del loader).
-  describe("consistencia: resolveExpenseClassificationFrom sobre la fuente inyectada", () => {
+  // Este loop fija el contrato que sí le toca al resolver: no depende del ORDEN de las filas
+  // que le inyectan. La contrahormastra invierte `items` y `families`, así que un `find` o un
+  // índice construido "primero gana" rompe la comparación en vez de pasar por construcción.
+  describe("consistencia: resolveExpenseClassificationFrom no depende del orden de la fuente", () => {
     it("egresos: coincide en código, familia, legado y descripción", () => {
-      const staticSource = {
-        items: source.items,
-        families: source.families,
+      const reversedSource = {
+        items: structuredClone(source.items).reverse(),
+        families: structuredClone(source.families).reverse(),
       };
       const inputs = [
         { type: "egreso" as const, expenseCatalogId: "CST-001" },
@@ -74,8 +75,8 @@ describe("Task 7 — libs server-side sobre conceptos de BD", () => {
         { type: "egreso" as const, expenseFamily: "05 Agua y suministro", description: "acueducto municipal" },
       ];
       for (const input of inputs) {
-        expect(resolveExpenseClassificationFrom(input, staticSource)).toEqual(
-          resolveExpenseClassificationFrom(input, source),
+        expect(resolveExpenseClassificationFrom(input, source)).toEqual(
+          resolveExpenseClassificationFrom(input, reversedSource),
         );
       }
     });

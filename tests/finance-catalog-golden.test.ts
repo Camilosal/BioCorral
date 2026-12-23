@@ -112,8 +112,17 @@ async function buildGolden() {
 
 describe("golden del maestro financiero", () => {
   it("congela conteos, clasificaciones, familias y búsquedas", async () => {
+    if (!existsSync(FIXTURE) && !GENERATE) {
+      // El fixture es el oracle anterior a la migración: escribirlo al vuelo convertiría un
+      // maestro roto en "esperado" y la regresión dejaría de verse. Fallo explícito.
+      throw new Error(
+        `Falta el oracle golden en ${FIXTURE}. Si es intencional, regenerarlo de forma ` +
+          "explícita con GOLDEN_GENERATE=1 npx vitest run tests/finance-catalog-golden.test.ts " +
+          "y revisar el diff antes de commitear.",
+      );
+    }
     const actual = await buildGolden();
-    if (GENERATE || !existsSync(FIXTURE)) {
+    if (GENERATE) {
       mkdirSync(path.dirname(FIXTURE), { recursive: true });
       writeFileSync(FIXTURE, `${JSON.stringify(actual, null, 2)}\n`);
       console.warn(`[golden] fixture (re)generado en ${FIXTURE}`);
