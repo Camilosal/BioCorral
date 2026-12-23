@@ -25,6 +25,7 @@ const FOOTER_GROUPS = [
       { href: "/recursos", label: "Centro de recursos" },
       { href: "/bitacora", label: "Artículos y bitácoras" },
       { href: "/recursos/herramientas", label: "Herramientas y calculadoras" },
+      { href: "/recursos/descargables", label: "Planilla y checklist para descargar" },
     ],
   },
   {

@@ -46,6 +46,10 @@ const RELATED_GUIDE_MAP: Record<string, { href: string; label: string }> = {
     href: "/guia/escala-y-modulos",
     label: "Guía: escala Pequeño vs. Mediano y módulos progresivos",
   },
+  "planilla-de-excel-vs-biocorral": {
+    href: "/guia/integraciones-erp-agentes",
+    label: "Guía: Exportar, conectores y tokens de exportación",
+  },
 };
 
 export function generateStaticParams() {
@@ -234,6 +238,12 @@ export default async function BitacoraArticlePage({
         {["cuanto-cuesta-producir-un-huevo", "clasificacion-de-huevo-ntc-1240"].includes(article.slug) && (
           <a href="/recursos/herramientas/costo-por-huevo" className="inline-flex min-h-12 items-center font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
             Calcula tu costo por huevo y margen por cubeta
+          </a>
+        )}
+
+        {article.slug === "planilla-de-excel-vs-biocorral" && (
+          <a href="/recursos/descargables" className="inline-flex min-h-12 items-center font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">
+            Descargar la planilla y el checklist que este artículo describe
           </a>
         )}
 

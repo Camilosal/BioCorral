@@ -182,8 +182,8 @@ export const PRENSA_CIFRAS: PrensaCifra[] = [
   { valor: "12", etiqueta: "referencias normativas cargadas en el catálogo", fuente: "db/seed/normative-catalog-canonical.sql" },
   { valor: "0", etiqueta: "de esas referencias verificadas contra el texto vigente", fuente: "db/seed/normative-catalog-canonical.sql" },
   { valor: "74", etiqueta: "capturas reales de pantalla publicadas", fuente: "public/images/guia" },
-  { valor: "167", etiqueta: "archivos de prueba automatizada", fuente: "tests" },
-  { valor: "54", etiqueta: "páginas públicas indexables del sitio", fuente: "src/lib/seo.ts" },
+  { valor: "169", etiqueta: "archivos de prueba automatizada", fuente: "tests" },
+  { valor: "55", etiqueta: "páginas públicas indexables del sitio", fuente: "src/lib/seo.ts" },
   { valor: "4", etiqueta: "calculadoras abiertas, sin cuenta y sin enviar datos", fuente: "src/app/recursos/herramientas" },
 ];
 

@@ -636,6 +636,87 @@ export const BITACORA_ARTICLES: BitacoraArticle[] = [
       },
     ],
   },
+  {
+    slug: "planilla-de-excel-vs-biocorral",
+    title: "Planilla de Excel vs BioCorral: qué se rompe en silencio",
+    subtitle:
+      "Qué cambia realmente llevar la granja en una hoja de cálculo a llevarla en BioCorral. Comparativo escrito contra el código del producto, verificado el 23 de diciembre de 2026.",
+    publishedAt: "2026-12-23",
+    reviewedAt: "2026-12-23",
+    readingMinutes: 6,
+    category: "Herramientas y comparativos",
+    topics: ["comparativos", "herramientas", "costos", "trazabilidad"],
+    species: ["gallina", "pollo", "codorniz", "pato", "conejo", "cuy"],
+    relatedSlugs: [
+      "farmkeep-vs-biocorral",
+      "cuanto-cuesta-producir-un-huevo",
+      "registrar-en-la-finca-sin-senal",
+    ],
+    relatedNormIds: ["norm-ica-3651-3652", "norm-ntc-1240"],
+    relatedGuideSlug: "integraciones-erp-agentes",
+    summary:
+      "Una planilla bien armada puede hacer casi todo lo que hace BioCorral. La diferencia no es la función sino quién defiende la regla: ahí es una fórmula que cualquiera sobrescribe; aquí es código que se niega.",
+    realFarmData: {
+      label: "Ficha de verificación del comparativo",
+      kind: "ejemplo_metodologico",
+      fact: "Cada comportamiento atribuido a BioCorral se leyó en el repositorio del producto el 23 de diciembre de 2026 y quedó anclado a su archivo: el bloqueo por retiro en src/lib/sanitary-locks.ts, la barrera de jornada en el trigger de drizzle/0030_operational_day_boundary.sql, el piso duro en src/lib/agent/delegation.ts, la cola sin señal en src/lib/offline/db.ts y src/lib/offline/receipts.ts, el aislamiento por granja en drizzle/0001_roles_constraints_and_rls.sql y la exportación en src/app/api/export/route.ts. No se probó ninguna hoja de cálculo de terceros ni se midió el tiempo de nadie en su archivo.",
+      observationPeriod: "Código del repositorio leído el 23 de diciembre de 2026",
+      contextAndSample:
+        "Doce fragmentos del producto contrastados con lo que es estructural de una hoja de cálculo (celdas, fórmulas y archivos compartidos), sobre la operación de una granja mixta colombiana de aves y conejos.",
+      unitAndMethod:
+        "Lectura directa del código y de las migraciones que lo instalan; se cita el mensaje exacto que el sistema emite. De la planilla solo se describen propiedades del instrumento, sin atribuirle defectos de un archivo particular ni comparar precios de licencias.",
+      sourceRef:
+        "src/lib/sanitary-locks.ts · drizzle/0030_operational_day_boundary.sql · src/lib/agent/delegation.ts · src/lib/inventory.ts · src/lib/offline/receipts.ts · drizzle/0001_roles_constraints_and_rls.sql · src/app/api/export/route.ts",
+      reviewedBy: "Camilo Saldarriaga · BioCorral",
+      reviewedAt: "2026-12-23",
+      limitations:
+        "Una hoja de cálculo puede imitar casi todo lo que sigue si alguien configura validaciones, bloqueos y versiones y además las mantiene: el punto no es que Excel no pueda, es que ahí no viene hecho y depende de la persona. Dos lugares del producto sustituyen un dato faltante por un valor por defecto en vez de detenerse, y se dicen abajo en lugar de omitirse. Nada de esto convierte a BioCorral en contador ni en veterinario.",
+    },
+    image: {
+      src: "/images/guia/captura-rapida-modal.webp",
+      alt: "Ventana modal de Captura rápida de BioCorral en modo recolección de huevos, el formulario corto que reemplaza la fila de la planilla",
+    },
+    sections: [
+      {
+        heading: "1. La planilla no es el atraso: es otra cosa",
+        paragraphs: [
+          "Empecemos por admitir lo incómodo: una hoja de cálculo es un instrumento extraordinario. Tú eres dueño del archivo, no necesitas cuenta ni señal ni que una empresa siga existiendo, y puedes cambiar la estructura en cinco minutos sin pedirle permiso a nadie. Si anotas seis números al día en una sola línea productiva, la planilla te alcanza, y cambiar a algo más rígido sería un retroceso disfrazado de modernización.",
+          "La diferencia con BioCorral no está en la lista de funciones, porque casi cualquier cosa que el producto calcula alguien la puede escribir en celdas. Está en quién sostiene la regla: en la hoja es una fórmula que alguien escribió una vez y que cualquiera puede sobrescribir; aquí es código que se niega, con movimientos que no deja registrar, jornadas que no deja reescribir y cálculos que devuelve vacíos antes que inventados. Este artículo señala cuáles, con el archivo donde están escritos, y para qué casos sigue sin convenirte.",
+        ],
+      },
+      {
+        heading: "2. Cuando la regla se niega, no cuando recuerda",
+        paragraphs: [
+          "El caso más claro es el tiempo de retiro de un medicamento veterinario. En la planilla eso suele ser una columna con la fecha y, con suerte, una celda pintada de rojo mientras dura la carencia; el rojo no bloquea nada y al día siguiente alguien lo borra. Aquí, intentar registrar la venta con la carencia activa devuelve un conflicto con este mensaje textual: «Bloqueo por tiempo de retiro activo (…) hasta <fecha>. No se puede registrar venta de huevos por inocuidad alimentaria». El resguardo corre también al vender animales, al moverlos entre lugares, al registrar el sacrificio y al editar una venta ya guardada. Dónde no corre: la venta de carne y la de gallinaza se protegen por la barrera de jornada cerrada y por el stock, no por este chequeo. Es un resguardo real, no una red universal.",
+          "El cierre de la jornada es más duro, y es lo que una hoja por sí sola no tiene cómo imitar. Cerrado el día, un disparador instalado dentro de PostgreSQL se ejecuta antes de cualquier inserción, actualización o borrado sobre quince tablas de producción y ventas. Venga de la aplicación, de una integración o de una consulta manual a la base, la respuesta es la misma: «La jornada ya está cerrada. Reábrela antes de registrar cambios». Reabrirla se puede, pero deja nombre, hora y motivo: una barrera por debajo del programa, no un aviso amable.",
+          "Y hay un tercer caso desde que el asistente de la app puede hacer registros por ti. Existen dieciséis escrituras marcadas en el código como piso duro no delegable: las cuatro ventas (huevo, animales, carne, gallinaza), gasto, ingreso, pago de cuentas, pago al personal, prorrateo, adquisición, lugares, traslado de animales, sacrificio, ajuste de gallinaza, alimento y cierre diario. Aunque el dueño ponga la delegación en automático, esas dieciséis siguen exigiendo confirmación de una persona. Una planilla compartida no tiene esa noción: quien abre el archivo puede cambiar cualquier celda.",
+        ],
+      },
+      {
+        heading: "3. El dato que falta: celda vacía frente a cálculo que se detiene",
+        paragraphs: [
+          "Aquí entra el subsidio cruzado por la puerta de atrás: una celda vacía en un promedio no es un «no sé», es un cero que se propaga hacia arriba, y el número que sale se ve perfectamente serio. En el producto, si el alimento convertido por kilo de peso (FCR) de un lote no se sostiene —falta un peso vivo, una baja no tiene kilogramos, o las aves no cuadran entre inicio, presentes y perdidas—, el cálculo devuelve vacío y la pantalla lo muestra como no calculable. Igual la valoración biológica si el productor no confirmó el parámetro maestro: se detiene y pide el valor antes de tomarlo prestado de otra granja.",
+          "Conviene decir las excepciones, porque son parte del cuadro. En dos sitios el producto sí rellena el hueco: si el peso de un huevo no llega o no es válido, la clasificación por la NTC 1240 cae en la clase AA en lugar de declarar «sin dato», y al valorizar insumos un número no finito se toma como cero. Son decisiones de código, no accidentes, y quedan dichas aquí en vez de omitidas.",
+          "El orden de consumo también importa para el costo. El huevo y la carne se consumen por lote más antiguo primero, con criterio PEPS: lo que vendes hoy se imputa a la producción más vieja en bodega. El alimento no se valoriza por bulto individual sino por costo promedio ponderado, con el costo unitario congelado en cada movimiento. Quien te prometa «PEPS en todo» no describe este producto.",
+        ],
+      },
+      {
+        heading: "4. Sola en el galpón, sin señal y con dos personas escribiendo",
+        paragraphs: [
+          "Tres situaciones que una hoja comparte mal. La señal: en el galpón de atrás no hay barra de datos, y una web que depende de internet te deja el doble trabajo de anotar en papel y transcribir en la noche; aquí la captura se guarda en el teléfono y se encola para subirla después. La duplicación: reintentar lo que ya subió es el riesgo clásico de sincronizar a medias, así que cada mutación lleva un identificador; si el reintento trae el mismo con el mismo contenido se devuelve el recibo original, y si se reutiliza con otro cuerpo o por otra persona, se rechaza. La concurrencia: un archivo compartido suele terminar en copias o en un «final_v2_definitivo»; aquí el aislamiento lo impone la base de datos —cincuenta y ocho tablas con la política de filas forzada y un rol que no puede evadirla—, no un filtro del formulario.",
+        ],
+      },
+      {
+        heading: "5. Cuándo quedarte en la planilla y cómo salir de ella",
+        paragraphs: [
+          "Quédate en la hoja si tu granja es de una sola línea, si anotas poco y lo anotas tú siempre, o si necesitas un análisis libre que ninguna app te deja armar. También si quieres un archivo que puedas abrir dentro de quince años sin depender de nadie: eso ninguna aplicación lo garantiza igual.",
+          "Mira el producto si te pasa algo concreto: vendes huevo y animales con medicamentos que tienen carencia, tienes varias especies compartiendo el gasto de alimento y no sabes cuál subsidia a cuál, varias personas registran en el mismo predio, o necesitas evidenciar el manejo ante una compra institucional.",
+          "Y si te vas, vete con tus datos, que es la prueba de que esto no es una trampa: hay exportación en CSV, XLSX y JSON con dieciocho conjuntos de datos (resumen diario, postura, ventas de huevo, de carne y de gallinaza, lotes, sanidad, mortalidad, pesajes, movimientos de alimento, finanzas, sacrificio, sensores, cierres y activos) más un respaldo en JSON de las tablas de la granja, con sesión o con un token de exportación revocable. Fuera del respaldo quedan secretos de sesión, tokens de conexión, registros técnicos de sincronización y facturación del servicio: no tu información productiva.",
+          "Lo mismo aplica a la bioseguridad, donde más se confunde un registro con un aval. La app guarda el chequeo de pediluvios, la temperatura de la nevera de vacunas y el registro de visitantes que piden las Resoluciones ICA 3650, 3651 y 3652, y los exporta como evidencia; pero ninguna pantalla de BioCorral certifica: eso lo declara el ICA tras la visita, y las fichas de su catálogo normativo están marcadas como verificación pendiente. Ninguna de las dos herramientas reemplaza la prescripción del médico veterinario zootecnista ni la contabilidad ante la DIAN: una registra y avisa, la otra decide.",
+        ],
+      },
+    ],
+  },
 ];
 
 export function getBitacoraArticleBySlug(slug: string): BitacoraArticle | undefined {

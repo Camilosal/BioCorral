@@ -77,6 +77,10 @@ export default function RecursosPage() {
         <IllustratedFieldStory kind="practice" />
       </div>
       <p className="mt-5 text-sm text-[var(--iw-semantic-text-secondary)]">
+        ¿Prefiere empezar en papel o en su propia hoja?{" "}
+        <Link href="/recursos/descargables" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">Descargue la planilla de registro diario y el checklist de bioseguridad</Link>, sin cuenta.
+      </p>
+      <p className="mt-2 text-sm text-[var(--iw-semantic-text-secondary)]">
         ¿Necesitas ayuda con tu cuenta?{" "}
         <Link href="/ayuda" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4">Consulta las preguntas frecuentes</Link>.
       </p>

@@ -1,5 +1,6 @@
 import { BITACORA_ARTICLES } from "@/lib/bitacora-content";
 import { guides } from "@/lib/guide-data";
+import { CHECKLIST_BIOSEGURIDAD, PLANILLA_COLUMNAS } from "@/lib/recursos/descargables";
 import { SITE_URL } from "@/lib/seo";
 
 export const dynamic = "force-static";
@@ -20,6 +21,7 @@ export function GET() {
     "",
     "## Documentación y soporte",
     `- [Centro de recursos](${SITE_URL}/recursos): artículos, herramientas y novedades del proyecto`,
+    `- [Descargables de campo](${SITE_URL}/recursos/descargables): planilla de registro diario (${PLANILLA_COLUMNAS.length} columnas) y checklist de bioseguridad POE (${CHECKLIST_BIOSEGURIDAD.length} controles) en CSV y XLSX, gratis y sin registro`,
     `- [Diseño de Proyectos Rurales con Producción Animal](${SITE_URL}/recursos/herramientas/p1): herramienta interactiva con siete modelos por propósito para integrar producción de pequeña escala en intervenciones rurales`,
     `- [Manual de uso completo (8 módulos y 2 secciones base)](${SITE_URL}/guia): guía ilustrada paso a paso con capturas reales`,
     `- [Ayuda y preguntas frecuentes](${SITE_URL}/ayuda): pagos por ciclo, modo offline, exportación y normativa`,

@@ -11,6 +11,7 @@ import { apiFetch } from "@/lib/fetch";
 import { matchesTextQuery } from "@/lib/text";
 import { bindDraftAttachments, createDraftEntityId } from "@/lib/attachments-shared";
 import { useActionQuery } from "@/lib/useActionQuery";
+import { POE_ITEMS } from "@/lib/bioseguridad-poe";
 import FeatureGateBanner from "@/components/FeatureGateBanner";
 
 interface BiosecurityLog {
@@ -58,15 +59,6 @@ const LOG_TYPE_LABELS: Record<string, string> = {
   ingreso_visitante: "Ingreso Visitantes / Cuarentena 72h",
   desinfeccion: "Desinfección / Vacío Sanitario",
 };
-
-const POE_ITEMS = [
-  { key: "pediluvio_activo", label: "Pediluvio / arco sanitario con solución vigente" },
-  { key: "malla_antipajaro", label: "Malla antipájaros íntegra sin roturas" },
-  { key: "control_roedores", label: "Estaciones de roedores y cebos revisados" },
-  { key: "aislamiento_especies", label: "Aislamiento por especie respetado (aves/conejos/cuyes)" },
-  { key: "agua_potable", label: "Calidad y cloración/potabilidad de agua verificada" },
-  { key: "limpieza_bodega", label: "Bodega de alimentos y huevos libre de plagas" },
-];
 
 export default function BioseguridadPage() {
   return (
