@@ -124,6 +124,19 @@ tabla. Candidata es toda clave con `previous_value` distinto de `value`: si el v
 coincide con `previous_value` se actualiza, si la fila nunca existió se crea, y si la granja
 desvió el valor a mano no se toca.
 
+**Invariante general de las tablas de referencia global.** El mismo hueco de `0056` no era aislado:
+`drizzle/0001:169` (`ALTER DEFAULT PRIVILEGES ... GRANT ALL PRIVILEGES ON TABLES`) concede escritura
+al rol tenant a *toda* tabla creada después, así que las 91 de 95 tablas del esquema son editables
+desde runtime y las 83 con `farm_id` están cubiertas por RLS con `FORCE ROW SECURITY`, pero las
+globales (sin `farm_id`) no tienen filtro que las proteja. `drizzle/0057_reference_catalogs_write_lock.sql`
+revoca `INSERT`/`UPDATE`/`DELETE` sobre las siete que solo cura el rol de control:
+`ica_vademecum_items`, `epidemiological_alerts`, `normative_catalog_items`, `divipola_municipalities`,
+`feed_master_items`, `school_modules`, `school_microlessons`. Quedan por fuera, a propósito,
+`breed_weight_standards` y `vaccination_templates`: también son globales, pero las editan las granjas
+desde `PesosTab`/`VacunasTab` por el pool tenant con espejo offline, y cerrarlas exige decidir antes
+entre curación central (las granjas pierden personalización) o granja-escoparlas con `farm_id` e
+herencia de la referencia. El inventario lo sostiene `tests/reference-catalog-privileges.test.ts`.
+
 | Flag | Efecto real |
 |---|---|
 | sin flags | **Dry-run**: lee, imprime el plan (`propondria …`) y no escribe nada ni abre transacción. |
