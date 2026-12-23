@@ -8,7 +8,7 @@ import { buildFaqNode, buildPageMetadata, canonicalUrlFor } from "@/lib/seo";
 
 const TITLE = "Centro de ayuda y preguntas frecuentes · BioCorral";
 const DESCRIPTION =
-  "Respuestas directas sobre pagos por ciclo con Nequi o PSE, modo sin señal, exportación en Excel, cierre de ciclo y el rol de Gina.";
+  "Respuestas directas sobre recuperación de cuenta, cierre diario, modo sin señal, escáner QR, pagos por ciclo y el rol de Gina.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
@@ -31,6 +31,12 @@ export default function AyudaPage() {
       <p className="mb-6 flex flex-wrap items-center gap-4 text-sm">
         <Link href="/guia" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
           Ir al manual de uso →
+        </Link>
+        <Link href="/glosario" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
+          Consultar el glosario técnico →
+        </Link>
+        <Link href="/borrar-cuenta" className="font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-2">
+          Borrado de cuenta y datos →
         </Link>
         <Link href="/planes" className="font-semibold text-[var(--iw-semantic-text-primary)] underline underline-offset-2 hover:text-[var(--iw-semantic-text-primary)]">
           Comparar planes y precios →

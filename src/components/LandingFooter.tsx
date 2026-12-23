@@ -33,6 +33,8 @@ const FOOTER_GROUPS = [
       { href: "/open-source", label: "Código abierto" },
       { href: "/contacto", label: "Contacto y acompañamiento" },
       { href: "/ayuda", label: "Ayuda y preguntas frecuentes" },
+      { href: "/glosario", label: "Glosario técnico" },
+      { href: "/borrar-cuenta", label: "Borrado de cuenta y datos" },
       ...LEGAL_LINKS,
     ],
   },

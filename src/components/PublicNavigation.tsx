@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import LandingDesktopNav from "@/components/LandingDesktopNav";
 import MobileNav from "@/components/MobileNav";
 
 export interface PublicNavigationAction {
@@ -43,13 +44,9 @@ export function PublicNavigation({
           </span>
         </Link>
 
-        <nav aria-label="Navegación principal" className="hidden items-center gap-6 text-sm font-medium lg:flex">
-          {publicLinks.map(({ href, label }) => (
-            <Link key={href} href={href} className="inline-flex min-h-12 items-center hover:underline underline-offset-4">
-              {label}
-            </Link>
-          ))}
-        </nav>
+        <div className="hidden lg:flex">
+          <LandingDesktopNav />
+        </div>
 
         <div className="flex items-center gap-2">
           <Link

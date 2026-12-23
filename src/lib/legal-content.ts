@@ -283,6 +283,31 @@ export const FAQS: FaqItem[] = [
     a: "No. Gina puede ayudarte a preparar un registro o responder una consulta. Revisa los datos y confirma las acciones antes de guardarlas, especialmente cuando cambian inventarios, ventas o movimientos.",
     image: { src: "/images/guia/asistente-ia.webp", alt: "Gina ayuda a preparar registros para revisión" },
   },
+  {
+    q: "¿Cómo recupero el acceso si olvidé la contraseña?",
+    a: "En la pantalla de acceso (/login/recuperar) pides un código temporal que caduca a los 15 minutos; las cuentas sin correo válido lo solicitan a soporte. Si hay dos cuentas con el mismo usuario, te pedimos el Código de Granja (6 caracteres). La contraseña nueva es de al menos 8 caracteres y al restablecerla se cierran todas las sesiones abiertas. Paso a paso en la guía «Configuración general, recuperación de acceso, respaldo y licencia».",
+    image: { src: "/images/guia/configuracion-panel.webp", alt: "Panel de configuración con acceso a la recuperación de cuenta" },
+  },
+  {
+    q: "¿Qué bloquea el cierre diario y quién puede reabrirlo?",
+    a: "Al confirmar «Cerrar y Bloquear Jornada», la jornada queda bloqueada contra ediciones retroactivas una vez auditada, y solo Admin/Propietario puede reabrirla. Por eso conviene registrar huevos, alimento y novedades apenas salgas del galpón: el cierre audita lo registrado antes de bloquear el día. El detalle está en la guía «Cierre diario auditable y sensores IoT en galpón».",
+    image: { src: "/images/guia/tour-cierre.webp", alt: "Pantalla de cierre operativo del día con sus contadores de auditoría" },
+  },
+  {
+    q: "¿Puedo usar la app sin señal?",
+    a: "Sí. El motor PWA + IndexedDB guarda pantallas, activos visuales y datos en el dispositivo para abrir módulos, escanear QR y capturar registros sin recibir «Error cargando datos» cuando estás fuera de cobertura. Los registros pendientes quedan en «Offline (N)»: evita cerrar sesión o borrar los datos del navegador hasta que el contador vuelva a «En línea» sin pendientes. Guía «Modo offline, copia completa y notas de voz».",
+    image: { src: "/images/guia/offline-copia-modal.webp", alt: "Modal de copia offline con el contador de registros pendientes" },
+  },
+  {
+    q: "¿Cómo funciona el escáner QR?",
+    a: "El escáner identifica animales, lotes, lugares o activos por su etiqueta QR, y su buscador manual acepta códigos parciales de los elementos cargados en la copia offline y dispara la misma captura rápida. Cada lote de huevos lleva además su código trazable, por ejemplo H-20261114-GAL-7K2P. Guía «Escáner QR, etiquetas e historial público de lote».",
+    image: { src: "/images/guia/escanear-qr.webp", alt: "Escáner QR de BioCorral reconociendo una etiqueta de lote" },
+  },
+  {
+    q: "¿Cómo borro mi cuenta y mis datos?",
+    a: "No hay botón de auto-borrado en la app: solicitas la supresión por el canal de soporte y atendemos el derecho de supresión de la Ley 1581. Desde Configuración › Usuarios sí puedes eliminar hoy los usuarios de tu granja, y en la página /borrar-cuenta está todo el proceso: qué puedes eliminar tú, qué se elimina al atender la solicitud y qué conservamos por obligación legal. El tratamiento completo de tus datos está en /privacidad.",
+    image: { src: "/images/guia/configuracion-panel.webp", alt: "Panel de configuración con acceso a la gestión de usuarios y roles de la granja" },
+  },
 ];
 
 export const NOSOTROS_TEXT =
