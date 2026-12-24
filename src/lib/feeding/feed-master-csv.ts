@@ -44,8 +44,11 @@ export function encodeCsvText(text: string): Buffer {
     }
     const cp1252 = CP1252_C1_INVERSO[text[i]];
     if (cp1252 === undefined) {
+      // codePointAt, no charCodeAt: un par sustituto (p. ej. un emoji) se reporta
+      // como su punto de código real, que es un carácter localizable.
+      const punto = text.codePointAt(i) ?? code;
       throw new Error(
-        `Carácter no representable en cp1252 (posición ${i}): U+${code.toString(16).toUpperCase()}. ` +
+        `Carácter no representable en cp1252 (posición ${i}): U+${punto.toString(16).toUpperCase()}. ` +
           "El CSV de curación es latin-1; revisar el valor antes de escribirlo.",
       );
     }
@@ -154,12 +157,23 @@ function splitLines(text: string): string[] {
  * El instrumento opera línea a línea, así que exige un registro por línea física:
  * si parseCsv cuenta más registros que líneas, hay un campo con newline embebido y
  * escribir por línea partiría un registro.
+ *
+ * También audita la columna de ids del archivo ya en disco (etiqueta del header,
+ * forma IG-###, unicidad): un id duplicado o mal formado en el CSV desviaría un
+ * parche en silencio y el candado de igualdad de ids del CLI no puede verlo porque
+ * compara contra el mismo archivo defectuoso.
  */
 export function assertCsvShape(text: string, expectedRowCount: number): string[] {
   const lines = splitLines(text);
   if (lines.length < 2) {
     throw new Error(
       `El CSV no tiene filas de datos (${lines.length} línea(s) leída(s)): falta el header o el archivo está vacío.`,
+    );
+  }
+  const etiquetaId = splitCsvLine(lines[0])[0].value;
+  if (etiquetaId !== "ID") {
+    throw new Error(
+      `La primera columna del header se llama "${etiquetaId}", no "ID": este instrumento identifica cada fila por la columna 0.`,
     );
   }
   const registros = parseCsv(text);
@@ -184,6 +198,19 @@ export function assertCsvShape(text: string, expectedRowCount: number): string[]
       `El CSV debe tener ${expectedRowCount} filas de datos; se leyeron ${ids.length}.`,
     );
   }
+  for (const [indice, id] of ids.entries()) {
+    if (!/^IG-\d{3}$/.test(id)) {
+      throw new Error(
+        `La línea ${indice + 2} lleva el id "${id}", que no tiene la forma IG-###: la columna 0 del maestro son ids de fila.`,
+      );
+    }
+    const repetido = ids.indexOf(id);
+    if (repetido !== indice) {
+      throw new Error(
+        `El id "${id}" aparece dos veces en el archivo (líneas ${repetido + 2} y ${indice + 2}): un parche nombraría esa id y no sabría a cuál fila escribir.`,
+      );
+    }
+  }
   return ids;
 }
 
@@ -191,7 +218,7 @@ export interface CsvColumnSpec {
   label: string;
   /** Valor con el que se rellenan las 126 filas; null las deja vacías. */
   defaultValue: string | null;
-  /** false emite el header y el default desnudos, como "Fecha revisión" y "Prioridad". */
+  /** false emite el default de las filas de datos desnudo, como "Fecha revisión" y "Prioridad"; el header va siempre comillado, este flag no lo gobierna. */
   quoted: boolean;
 }
 
@@ -202,8 +229,9 @@ function assertCsvForma(text: string): string[] {
 
 /** Añade columnas al final del CSV sin tocar ninguna celda existente. */
 export function addCsvColumns(text: string, specs: readonly CsvColumnSpec[]): string {
-  const rowCount = assertCsvForma(text).length;
+  assertCsvForma(text);
   const lines = splitLines(text);
+  const columnas = splitCsvLine(lines[0]).length;
   const existentes = splitCsvLine(lines[0]).map((campo) => campo.value);
   for (const spec of specs) {
     if (existentes.includes(spec.label)) {
@@ -219,15 +247,25 @@ export function addCsvColumns(text: string, specs: readonly CsvColumnSpec[]): st
     });
     return `${linea},${trozos.join(",")}`;
   });
-  if (añadidas.length !== rowCount + 1) {
-    throw new Error("La adición de columnas cambió el número de líneas del CSV.");
+  const camposHeader = splitCsvLine(añadidas[0]).length;
+  if (camposHeader !== columnas + specs.length) {
+    throw new Error(
+      `El header resultante tiene ${camposHeader} campos, se esperaban ${columnas} + ${specs.length}.`,
+    );
   }
   return añadidas.join("\r\n") + "\r\n";
 }
 
 export interface CurationPatchRow {
+  /**
+   * Id de la fila (columna "ID"). Contrato: una fila se declara una sola vez —
+   * todas sus celdas van agrupadas en este único objeto `set`. El instrumento no
+   * fusiona dos objetos con el mismo id, ni siquiera con columnas disjuntas: la
+   * curación se autoría por fila y una fila no puede quedar repartida entre
+   * objetos. Ver tests/feed-master-csv.test.ts.
+   */
   id: string;
-  /** Etiqueta de columna del CSV → valor nuevo. */
+  /** Etiqueta de columna del CSV → valor nuevo. Ningún valor puede contener \r o \n. */
   set: Record<string, string>;
 }
 
@@ -253,13 +291,19 @@ export function applyCurationPatch(text: string, patch: readonly CurationPatchRo
   for (const cambio of patch) {
     if (vistas.has(cambio.id)) {
       throw new Error(
-        `El parche nombra dos veces la fila "${cambio.id}": la segunda escribiría sobre la primera y se perdería curación.`,
+        `El parche declara la fila "${cambio.id}" dos veces; agrupe sus celdas en un solo objeto.`,
       );
     }
     vistas.add(cambio.id);
     const fila = filaDe(cambio.id);
     const campos = splitCsvLine(salida[fila]);
     for (const [label, valor] of Object.entries(cambio.set)) {
+      if (/[\r\n]/.test(valor)) {
+        throw new Error(
+          `El valor para la fila "${cambio.id}" columna "${label}" contiene un salto de línea: ` +
+            "el instrumento escribe un registro por línea física y un newline embebido partiría el CSV.",
+        );
+      }
       campos[indiceDe(label)] = { raw: quoteCsvValue(valor), value: valor };
     }
     salida[fila] = campos.map((campo) => campo.raw).join(",");

@@ -7,8 +7,12 @@
  * Uso:
  *   npx tsx scripts/apply-feed-master-curation.ts --add-columns
  *   npx tsx scripts/apply-feed-master-curation.ts --patch /tmp/curacion.json
+ *   ... [--csv <ruta>]  # sobrescribe el path del catálogo (pruebas sobre copia)
  *
  * --patch recibe un JSON con la forma [{ "id": "IG-015", "set": { "Base": "Maíz" } }].
+ * Contrato del parche: una fila se declara una sola vez, con todas sus celdas
+ * agrupadas en un único objeto `set`; el instrumento no fusiona dos objetos con el
+ * mismo id, ni con columnas disjuntas, y ningún valor puede llevar \r o \n.
  * El parche es entrada transitoria: la curación queda en el CSV, que es lo que se
  * commitea.
  */
@@ -20,10 +24,19 @@ import {
   assertCsvShape,
   decodeCsvBuffer,
   encodeCsvText,
+  splitCsvLine,
   type CurationPatchRow,
 } from "@/lib/feeding/feed-master-csv";
 
-const CSV_PATH = path.resolve(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
+/** --csv <ruta> en cualquier posición; sin él, el catálogo real (camino por defecto). */
+function csvPath(argv: string[]): string {
+  const indice = argv.indexOf("--csv");
+  if (indice < 0) return path.resolve(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
+  const ruta = argv[indice + 1];
+  if (!ruta) throw new Error("--csv requiere la ruta del archivo.");
+  argv.splice(indice, 2);
+  return path.resolve(ruta);
+}
 
 /** Las nueve columnas del sub-proyecto A, en el orden del spec §5. */
 const COLUMNAS_NUEVAS = [
@@ -39,15 +52,17 @@ const COLUMNAS_NUEVAS = [
 ] as const;
 
 function main(): void {
-  const modo = process.argv[2];
-  const original = fs.readFileSync(CSV_PATH);
+  const argv = process.argv.slice(2);
+  const csvPathReal = csvPath(argv);
+  const modo = argv[0];
+  const original = fs.readFileSync(csvPathReal);
   const texto = decodeCsvBuffer(original);
 
   let salida: string;
   if (modo === "--add-columns") {
     salida = addCsvColumns(texto, COLUMNAS_NUEVAS);
   } else if (modo === "--patch") {
-    const archivo = process.argv[3];
+    const archivo = argv[1];
     if (!archivo) throw new Error("--patch requiere la ruta del JSON de curaduría.");
     const parche = JSON.parse(fs.readFileSync(archivo, "utf8")) as CurationPatchRow[];
     if (!Array.isArray(parche)) throw new Error("El JSON de curaduría debe ser un arreglo de filas.");
@@ -65,12 +80,14 @@ function main(): void {
   }
 
   const bytes = encodeCsvText(salida);
-  fs.writeFileSync(CSV_PATH, bytes);
+  fs.writeFileSync(csvPathReal, bytes);
   console.log(
     JSON.stringify({
       modo,
       filas: idsDespues.length,
-      columnas: salida.split("\r\n")[0].split(",").length,
+      // Cotado consciente de comillas, como el módulo: un split(",") contaría mal
+      // cualquier etiqueta futura con coma dentro del comillado.
+      columnas: splitCsvLine(salida.split("\r\n")[0]).length,
       bytes: bytes.length,
     }),
   );

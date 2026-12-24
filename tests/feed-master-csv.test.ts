@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   addCsvColumns,
@@ -13,6 +15,7 @@ import {
 } from "@/lib/feeding/feed-master-csv";
 
 const CSV_REAL = path.join(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
+const SCRIPT_CLI = path.join(process.cwd(), "scripts/apply-feed-master-curation.ts");
 
 /** Fixture con la forma real del archivo: CRLF, comillado mixto, coma decimal. */
 const FIXTURE = [
@@ -64,19 +67,37 @@ describe("Instrumento de curación del CSV del maestro de alimentos", () => {
     expect(() => assertCsvShape("", 0)).toThrow(/no tiene filas de datos/);
   });
 
-  it("rechaza un parche que nombra dos veces la misma fila", () => {
-    // La segunda escritura pasaría por encima de la primera y perdería curación sin aviso.
+  it("un parche declara cada fila una sola vez: un objeto por fila, sin fusión", () => {
+    // Contrato documentado en CurationPatchRow: la curación se autoría por fila y una
+    // fila no puede quedar repartida entre objetos, aunque las columnas no choquen
+    // (el caso fusionable el código lo resolvería; se prohíbe igual por contrato).
     expect(() =>
       applyCurationPatch(FIXTURE, [
         { id: "IG-015", set: { "MS %": "86.3" } },
         { id: "IG-015", set: { "Grupo": "Forrajes" } },
       ]),
-    ).toThrow(/dos veces/);
+    ).toThrow('El parche declara la fila "IG-015" dos veces; agrupe sus celdas en un solo objeto.');
+  });
+
+  it("rechaza un valor de parche con newline embebido nombrando fila y columna", () => {
+    expect(() =>
+      applyCurationPatch(FIXTURE, [{ id: "IG-015", set: { "MS %": "86\r\n30" } }]),
+    ).toThrow(/fila "IG-015" columna "MS %" contiene un salto de línea/);
+  });
+
+  it("audita la columna de ids del archivo: etiqueta del header, forma IG-### y unicidad", () => {
+    // Defectos ya presentes en el CSV, no introducidos por el parche: el candado de
+    // igualdad de ids del CLI no los ve porque compara contra el mismo archivo.
+    expect(() => assertCsvShape('"Nombre","Grupo"\r\n"IG-015","x"\r\n', 1)).toThrow(/no "ID"/);
+    expect(() => assertCsvShape('"ID","Grupo"\r\n"IGX015","x"\r\n', 1)).toThrow(/forma IG-###/);
+    expect(() => assertCsvShape('"ID","Grupo"\r\n"IG-015","x"\r\n"IG-015","y"\r\n', 2)).toThrow(
+      /aparece dos veces en el archivo/,
+    );
   });
 
   it("un carácter fuera de cp1252 lanza en vez de escribir UTF-8", () => {
     expect(() => encodeCsvText("maíz")).not.toThrow(); // latin-1 puro
-    expect(() => encodeCsvText("ma\u00EDz \u2014 fibra")).not.toThrow(); // í y – vía mapa cp1252
+    expect(() => encodeCsvText("ma\u00EDz \u2014 fibra")).not.toThrow(); // í y — vía mapa cp1252
     expect(() => encodeCsvText("pollo con ácaros \u2011 x")).toThrow(/no representable en cp1252/);
   });
 
@@ -108,5 +129,62 @@ describe("Instrumento de curación del CSV del maestro de alimentos", () => {
     expect(ids[0]).toBe("IG-001");
     expect(ids[125]).toBe("IG-126");
     expect(parseCsv(texto)[0]).toHaveLength(32);
+  });
+});
+
+/** El único escritor de la fuente de verdad: su ruta de aborto deja la copia byte a byte. */
+function runCli(args: string[]): { status: number; stderr: string } {
+  try {
+    execFileSync("npx", ["tsx", SCRIPT_CLI, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { status: 0, stderr: "" };
+  } catch (err) {
+    const e = err as { status?: number; stderr?: string };
+    return { status: e.status ?? -1, stderr: String(e.stderr ?? "") };
+  }
+}
+
+describe("CLI apply-feed-master-curation sobre copia desechable", () => {
+  it("aborta sin tocar el archivo: carácter fuera de cp1252 y CSV que no es el maestro", { timeout: 90000 }, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "curacion-cli-"));
+    try {
+      // Escenario 1: copia del archivo real + parche con emoji. El aborta ocurre en
+      // encodeCsvText, después de los candados y antes del writeFileSync.
+      const copia = path.join(dir, "Catalogo Alimentos.csv");
+      fs.copyFileSync(CSV_REAL, copia);
+      const original = fs.readFileSync(copia);
+      const parcheEmoji = path.join(dir, "emoji.json");
+      fs.writeFileSync(
+        parcheEmoji,
+        JSON.stringify([{ id: "IG-015", set: { Grupo: "pollo \u{1F433}" } }]),
+        "utf8",
+      );
+      const falloCodificacion = runCli(["--patch", parcheEmoji, "--csv", copia]);
+      expect(falloCodificacion.status).toBe(1);
+      expect(falloCodificacion.stderr).toMatch(/no representable en cp1252/);
+      expect(fs.readFileSync(copia).equals(original)).toBe(true);
+
+      // Escenario 2: un CSV de 2 filas (el FIXTURE, forma perfecta pero no el maestro
+      // de 126): el candado assertCsvShape(texto, 126) aborta antes de escribir.
+      const noMaestro = path.join(dir, "no-maestro.csv");
+      fs.writeFileSync(noMaestro, FIXTURE, "utf8");
+      const antes = fs.readFileSync(noMaestro);
+      const parcheOk = path.join(dir, "ok.json");
+      fs.writeFileSync(
+        parcheOk,
+        JSON.stringify([{ id: "IG-015", set: { Grupo: "Forrajes" } }]),
+        "utf8",
+      );
+      const falloCandado = runCli(["--csv", noMaestro, "--patch", parcheOk]);
+      expect(falloCandado.status).toBe(1);
+      expect(falloCandado.stderr).toMatch(/debe tener 126 filas/);
+      // --csv funcionó en cualquier posición (aquí antes de --patch): abortó por el
+      // candado de filas, no por una ruta inexistente.
+      expect(fs.readFileSync(noMaestro).equals(antes)).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
