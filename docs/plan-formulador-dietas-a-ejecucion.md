@@ -1870,6 +1870,32 @@ EOF
 )"
 ```
 
+**Correcciones dictadas tras la revisión de esta tarea (mandan sobre los bloques de código de arriba).**
+
+1. `resolveFeedBase(entry, catalog)`: si `entry.standardCatalogId` viene poblado y **no** resuelve en
+   `catalog`, la fila queda `selectable: false` con `rowRole: null`; solo un alimento propio de la granja
+   (sin IG) conserva `selectable: true` con `rowRole: "alimento"`. Razón: el spec §6 no permite ofrecer un
+   alimento cuyo rol se desconoce, y `/api/produccion/alimentacion/catalogo-estandar` sirve el maestro
+   filtrado por `includeBlocked`. Consecuencia para las Tareas 6-8: **el consumidor pasa el maestro
+   completo**, nunca la lista filtrada.
+2. `describeValueProvenance` lee el valor del campo a través de una tabla `PROPIEDAD_DEL_CAMPO`
+   (`as const satisfies Record<FeedProvenanceField, keyof StandardFeedItem>`) y devuelve `null` cuando el
+   valor es NULL: sin valor no hay cita. La tabla es además el vínculo verificado entre las diez claves de
+   campo y las diez columnas.
+3. `FeedValueProvenance` gana `origen: "campo" | "fila"`; `url` solo viaja cuando la fuente por campo es ella
+   misma una URL, y `fecha`/`veredicto`/`rango` quedan documentados como atributos de **fila**.
+4. La clave de agrupación de `groupFeedsByBase` es `normalizeSearch(baseLabel)` (exportado desde
+   `standard-feed-catalog.ts`: trim + NFD + sin marcas diacríticas + minúsculas es), de modo que «Maíz» y
+   «maiz » son el mismo grupo; el `baseLabel` visible sigue siendo la forma curada. Una nota cuyo grupo no
+   existe se descarta, y `FeedBaseNote.texto` es `string | null` (ya no repite el nombre como relleno).
+5. `ResolvedFeedBase.rowRole` pasa a `RowRole | null`. Pruebas nuevas obligatorias: orden alfabético de los
+   cubos (que falle si se cae el `.sort()`), vocabulario de `state`/`fraction` fuera de lista, rol
+   `referencia`, clave normalizada cruzando acentos, IG no resoluble, cita nula sobre valor nulo y
+   degradación con `base_label` todo NULL.
+6. **Diferido a la Tarea 12:** el vocabulario de `row_role` no se valida en `src` (la columna es
+   `varchar(24)` con cast ciego en `feed-master-repository.ts:86`); la tarea de cierre aserta el vocabulario
+   de roles junto con las diez claves de campo.
+
 ### Task 6: `FeedSearchPicker` agrupado por alimento y estado
 
 **Files:**
