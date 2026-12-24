@@ -34,6 +34,7 @@ import {
   findByIdInCatalog,
   toNumberOrNull,
   type RawStandardFeedEntry,
+  type RowRole,
   type SanitaryStatus,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
@@ -79,6 +80,16 @@ function dbRowToRawEntry(row: typeof feedMasterItems.$inferSelect): RawStandardF
     compositionNotes: row.compositionNotes,
     formulationStatus: row.formulationStatus,
     priority: row.priority,
+    baseLabel: row.baseLabel,
+    fraction: row.fraction,
+    state: row.state,
+    rowRole: row.rowRole as RowRole,
+    stateNote: row.stateNote,
+    // date de node-postgres llega como "YYYY-MM-DD": ya es el formato del dominio.
+    compositionReviewedAt: row.compositionReviewedAt,
+    publishedRange: row.publishedRange,
+    fieldVerdict: row.fieldVerdict,
+    fieldSources: row.fieldSources,
     // Valores curados de la fila: buildStandardFeedItem los prefiere cuando están
     // presentes y no vacíos, y cae a los builders cuando faltan (la BD cura).
     defaultCategory: row.defaultCategory,

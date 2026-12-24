@@ -8,6 +8,9 @@ import {
 
 export type SanitaryStatus = "CONDICIONAL" | "RESTRINGIDO" | "NO USAR";
 
+/** Rol de la fila en el catálogo: si se puede elegir como alimento o no. */
+export type RowRole = "alimento" | "condicion" | "referencia";
+
 /**
  * Shape de entrada de los builders puros del catálogo: una fila cruda del
  * maestro global de alimentos. No es dato quemado — el contenido vive en la
@@ -39,6 +42,18 @@ export interface RawStandardFeedEntry {
   compositionNotes: string | null;
   formulationStatus: string | null;
   priority: string | null;
+  // Agrupación (sub-proyecto A): las 126 filas son 85 bases distintas desdobladas
+  // por fracción y estado. row_role decide si la fila se ofrece como alimento.
+  baseLabel: string | null;
+  fraction: string | null;
+  state: string | null;
+  rowRole: RowRole;
+  stateNote: string | null;
+  // Procedencia: qué se consultó, cuándo, con qué veredicto y dónde.
+  compositionReviewedAt: string | null;
+  publishedRange: string | null;
+  fieldVerdict: string | null;
+  fieldSources: Record<string, string> | null;
   /**
    * Valores de curación persistidos en feed_master_items (columnas default_*,
    * *_json, description, image_url). Opcionales: cuando vienen presentes y no

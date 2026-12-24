@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { NextRequest } from "next/server";
+import { GET as stdCatalogGet } from "@/app/api/produccion/alimentacion/catalogo-estandar/route";
 import { eq, sql } from "drizzle-orm";
 import { pool } from "@/db";
 import { controlDb } from "@/db/control";
@@ -137,5 +139,39 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
       return acc;
     }, {});
     expect(conteo).toEqual({ alimento: 119, condicion: 6, referencia: 1 });
+  });
+
+  it("el endpoint del catálogo expone la agrupación y la procedencia de cada fila", async () => {
+    const res = await stdCatalogGet(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion/catalogo-estandar?q=yuca"),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      items: Array<Record<string, unknown> & { id: string }>;
+    };
+    const referencia = body.items.find((item) => item.id === "IG-037");
+    expect(referencia).toBeDefined();
+    expect(referencia?.rowRole).toBe("referencia");
+    // Los nueve campos viajan en el JSON aunque la curación todavía no los llene.
+    for (const campo of [
+      "baseLabel",
+      "fraction",
+      "state",
+      "rowRole",
+      "stateNote",
+      "compositionReviewedAt",
+      "publishedRange",
+      "fieldVerdict",
+      "fieldSources",
+    ]) {
+      expect(Object.keys(referencia ?? {})).toContain(campo);
+    }
+    // El vocabulario llega cerrado y por valor real: en el clúster de la búsqueda
+    // hay tres roles distintos (IG-035/038/060 alimento, IG-036/059 condicion,
+    // IG-037 referencia), así que esta aserción no se satisface con el default.
+    expect(body.items.map((item) => item.rowRole).sort()).toEqual(
+      ["alimento", "alimento", "alimento", "condicion", "condicion", "referencia"],
+    );
+    expect(body.items.every((item) => ["alimento", "condicion", "referencia"].includes(String(item.rowRole)))).toBe(true);
   });
 });
