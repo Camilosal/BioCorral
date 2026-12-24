@@ -257,7 +257,8 @@ export function findByIdInCatalog(
   return catalog.find((item) => item.id === normalized) ?? null;
 }
 
-function normalizeSearch(value: string): string {
+/** Quita acentos, espacios y mayúsculas. Sirve para buscar y para igualar claves de agrupación. */
+export function normalizeSearch(value: string): string {
   return value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
 }
 

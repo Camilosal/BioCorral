@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  FEED_FRACTION_LABELS,
   FEED_PROVENANCE_FIELDS,
   FEED_STATE_LABELS,
   describeValueProvenance,
@@ -66,6 +67,34 @@ describe("Agrupación del catálogo por alimento y estado", () => {
     expect(resolveFeedBase(catalogo[0], catalogo)).toMatchObject({ baseLabel: "Maíz" });
   });
 
+  it("una fila que declara un IG ausente del catálogo recibido queda no seleccionable", () => {
+    const catalogo = [entrada()]; // solo IG-015: el maestro filtrado por includeBlocked es este caso
+    const conIgAusente = { id: "inv-5", name: "Soya de la bodega", standardCatalogId: "IG-027" };
+    expect(resolveFeedBase(conIgAusente, catalogo)).toEqual({
+      baseLabel: "Soya de la bodega",
+      fractionLabel: "",
+      stateLabel: "",
+      stateNote: null,
+      rowRole: null,
+      selectable: false,
+    });
+    // la misma fila sin IG declarado es un alimento propio de la granja: sigue seleccionable
+    expect(resolveFeedBase({ id: conIgAusente.id, name: conIgAusente.name }, catalogo))
+      .toMatchObject({ rowRole: "alimento", selectable: true });
+  });
+
+  it("un estado o una fracción fuera del vocabulario caen al valor crudo sin reventar", () => {
+    const catalogo = [entrada({ state: "ahumado", fraction: "cascara" })];
+    expect(resolveFeedBase(catalogo[0], catalogo)).toMatchObject({
+      stateLabel: "ahumado",
+      fractionLabel: "cascara",
+      selectable: true,
+      rowRole: "alimento",
+    });
+    expect(Object.keys(FEED_FRACTION_LABELS)).toHaveLength(17);
+    expect(FEED_FRACTION_LABELS.sin_tratar).toBeUndefined();
+  });
+
   it("agrupa por alimento padre con el estado como segundo nivel", () => {
     const catalogo = [
       entrada(),
@@ -111,6 +140,73 @@ describe("Agrupación del catálogo por alimento y estado", () => {
     expect(grupos[0].notas).toEqual([{ id: "IG-027", name: "Soya cruda sin tratamiento", texto: "Inhibidores de tripsina." }]);
   });
 
+  it("una fila referencia (IG-037 real) no es opción y llega como nota", () => {
+    const catalogo = [
+      entrada({ id: "IG-035", name: "Yuca fresca tratada", baseLabel: "Yuca", fraction: "tubérculo" }),
+      entrada({
+        id: "IG-037",
+        name: "Yuca tubérculo fresco - referencia SIN habilitar",
+        baseLabel: "Yuca",
+        fraction: "tubérculo",
+        state: "fresco",
+        rowRole: "referencia",
+        stateNote: "Fila solo para comparar composición de la raíz antes de tratamiento.",
+        sanitaryStatus: "NO USAR",
+      }),
+    ];
+    const grupos = groupFeedsByBase(catalogo, catalogo);
+    expect(grupos.map((g) => g.baseLabel)).toEqual(["Yuca"]);
+    expect(grupos[0].opciones.map((o) => o.feed.id)).toEqual(["IG-035"]);
+    expect(grupos[0].notas).toEqual([
+      { id: "IG-037", name: "Yuca tubérculo fresco - referencia SIN habilitar", texto: "Fila solo para comparar composición de la raíz antes de tratamiento." },
+    ]);
+    expect(resolveFeedBase(catalogo[1], catalogo).selectable).toBe(false);
+  });
+
+  it("la clave del grupo ignora acentos, espacios y mayúsculas, pero el label visible es el curado", () => {
+    const catalogo = [
+      entrada(), // IG-015, baseLabel «Maíz»
+      entrada({ id: "IG-028", name: "Maíz seco de otra finca", baseLabel: "maiz  ", rowRole: "condicion", stateNote: "Hongos si el grano llega mal secado." }),
+      entrada({ id: "IG-027", name: "Soya cruda sin tratamiento", baseLabel: "Soya", rowRole: "condicion", risks: "Inhibidores de tripsina." }),
+    ];
+    const bodega = [{ id: "inv-1", name: "Maíz de la bodega", standardCatalogId: "IG-015" }];
+    const grupos = groupFeedsByBase(bodega, catalogo);
+    expect(grupos).toHaveLength(1);
+    expect(grupos[0].baseLabel).toBe("Maíz");
+    // «maiz  » cae en el mismo cubo que «Maíz»; la Soya no tiene cubo, así que su nota se pierde.
+    expect(grupos[0].notas.map((n) => n.id)).toEqual(["IG-028"]);
+  });
+
+  it("una fila sin state_note, risks ni composition_notes queda con texto null", () => {
+    const catalogo = [
+      entrada({ id: "IG-026", name: "Soya entera tostada", baseLabel: "Soya" }),
+      entrada({ id: "IG-027", name: "Soya cruda sin tratamiento", baseLabel: "Soya", rowRole: "condicion" }),
+    ];
+    const grupos = groupFeedsByBase(catalogo, catalogo);
+    expect(grupos[0].notas).toEqual([{ id: "IG-027", name: "Soya cruda sin tratamiento", texto: null }]);
+  });
+
+  it("ordena los cubos en español aunque lleguen al revés", () => {
+    const catalogo = [
+      entrada({ id: "IG-017", name: "Soya entera tostada", baseLabel: "Soya", fraction: "semilla" }),
+      entrada(),
+    ];
+    const grupos = groupFeedsByBase(catalogo, catalogo);
+    expect(grupos.map((g) => g.baseLabel)).toEqual(["Maíz", "Soya"]);
+  });
+
+  it("con base_label nulo degrada a un cubo por fila y no lanza con la lista vacía", () => {
+    const sinBase = [
+      entrada({ id: "IG-001", name: "Maíz amarillo seco", baseLabel: null }),
+      entrada({ id: "IG-017", name: "Soya entera tostada", baseLabel: null }),
+      entrada({ id: "IG-037", name: "Yuca tubérculo fresco", baseLabel: null, rowRole: "referencia" }),
+    ];
+    const grupos = groupFeedsByBase(sinBase, sinBase);
+    expect(grupos.map((g) => g.baseLabel)).toEqual(["Maíz amarillo seco", "Soya entera tostada"]);
+    expect(grupos.every((g) => g.opciones.length === 1)).toBe(true);
+    expect(groupFeedsByBase([], sinBase)).toEqual([]);
+  });
+
   it("etiqueta los dieciséis estados del vocabulario cerrado", () => {
     expect(Object.keys(FEED_STATE_LABELS)).toHaveLength(16);
     expect(FEED_STATE_LABELS.sin_tratar).toBe("Sin tratar");
@@ -127,6 +223,7 @@ describe("Procedencia de cada valor nutricional", () => {
     });
     expect(describeValueProvenance(item, "energy")).toEqual({
       fuente: "feedtables.com/content/maize",
+      origen: "fila",
       url: "https://www.feedtables.com/content/maize",
       fecha: "2026-12-24",
       veredicto: "EM: tabla; Lis: no generalizable (forraje)",
@@ -139,9 +236,64 @@ describe("Procedencia de cada valor nutricional", () => {
       compositionReviewedAt: "2026-12-24",
       fieldSources: { energy: "feedtables.com/content/maize (INRAE/CIRAD-AFZ)", lysine: "FEDNA 2019, tabla de aminoácidos digestibles" },
     });
-    expect(describeValueProvenance(item, "energy")?.fuente).toBe("feedtables.com/content/maize (INRAE/CIRAD-AFZ)");
-    expect(describeValueProvenance(item, "lysine")?.fuente).toBe("FEDNA 2019, tabla de aminoácidos digestibles");
-    expect(describeValueProvenance(item, "calcium")?.fuente).toBe("feedtables.com/content/maize");
+    // energy sí tiene valor (3660), así que la cita por campo se muestra.
+    expect(describeValueProvenance(item, "energy")).toMatchObject({
+      fuente: "feedtables.com/content/maize (INRAE/CIRAD-AFZ)",
+      origen: "campo",
+    });
+    // lysina está NULL en la fila: citar «FEDNA 2019» sobre un hueco es afirmar lo no verificado.
+    expect(describeValueProvenance(item, "lysine")).toBeNull();
+    // grasa: valor ausente y sin fuente curada, tampoco se cita.
+    expect(describeValueProvenance(item, "fat")).toBeNull();
+    // calcium tiene valor (0.05) y no tiene fuente por campo: manda la URL de la fila.
+    expect(describeValueProvenance(item, "calcium")).toMatchObject({
+      fuente: "feedtables.com/content/maize",
+      origen: "fila",
+    });
+  });
+
+  it("la url de la fila no se le presta a una fuente por campo que no es URL", () => {
+    const item = entrada({
+      sourceUrl: "https://www.feedipedia.org/feed/maize-yellow",
+      fieldSources: { energy: "feedtables.com/content/maize (INRAE/CIRAD-AFZ)" },
+    });
+    expect(describeValueProvenance(item, "energy")).toEqual({
+      fuente: "feedtables.com/content/maize (INRAE/CIRAD-AFZ)",
+      origen: "campo",
+      url: null,
+      fecha: null,
+      veredicto: null,
+      rango: null,
+    });
+    // la misma fila, sin fieldSources: ahora sí es cita de fila, con su url
+    expect(describeValueProvenance(entrada({ sourceUrl: "https://www.feedipedia.org/feed/maize-yellow" }), "calcium"))
+      .toEqual({
+        fuente: "feedipedia.org/feed/maize-yellow",
+        origen: "fila",
+        url: "https://www.feedipedia.org/feed/maize-yellow",
+        fecha: null,
+        veredicto: null,
+        rango: null,
+      });
+  });
+
+  it("una fuente por campo que sí es URL viaja como url de la cita", () => {
+    const item = entrada({ fieldSources: { energy: "https://feedtables.com/content/maize" } });
+    expect(describeValueProvenance(item, "energy")).toEqual({
+      fuente: "feedtables.com/content/maize",
+      origen: "campo",
+      url: "https://feedtables.com/content/maize",
+      fecha: null,
+      veredicto: null,
+      rango: null,
+    });
+  });
+
+  it("una fuente por campo de solo espacios no borra la cita: cae a la URL de la fila", () => {
+    const item = entrada({ fieldSources: { energy: "   " } });
+    const procedencia = describeValueProvenance(item, "energy");
+    expect(procedencia?.fuente).toBe("feedtables.com/content/maize");
+    expect(procedencia?.origen).toBe("fila");
   });
 
   it("sin fuente ni fecha no hay procedencia que mostrar", () => {

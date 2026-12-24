@@ -8,7 +8,12 @@
  * para que el selector, la ficha y el explorador del catálogo compartan un solo
  * criterio en vez de tres ordenamientos distintos.
  */
-import { findByIdInCatalog, type RowRole, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
+import {
+  findByIdInCatalog,
+  normalizeSearch,
+  type RowRole,
+  type StandardFeedItem,
+} from "@/lib/feeding/standard-feed-catalog";
 
 export const FEED_FRACTION_LABELS: Record<string, string> = {
   grano: "Grano",
@@ -86,21 +91,35 @@ export interface ResolvedFeedBase {
   fractionLabel: string;
   stateLabel: string;
   stateNote: string | null;
-  rowRole: RowRole;
+  /** `null` cuando la fila declara un IG que no está en el catálogo recibido. */
+  rowRole: RowRole | null;
   selectable: boolean;
 }
 
 /**
- * Alimento padre y estado de una fila. Un alimento propio de la granja (sin IG) no
- * tiene padre curado: su base es su propio nombre y sigue siendo seleccionable,
- * porque bloquearlo dejaría a la granja sin poder registrar lo que ya compró.
+ * Alimento padre y estado de una fila.
+ *
+ * `catalog` debe ser el maestro completo: si se pasa una lista filtrada, una fila que declara
+ * IG no resuelve y queda **no seleccionable** a propósito — el spec §6 no permite ofrecer un
+ * alimento cuyo rol no se conoce.
  */
 export function resolveFeedBase(
   entry: GroupableFeed,
   catalog: readonly StandardFeedItem[],
 ): ResolvedFeedBase {
-  const item = findByIdInCatalog(catalog, entry.standardCatalogId ?? entry.id);
+  const ig = entry.standardCatalogId?.trim() || null;
+  const item = findByIdInCatalog(catalog, ig ?? entry.id);
   if (!item) {
+    if (ig) {
+      return {
+        baseLabel: entry.name,
+        fractionLabel: "",
+        stateLabel: "",
+        stateNote: null,
+        rowRole: null,
+        selectable: false,
+      };
+    }
     return {
       baseLabel: entry.name,
       fractionLabel: "",
@@ -123,7 +142,8 @@ export function resolveFeedBase(
 export interface FeedBaseNote {
   id: string;
   name: string;
-  texto: string;
+  /** Razón curada (`state_note` → `risks` → `composition_notes`); `null` = falta curar el motivo. */
+  texto: string | null;
 }
 
 export interface FeedBaseBucket<T extends GroupableFeed> {
@@ -133,46 +153,41 @@ export interface FeedBaseBucket<T extends GroupableFeed> {
 }
 
 /**
- * Agrupa por alimento padre. Los grupos salen ordenados alfabéticamente en español;
- * las opciones dentro de un grupo conservan el orden en que llegaron, que es el
- * orden en que la pantalla ya muestra la bodega o el catálogo.
+ * Agrupa por alimento padre. Los grupos salen ordenados alfabéticamente en español; las
+ * opciones dentro de un grupo conservan el orden en que llegaron, que es el orden en que la
+ * pantalla ya muestra la bodega o el catálogo.
  *
- * Las filas con rol `condicion` o `referencia` no son opciones: salen como nota del
- * grupo cuyo `base_label` coinciden, vengan o no de la lista de entrada (la nota la
- * aporta el catálogo, no la bodega).
+ * La clave del grupo ignora acentos, espacios y mayúsculas, porque «Maíz» curado en una fila
+ * y «maiz » en otra son el mismo alimento. Las filas con rol `condicion` o `referencia` no son
+ * opciones: salen como nota del grupo que comparta su clave, y si no hay grupo, se pierden —
+ * la nota la aporta el catálogo, no la bodega.
  */
 export function groupFeedsByBase<T extends GroupableFeed>(
   feeds: readonly T[],
   catalog: readonly StandardFeedItem[],
 ): Array<FeedBaseBucket<T>> {
   const buckets = new Map<string, FeedBaseBucket<T>>();
-  const bucketOf = (baseLabel: string): FeedBaseBucket<T> => {
-    const existente = buckets.get(baseLabel);
-    if (existente) return existente;
-    const nuevo: FeedBaseBucket<T> = { baseLabel, opciones: [], notas: [] };
-    buckets.set(baseLabel, nuevo);
-    return nuevo;
-  };
 
   for (const feed of feeds) {
     const base = resolveFeedBase(feed, catalog);
     if (!base.selectable) continue;
-    bucketOf(base.baseLabel).opciones.push({
-      feed,
-      stateLabel: base.stateLabel,
-      stateNote: base.stateNote,
-    });
+    const clave = normalizeSearch(base.baseLabel);
+    let cubo = buckets.get(clave);
+    if (!cubo) {
+      cubo = { baseLabel: base.baseLabel, opciones: [], notas: [] };
+      buckets.set(clave, cubo);
+    }
+    cubo.opciones.push({ feed, stateLabel: base.stateLabel, stateNote: base.stateNote });
   }
 
-  const basesPresentes = new Set(buckets.keys());
   for (const item of catalog) {
     if (item.rowRole === "alimento") continue;
-    const baseLabel = item.baseLabel?.trim() || item.name;
-    if (!basesPresentes.has(baseLabel)) continue;
-    bucketOf(baseLabel).notas.push({
+    const cubo = buckets.get(normalizeSearch(item.baseLabel?.trim() || item.name));
+    if (!cubo) continue;
+    cubo.notas.push({
       id: item.id,
       name: item.name,
-      texto: item.stateNote?.trim() || item.risks?.trim() || item.compositionNotes?.trim() || item.name,
+      texto: item.stateNote?.trim() || item.risks?.trim() || item.compositionNotes?.trim() || null,
     });
   }
 
@@ -182,27 +197,60 @@ export function groupFeedsByBase<T extends GroupableFeed>(
 export interface FeedValueProvenance {
   /** Nombre corto de la fuente, para mostrar en la ficha. */
   fuente: string;
+  /** `"campo"`: la fuente se declaró para este campo; `"fila"`: es la URL de la fila. */
+  origen: "campo" | "fila";
+  /** Enlace propio de la cita. `null` cuando la fuente por campo no es una URL. */
   url: string | null;
+  /** Fecha de consulta de la **fila**, no del campo. */
   fecha: string | null;
+  /** Veredicto de la **fila** (texto libre que cubre varios campos). */
   veredicto: string | null;
+  /** Rango publicado de la **fila**. */
   rango: string | null;
 }
 
-/** De dónde sale un valor: la fuente por campo manda sobre la URL de la fila. */
+/** Qué propiedad del ítem sostiene cada campo. El `satisfies` ata las diez claves a la interfaz. */
+const PROPIEDAD_DEL_CAMPO = {
+  dry_matter: "dryMatterPct",
+  crude_protein: "crudeProteinDmPct",
+  energy: "energyKcalKgDm",
+  calcium: "calciumDmPct",
+  available_phosphorus: "availablePhosphorusDmPct",
+  total_phosphorus: "totalPhosphorusDmPct",
+  lysine: "lysineDigDmPct",
+  met_cys: "metCysDigDmPct",
+  fat: "fatDmPct",
+  crude_fiber: "crudeFiberDmPct",
+} as const satisfies Record<FeedProvenanceField, keyof StandardFeedItem>;
+
+/**
+ * De dónde sale un valor. Sin valor no hay cita: devuelve `null` para que la ficha muestre la
+ * razón de la ausencia (`reasonForMissingValue`) en lugar de atribuir una fuente a un hueco.
+ */
 export function describeValueProvenance(
   item: StandardFeedItem,
   field: FeedProvenanceField,
 ): FeedValueProvenance | null {
-  const porCampo = item.fieldSources?.[field]?.trim();
-  const url = item.sourceUrl?.trim() || null;
-  if (!porCampo && !url) return null;
-  return {
-    fuente: porCampo ?? nombreCortoDe(url as string),
-    url,
-    fecha: item.compositionReviewedAt,
-    veredicto: item.fieldVerdict,
-    rango: item.publishedRange,
-  };
+  const valor = item[PROPIEDAD_DEL_CAMPO[field]];
+  if (valor === null || valor === undefined) return null;
+  const porCampo = item.fieldSources?.[field]?.trim() || null;
+  const urlFila = item.sourceUrl?.trim() || null;
+  const fecha = item.compositionReviewedAt;
+  const veredicto = item.fieldVerdict;
+  const rango = item.publishedRange;
+  if (porCampo) {
+    const esUrl = /^https?:\/\//i.test(porCampo);
+    return {
+      fuente: esUrl ? nombreCortoDe(porCampo) : porCampo,
+      origen: "campo",
+      url: esUrl ? porCampo : null,
+      fecha,
+      veredicto,
+      rango,
+    };
+  }
+  if (!urlFila) return null;
+  return { fuente: nombreCortoDe(urlFila), origen: "fila", url: urlFila, fecha, veredicto, rango };
 }
 
 /** "https://www.feedtables.com/content/maize" → "feedtables.com/content/maize". */
