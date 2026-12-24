@@ -13,8 +13,9 @@ import {
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
   resolveEffectiveFeedProfile,
+  type RowRole,
 } from "@/lib/feeding/standard-feed-catalog";
-import { groupFeedsByBase } from "@/lib/feeding/feed-catalog-grouping";
+import { groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import { SpeciesTagList, type FeedFichaRecord } from "@/components/feeding/FeedFichaModal";
 
@@ -34,6 +35,16 @@ const SPECIES_ICON_MAP: Record<FeedingSpecies, string> = {
   conejo: "rabbit",
   cuy: "rabbit",
 };
+
+/**
+ * Frase que explica por qué el módulo descartó una fila. El rol lo decide
+ * `resolveFeedBase`; aquí solo se traduce a texto, no se reimplementa el criterio.
+ */
+function motivoDeDescarte(rowRole: RowRole | null): string {
+  if (rowRole === "condicion") return "condición sanitaria, no un alimento";
+  if (rowRole === "referencia") return "fila de referencia del catálogo";
+  return "sin ficha en el maestro";
+}
 
 /**
  * Comprime una imagen elegida por el productor en celular o PC para que funcione offline
@@ -148,6 +159,11 @@ export function FeedSearchPicker({
   /** Alimento primero, estado después: el desplegable y la lista del modal leen de aquí. */
   const selectGroups = useMemo(() => groupFeedsByBase(feeds, feedCatalog), [feeds, feedCatalog]);
   const resultGroups = useMemo(() => groupFeedsByBase(results, feedCatalog), [results, feedCatalog]);
+  /** Coincidencias de la búsqueda que el módulo deja fuera: se nombran, no se esconden. */
+  const noOfrecidos = useMemo(
+    () => results.filter((feed) => !resolveFeedBase(feed, feedCatalog).selectable),
+    [results, feedCatalog],
+  );
 
   const incompatibleWithTarget = Boolean(
     targetSpecies &&
@@ -191,6 +207,12 @@ export function FeedSearchPicker({
           }
         >
           {allowEmpty && <option value="">{emptyLabel}</option>}
+          {selectedFeed &&
+            !selectGroups.some((grupo) => grupo.opciones.some(({ feed }) => feed.id === selectedFeed.id)) && (
+              <option value={selectedFeed.id} disabled>
+                {selectedFeed.name} · no se ofrece
+              </option>
+            )}
           {selectGroups.map((grupo) => (
             <optgroup key={grupo.baseLabel} label={grupo.baseLabel}>
               {grupo.opciones.map(({ feed, stateLabel }) => {
@@ -298,11 +320,13 @@ export function FeedSearchPicker({
           </div>
 
           <div className="space-y-2">
-            {results.length === 0 ? (
+            {resultGroups.length === 0 && noOfrecidos.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[var(--iw-semantic-border-default)] py-8 text-center text-sm text-[var(--iw-semantic-text-secondary)]">
                 No hay alimentos que coincidan con esa búsqueda.
               </p>
-            ) : (
+            ) : null}
+
+            {resultGroups.length > 0 && (
               <div className="space-y-5">
                 {resultGroups.map((grupo) => (
                   <div key={grupo.baseLabel} className="space-y-2">
@@ -416,6 +440,24 @@ export function FeedSearchPicker({
                       </ul>
                     )}
                   </div>
+                ))}
+              </div>
+            )}
+
+            {noOfrecidos.length > 0 && (
+              <div className="space-y-1 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                <p className="flex items-center gap-2 font-semibold text-[var(--iw-semantic-text-primary)]">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  No se ofrecen como alimento:
+                </p>
+                {noOfrecidos.map((feed) => (
+                  <p key={feed.id}>
+                    <strong className="font-semibold text-[var(--iw-semantic-text-primary)]">
+                      {feed.name}
+                    </strong>
+                    {" · "}
+                    {motivoDeDescarte(resolveFeedBase(feed, feedCatalog).rowRole)}
+                  </p>
                 ))}
               </div>
             )}

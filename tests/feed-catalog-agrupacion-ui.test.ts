@@ -38,4 +38,19 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
     expect(picker).not.toContain("onChange(nota.id)");
     expect(picker).not.toContain("onInspectFeed(nota)");
   });
+
+  it("un alimento guardado que ya no se ofrece sigue visible en el desplegable, marcado y sin poder elegirse", () => {
+    const selectIdx = picker.indexOf("<select");
+    const fallbackIdx = picker.indexOf("no se ofrece");
+    expect(fallbackIdx).toBeGreaterThan(selectIdx);
+    expect(picker.slice(selectIdx, picker.indexOf("</select>", fallbackIdx))).toContain("disabled");
+    expect(picker).toContain("!selectGroups.some(");
+  });
+
+  it("la búsqueda que solo casa con filas descartadas no deja un contenedor vacío", () => {
+    expect(picker).toContain("noOfrecidos");
+    expect(picker).toContain("No se ofrecen como alimento:");
+    expect(picker).toContain("resultGroups.length === 0 && noOfrecidos.length === 0");
+    expect(picker).not.toContain("results.length === 0)");
+  });
 });
