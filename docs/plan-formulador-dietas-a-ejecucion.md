@@ -68,9 +68,21 @@ npx vitest run tests/<archivo>.test.ts --reporter=dot
 
 ```bash
 export DATABASE_URL=$(grep '^DATABASE_URL=' .env.local | cut -d= -f2- | sed 's|/el_gallinero$|/el_gallinero_test|')
+NODE_ENV=test npx tsx src/db/migrate-prod.ts          # prerequisito: 0060 aplicada en la BD de trabajo
+NODE_ENV=test npx tsx scripts/seed-reference-catalogs.ts  # solo si la tabla está vacía (hace early-return si tiene filas)
 NODE_ENV=test npx tsx scripts/load-feed-master-csv.ts
 DATABASE_URL="$DATABASE_URL" npx tsx scripts/generate-reference-catalog-dumps.ts
 ```
+
+Los dos primeros comandos son **prerrequisitos que las Tareas 1 y 3 no dejaban escritos**: sin 0060 aplicada
+en `el_gallinero_test` el cargador falla al insertar columnas que no existen. Ninguno de los dos lleva candado
+de producción propio —el loader sí lo tiene—, así que la `DATABASE_URL` exportada es la única defensa:
+verificar que termina en `el_gallinero_test` antes de correrlos.
+
+**Orden obligatorio en las oleadas (9, 10, 11):** `TRUNCATE` → `load-feed-master-csv` → generador de dumps.
+El semillero **nunca** va después de un `TRUNCATE`: inserta las 126 filas del dump canónico, que es el estado
+del commit anterior, y como el cargador es `ON CONFLICT (id) DO NOTHING` insertaría **cero** filas. El
+resultado sería un dump regenerado desde datos viejos, es decir, la curación de la oleada perdida sin ruido.
 
 El loader es `ON CONFLICT (id) DO NOTHING`: **no actualiza filas existentes**. Antes de recargar un CSV ya
 curado hay que vaciar la tabla en la BD de trabajo, con copia de seguridad previa (ver Task 9, Step 2).
@@ -1284,7 +1296,13 @@ Añadir a `tests/feed-composition-provenance.test.ts` (y `import { NextRequest }
     ]) {
       expect(Object.keys(referencia ?? {})).toContain(campo);
     }
-    expect(body.items.every((item) => item.rowRole === "alimento" || item.id === "IG-037")).toBe(true);
+    // El clúster `yuca` no es todo `alimento` menos IG-037: también caen IG-036 e IG-059,
+    // que la Tarea 3 clasifica `condicion`. Esta aserción fija el multijuego real de roles,
+    // y no se satisface con el `default('alimento')` de la columna.
+    expect(body.items.map((item) => item.rowRole).sort()).toEqual(
+      ["alimento", "alimento", "alimento", "condicion", "condicion", "referencia"],
+    );
+    expect(body.items.every((item) => ["alimento", "condicion", "referencia"].includes(String(item.rowRole)))).toBe(true);
   });
 ```
 
