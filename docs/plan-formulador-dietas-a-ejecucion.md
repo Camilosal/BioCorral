@@ -2291,10 +2291,26 @@ Poner 3c junto a `std` falla `tsc` por uso antes de declaración.
 
 **Tono:** se nombra la fuente y la fecha en positivo («tabla INRAE/CIRAD-AFZ · consultada el 2026-12-24»). Ningún semáforo, ningún color de alerta, ninguna etiqueta de duda sobre el número. Lo que no se afirma es la verificación: `formulation_status` sigue mostrando su valor real donde ya se muestra.
 
+4c. **Gate del botón *Añadir a bodega*, dictado tras la revisión de la Tarea 6.** La línea 740 hoy es
+`{onAddStandardFeed && !item.isBlocked && (`: explora el maestro y ofrece añadir cualquier fila no bloqueada,
+incluidas las 6 `condicion` y la `referencia`. El spec §6 prohíbe que esas filas se ofrezcan como alimento, y
+el explorador de fichas es una de las dos puertas de entrada (la otra es el picker). Cambiar a
+
+```tsx
+                    {onAddStandardFeed && !item.isBlocked && item.rowRole === "alimento" && (
+```
+
+y añadir al test de contrato de fuente de esta tarea la aserción
+`expect(ficha).toContain('!item.isBlocked && item.rowRole === "alimento"')`. No se toca la otra puerta
+(`route.ts`): la validación del servidor se fijará en el cierre (Tarea 12), para no cambiar un contrato de API
+a mitad de rama.
+
 - [ ] **Paso 5: Correr tests y tipos**
 
 Run: `DATABASE_URL=postgresql://gallinero_ci:ci_only_not_a_secret@127.0.0.1:5433/gallinero_ci DEMO_ADMIN_PASSWORD=ci_local_test_only_12345 npx vitest run tests/feed-catalog-agrupacion-ui.test.ts tests/feed-catalog-grouping.test.ts --reporter=dot`
-Expected: PASS (9 + 11).
+Expected: PASS (9 + 21). Los conteos del brief original (9 + 11) quedaron viejos: la ronda 1 de la Tarea 5 dejó
+`feed-catalog-grouping.test.ts` en 21 `it`, y la de la Tarea 6 sube `feed-catalog-agrupacion-ui.test.ts` de 5 a
+7. Verificar con `grep -cE "^\s*it\(" <archivo>` en vez de confiar en el número.
 
 Run: `npx tsc --noEmit`
 Expected: cero errores.
@@ -3070,6 +3086,27 @@ Añadir bajo la cabecera de *Unreleased* de `CHANGELOG.md`, en la sección que c
   por la granja se respeta y sigue mandando; la ficha del alimento muestra de dónde sale
   cada número.
 ```
+
+- [ ] **Paso 5b: Cerrar el hueco de integridad que dejaron las Tareas 5 y 6 (dictado en revisión)**
+
+Dictamen R-1 de la Tarea 6 midió que `POST` (`src/app/api/produccion/alimentacion/route.ts:109`) y `PUT`
+(`:244`) validan que el IG exista (`:113-116`) y que no esté `isBlocked` (`:117-124`) pero **no** miran
+`row_role`, así que una bodega puede quedar ligada a IG-027/036/046/059/087/109 (`condicion`) o IG-037
+(`referencia`) por vía API, y desde la Tarea 6 esa fila ya no tiene `<option>` en el picker: el spec §6 se
+cumplía en la UI y no en el servidor. Cambios:
+
+1. En `POST`, tras la comprobación de `isBlocked`, rechazar con 400 y mensaje legible cuando
+   `standardItem.rowRole !== "alimento"` (texto: «no se ofrece como alimento: <nombre> · <motivo del rol>»,
+   sin cartelismo). Aplicar el mismo filtro en `PUT` cuando el body traiga `standardCatalogId`.
+2. Test en `tests/feed-composition-provenance.test.ts`: un `POST` con `standardCatalogId: "IG-027"` devuelve
+   400 y el mismo `POST` con un IG de rol `alimento` sigue devolviendo 201/200 (no se debilita el camino feliz).
+3. **Regresión a verificar, no a suponer:** los archivos que ejercitan la ruta ya existentes
+   (`tests/feed-movement-service.test.ts`, `tests/standard-feed-catalog-validation.test.ts`,
+   `tests/p0-offline-domain-autoconsumo.test.ts`) no deben crear filas ligadas a esos siete ids; correrlos y
+   reportar la salida. Si alguno sí lo hace, el fix es del test, no del guard.
+4. Junto a los pisos de cobertura del Paso 2, añadir la aserción del **vocabulario de `row_role`** en las 126
+   filas (dictamen R-8 de la Tarea 5): la columna es `varchar(24)` con cast ciego en
+   `src/lib/feeding/feed-master-repository.ts:86`, hoy nada en `src` valida los tres valores.
 
 - [ ] **Paso 6: Suite completa (primera de las dos corridas permitidas)**
 
