@@ -1165,6 +1165,7 @@ function fieldSourcesOrNull(value: string): Record<string, string> | null {
 ```
 
 8. En el docstring: la línea `1 header + 126 filas, 32 columnas)` pasa a `1 header + 126 filas, 41 columnas)`;
+9. Actualizar `tests/feed-master-csv.test.ts`: el `it` «el CSV real sigue teniendo 126 filas, 32 columnas y sus ids en orden» pasa a decir 41 columnas, y la aserción `expect(parseCsv(texto)[0]).toHaveLength(32)` a `toHaveLength(41)`. Sin este paso, la Tarea 2 se rompe en cuanto el CSV gana las columnas.
    en la lista de mapeo, después de `Prioridad→priority.` añadir
    `Base→baseLabel, Fracción→fraction, Estado→state, Rol→rowRole, Nota de estado→stateNote,
    Fecha consulta→compositionReviewedAt, Rango publicado→publishedRange,
@@ -2116,12 +2117,16 @@ import {
 } from "@/lib/feeding/feed-catalog-grouping";
 ```
 
-3b. Después de la línea `const std = findByIdInCatalog(feedCatalog, feed.standardCatalogId);` (hoy la 130) y antes de `const profile = ...`, añadir:
+3b. Después de la línea `const std = findByIdInCatalog(feedCatalog, feed.standardCatalogId);` (hoy la 130), añadir **solo** estas dos líneas:
 
 ```tsx
   const base = std ? resolveFeedBase(std, feedCatalog) : null;
   const motivoAusencia = std ? reasonForMissingValue(std) : null;
+```
 
+3c. **Después** de las declaraciones de `dmPct`, `pbAsFed`, `pbDm`, `energy`, `ca`, `phos` y `fiber` (hoy 168-185) y antes del `return`, añadir el array y su derivación:
+
+```tsx
   /** Solo los seis valores que la ficha ya muestra: los otros cuatro campos curados no tienen métrica aquí. */
   const VALORES_CON_CAMPO: Array<{ label: string; field: FeedProvenanceField; valor: string | null }> = [
     { label: "Materia Seca", field: "dry_matter", valor: dmPct !== null ? `${dmPct}%` : null },
@@ -2144,7 +2149,7 @@ import {
     : [];
 ```
 
-**Orden obligatorio:** este bloque va **después** de las declaraciones de `dmPct`, `pbAsFed`, `pbDm`, `energy`, `ca`, `phos` y `fiber` (hoy líneas 168-186), no después de `std`. Si se pone antes, `tsc` falla por uso antes de declaración.
+Poner 3c junto a `std` falla `tsc` por uso antes de declaración.
 
 - [ ] **Paso 4: Los dos bloques nuevos y el motivo en el perfil nutricional**
 
