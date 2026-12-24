@@ -1,4 +1,4 @@
-# Enriquecimiento y agrupación del catálogo de alimentos — diseño de la sub-proyecto A
+# Enriquecimiento y agrupación del catálogo de alimentos — spec del sub-proyecto A
 
 > **Para los trabajadores del agente:** se ejecuta con `superpowers:subagent-driven-development` o
 > `superpowers:executing-plans`, tarea por tarea. Este documento es el spec; el plan de tareas se
