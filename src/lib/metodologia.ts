@@ -7,7 +7,6 @@
 
 export const METODOLOGIA_DOC = {
   ruta: "docs/formulas-y-calculos.md",
-  repoUrl: "https://github.com/Camilosal/BioCorral/blob/main/docs/formulas-y-calculos.md",
   fechaVerificacion: "14 de noviembre de 2026",
   fichas: 77,
   secciones: 16,

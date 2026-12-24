@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
+import { EnlaceArchivoRepo } from "@/components/FuenteRepo";
 import Link from "next/link";
 import { PublicPageShell } from "@/components/LegalPage";
 import { buildPageMetadata } from "@/lib/seo";
@@ -16,7 +17,7 @@ import {
 
 const TITLE = "Planilla de registro diario y checklist de bioseguridad para descargar · BioCorral";
 const DESCRIPTION =
-  "Planilla de registro diario de granja y checklist de bioseguridad POE en CSV y XLSX, con la misma estructura que usa BioCorral. Gratis, sin registro.";
+  "Planilla de registro diario de granja y checklist de bioseguridad (los POE que pide el ICA) en Excel y CSV, con la misma estructura que usa BioCorral. Gratis, sin registro.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
@@ -56,7 +57,7 @@ function EnlaceArchivo({ nombre, nota, formato }: { nombre: string; nota: string
       className="inline-flex min-h-11 flex-col justify-center rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] px-4 py-2 transition-colors hover:border-[var(--iw-semantic-action-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--iw-semantic-focus-ring)]"
     >
       <span className="text-sm font-bold leading-tight">
-        {formato.toUpperCase()} · {pesoDe(nombre)}
+        {formato === "xlsx" ? "Excel" : formato.toUpperCase()} · {pesoDe(nombre)}
       </span>
       <span className="text-[11px] leading-tight text-[var(--iw-semantic-text-secondary)]">{nota}</span>
     </a>
@@ -149,7 +150,7 @@ function Fuentes({ ficha }: { ficha: FichaDescargable }) {
           <li key={fuente.que} className="text-sm">
             <span className="block">{fuente.que}</span>
             <span className="block font-mono text-[11px] break-words text-[var(--iw-semantic-text-secondary)]">
-              {fuente.evidencia.archivo}
+              <EnlaceArchivoRepo archivo={fuente.evidencia.archivo} />
             </span>
           </li>
         ))}
@@ -194,7 +195,7 @@ export default function DescargablesPage() {
   return (
     <PublicPageShell
       title="Descargables de campo"
-      intro="Dos archivos listos para imprimir o llenar: la planilla de registro diario y el checklist de bioseguridad POE. Están armados con las columnas y los controles que BioCorral ya usa en sus pantallas, no con una lista inventada para la descarga."
+      intro="Dos archivos listos para imprimir o llenar: la planilla de registro diario y el checklist de bioseguridad con los controles POE que pide el ICA. Están armados con las columnas y los controles que BioCorral ya usa en sus pantallas, no con una lista inventada para la descarga."
       path="/recursos/descargables"
       description={DESCRIPTION}
       pageType="CollectionPage"

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EnlaceArchivoRepo, LineaFuente, TextoConRutas } from "@/components/FuenteRepo";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Code2, GitBranch } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
@@ -26,7 +27,7 @@ import {
 
 const TITLE = "Código abierto y soberanía de datos · BioCorral";
 const DESCRIPTION =
-  "Qué es abierto en BioCorral y bajo qué licencia, los endpoints de la API v1 y del servidor MCP, qué puede un token, qué nunca hace un agente solo y cómo auto-hospedar el sistema.";
+  "Qué es abierto en BioCorral y bajo qué licencia: cómo se conectan otros programas (API y MCP), qué puede hacer una clave de integración, qué no hace un agente sin que una persona lo confirme y cómo montar el sistema en tu propio servidor.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
@@ -111,9 +112,7 @@ function Afirmaciones({ items }: { items: readonly Afirmacion[] }) {
             {item.titulo}
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">{item.texto}</p>
-          <p className="mt-2 font-mono text-[11px] break-all text-[var(--iw-semantic-text-secondary)]">
-            fuente: {item.evidencia.archivo}
-          </p>
+          <LineaFuente archivo={item.evidencia.archivo} />
         </li>
       ))}
     </ol>
@@ -197,9 +196,7 @@ export default function OpenSourcePage() {
                   </span>
                 </div>
                 <p className="mt-1.5 text-sm text-[var(--iw-semantic-text-secondary)]">{capa.alcance}</p>
-                <p className="mt-2 font-mono text-[11px] text-[var(--iw-semantic-text-secondary)] break-words">
-                  fuente: {capa.evidencia.archivo}
-                </p>
+                <LineaFuente archivo={capa.evidencia.archivo} />
               </TarjetaMovil>
             ))}
           </div>
@@ -220,7 +217,7 @@ export default function OpenSourcePage() {
                     {capa.licencia}
                   </td>
                   <td className="p-3 align-top font-mono text-[11px] text-[var(--iw-semantic-text-secondary)] break-words">
-                    {capa.evidencia.archivo}
+                    <EnlaceArchivoRepo archivo={capa.evidencia.archivo} />
                   </td>
                 </tr>
               ))}
@@ -429,7 +426,9 @@ export default function OpenSourcePage() {
                     {paso.comando}
                   </pre>
                 )}
-                <p className="mt-2 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">{paso.texto}</p>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                  <TextoConRutas texto={paso.texto} />
+                </p>
               </li>
             ))}
           </ol>

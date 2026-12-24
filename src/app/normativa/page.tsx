@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EnlaceArchivoRepo } from "@/components/FuenteRepo";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ExternalLink } from "lucide-react";
@@ -77,7 +78,7 @@ function FichaNorma({ item }: { item: NormativaItem }) {
                   <li key={`${ancla.archivo}-${ancla.token}`} className="text-[var(--iw-semantic-text-secondary)]">
                     {ancla.que}
                     <span className="mt-0.5 block font-mono text-[11px] text-[var(--iw-semantic-text-primary)]">
-                      {ancla.archivo} · {ancla.token}
+                      <EnlaceArchivoRepo archivo={ancla.archivo} /> · {ancla.token}
                     </span>
                   </li>
                 ))}

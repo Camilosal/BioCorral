@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LineaFuente } from "@/components/FuenteRepo";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, ShieldCheck } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
@@ -72,9 +73,7 @@ function Afirmaciones({ items }: { items: readonly Afirmacion[] }) {
             {item.titulo}
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">{item.texto}</p>
-          <p className="mt-2 font-mono text-[11px] break-all text-[var(--iw-semantic-text-secondary)]">
-            fuente: {item.evidencia.archivo}
-          </p>
+          <LineaFuente archivo={item.evidencia.archivo} />
         </li>
       ))}
     </ol>
@@ -459,11 +458,7 @@ export default function TransparenciaPage() {
                 {item.titulo}
               </p>
               <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">{item.texto}</p>
-              {item.evidencia && (
-                <p className="mt-2 font-mono text-[11px] break-all text-[var(--iw-semantic-text-secondary)]">
-                  fuente: {item.evidencia.archivo}
-                </p>
-              )}
+              {item.evidencia && <LineaFuente archivo={item.evidencia.archivo} />}
             </li>
           ))}
         </ul>

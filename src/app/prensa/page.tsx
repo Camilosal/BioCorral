@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LineaFuente } from "@/components/FuenteRepo";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, Ban, Quote } from "lucide-react";
@@ -171,7 +172,7 @@ export default function PrensaPage() {
             <li key={cifra.etiqueta} className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
               <p className="font-display text-3xl font-bold text-[var(--iw-semantic-action-primary)]">{cifra.valor}</p>
               <p className="mt-1 text-sm leading-snug text-[var(--iw-semantic-text-primary)]">{cifra.etiqueta}</p>
-              <p className="mt-2 font-mono text-[11px] break-all text-[var(--iw-semantic-text-secondary)]">{cifra.fuente}</p>
+              <LineaFuente archivo={cifra.fuente} />
             </li>
           ))}
         </ul>

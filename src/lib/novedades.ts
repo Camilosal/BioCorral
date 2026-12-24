@@ -88,7 +88,7 @@ export const NOVEDADES_VERSIONES: NovedadVersion[] = [
         tipo: "agregado",
         titulo: "Briefing diario proactivo",
         detalle:
-          "Un cron entrega cada mañana el resumen de la granja en la bandeja, por notificación y por Telegram, con la marca horaria de Bogotá.",
+          "A las seis de la mañana, hora de Bogotá, la app entrega el resumen de la granja en la bandeja, por notificación y por Telegram.",
         evidencia: withChangelog("Gina proactiva"),
       },
       {

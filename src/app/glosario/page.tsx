@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EnlaceArchivoRepo } from "@/components/FuenteRepo";
 import Link from "next/link";
 import { ArrowRight, BookOpen } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
@@ -67,7 +68,7 @@ export default function GlosarioPage() {
                   ) : null}
                   <p className="mt-3 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
                     Fuente del cálculo: <span className="font-mono font-semibold text-[var(--iw-semantic-text-primary)]">{term.codigos.join(" · ")}</span>{" "}
-                    (documento de fórmulas de BioCorral{term.archivo ? ` · implementado en ${term.archivo}` : ""}).
+                    (documento de fórmulas de BioCorral{term.archivo ? <> · implementado en <EnlaceArchivoRepo archivo={term.archivo} /></> : ""}).
                   </p>
                   <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
                     {term.enlaces.map((enlace) => (

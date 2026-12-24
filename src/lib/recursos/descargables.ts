@@ -91,6 +91,11 @@ const NORMA_EVIDENCIA: Evidencia = {
   texto: '"Llenar chequeo diario de pediluvios, agua tratada y control de roedores."',
 };
 
+const POE_SIGLA_EVIDENCIA: Evidencia = {
+  archivo: "db/seed/normative-catalog-canonical.sql",
+  texto: "Establece los Procedimientos Operativos Estandarizados (POE GAB)",
+};
+
 const ENFRIADO_EVIDENCIA: Evidencia = {
   archivo: "db/seed/normative-catalog-canonical.sql",
   texto: '"Registrar lote de vacuna, laboratorio y temperatura de nevera (2–8 °C)."',
@@ -189,7 +194,7 @@ export const DESCARGABLES: readonly FichaDescargable[] = [
       "La planilla no bloquea nada: nadie le impide vender huevo con retiro activo ni reescribir un día cerrado. Sirve para capturar; las reglas viven en el sistema que las aplica.",
     fuentes: [
       {
-        que: "Las veintitrés columnas son las del resumen diario de exportación del producto",
+        que: "Las veintitrés columnas son las mismas del resumen diario que BioCorral exporta",
         evidencia: {
           archivo: "src/lib/export/datasets.ts",
           texto: "const RESUMEN_HEADERS = [\n  \"Fecha\",",
@@ -203,7 +208,7 @@ export const DESCARGABLES: readonly FichaDescargable[] = [
         },
       },
       {
-        que: "El alimento se anota por lo consumido, con costo unitario congelado en cada movimiento",
+        que: "El alimento se anota por lo bajado al comedero, con el precio que le toca congelado en cada movimiento",
         evidencia: {
           archivo: "src/lib/feeding/feed-movement-service.ts",
           texto: "feedCost: Number(feed.costPerUnit) > 0 ? feed.costPerUnit : null",
@@ -217,7 +222,7 @@ export const DESCARGABLES: readonly FichaDescargable[] = [
     resumen:
       "Trece controles con su frecuencia y su registro: pediluvios, malla antipájaros, roedores, aislamiento por especie, agua, bodega, cadena de frío, visitantes, vacíos sanitarios y bienestar.",
     paraQuien:
-      "Para quien tiene que evidenciar bioseguridad ante una compra institucional o una visita, y para quien quiere el chequeo en la pared del cuarto de insumos en vez de en la pantalla.",
+      "Para quien tiene que evidenciar bioseguridad ante una compra institucional o una visita, y para quien quiere el chequeo en la pared del cuarto de insumos en vez de en la pantalla. POE son los Procedimientos Operativos Estandarizados que el ICA pide a una Granja Avícola Biosegura; en la app los ves como «POE GAB» dentro de Sanidad.",
     archivos: [
       { nombre: "checklist-bioseguridad-poe-biocorral.xlsx", formato: "xlsx", nota: "Columna de verificación, fecha y responsable por fila." },
       { nombre: "checklist-bioseguridad-poe-biocorral.csv", formato: "csv", nota: "UTF-8 con BOM, para imprimir o importar." },
@@ -230,11 +235,15 @@ export const DESCARGABLES: readonly FichaDescargable[] = [
         evidencia: POE_EVIDENCIA,
       },
       {
-        que: "Las medidas de vacunación, visitantes y vacíos salen de la ficha normada ICA 3650/3651/3652",
+        que: "POE son los Procedimientos Operativos Estandarizados que el ICA pide a una Granja Avícola Biosegura",
+        evidencia: POE_SIGLA_EVIDENCIA,
+      },
+      {
+        que: "Las medidas de vacunación, visitantes y vacíos salen de las Resoluciones ICA 3650, 3651 y 3652",
         evidencia: NORMA_EVIDENCIA,
       },
       {
-        que: "El vacío sanitario se configura por granja en el sistema",
+        que: "Los días de vacío sanitario los define cada granja en su configuración",
         evidencia: { archivo: "src/lib/settings.ts", texto: 'key: "sanitary.empty_days"' },
       },
     ],

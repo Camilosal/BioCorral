@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EnlaceArchivoRepo } from "@/components/FuenteRepo";
 import Link from "next/link";
 import { ArrowRight, Code2, FileText, Megaphone } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
@@ -91,7 +92,7 @@ function VersionCard({ version }: { version: (typeof NOVEDADES_VERSIONES)[number
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[var(--iw-semantic-text-secondary)]">
               <span className="inline-flex items-center gap-1">
                 <FileText className="h-3 w-3" aria-hidden="true" />
-                verificado en {cambio.evidencia.archivo}
+                verificado en <EnlaceArchivoRepo archivo={cambio.evidencia.archivo} />
               </span>
               {cambio.ruta && (
                 <Link href={cambio.ruta} className="inline-flex items-center gap-1 underline underline-offset-2">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { TextoConRutas } from "@/components/FuenteRepo";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -193,7 +194,7 @@ export default async function BitacoraArticlePage({
                 <div>
                   <dt className="inline font-semibold">Fuente y revisión: </dt>
                   <dd className="inline">
-                    {article.realFarmData.sourceRef} ({article.realFarmData.reviewedBy}, rev.{" "}
+                    <TextoConRutas texto={article.realFarmData.sourceRef} /> ({article.realFarmData.reviewedBy}, rev.{" "}
                     {article.realFarmData.reviewedAt})
                   </dd>
                 </div>

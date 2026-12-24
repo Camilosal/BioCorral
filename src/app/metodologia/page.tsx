@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { EnlaceArchivoRepo, TextoConRutas } from "@/components/FuenteRepo";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { PublicPageShell } from "@/components/LegalPage";
@@ -31,16 +32,16 @@ const CIFRAS = [
 ];
 
 const CADENA = [
-  "animal-status (presente / terminal)",
-  "lifecycle (edad, etapa, ciclo de vida)",
-  "inventory (huevo PEPS, carne FIFO, gallinaza, animales, alimento)",
-  "feeding (programa → consumo → stock → días restantes)",
-  "manure (estimación → stock → compostaje)",
-  "zootechnics (CV, uniformidad, ADG, EPEF)",
-  "contabilidad analítica (pool → costo/huevo, costo/kg carne)",
-  "kpis (mortalidad, postura, costo, ROI, autonomía)",
-  "flock-plan y micro-insights",
-  "export/datasets (cierre diario agregado)",
+  "animales presentes: quién cuenta y quién ya salió de la parvada",
+  "edad, etapa y ciclo de vida de cada lote",
+  "inventarios: huevo (lo primero que entra es lo primero que sale), carne, gallinaza, animales y alimento",
+  "alimentación: programa → consumo → bodega → días de alimento restantes",
+  "gallinaza: estimación → acopio → compostaje",
+  "zootecnia: consumo de alimento por kilo ganado (FCR), uniformidad, ganancia de peso y EPEF",
+  "contabilidad analítica: reparto de los costos comunes → costo por huevo y por kilo de carne",
+  "indicadores: mortalidad, postura, costo, retorno y autonomía de alimento",
+  "plan de parvada y avisos automáticos",
+  "exportación: el cierre diario agregado que sale al libro de Excel",
 ];
 
 const CONVENCIONES = [
@@ -54,7 +55,7 @@ const CONVENCIONES = [
 /** Las citas son literales del documento; en pantalla se muestran sin el markdown. */
 const plain = (texto: string) => texto.replace(/`/g, "").replace(/\*\*/g, "");
 
-function Seccion({ indice, titulo, intro, children }: { indice: number; titulo: string; intro?: string; children: React.ReactNode }) {
+function Seccion({ indice, titulo, intro, children }: { indice: number; titulo: string; intro?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section aria-labelledby={`met-${indice}`} className="space-y-4">
       <div className="flex items-center gap-2">
@@ -84,7 +85,13 @@ export default function MetodologiaPage() {
         <Seccion
           indice={1}
           titulo="El documento de fórmulas"
-          intro={`El cálculo del producto está escrito en ${METODOLOGIA_DOC.ruta}, el documento que la app usa como referencia interna. Su regla es la misma que pide a quien programa: `}
+          intro={
+            <>
+              El cálculo del producto está escrito en{" "}
+              <EnlaceArchivoRepo archivo={METODOLOGIA_DOC.ruta} />, el documento que la app usa como referencia interna. Su regla es la misma que pide a
+              quien programa:{" "}
+            </>
+          }
         >
           <blockquote className="max-w-prose rounded-xl border-l-4 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] p-4 text-sm italic leading-relaxed">
             «{plain(METODOLOGIA_DOC.citas.noInventa)}»
@@ -99,7 +106,7 @@ export default function MetodologiaPage() {
           </div>
           <p className="mt-4 max-w-prose text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
             Cada ficha tiene seis campos —{METODOLOGIA_DOC.camposFicha.join(", ").toLowerCase()}— y un código estable por dominio. El documento está
-            verificado contra el código de <span className="font-mono text-xs">src/lib/</span> y <span className="font-mono text-xs">src/app/api/</span> el{" "}
+            verificado contra el código de <EnlaceArchivoRepo archivo="src/lib" /> y <EnlaceArchivoRepo archivo="src/app/api" /> el{" "}
             <strong className="font-semibold text-[var(--iw-semantic-text-primary)]">{METODOLOGIA_DOC.fechaVerificacion}</strong>.
           </p>
           <ul className="mt-4 flex flex-wrap gap-2">
@@ -134,19 +141,20 @@ export default function MetodologiaPage() {
         <Seccion indice={3} titulo="De dónde salen los números">
           <div className="space-y-3 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
             <p className="max-w-prose">
-              Las fórmulas no traen valores escondidos. Dos capas las alimentan: <span className="font-mono text-xs text-[var(--iw-semantic-text-primary)]">{METODOLOGIA_PARAMETROS.dump}</span>{" "}
-              guarda {METODOLOGIA_PARAMETROS.claves} parámetros de referencia curados (topes UVT, días de retiro del vademécum, curvas objetivo, umbrales de alerta), y{" "}
+              Las fórmulas no traen valores escondidos. Dos capas las alimentan: <EnlaceArchivoRepo archivo={METODOLOGIA_PARAMETROS.dump} /> guarda{" "}
+              {METODOLOGIA_PARAMETROS.claves} parámetros de referencia curados (topes UVT, días de retiro del vademécum, curvas objetivo, umbrales de alerta), y{" "}
               <span className="font-mono text-xs text-[var(--iw-semantic-text-primary)]">app_settings</span> guarda el valor que cada granja confirmó. Lo que consume un cálculo es el valor de la granja.
             </p>
             <p className="max-w-prose">
-              Cambiar la referencia curada {plain(METODOLOGIA_DOC.citas.referenciaNoApp)} La propagación es un paso explícito:{" "}
-              <span className="font-mono text-xs text-[var(--iw-semantic-text-primary)]">npm run {METODOLOGIA_PARAMETROS.scriptPropagacion}</span>, dry-run por defecto, que solo mueve las granjas cuyo
-              valor sigue siendo el anterior y respeta las que se desviaron a mano.
+              El documento traza la línea: {plain(METODOLOGIA_DOC.citas.referenciaNoApp)} La propagación a las granjas es un paso aparte y explícito —
+              <span className="font-mono text-xs text-[var(--iw-semantic-text-primary)]">npm run {METODOLOGIA_PARAMETROS.scriptPropagacion}</span>— que por
+              defecto solo simula sin tocar la base: mueve las granjas cuyo valor sigue siendo el anterior y respeta las que se desviaron a mano.
             </p>
             <div className="max-w-prose rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4">
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--iw-semantic-action-primary)]">Sin dato confirmado, no hay cálculo</p>
               <p className="mt-2 leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-                {plain(METODOLOGIA_DOC.citas.sinDefaults)}. La pantalla muestra que falta el parámetro en vez de estimar uno plausible. Es incómodo y es deliberado.
+                El documento lo fija así: {plain(METODOLOGIA_DOC.citas.sinDefaults)}. La pantalla muestra que falta el parámetro en vez de estimar uno
+                plausible. Es incómodo y es deliberado.
               </p>
             </div>
           </div>
@@ -155,9 +163,14 @@ export default function MetodologiaPage() {
         <Seccion
           indice={4}
           titulo="Dónde vive cada cálculo"
-          intro="Una muestra del vínculo ficha ↔ código: el archivo existe, el símbolo citado está ahí y el documento describe la misma operación."
+          intro="Una muestra del vínculo ficha ↔ código: el archivo existe, la función citada está ahí dentro y el documento describe la misma operación. En el teléfono, deslice la tabla hacia la izquierda para leer el archivo de cada ficha."
         >
-          <div className="overflow-hidden rounded-xl border border-[var(--iw-semantic-border-default)]">
+          <div
+            role="region"
+            aria-label="Tabla de fichas enlazadas al código: se desplaza hacia los lados"
+            tabIndex={0}
+            className="overflow-x-auto rounded-xl border border-[var(--iw-semantic-border-default)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--iw-semantic-focus-ring)]"
+          >
             <table className="w-full text-left text-sm">
               <thead className="bg-[var(--iw-semantic-bg-surface)] font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--iw-semantic-text-secondary)]">
                 <tr>
@@ -172,7 +185,7 @@ export default function MetodologiaPage() {
                     <td className="px-3 py-2 align-top font-mono text-xs font-bold text-[var(--iw-semantic-action-primary)]">{ancla.codigo}</td>
                     <td className="px-3 py-2 align-top text-[var(--iw-semantic-text-secondary)]">{ancla.que}</td>
                     <td className="px-3 py-2 align-top font-mono text-xs text-[var(--iw-semantic-text-primary)]">
-                      {ancla.archivo}
+                      <EnlaceArchivoRepo archivo={ancla.archivo} />
                       <span className="block text-[var(--iw-semantic-text-secondary)]">{ancla.token}</span>
                     </td>
                   </tr>
@@ -193,12 +206,12 @@ export default function MetodologiaPage() {
             {CADENA.map((paso, i) => (
               <li key={paso} className="flex gap-2.5 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
                 <span className="font-mono text-xs font-bold text-[var(--iw-semantic-action-primary)]">{String(i + 1).padStart(2, "0")}</span>
-                <span className="font-mono text-xs">{paso}</span>
+                <span>{paso}</span>
               </li>
             ))}
           </ol>
           <p className="mt-4 max-w-prose rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-            Por eso un cambio de referencia se propaga: {plain(METODOLOGIA_DOC.citas.dependenciaEjemplo)}
+            Por eso un cambio de referencia mueve varias fichas a la vez. El propio documento lo ilustra: «{plain(METODOLOGIA_DOC.citas.dependenciaEjemplo)}»
           </p>
         </Seccion>
 
@@ -207,7 +220,9 @@ export default function MetodologiaPage() {
             {METODOLOGIA_MANTENIMIENTO.pasos.map((paso, i) => (
               <li key={paso} className="flex gap-3 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
                 <span className="font-mono text-xs font-bold text-[var(--iw-semantic-action-primary)]">{String(i + 1).padStart(2, "0")}</span>
-                <span className="text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">{plain(paso)}</span>
+                <span className="text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                  <TextoConRutas texto={plain(paso)} base="docs" />
+                </span>
               </li>
             ))}
           </ol>

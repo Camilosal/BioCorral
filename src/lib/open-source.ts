@@ -506,5 +506,5 @@ export const ENLACES_ABIERTOS: EnlaceAbierto[] = [
   },
 ];
 
-export const REPOSITORIO = "https://github.com/Camilosal/BioCorral";
+export { REPOSITORIO } from "@/lib/repositorio";
 export const VERSION_API = "v1";

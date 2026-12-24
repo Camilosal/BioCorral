@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BITACORA_ARTICLES } from "@/lib/bitacora-content";
 import { HARD_FLOOR_TOOL_NAMES } from "@/lib/agent/delegation";
-import { EXPORT_DATASETS } from "@/lib/export/datasets";
+import { EXPORT_DATASETS, EXPORT_PACKAGE_DATASETS } from "@/lib/export/datasets";
 
 const read = (relative: string) => fs.readFileSync(path.join(process.cwd(), relative), "utf-8");
 const SLUG = "planilla-de-excel-vs-biocorral";
@@ -31,11 +31,23 @@ const DATASETS = "src/lib/export/datasets.ts";
 const RECEIPTS = "src/lib/offline/receipts.ts";
 
 describe("bitácora planilla-vs-biocorral — cada comportamiento atribuido al producto está en el código", () => {
-  it("el artículo existe y cita los archivos que lo sostienen", () => {
+  it("el artículo existe y la línea de fuente enlaza los archivos que lo sostienen", () => {
     expect(article, `falta el artículo ${SLUG}`).toBeTruthy();
     for (const archivo of [LOCKS, TRIGGER, DELEGATION, RLS, EXPORT_ROUTE, RECEIPTS]) {
-      expect(article!.realFarmData.fact, `la ficha no menciona ${archivo}`).toContain(path.basename(archivo));
+      expect(article!.realFarmData.sourceRef, `la ficha no enlaza ${archivo}`).toContain(path.basename(archivo));
     }
+  });
+
+  it("la prosa que lee el productor no tiene rutas de código: eso va solo en la línea de fuente", () => {
+    const cuerpo = [
+      article!.realFarmData.fact,
+      article!.realFarmData.contextAndSample,
+      article!.realFarmData.unitAndMethod,
+      article!.realFarmData.limitations,
+      ...article!.sections.flatMap((seccion) => seccion.paragraphs),
+    ].join(" ");
+    expect(cuerpo).not.toMatch(/\b(?:src|drizzle|tests|db|docs|public)\//);
+    expect(cuerpo).not.toMatch(/\.(ts|tsx|sql|md|json)\b/);
   });
 
   it("el mensaje de bloqueo por retiro es literal y «venta de huevos» es una etiqueta real", () => {
@@ -61,7 +73,7 @@ describe("bitácora planilla-vs-biocorral — cada comportamiento atribuido al p
     expect((tablas.match(/'[a-z_]+'/g) ?? []).length, "cambió el número de tablas protegidas").toBe(15);
     expect(sql).toContain("BEFORE INSERT OR UPDATE OR DELETE ON public.%I");
     expect(sql).toContain("MESSAGE = 'La jornada ya está cerrada. Reábrela antes de registrar cambios.'");
-    expect(PROSA).toContain("quince tablas");
+    expect(PROSA).toContain("quince hojas");
     expect(read("src/lib/daily-closure.ts")).toContain(
       '.set({ status: "reabierto", reopenedBy: input.actorId, reopenedAt: new Date(), reopenReason: input.reason })',
     );
@@ -70,7 +82,7 @@ describe("bitácora planilla-vs-biocorral — cada comportamiento atribuido al p
   it("el piso duro son las dieciséis escrituras del ejecutor, ni una más ni una menos", () => {
     expect(HARD_FLOOR_TOOL_NAMES.length).toBe(16);
     expect(read(DELEGATION)).toContain("Piso duro no delegable");
-    expect(PROSA).toContain("dieciséis escrituras");
+    expect(PROSA).toContain("dieciséis acciones");
     for (const nombre of ["huevo", "animales", "carne", "gallinaza", "gasto", "ingreso", "pago", "prorrateo", "adquisición", "lugares", "traslado", "sacrificio", "alimento", "cierre diario"]) {
       expect(PROSA, `la lista publicada omitió ${nombre}`).toContain(nombre);
     }
@@ -82,12 +94,13 @@ describe("bitácora planilla-vs-biocorral — cada comportamiento atribuido al p
     expect((bloque.match(/'[a-z_]+',?\n/g) ?? []).length, "cambió la lista de tablas con RLS").toBe(58);
     expect(sql).toContain("ALTER TABLE %I FORCE ROW LEVEL SECURITY");
     expect(sql).toContain("CREATE ROLE gallinero_tenant_role NOSUPERUSER NOBYPASSRLS");
-    expect(PROSA).toContain("cincuenta y ocho tablas");
+    expect(PROSA).toContain("cincuenta y ocho hojas");
   });
 
-  it("la salida es CSV, XLSX y JSON sobre los dieciocho conjuntos reales", () => {
+  it("la salida es CSV, Excel y JSON sobre las dieciocho hojas reales del libro", () => {
     expect(EXPORT_DATASETS.length, "el artículo fija una cantidad de conjuntos").toBe(18);
-    expect(PROSA).toContain("dieciocho conjuntos");
+    expect(EXPORT_PACKAGE_DATASETS.length, "el libro de Excel cambió de hojas").toBe(EXPORT_DATASETS.length);
+    expect(PROSA).toContain("dieciocho hojas");
     expect(read(EXPORT_ROUTE)).toContain("Formato inválido. Usa format=csv, format=xlsx o format=json.");
     expect(read(EXPORT_ROUTE)).toContain('attachment; filename="biocorral-respaldo-${dateStamp}.json"');
     expect(read(DATASETS)).toContain("Se excluyen secretos de autenticación, sesiones, tokens de conector");
