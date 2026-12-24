@@ -1,7 +1,7 @@
 /**
  * Carga one-off del maestro global de alimentos:
  *   docs/Catalogos/Catalogo Alimentos.csv (latin-1 con bytes cp1252 en el rango
- *   C1 — ver decodeCsvBuffer; 1 header + 126 filas, 32 columnas)
+ *   C1 — ver src/lib/feeding/feed-master-csv.ts; 1 header + 126 filas, 32 columnas)
  *   → tabla de control public.feed_master_items (sin farm_id, dato de referencia global).
  *
  * Idempotente: INSERT ... ON CONFLICT (id) DO NOTHING con RETURNING id para contar
@@ -53,6 +53,7 @@ import {
   inferDefaultFeedType,
   resolveStandardFeedEnrichment,
 } from "@/lib/feeding/standard-feed-catalog";
+import { decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
 
 const CSV_PATH = path.resolve(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
 const EXPECTED_ROW_COUNT = 126;
@@ -86,66 +87,6 @@ interface CsvFeedEntry {
   compositionNotes: string | null;
   formulationStatus: string | null;
   priority: string | null;
-}
-
-/** Parser CSV (RFC-4180): campos entrecomillados, comillas escapadas, CRLF/LF. */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inQuotes) {
-      if (c === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += c;
-      }
-    } else if (c === '"') {
-      inQuotes = true;
-    } else if (c === ",") {
-      row.push(field);
-      field = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      field = "";
-      if (row.length > 1 || row[0] !== "") rows.push(row);
-      row = [];
-    } else {
-      field += c;
-    }
-  }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
-}
-
-// El CSV proviene de Excel (cp1252): los bytes 0x80-0x9F son imprimibles
-// (p. ej. 0x96 = "–" en "salvado con 5–11 % fibra cruda") y la decodificación
-// latin1 los deja como controles C1 invisibles. Se remapean a sus equivalentes
-// cp1252 para reproducir exactamente los valores del catálogo quemado.
-const CP1252_C1: Record<number, string> = {
-  0x80: "\u20AC", 0x82: "\u201A", 0x83: "\u0192", 0x84: "\u201E", 0x85: "\u2026",
-  0x86: "\u2020", 0x87: "\u2021", 0x88: "\u02C6", 0x89: "\u2030", 0x8a: "\u0160",
-  0x8b: "\u2039", 0x8c: "\u0152", 0x8e: "\u017D", 0x91: "\u2018", 0x92: "\u2019",
-  0x93: "\u201C", 0x94: "\u201D", 0x95: "\u2022", 0x96: "\u2013", 0x97: "\u2014",
-  0x98: "\u02DC", 0x99: "\u2122", 0x9a: "\u0161", 0x9b: "\u203A", 0x9c: "\u0153",
-  0x9e: "\u017E", 0x9f: "\u0178",
-};
-
-function decodeCsvBuffer(buffer: Buffer): string {
-  return buffer
-    .toString("latin1")
-    .replace(/[\u0080-\u009F]/g, (ch) => CP1252_C1[ch.charCodeAt(0)] ?? ch);
 }
 
 function textOrNull(value: string): string | null {
