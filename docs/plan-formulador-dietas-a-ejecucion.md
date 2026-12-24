@@ -2305,6 +2305,29 @@ y añadir al test de contrato de fuente de esta tarea la aserción
 (`route.ts`): la validación del servidor se fijará en el cierre (Tarea 12), para no cambiar un contrato de API
 a mitad de rama.
 
+4d. **Cabecera del explorador: dejar de afirmar que son 126 alimentos.** Medido sobre `cead915`: el
+`FeedCatalogExplorerModal` del mismo archivo (comienza en la línea 417) **sí** lista el maestro —`filteredStandard`
+en `:466-474` con `includeBlocked: true`, grid en `:666`— y su botón de pestaña dice
+`Catálogo estándar de referencia ({feedCatalog.length})` en `:507`, o sea «126» leídos. La tabla de alcance de la
+Tarea 8 afirmaba lo contrario; queda corregida abajo. Cambio mínimo y suficiente en `:507`:
+
+```tsx
+            Catálogo estándar ({basesDelMaestro} alimentos · {feedCatalog.length} filas)
+```
+
+con el memo junto a los otros del componente (línea 438 en adelante):
+
+```tsx
+  const basesDelMaestro = useMemo(() => groupFeedsByBase(feedCatalog, feedCatalog).length, [feedCatalog]);
+```
+
+Hoy eso da «119 alimentos · 126 filas» (las 7 de rol no crean cubo) y tras las oleadas converge al número real
+de bases. El test de contrato de fuente de esta tarea añade `expect(ficha).toContain("basesDelMaestro")` y
+`expect(ficha).toContain('!item.isBlocked && item.rowRole === "alimento"')`. **El grid de tarjetas del
+explorador no se regroupa en A** — es superficie de búsqueda con filtros, y
+lo que exigía el spec §6 ahí es el recuento honesto, la ficha agrupada y que no se pueda añadir una fila de
+condición; dictado y coste en el ledger.
+
 - [ ] **Paso 5: Correr tests y tipos**
 
 Run: `DATABASE_URL=postgresql://gallinero_ci:ci_only_not_a_secret@127.0.0.1:5433/gallinero_ci DEMO_ADMIN_PASSWORD=ci_local_test_only_12345 npx vitest run tests/feed-catalog-agrupacion-ui.test.ts tests/feed-catalog-grouping.test.ts --reporter=dot`
@@ -2347,7 +2370,12 @@ EOF
 | `QuickCaptureModal.tsx:1984` y `:2881` | Monta `FeedSearchPicker` y `FeedFichaModal` | No hace falta tocarlo: hereda las Tareas 6 y 7 |
 | `AlimentacionInventoryClient.tsx:82` y `almacen/page.tsx:122` | Solo `resolveEffectiveFeedProfile(...).imageUrl` para la miniatura, y montan `FeedFichaModal` (`:324` y `:548`) | No hace falta tocarlos: no listan el maestro, listan la bodega de la granja; la ficha agrupada les llega de la Tarea 7 |
 
-Esta tabla es una corrección al spec §6, que suponía que las tres pantallas consultan el maestro para listar. Se consigna aquí y en el mensaje del commit: la única pantalla que lista el maestro es `AlimentacionTab`.
+Esta tabla corregía al spec §6, que suponía que las tres pantallas consultan el maestro para listar. **Se
+corrige a su vez esta corrección, medida sobre `cead915`:** hay una cuarta superficie que lista el maestro —el
+`FeedCatalogExplorerModal` de `src/components/feeding/FeedFichaModal.tsx:417-761` (`filteredStandard` en
+`:466-474`, grid en `:666`, botón con `{feedCatalog.length}` en `:507`)— y su recuento honesto, su gate de
+añadido y su memo `basesDelMaestro` entran en la **Tarea 7** (pasos 4c y 4d), no aquí, porque esa tarea ya abre
+el archivo. `AlimentacionTab` sigue siendo la única *página* que lista el maestro sin modal de por medio.
 
 - [ ] **Paso 1: Añadir las aserciones que fallan**
 
