@@ -2028,6 +2028,19 @@ export const feedMasterItems = pgTable("feed_master_items", {
   totalPhosphorusDmPct: numeric("total_phosphorus_dm_pct"),
   fatDmPct: numeric("fat_dm_pct"),
   crudeFiberDmPct: numeric("crude_fiber_dm_pct"),
+  // Agrupación (sub-proyecto A): las 126 filas son 85 bases distintas. Estas
+  // columnas son derivadas del dato curado en docs/Catalogos/Catalogo Alimentos.csv,
+  // no una normalización: feed_inventory.standard_catalog_id referencia los IG-###.
+  baseLabel: varchar("base_label", { length: 120 }),
+  fraction: varchar("fraction", { length: 60 }),
+  state: varchar("state", { length: 60 }),
+  rowRole: varchar("row_role", { length: 24 }).notNull().default("alimento"),
+  stateNote: text("state_note"),
+  // Procedencia por campo: qué se consultó, cuándo, y con qué veredicto.
+  compositionReviewedAt: date("composition_reviewed_at"),
+  publishedRange: text("published_range"),
+  fieldVerdict: text("field_verdict"),
+  fieldSources: jsonb("field_sources").$type<Record<string, string>>(),
   evidenceQuality: text("evidence_quality"),
   risks: text("risks"),
   sourceUrl: text("source_url"),
