@@ -122,13 +122,13 @@ describe("Instrumento de curación del CSV del maestro de alimentos", () => {
     expect(encodeCsvText(decodeCsvBuffer(original)).equals(original)).toBe(true);
   });
 
-  it("el CSV real sigue teniendo 126 filas, 32 columnas y sus ids en orden", () => {
+  it("el CSV real sigue teniendo 126 filas, 41 columnas y sus ids en orden", () => {
     const texto = decodeCsvBuffer(fs.readFileSync(CSV_REAL));
     const ids = assertCsvShape(texto, 126);
     expect(ids).toHaveLength(126);
     expect(ids[0]).toBe("IG-001");
     expect(ids[125]).toBe("IG-126");
-    expect(parseCsv(texto)[0]).toHaveLength(32);
+    expect(parseCsv(texto)[0]).toHaveLength(41);
   });
 });
 

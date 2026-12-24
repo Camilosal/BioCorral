@@ -1,13 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { pool } from "@/db";
 import { controlDb } from "@/db/control";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { feedMasterItems } from "@/db/schema";
+import { assertCsvShape, decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
+import {
+  seedFeedMasterIfEmpty,
+  invalidateFeedMasterCache,
+} from "@/lib/feeding/feed-master-repository";
 
 describe("Procedencia y agrupación del maestro de alimentos", () => {
   beforeAll(async () => {
     await runPendingMigrations(pool);
+    await seedFeedMasterIfEmpty();
+    invalidateFeedMasterCache();
   });
 
   afterAll(async () => {
@@ -63,5 +72,70 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
       ),
     );
     expect(indexes.rows).toHaveLength(1);
+  });
+
+  it("el CSV trae las nueve columnas del sub-proyecto A y ningún id cambió", () => {
+    const texto = decodeCsvBuffer(
+      fs.readFileSync(path.join(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv")),
+    );
+    const ids = assertCsvShape(texto, 126);
+    expect(ids[0]).toBe("IG-001");
+    expect(ids[125]).toBe("IG-126");
+    const header = parseCsv(texto)[0];
+    expect(header).toHaveLength(41);
+    for (const columna of [
+      "Base",
+      "Fracción",
+      "Estado",
+      "Rol",
+      "Nota de estado",
+      "Fecha consulta",
+      "Rango publicado",
+      "Veredicto por campo",
+      "Fuente por campo",
+    ]) {
+      expect(header).toContain(columna);
+    }
+  });
+
+  it("toda fila del CSV trae un rol del vocabulario cerrado y los siete casos conocidos están clasificados", () => {
+    const filas = parseCsv(
+      decodeCsvBuffer(fs.readFileSync(path.join(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv"))),
+    );
+    const header = filas[0];
+    const rol = header.indexOf("Rol");
+    const id = header.indexOf("ID");
+    const esperados: Record<string, string> = {
+      "IG-027": "condicion",
+      "IG-036": "condicion",
+      "IG-037": "referencia",
+      "IG-046": "condicion",
+      "IG-059": "condicion",
+      "IG-087": "condicion",
+      "IG-109": "condicion",
+    };
+    for (const fila of filas.slice(1)) {
+      const valor = fila[rol].trim();
+      expect(["alimento", "condicion", "referencia"]).toContain(valor);
+      expect(valor).toBe(esperados[fila[id]] ?? "alimento");
+    }
+  });
+
+  it("los roles llegan a la BD por el dump canónico", async () => {
+    const filas = await controlDb
+      .select({ id: feedMasterItems.id, rowRole: feedMasterItems.rowRole })
+      .from(feedMasterItems);
+    // El fixture IG-901 de este mismo describe (fila 'alimento' insertada antes y
+    // borrada solo en afterAll) no es dato del dump: se excluye del conteo.
+    const delDump = filas.filter((f) => f.id !== "IG-901");
+    const porId = new Map(delDump.map((f) => [f.id, f.rowRole]));
+    expect(porId.get("IG-037")).toBe("referencia");
+    expect(porId.get("IG-046")).toBe("condicion");
+    expect(porId.get("IG-015")).toBe("alimento");
+    const conteo = delDump.reduce<Record<string, number>>((acc, f) => {
+      acc[f.rowRole] = (acc[f.rowRole] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(conteo).toEqual({ alimento: 119, condicion: 6, referencia: 1 });
   });
 });
