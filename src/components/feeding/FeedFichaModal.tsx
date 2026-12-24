@@ -15,6 +15,13 @@ import {
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
+import {
+  describeValueProvenance,
+  groupFeedsByBase,
+  reasonForMissingValue,
+  resolveFeedBase,
+  type FeedProvenanceField,
+} from "@/lib/feeding/feed-catalog-grouping";
 import { FEED_CATALOG_GROUPS, feedCategoryLabel, feedTypeLabel } from "@/lib/feed-classification";
 import { matchesTextQuery } from "@/lib/text";
 import { formatFeedQuantity } from "@/lib/feeding/format-feed-quantity";
@@ -128,6 +135,8 @@ export function FeedFichaModal({
   if (!feed) return null;
 
   const std = findByIdInCatalog(feedCatalog, feed.standardCatalogId);
+  const base = std ? resolveFeedBase(std, feedCatalog) : null;
+  const motivoAusencia = std ? reasonForMissingValue(std) : null;
   const profile = (feed.nutritionProfile ?? {}) as Record<string, unknown>;
   const resolvedGroup = feed.catalogGroup || (profile.group as string | undefined) || std?.group || null;
   // Enriquecimiento efectivo (especies, sinónimos, imagen, descripción) vía el
@@ -186,6 +195,27 @@ export function FeedFichaModal({
     feed.crudeFiberDmPct != null && feed.crudeFiberDmPct !== ""
       ? Number(feed.crudeFiberDmPct)
       : std?.crudeFiberDmPct ?? null;
+
+  /** Solo los seis valores que la ficha ya muestra: los otros cuatro campos curados no tienen métrica aquí. */
+  const VALORES_CON_CAMPO: Array<{ label: string; field: FeedProvenanceField; valor: string | null }> = [
+    { label: "Materia Seca", field: "dry_matter", valor: dmPct !== null ? `${dmPct}%` : null },
+    {
+      label: "Proteína (MS)",
+      field: "crude_protein",
+      valor: pbDm !== null ? `${pbDm}%` : pbAsFed !== null ? `${pbAsFed}% tal cual` : null,
+    },
+    { label: "Energía EM", field: "energy", valor: energy !== null ? `${energy} kcal` : null },
+    { label: "Calcio", field: "calcium", valor: ca !== null ? `${ca}%` : null },
+    { label: "Fósforo disp.", field: "available_phosphorus", valor: phos !== null ? `${phos}%` : null },
+    { label: "Fibra bruta", field: "crude_fiber", valor: fiber !== null ? `${fiber}%` : null },
+  ];
+  const procedencia = std
+    ? VALORES_CON_CAMPO.flatMap((metrica) => {
+        if (metrica.valor === null) return [];
+        const dato = describeValueProvenance(std, metrica.field);
+        return dato ? [{ label: metrica.label, valor: metrica.valor, dato }] : [];
+      })
+    : [];
 
   return (
     <Modal
@@ -329,34 +359,91 @@ export function FeedFichaModal({
           </div>
         )}
 
+        {/* Alimento y estado */}
+        {base && (
+          <div>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--iw-semantic-text-secondary)]">
+              Alimento y estado
+            </h3>
+            <div className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-3">
+              <p className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">{base.baseLabel}</p>
+              {(base.fractionLabel || base.stateLabel) && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {base.fractionLabel && (
+                    <span className="rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] px-2.5 py-1 text-[11px] font-semibold text-[var(--iw-semantic-text-secondary)]">
+                      {base.fractionLabel}
+                    </span>
+                  )}
+                  {base.stateLabel && (
+                    <span className="rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] px-2.5 py-1 text-[11px] font-semibold text-[var(--iw-semantic-text-secondary)]">
+                      {base.stateLabel}
+                    </span>
+                  )}
+                </div>
+              )}
+              {base.stateNote && (
+                <p className="mt-2 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{base.stateNote}</p>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Perfil nutricional */}
         <div>
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--iw-semantic-text-secondary)]">
             Aporte nutricional (base seca % MS)
           </h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              { label: "Materia Seca", value: dmPct !== null ? `${dmPct}%` : "—" },
-              { label: "Proteína (MS)", value: pbDm !== null ? `${pbDm}%` : pbAsFed !== null ? `${pbAsFed}% tal cual` : "—" },
-              { label: "Energía EM", value: energy !== null ? `${energy} kcal` : "—" },
-              { label: "Calcio", value: ca !== null ? `${ca}%` : "—" },
-              { label: "Fósforo disp.", value: phos !== null ? `${phos}%` : "—" },
-              { label: "Fibra bruta", value: fiber !== null ? `${fiber}%` : "—" },
-            ].map((metric) => (
-              <div
-                key={metric.label}
-                className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-2.5 text-center"
-              >
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
-                  {metric.label}
-                </p>
-                <p className="mt-1 text-sm font-bold text-[var(--iw-semantic-text-primary)] tabular-nums">
-                  {metric.value}
-                </p>
-              </div>
-            ))}
+            {VALORES_CON_CAMPO.map((metric) => {
+              const esMotivo = metric.valor === null && motivoAusencia !== null;
+              return (
+                <div
+                  key={metric.label}
+                  className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-2.5 text-center"
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
+                    {metric.label}
+                  </p>
+                  <p
+                    className={
+                      esMotivo
+                        ? "mt-1 text-[11px] font-medium leading-snug text-[var(--iw-semantic-text-secondary)]"
+                        : "mt-1 text-sm font-bold text-[var(--iw-semantic-text-primary)] tabular-nums"
+                    }
+                  >
+                    {metric.valor ?? motivoAusencia ?? "—"}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         </div>
+
+        {/* De dónde sale cada valor */}
+        {procedencia.length > 0 && (
+          <div>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--iw-semantic-text-secondary)]">
+              De dónde sale cada valor
+            </h3>
+            <ul className="space-y-1.5">
+              {procedencia.map((fila) => (
+                <li
+                  key={fila.label}
+                  className="flex flex-wrap items-baseline gap-x-2 rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3 py-2 text-xs text-[var(--iw-semantic-text-secondary)]"
+                >
+                  <span className="font-semibold text-[var(--iw-semantic-text-primary)]">{fila.label}</span>
+                  <span className="font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">{fila.valor}</span>
+                  <span>· {fila.dato.fuente}</span>
+                  {fila.dato.fecha && <span>· consultada el {fila.dato.fecha}</span>}
+                  {fila.dato.rango && <span>· rango publicado: {fila.dato.rango}</span>}
+                </li>
+              ))}
+            </ul>
+            {std?.fieldVerdict && (
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">{std.fieldVerdict}</p>
+            )}
+          </div>
+        )}
 
         {/* Acciones */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--iw-semantic-border-default)] pt-4">
@@ -474,6 +561,8 @@ export function FeedCatalogExplorerModal({
     [query, groupFilter, speciesFilter, feedCatalog],
   );
 
+  const basesDelMaestro = useMemo(() => groupFeedsByBase(feedCatalog, feedCatalog).length, [feedCatalog]);
+
   return (
     <Modal
       open={open}
@@ -504,7 +593,7 @@ export function FeedCatalogExplorerModal({
                 : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
             }`}
           >
-            Catálogo estándar de referencia ({feedCatalog.length})
+            Catálogo estándar ({basesDelMaestro} alimentos · {feedCatalog.length} filas)
           </button>
         </div>
 
@@ -737,7 +826,7 @@ export function FeedCatalogExplorerModal({
                     >
                       Ver ficha
                     </Button>
-                    {onAddStandardFeed && !item.isBlocked && (
+                    {onAddStandardFeed && !item.isBlocked && item.rowRole === "alimento" && (
                       <Button
                         type="button"
                         onClick={() => {

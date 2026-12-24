@@ -54,3 +54,31 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
     expect(picker).not.toContain("results.length === 0)");
   });
 });
+
+describe("La ficha del alimento dice de dónde sale cada valor", () => {
+  const ficha = readSource("src/components/feeding/FeedFichaModal.tsx");
+
+  it("muestra el bloque Alimento y estado con la nota del estado", () => {
+    expect(ficha).toContain('from "@/lib/feeding/feed-catalog-grouping"');
+    expect(ficha).toContain("resolveFeedBase(std, feedCatalog)");
+    expect(ficha).toContain("Alimento y estado");
+    expect(ficha).toContain("base.stateNote");
+  });
+
+  it("muestra el bloque De dónde sale cada valor con fuente y fecha de consulta", () => {
+    expect(ficha).toContain("De dónde sale cada valor");
+    expect(ficha).toContain("describeValueProvenance");
+    expect(ficha).toContain("consultada el");
+  });
+
+  it("un valor ausente muestra el motivo del veredicto en vez de un guion mudo", () => {
+    expect(ficha).toContain("reasonForMissingValue(std)");
+    expect(ficha).toContain("esMotivo");
+    expect(ficha).not.toContain('value: dmPct !== null ? `${dmPct}%` : "—"');
+  });
+
+  it("el explorador no ofrece añadir filas que no son alimento y su cabecera cuenta bases, no filas", () => {
+    expect(ficha).toContain('!item.isBlocked && item.rowRole === "alimento"');
+    expect(ficha).toContain("basesDelMaestro");
+  });
+});
