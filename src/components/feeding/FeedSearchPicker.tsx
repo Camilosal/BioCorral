@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookOpen, Search, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Search, X } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { Button, Modal, Tooltip } from "@/components/ui";
 import { matchesTextQuery } from "@/lib/text";
@@ -14,6 +14,7 @@ import {
   normalizeRegionalNamesList,
   resolveEffectiveFeedProfile,
 } from "@/lib/feeding/standard-feed-catalog";
+import { groupFeedsByBase } from "@/lib/feeding/feed-catalog-grouping";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import { SpeciesTagList, type FeedFichaRecord } from "@/components/feeding/FeedFichaModal";
 
@@ -144,6 +145,10 @@ export function FeedSearchPicker({
     });
   }, [feeds, query, speciesFilter]);
 
+  /** Alimento primero, estado después: el desplegable y la lista del modal leen de aquí. */
+  const selectGroups = useMemo(() => groupFeedsByBase(feeds, feedCatalog), [feeds, feedCatalog]);
+  const resultGroups = useMemo(() => groupFeedsByBase(results, feedCatalog), [results, feedCatalog]);
+
   const incompatibleWithTarget = Boolean(
     targetSpecies &&
       selectedFeed &&
@@ -186,18 +191,22 @@ export function FeedSearchPicker({
           }
         >
           {allowEmpty && <option value="">{emptyLabel}</option>}
-          {feeds.map((f) => {
-            const stockTxt =
-              f.currentStock !== undefined && f.currentStock !== null
-                ? ` (${formatFeedQuantity(f.currentStock)} ${f.unit} disp.)`
-                : "";
-            return (
-              <option key={f.id} value={f.id}>
-                {f.name}
-                {stockTxt}
-              </option>
-            );
-          })}
+          {selectGroups.map((grupo) => (
+            <optgroup key={grupo.baseLabel} label={grupo.baseLabel}>
+              {grupo.opciones.map(({ feed, stateLabel }) => {
+                const stockTxt =
+                  feed.currentStock !== undefined && feed.currentStock !== null
+                    ? ` (${formatFeedQuantity(feed.currentStock)} ${feed.unit} disp.)`
+                    : "";
+                return (
+                  <option key={feed.id} value={feed.id}>
+                    {stateLabel ? `${feed.name} · ${stateLabel}` : feed.name}
+                    {stockTxt}
+                  </option>
+                );
+              })}
+            </optgroup>
+          ))}
         </select>
 
         <Button
@@ -294,85 +303,121 @@ export function FeedSearchPicker({
                 No hay alimentos que coincidan con esa búsqueda.
               </p>
             ) : (
-              results.map((feed) => {
-                const thumb = resolveEffectiveFeedProfile(
-                  {
-                    name: feed.name,
-                    feedType: feed.feedType,
-                    catalogGroup: feed.catalogGroup,
-                    standardCatalogId: feed.standardCatalogId,
-                    imageUrl: feed.imageUrl,
-                  },
-                  feedCatalog,
-                ).imageUrl;
-                const regional = normalizeRegionalNamesList(feed.regionalNames);
-                const isSelected = feed.id === value;
-                return (
-                  <div
-                    key={feed.id}
-                    className={`flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
-                      isSelected
-                        ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)]"
-                        : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-start gap-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={thumb}
-                        alt={feed.name}
-                        className="h-14 w-16 shrink-0 rounded-lg border border-[var(--iw-semantic-border-default)] object-cover"
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">
-                            {feed.name}
-                          </span>
-                          {feed.standardCatalogId && (
-                            <span className="rounded border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--iw-semantic-text-secondary)]">
-                              {feed.standardCatalogId}
-                            </span>
-                          )}
-                        </div>
-                        <SpeciesTagList species={feed.allowedSpecies} compact />
-                        {regional.length > 0 && (
-                          <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
-                            También: {regional.join(" · ")}
-                          </p>
-                        )}
-                        {feed.currentStock !== undefined && feed.currentStock !== null && (
-                          <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)] tabular-nums">
-                            Stock: {formatFeedQuantity(feed.currentStock)} {feed.unit}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+              <div className="space-y-5">
+                {resultGroups.map((grupo) => (
+                  <div key={grupo.baseLabel} className="space-y-2">
+                    <p className="flex flex-wrap items-baseline gap-x-2 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--iw-semantic-action-primary)]">
+                      {grupo.baseLabel}
+                      <span className="font-sans text-[10px] font-semibold normal-case tracking-normal text-[var(--iw-semantic-text-secondary)]">
+                        {grupo.opciones.length} {grupo.opciones.length === 1 ? "presentación" : "presentaciones"}
+                      </span>
+                    </p>
 
-                    <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
-                      {onInspectFeed && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => onInspectFeed(feed)}
-                          className="min-h-[36px] px-3 py-1 text-xs"
+                    {grupo.opciones.map(({ feed, stateLabel, stateNote }) => {
+                      const thumb = resolveEffectiveFeedProfile(
+                        {
+                          name: feed.name,
+                          feedType: feed.feedType,
+                          catalogGroup: feed.catalogGroup,
+                          standardCatalogId: feed.standardCatalogId,
+                          imageUrl: feed.imageUrl,
+                        },
+                        feedCatalog,
+                      ).imageUrl;
+                      const regional = normalizeRegionalNamesList(feed.regionalNames);
+                      const isSelected = feed.id === value;
+                      return (
+                        <div
+                          key={feed.id}
+                          className={`flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                            isSelected
+                              ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)]"
+                              : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
+                          }`}
                         >
-                          Ver ficha
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          onChange(feed.id);
-                          setSearchOpen(false);
-                        }}
-                        className="min-h-[36px] px-3 py-1 text-xs"
-                      >
-                        {isSelected ? "Seleccionado" : "Elegir"}
-                      </Button>
-                    </div>
+                          <div className="flex min-w-0 items-start gap-3">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={thumb}
+                              alt={feed.name}
+                              className="h-14 w-16 shrink-0 rounded-lg border border-[var(--iw-semantic-border-default)] object-cover"
+                            />
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">
+                                  {feed.name}
+                                </span>
+                                {feed.standardCatalogId && (
+                                  <span className="rounded border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--iw-semantic-text-secondary)]">
+                                    {feed.standardCatalogId}
+                                  </span>
+                                )}
+                                {stateLabel && (
+                                  <span className="rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
+                                    {stateLabel}
+                                  </span>
+                                )}
+                                {stateNote && <Tooltip text={stateNote} />}
+                              </div>
+                              <SpeciesTagList species={feed.allowedSpecies} compact />
+                              {regional.length > 0 && (
+                                <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
+                                  También: {regional.join(" · ")}
+                                </p>
+                              )}
+                              {feed.currentStock !== undefined && feed.currentStock !== null && (
+                                <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)] tabular-nums">
+                                  Stock: {formatFeedQuantity(feed.currentStock)} {feed.unit}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+                            {onInspectFeed && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => onInspectFeed(feed)}
+                                className="min-h-[36px] px-3 py-1 text-xs"
+                              >
+                                Ver ficha
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              onClick={() => {
+                                onChange(feed.id);
+                                setSearchOpen(false);
+                              }}
+                              className="min-h-[36px] px-3 py-1 text-xs"
+                            >
+                              {isSelected ? "Seleccionado" : "Elegir"}
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {grupo.notas.length > 0 && (
+                      <ul className="space-y-1.5">
+                        {grupo.notas.map((nota) => (
+                          <li
+                            key={nota.id}
+                            className="flex items-start gap-2 rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-3 py-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]"
+                          >
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              <strong className="font-semibold text-[var(--iw-semantic-text-primary)]">{nota.name}.</strong>{" "}
+                              {nota.texto}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
-                );
-              })
+                ))}
+              </div>
             )}
           </div>
         </div>
