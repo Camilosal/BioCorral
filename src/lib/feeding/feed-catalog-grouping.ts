@@ -3,9 +3,11 @@
  * de cada valor nutricional (sub-proyecto A de
  * docs/plan-formulador-dietas-a-catalogo.md).
  *
- * Las 126 filas del maestro son 85 bases distintas: quien elige un alimento piensa
- * en "Maíz" y después en si lo tiene seco, molido o germinado. Este módulo es puro
- * para que el selector, la ficha y el explorador del catálogo compartan un solo
+ * Las 126 filas del maestro son presentaciones, no 126 alimentos: quien elige un alimento piensa
+ * en "Maíz" y después en si lo tiene seco, molido o germinado. El recuento de alimentos sale de la
+ * columna `Base` del maestro, que está en curaduría (hoy vacía en todas las filas), de modo que
+ * cada fila forma su propio grupo y lo que se muestra es un límite alto, no el total real. Este
+ * módulo es puro para que el selector, la ficha y el explorador del catálogo compartan un solo
  * criterio en vez de tres ordenamientos distintos.
  */
 import {

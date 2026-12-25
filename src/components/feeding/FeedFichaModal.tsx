@@ -21,6 +21,7 @@ import {
   reasonForMissingValue,
   resolveFeedBase,
   type FeedProvenanceField,
+  type FeedValueProvenance,
 } from "@/lib/feeding/feed-catalog-grouping";
 import { FEED_CATALOG_GROUPS, feedCategoryLabel, feedTypeLabel } from "@/lib/feed-classification";
 import { matchesTextQuery } from "@/lib/text";
@@ -179,12 +180,13 @@ export function FeedFichaModal({
     feed.crudeProteinPct != null && feed.crudeProteinPct !== ""
       ? Number(feed.crudeProteinPct)
       : std?.crudeProteinAsFedPct ?? null;
-  const pbDm =
-    feed.crudeProteinDmPct != null && feed.crudeProteinDmPct !== ""
-      ? Number(feed.crudeProteinDmPct)
-      : pbAsFed != null && dmPct && dmPct > 0
-        ? Math.round((pbAsFed / dmPct) * 1000) / 10
-        : std?.crudeProteinDmPct ?? null;
+  const pbDmRegistrado = feed.crudeProteinDmPct != null && feed.crudeProteinDmPct !== "";
+  const pbDmCalculado = !pbDmRegistrado && pbAsFed != null && dmPct != null && dmPct > 0;
+  const pbDm = pbDmRegistrado
+    ? Number(feed.crudeProteinDmPct)
+    : pbDmCalculado
+      ? Math.round((pbAsFed / dmPct) * 1000) / 10
+      : std?.crudeProteinDmPct ?? null;
   const energy = feed.energyKcalKgDm != null && feed.energyKcalKgDm !== "" ? Number(feed.energyKcalKgDm) : std?.energyKcalKgDm ?? null;
   const ca = feed.calciumDmPct != null && feed.calciumDmPct !== "" ? Number(feed.calciumDmPct) : std?.calciumDmPct ?? null;
   const phos =
@@ -196,25 +198,71 @@ export function FeedFichaModal({
       ? Number(feed.crudeFiberDmPct)
       : std?.crudeFiberDmPct ?? null;
 
-  /** Solo los seis valores que la ficha ya muestra: los otros cuatro campos curados no tienen métrica aquí. */
-  const VALORES_CON_CAMPO: Array<{ label: string; field: FeedProvenanceField; valor: string | null }> = [
-    { label: "Materia Seca", field: "dry_matter", valor: dmPct !== null ? `${dmPct}%` : null },
+  /**
+   * Los seis valores que la ficha ya muestra. `deMaestro` dice si el número exibido vino del catálogo:
+   * si la granja lo sobreescribió (o lo derivó), citar la tabla sería atribuir un dato ajeno.
+   */
+  const VALORES_CON_CAMPO: Array<{
+    label: string;
+    field: FeedProvenanceField;
+    valor: string | null;
+    deMaestro: boolean;
+  }> = [
+    {
+      label: "Materia Seca",
+      field: "dry_matter",
+      valor: dmPct !== null ? `${dmPct}%` : null,
+      deMaestro: feed.dryMatterPct == null || feed.dryMatterPct === "",
+    },
     {
       label: "Proteína (MS)",
       field: "crude_protein",
       valor: pbDm !== null ? `${pbDm}%` : pbAsFed !== null ? `${pbAsFed}% tal cual` : null,
+      deMaestro: !pbDmRegistrado && !pbDmCalculado,
     },
-    { label: "Energía EM", field: "energy", valor: energy !== null ? `${energy} kcal` : null },
-    { label: "Calcio", field: "calcium", valor: ca !== null ? `${ca}%` : null },
-    { label: "Fósforo disp.", field: "available_phosphorus", valor: phos !== null ? `${phos}%` : null },
-    { label: "Fibra bruta", field: "crude_fiber", valor: fiber !== null ? `${fiber}%` : null },
+    {
+      label: "Energía EM",
+      field: "energy",
+      valor: energy !== null ? `${energy} kcal` : null,
+      deMaestro: feed.energyKcalKgDm == null || feed.energyKcalKgDm === "",
+    },
+    {
+      label: "Calcio",
+      field: "calcium",
+      valor: ca !== null ? `${ca}%` : null,
+      deMaestro: feed.calciumDmPct == null || feed.calciumDmPct === "",
+    },
+    {
+      label: "Fósforo disp.",
+      field: "available_phosphorus",
+      valor: phos !== null ? `${phos}%` : null,
+      deMaestro: feed.availablePhosphorusDmPct == null || feed.availablePhosphorusDmPct === "",
+    },
+    {
+      label: "Fibra bruta",
+      field: "crude_fiber",
+      valor: fiber !== null ? `${fiber}%` : null,
+      deMaestro: feed.crudeFiberDmPct == null || feed.crudeFiberDmPct === "",
+    },
   ];
-  const procedencia = std
-    ? VALORES_CON_CAMPO.flatMap((metrica) => {
-        if (metrica.valor === null) return [];
-        const dato = describeValueProvenance(std, metrica.field);
-        return dato ? [{ label: metrica.label, valor: metrica.valor, dato }] : [];
-      })
+  const procedencia: Array<{
+    label: string;
+    valor: string;
+    dato: FeedValueProvenance | null;
+    deMaestro: boolean;
+  }> = std
+    ? VALORES_CON_CAMPO.flatMap((metrica) =>
+        metrica.valor === null
+          ? []
+          : [
+              {
+                label: metrica.label,
+                valor: metrica.valor,
+                deMaestro: metrica.deMaestro,
+                dato: metrica.deMaestro ? describeValueProvenance(std, metrica.field) : null,
+              },
+            ],
+      )
     : [];
 
   return (
@@ -381,6 +429,16 @@ export function FeedFichaModal({
                   )}
                 </div>
               )}
+              {base.rowRole === "condicion" && (
+                <p className="mt-2 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                  Esta fila describe una condición de uso, no un alimento para elegir.
+                </p>
+              )}
+              {base.rowRole === "referencia" && (
+                <p className="mt-2 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                  Esta fila es referencia del catálogo, no un alimento para elegir.
+                </p>
+              )}
               {base.stateNote && (
                 <p className="mt-2 text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">{base.stateNote}</p>
               )}
@@ -394,29 +452,25 @@ export function FeedFichaModal({
             Aporte nutricional (base seca % MS)
           </h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {VALORES_CON_CAMPO.map((metric) => {
-              const esMotivo = metric.valor === null && motivoAusencia !== null;
-              return (
-                <div
-                  key={metric.label}
-                  className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-2.5 text-center"
-                >
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
-                    {metric.label}
-                  </p>
-                  <p
-                    className={
-                      esMotivo
-                        ? "mt-1 text-[11px] font-medium leading-snug text-[var(--iw-semantic-text-secondary)]"
-                        : "mt-1 text-sm font-bold text-[var(--iw-semantic-text-primary)] tabular-nums"
-                    }
-                  >
-                    {metric.valor ?? motivoAusencia ?? "—"}
-                  </p>
-                </div>
-              );
-            })}
+            {VALORES_CON_CAMPO.map((metric) => (
+              <div
+                key={metric.label}
+                className="rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-2.5 text-center"
+              >
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
+                  {metric.label}
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--iw-semantic-text-primary)] tabular-nums">
+                  {metric.valor ?? "—"}
+                </p>
+              </div>
+            ))}
           </div>
+          {motivoAusencia && VALORES_CON_CAMPO.some((metric) => metric.valor === null) && (
+            <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+              Sin valor curado en el maestro: {motivoAusencia}
+            </p>
+          )}
         </div>
 
         {/* De dónde sale cada valor */}
@@ -433,14 +487,38 @@ export function FeedFichaModal({
                 >
                   <span className="font-semibold text-[var(--iw-semantic-text-primary)]">{fila.label}</span>
                   <span className="font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">{fila.valor}</span>
-                  <span>· {fila.dato.fuente}</span>
-                  {fila.dato.fecha && <span>· consultada el {fila.dato.fecha}</span>}
-                  {fila.dato.rango && <span>· rango publicado: {fila.dato.rango}</span>}
+                  {!fila.deMaestro && <span>· registrado en esta ficha</span>}
+                  {fila.deMaestro && fila.dato && (
+                    <>
+                      {fila.dato.url ? (
+                        <a
+                          href={fila.dato.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline decoration-dotted underline-offset-2"
+                        >
+                          {fila.dato.fuente}
+                        </a>
+                      ) : (
+                        <span>· {fila.dato.fuente}</span>
+                      )}
+                      {fila.dato.fecha && <span>· consultada el {fila.dato.fecha}</span>}
+                      {fila.dato.rango && <span>· rango publicado: {fila.dato.rango}</span>}
+                    </>
+                  )}
+                  {fila.deMaestro && !fila.dato && <span>· sin fuente declarada en el maestro</span>}
                 </li>
               ))}
             </ul>
+            {pbDmCalculado && pbAsFed !== null && dmPct !== null && dmPct > 0 && (
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                Proteína (MS) calculada de {pbAsFed}% tal cual ÷ {dmPct}% de materia seca.
+              </p>
+            )}
             {std?.fieldVerdict && (
-              <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">{std.fieldVerdict}</p>
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                {std.fieldVerdict}
+              </p>
             )}
           </div>
         )}
@@ -674,7 +752,7 @@ export function FeedCatalogExplorerModal({
         {sourceMode === "inventario" ? (
           filteredInventory.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--iw-semantic-border-default)] p-8 text-center text-sm text-[var(--iw-semantic-text-secondary)]">
-              No se encontraron alimentos en tu inventario con esos filtros. Cambia a &ldquo;Catálogo estándar&rdquo; para explorar {feedCatalog.length} ingredientes base.
+              No se encontraron alimentos en tu inventario con esos filtros. Cambia a &ldquo;Catálogo estándar&rdquo; para explorar {basesDelMaestro} alimentos.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

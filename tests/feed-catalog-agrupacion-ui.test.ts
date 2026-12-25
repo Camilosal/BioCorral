@@ -79,10 +79,42 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
     expect(ficha).toContain("consultada el");
   });
 
-  it("un valor ausente muestra el motivo del veredicto en vez de un guion mudo", () => {
+  it("un valor ausente muestra el motivo del veredicto una sola vez bajo la grilla", () => {
     expect(ficha).toContain("reasonForMissingValue(std)");
-    expect(ficha).toContain("esMotivo");
+    expect(ficha).toContain("Sin valor curado en el maestro:");
+    expect(ficha).not.toContain("esMotivo");
     expect(ficha).not.toContain('value: dmPct !== null ? `${dmPct}%` : "—"');
+  });
+
+  it("un valor sobreescrito por la granja no se cita como si viniera del maestro", () => {
+    expect(ficha).toContain('deMaestro: feed.dryMatterPct == null || feed.dryMatterPct === ""');
+    expect(ficha).toContain("dato: metrica.deMaestro ? describeValueProvenance(std, metrica.field) : null");
+    expect(ficha).toContain("· registrado en esta ficha");
+    expect(ficha).toContain("· sin fuente declarada en el maestro");
+    expect(ficha).toContain("Proteína (MS) calculada de");
+  });
+
+  it("cada cita de la lista de procedencia enlaza su propia fuente", () => {
+    const citaIdx = ficha.indexOf("href={fila.dato.url}");
+    expect(citaIdx).toBeGreaterThan(-1);
+    expect(ficha.slice(citaIdx, ficha.indexOf(">", citaIdx))).toContain('rel="noopener noreferrer"');
+  });
+
+  it("una fila de condición o de referencia lo dice en positivo, sin fingir un alimento", () => {
+    expect(ficha).toContain('base.rowRole === "condicion"');
+    expect(ficha).toContain('base.rowRole === "referencia"');
+    expect(ficha).toContain("no un alimento para elegir");
+  });
+
+  it("la ficha agrupa el explorador y el recuento honesto sale de los grupos", () => {
+    expect(ficha).toContain("groupFeedsByBase(feedCatalog, feedCatalog)");
+    expect(ficha).toContain("{basesDelMaestro} alimentos · {feedCatalog.length} filas");
+    expect(ficha).toContain("{basesDelMaestro} alimentos");
+    // El vacío del inventario no puede contradecir a la cabecera: promete el recuento de
+    // grupos, no las 126 filas. Sin este ancla, el `toContain("{basesDelMaestro} alimentos")
+    // de arriba pasa solo con la cabecera y no discrimina el empty-state.
+    expect(ficha).toContain("para explorar {basesDelMaestro} alimentos");
+    expect(ficha).not.toContain("para explorar {feedCatalog.length} ingredientes base");
   });
 
   it("el explorador no ofrece añadir filas que no son alimento y su cabecera cuenta bases, no filas", () => {
