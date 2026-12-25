@@ -123,7 +123,7 @@ export function FeedSearchPicker({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [speciesFilter, setSpeciesFilter] = useState<string>(targetSpecies || "all");
-  const { items: feedCatalog } = useStandardFeedCatalog();
+  const { items: feedCatalog, loading } = useStandardFeedCatalog();
 
   const selectedFeed = useMemo(
     () => feeds.find((f) => f.id === value) || null,
@@ -164,6 +164,8 @@ export function FeedSearchPicker({
     () => results.filter((feed) => !resolveFeedBase(feed, feedCatalog).selectable),
     [results, feedCatalog],
   );
+  /** Sin maestro cargado no hay criterio de rol: se resuelve el value, pero no se afirma nada. */
+  const catalogoResuelto = !loading && feedCatalog.length > 0;
 
   const incompatibleWithTarget = Boolean(
     targetSpecies &&
@@ -210,7 +212,8 @@ export function FeedSearchPicker({
           {selectedFeed &&
             !selectGroups.some((grupo) => grupo.opciones.some(({ feed }) => feed.id === selectedFeed.id)) && (
               <option value={selectedFeed.id} disabled>
-                {selectedFeed.name} · no se ofrece
+                {selectedFeed.name}
+                {catalogoResuelto ? " · no se ofrece" : ""}
               </option>
             )}
           {selectGroups.map((grupo) => (
@@ -322,7 +325,9 @@ export function FeedSearchPicker({
           <div className="space-y-2">
             {resultGroups.length === 0 && noOfrecidos.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[var(--iw-semantic-border-default)] py-8 text-center text-sm text-[var(--iw-semantic-text-secondary)]">
-                No hay alimentos que coincidan con esa búsqueda.
+                {!catalogoResuelto && results.length > 0
+                  ? "Sin el catálogo de referencia no se pueden verificar los estados ni los roles de estas filas."
+                  : "No hay alimentos que coincidan con esa búsqueda."}
               </p>
             ) : null}
 
@@ -444,7 +449,7 @@ export function FeedSearchPicker({
               </div>
             )}
 
-            {noOfrecidos.length > 0 && (
+            {catalogoResuelto && noOfrecidos.length > 0 && (
               <div className="space-y-1 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
                 <p className="flex items-center gap-2 font-semibold text-[var(--iw-semantic-text-primary)]">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

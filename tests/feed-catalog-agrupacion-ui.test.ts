@@ -53,6 +53,14 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
     expect(picker).toContain("resultGroups.length === 0 && noOfrecidos.length === 0");
     expect(picker).not.toContain("results.length === 0)");
   });
+
+  it("sin catálogo cargado el picker no afirma que un alimento no se ofrece", () => {
+    expect(picker).toContain("const catalogoResuelto = !loading && feedCatalog.length > 0;");
+    expect(picker).toContain('{catalogoResuelto ? " · no se ofrece" : ""}');
+    expect(picker).toContain("{catalogoResuelto && noOfrecidos.length > 0 && (");
+    expect(picker).toContain("useStandardFeedCatalog()");
+    expect(picker).toContain("items: feedCatalog, loading");
+  });
 });
 
 describe("La ficha del alimento dice de dónde sale cada valor", () => {
@@ -80,5 +88,25 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
   it("el explorador no ofrece añadir filas que no son alimento y su cabecera cuenta bases, no filas", () => {
     expect(ficha).toContain('!item.isBlocked && item.rowRole === "alimento"');
     expect(ficha).toContain("basesDelMaestro");
+  });
+});
+
+describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como si fueran alimentos distintos", () => {
+  const tab = readSource("src/app/(app)/produccion/_components/AlimentacionTab.tsx");
+
+  it("agrupa el grid del catálogo por alimento padre", () => {
+    expect(tab).toContain('from "@/lib/feeding/feed-catalog-grouping"');
+    expect(tab).toContain("groupFeedsByBase(filteredStandardCatalog, feedCatalog)");
+    expect(tab).toContain("catalogGroups.map");
+  });
+
+  it("no ofrece como elegibles las filas de condición ni de referencia", () => {
+    expect(tab).toContain("grupo.notas.map");
+    expect(tab).not.toContain("applyStandardFeed(nota.id)");
+  });
+
+  it("la cabecera distingue alimentos de presentaciones", () => {
+    expect(tab).toContain("alimentos ·");
+    expect(tab).not.toContain("ingredientes · IG-001 a IG-126");
   });
 });
