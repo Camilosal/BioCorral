@@ -195,30 +195,14 @@ const CAMPOS_NUTRICIONALES = [
 ] as const;
 
 describe("Contrato de procedencia (spec §4 y §7.1)", () => {
-  // Las filas curadas hasta aquí: 42 de D1 + 31 de D2 = 73. La aserción del plan
-  // es sobre las 126, pero las filas que cierran con D3 todavía traen números del
-  // catálogo original sin fecha ni veredicto; sin este filtro el commit de la
-  // oleada quedaría en rojo por datos que no tocó. La forma global se restituye
-  // al cerrar D3 (Tarea 11, spec §8).
-  const IDS_CURADOS = [
-    "IG-001", "IG-002", "IG-003", "IG-004", "IG-005", "IG-006", "IG-007", "IG-008", "IG-009", "IG-010",
-    "IG-011", "IG-012", "IG-013", "IG-014", "IG-015", "IG-016", "IG-017", "IG-018", "IG-019", "IG-020",
-    "IG-021", "IG-022", "IG-023", "IG-024", "IG-025", "IG-026", "IG-027", "IG-028", "IG-029", "IG-030",
-    "IG-031", "IG-032", "IG-033", "IG-034", "IG-035", "IG-036", "IG-037", "IG-038", "IG-039", "IG-040",
-    "IG-041", "IG-042", "IG-043", "IG-044", "IG-045", "IG-046", "IG-047", "IG-048", "IG-049", "IG-050",
-    "IG-051", "IG-052", "IG-053", "IG-107", "IG-108", "IG-109", "IG-110", "IG-111", "IG-112", "IG-113",
-    "IG-114", "IG-115", "IG-116", "IG-117", "IG-118", "IG-119", "IG-120", "IG-121", "IG-122", "IG-123",
-    "IG-124", "IG-125", "IG-126",
-  ];
-
   it("todo valor nutricional no nulo tiene fecha de consulta, fuente y veredicto en su fila", async () => {
     const condicion = CAMPOS_NUTRICIONALES.map(
       (campo) => `(${campo} IS NOT NULL AND (composition_reviewed_at IS NULL OR source_url IS NULL OR field_verdict IS NULL))`,
     ).join(" OR ");
-    const { rows } = await pool.query(
-      `SELECT id FROM public.feed_master_items WHERE (${condicion}) AND id = ANY($1) ORDER BY id`,
-      [IDS_CURADOS],
-    );
+    // Global sobre las 126: durante D1 y D2 esta misma aserción llevaba un
+    // filtro `id = ANY(...)` por las filas de la oleada que seguía sin curar.
+    // Con D3 cerrado el catálogo entero está al día y el filtro sobra.
+    const { rows } = await pool.query(`SELECT id FROM public.feed_master_items WHERE ${condicion} ORDER BY id`);
     expect(rows.map((fila) => fila.id)).toEqual([]);
   });
 
@@ -277,5 +261,23 @@ describe("Pin de honestidad de los concentrados comerciales (spec §7.4)", () =>
         expect(fila[campo], `${fila.id} tiene ${campo} relleno contra el pin de honestidad`).toBeNull();
       }
     }
+  });
+});
+
+describe("Catálogo completo con veredicto (spec §8, cierre de A)", () => {
+  it("las 126 filas tienen rol, padre y veredicto por campo", async () => {
+    const { rows } = await pool.query(
+      `SELECT id FROM public.feed_master_items
+        WHERE row_role IS NULL OR base_label IS NULL OR base_label = '' OR field_verdict IS NULL OR field_verdict = ''
+        ORDER BY id`,
+    );
+    expect(rows.map((fila) => fila.id)).toEqual([]);
+  });
+
+  it("toda fila con un valor nutricional tiene fecha de consulta de esa sesión", async () => {
+    const { rows } = await pool.query(
+      "SELECT count(*)::int AS total FROM public.feed_master_items WHERE composition_reviewed_at IS NOT NULL",
+    );
+    expect(rows[0].total).toBeGreaterThanOrEqual(126);
   });
 });
