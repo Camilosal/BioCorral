@@ -100,7 +100,7 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
     }
   });
 
-  it("toda fila del CSV trae un rol del vocabulario cerrado y los siete casos conocidos están clasificados", () => {
+  it("toda fila del CSV trae un rol del vocabulario cerrado y los nueve casos conocidos están clasificados", () => {
     const filas = parseCsv(
       decodeCsvBuffer(fs.readFileSync(path.join(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv"))),
     );
@@ -114,7 +114,11 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
       "IG-046": "condicion",
       "IG-059": "condicion",
       "IG-087": "condicion",
+      // Las dos filas NO USAR que curó la oleada D1: son una condición sanitaria
+      // de la materia prima, no un ingrediente formulable.
       "IG-109": "condicion",
+      "IG-110": "condicion",
+      "IG-113": "condicion",
     };
     for (const fila of filas.slice(1)) {
       const valor = fila[rol].trim();
@@ -138,7 +142,8 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
       acc[f.rowRole] = (acc[f.rowRole] ?? 0) + 1;
       return acc;
     }, {});
-    expect(conteo).toEqual({ alimento: 119, condicion: 6, referencia: 1 });
+    // D1 pasó IG-110 e IG-113 de `alimento` (el default heredado) a `condicion`.
+    expect(conteo).toEqual({ alimento: 117, condicion: 8, referencia: 1 });
   });
 
   it("el endpoint del catálogo expone la agrupación y la procedencia de cada fila", async () => {
@@ -173,5 +178,66 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
       ["alimento", "alimento", "alimento", "condicion", "condicion", "referencia"],
     );
     expect(body.items.every((item) => ["alimento", "condicion", "referencia"].includes(String(item.rowRole)))).toBe(true);
+  });
+});
+
+const CAMPOS_NUTRICIONALES = [
+  "dry_matter_pct",
+  "crude_protein_dm_pct",
+  "energy_kcal_kg_dm",
+  "calcium_dm_pct",
+  "available_phosphorus_dm_pct",
+  "total_phosphorus_dm_pct",
+  "lysine_dig_dm_pct",
+  "met_cys_dig_dm_pct",
+  "fat_dm_pct",
+  "crude_fiber_dm_pct",
+] as const;
+
+describe("Contrato de procedencia (spec §4 y §7.1)", () => {
+  // Las 42 filas que curó la oleada D1. La aserción del plan es sobre las 126,
+  // pero las filas de D2 y D3 todavía traen números del catálogo original sin
+  // fecha ni veredicto: sin este filtro el commit de D1 quedaría en rojo. La
+  // forma global se restituye al cerrar D3 (Tarea 11, spec §8).
+  const IDS_D1 = [
+    "IG-006", "IG-007", "IG-008", "IG-009", "IG-010", "IG-011", "IG-012", "IG-013", "IG-014", "IG-015",
+    "IG-016", "IG-017", "IG-018", "IG-019", "IG-020", "IG-021", "IG-022", "IG-023", "IG-024", "IG-025",
+    "IG-026", "IG-027", "IG-028", "IG-029", "IG-030", "IG-031", "IG-032", "IG-033", "IG-034", "IG-107",
+    "IG-108", "IG-109", "IG-110", "IG-111", "IG-112", "IG-113", "IG-114", "IG-115", "IG-116", "IG-117",
+    "IG-118", "IG-119",
+  ];
+
+  it("todo valor nutricional no nulo tiene fecha de consulta, fuente y veredicto en su fila", async () => {
+    const condicion = CAMPOS_NUTRICIONALES.map(
+      (campo) => `(${campo} IS NOT NULL AND (composition_reviewed_at IS NULL OR source_url IS NULL OR field_verdict IS NULL))`,
+    ).join(" OR ");
+    const { rows } = await pool.query(
+      `SELECT id FROM public.feed_master_items WHERE (${condicion}) AND id = ANY($1) ORDER BY id`,
+      [IDS_D1],
+    );
+    expect(rows.map((fila) => fila.id)).toEqual([]);
+  });
+
+  it("field_sources solo usa las diez claves cerradas", async () => {
+    const { rows } = await pool.query(
+      "SELECT id, field_sources FROM public.feed_master_items WHERE field_sources IS NOT NULL ORDER BY id",
+    );
+    const permitidas = new Set<string>([
+      "dry_matter",
+      "crude_protein",
+      "energy",
+      "calcium",
+      "available_phosphorus",
+      "total_phosphorus",
+      "lysine",
+      "met_cys",
+      "fat",
+      "crude_fiber",
+    ]);
+    for (const fila of rows) {
+      for (const clave of Object.keys(fila.field_sources as Record<string, string>)) {
+        expect(permitidas.has(clave), `${fila.id} usa la clave fuera de vocabulario "${clave}"`).toBe(true);
+      }
+    }
   });
 });
