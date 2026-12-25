@@ -195,16 +195,20 @@ const CAMPOS_NUTRICIONALES = [
 ] as const;
 
 describe("Contrato de procedencia (spec §4 y §7.1)", () => {
-  // Las 42 filas que curó la oleada D1. La aserción del plan es sobre las 126,
-  // pero las filas de D2 y D3 todavía traen números del catálogo original sin
-  // fecha ni veredicto: sin este filtro el commit de D1 quedaría en rojo. La
-  // forma global se restituye al cerrar D3 (Tarea 11, spec §8).
-  const IDS_D1 = [
-    "IG-006", "IG-007", "IG-008", "IG-009", "IG-010", "IG-011", "IG-012", "IG-013", "IG-014", "IG-015",
-    "IG-016", "IG-017", "IG-018", "IG-019", "IG-020", "IG-021", "IG-022", "IG-023", "IG-024", "IG-025",
-    "IG-026", "IG-027", "IG-028", "IG-029", "IG-030", "IG-031", "IG-032", "IG-033", "IG-034", "IG-107",
-    "IG-108", "IG-109", "IG-110", "IG-111", "IG-112", "IG-113", "IG-114", "IG-115", "IG-116", "IG-117",
-    "IG-118", "IG-119",
+  // Las filas curadas hasta aquí: 42 de D1 + 31 de D2 = 73. La aserción del plan
+  // es sobre las 126, pero las filas que cierran con D3 todavía traen números del
+  // catálogo original sin fecha ni veredicto; sin este filtro el commit de la
+  // oleada quedaría en rojo por datos que no tocó. La forma global se restituye
+  // al cerrar D3 (Tarea 11, spec §8).
+  const IDS_CURADOS = [
+    "IG-001", "IG-002", "IG-003", "IG-004", "IG-005", "IG-006", "IG-007", "IG-008", "IG-009", "IG-010",
+    "IG-011", "IG-012", "IG-013", "IG-014", "IG-015", "IG-016", "IG-017", "IG-018", "IG-019", "IG-020",
+    "IG-021", "IG-022", "IG-023", "IG-024", "IG-025", "IG-026", "IG-027", "IG-028", "IG-029", "IG-030",
+    "IG-031", "IG-032", "IG-033", "IG-034", "IG-035", "IG-036", "IG-037", "IG-038", "IG-039", "IG-040",
+    "IG-041", "IG-042", "IG-043", "IG-044", "IG-045", "IG-046", "IG-047", "IG-048", "IG-049", "IG-050",
+    "IG-051", "IG-052", "IG-053", "IG-107", "IG-108", "IG-109", "IG-110", "IG-111", "IG-112", "IG-113",
+    "IG-114", "IG-115", "IG-116", "IG-117", "IG-118", "IG-119", "IG-120", "IG-121", "IG-122", "IG-123",
+    "IG-124", "IG-125", "IG-126",
   ];
 
   it("todo valor nutricional no nulo tiene fecha de consulta, fuente y veredicto en su fila", async () => {
@@ -213,7 +217,7 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
     ).join(" OR ");
     const { rows } = await pool.query(
       `SELECT id FROM public.feed_master_items WHERE (${condicion}) AND id = ANY($1) ORDER BY id`,
-      [IDS_D1],
+      [IDS_CURADOS],
     );
     expect(rows.map((fila) => fila.id)).toEqual([]);
   });
@@ -237,6 +241,40 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
     for (const fila of rows) {
       for (const clave of Object.keys(fila.field_sources as Record<string, string>)) {
         expect(permitidas.has(clave), `${fila.id} usa la clave fuera de vocabulario "${clave}"`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("Pin de honestidad de los concentrados comerciales (spec §7.4)", () => {
+  const IDS_BALANCEADOS = [
+    "IG-001",
+    "IG-002",
+    "IG-003",
+    "IG-004",
+    "IG-005",
+    "IG-120",
+    "IG-121",
+    "IG-122",
+    "IG-123",
+    "IG-124",
+    "IG-125",
+    "IG-126",
+  ];
+
+  it("los 12 conservan veredicto no_generalizable y ninguna celda nutricional rellena", async () => {
+    const { rows } = await pool.query(
+      `SELECT id, field_verdict, ${CAMPOS_NUTRICIONALES.join(", ")}
+         FROM public.feed_master_items
+        WHERE id = ANY($1)
+        ORDER BY id`,
+      [IDS_BALANCEADOS],
+    );
+    expect(rows).toHaveLength(12);
+    for (const fila of rows) {
+      expect(fila.field_verdict, `${fila.id} sin veredicto`).toMatch(/no_generalizable/);
+      for (const campo of CAMPOS_NUTRICIONALES) {
+        expect(fila[campo], `${fila.id} tiene ${campo} relleno contra el pin de honestidad`).toBeNull();
       }
     }
   });
