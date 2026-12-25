@@ -3,12 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { GET as stdCatalogGet } from "@/app/api/produccion/alimentacion/catalogo-estandar/route";
-import { eq, sql } from "drizzle-orm";
-import { pool } from "@/db";
+import { eq, inArray, sql } from "drizzle-orm";
+import { db, pool } from "@/db";
 import { controlDb } from "@/db/control";
 import { runPendingMigrations } from "@/db/migrate-prod";
-import { feedMasterItems } from "@/db/schema";
-import { assertCsvShape, decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
+import { feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
+import { POST as feedPost, PUT as feedPut } from "@/app/api/produccion/alimentacion/route";
+import { assertCsvShape, decodeCsvBuffer, FEED_ROW_ROLE_VALUES, parseCsv } from "@/lib/feeding/feed-master-csv";
 import {
   seedFeedMasterIfEmpty,
   invalidateFeedMasterCache,
@@ -279,5 +280,166 @@ describe("Catálogo completo con veredicto (spec §8, cierre de A)", () => {
       "SELECT count(*)::int AS total FROM public.feed_master_items WHERE composition_reviewed_at IS NOT NULL",
     );
     expect(rows[0].total).toBeGreaterThanOrEqual(126);
+  });
+});
+
+/**
+ * Piso de cobertura por campo, medido al cerrar la oleada D3. Está aquí para que la
+ * cobertura no pueda retroceder sin romper un test: cualquier curaduría futura que
+ * vacíe celdas tiene que actualizar estos números a sabiendas y decirlo en el commit.
+ */
+const PISO_DE_COBERTURA: Record<string, number> = {
+  dry_matter_pct: 61,
+  crude_protein_dm_pct: 62,
+  energy_kcal_kg_dm: 23,
+  calcium_dm_pct: 58,
+  available_phosphorus_dm_pct: 8,
+  total_phosphorus_dm_pct: 58,
+  lysine_dig_dm_pct: 8,
+  met_cys_dig_dm_pct: 8,
+  fat_dm_pct: 60,
+  crude_fiber_dm_pct: 55,
+};
+
+/** La base medida antes de empezar (spec §1): ningún campo puede quedar por debajo. */
+const COBERTURA_INICIAL: Record<string, number> = {
+  dry_matter_pct: 44,
+  crude_protein_dm_pct: 44,
+  energy_kcal_kg_dm: 7,
+  calcium_dm_pct: 17,
+  available_phosphorus_dm_pct: 4,
+  lysine_dig_dm_pct: 5,
+  met_cys_dig_dm_pct: 5,
+  crude_fiber_dm_pct: 6,
+  // El spec §1 no tabuló estos dos; se midió sobre el CSV en `7812a05` al cerrar D3.
+  total_phosphorus_dm_pct: 6,
+  fat_dm_pct: 7,
+};
+
+describe("Piso de cobertura por campo (spec §7.3)", () => {
+  it("ningún campo tiene menos valores que el piso fijado al cerrar A", async () => {
+    for (const [campo, piso] of Object.entries(PISO_DE_COBERTURA)) {
+      const { rows } = await pool.query(
+        `SELECT count(*)::int AS total FROM public.feed_master_items WHERE "${campo}" IS NOT NULL`,
+      );
+      expect(rows[0].total, `cobertura de ${campo}`).toBeGreaterThanOrEqual(piso);
+    }
+  });
+
+  it("el piso no quedó por debajo de la cobertura que el catálogo ya tenía", () => {
+    for (const [campo, inicial] of Object.entries(COBERTURA_INICIAL)) {
+      expect(PISO_DE_COBERTURA[campo], `el piso de ${campo} retrocede frente a la base`).toBeGreaterThanOrEqual(inicial);
+    }
+  });
+});
+
+/**
+ * El vocabulario de `row_role` es cerrado pero la columna es `varchar(24)` con cast ciego en
+ * `feed-master-repository.ts:86`, y solo `id` y `sanitary_status` tienen CHECK. Un typo curado
+ * en el CSV (`Alimento`, `condición`) se tragaría sin error y dejaría la fila fuera del picker.
+ */
+describe("Vocabulario de row_role en el maestro (dictamen R-8 de la Tarea 5)", () => {
+  it("las 126 filas usan exactamente los tres roles conocidos", async () => {
+    const { rows } = await pool.query(
+      `SELECT row_role, count(*)::int AS filas FROM public.feed_master_items
+        GROUP BY row_role ORDER BY row_role`,
+    );
+    expect(rows.map((fila) => fila.row_role).sort()).toEqual([...FEED_ROW_ROLE_VALUES].sort());
+    expect(rows.reduce((suma, fila) => suma + fila.filas, 0)).toBe(126);
+  });
+});
+
+/**
+ * El spec §6 dice que solo las filas de rol `alimento` se ofrecen como alimento. Hasta la Tarea 6
+ * eso se cumplía en la UI y no en el servidor. Medido al escribir este guard: las nueve filas no
+ * `alimento` del maestro son además `NO USAR`, así que el check de `isBlocked` ya las rechaza y
+ * ninguna de ellas demuestra el guard de rol — IG-027 devuelve 400 por la razón equivocada. Se fija
+ * entonces con una fixture que sea `condicion` **sin** estar bloqueada, que es el caso que queda
+ * abierto cuando alguien curve una fila de advertencia con estado `CONDICIONAL`.
+ */
+describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea 6)", () => {
+  const creados: string[] = [];
+
+  /**
+   * Registrar el id antes de aseverar: si el guard no existe, el POST devuelve 201 y la fila
+   * quedaría como residuo contaminando las corridas siguientes contra el mismo DB.
+   */
+  async function alta(body: Record<string, string>): Promise<Response> {
+    const res = await feedPost(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+    if (res.status === 201) {
+      const creado = await res.clone().json();
+      if (creado?.id) creados.push(creado.id);
+    }
+    return res;
+  }
+
+  beforeAll(async () => {
+    await controlDb.execute(
+      sql.raw(
+        `INSERT INTO feed_master_items (id, "group", name, sanitary_status, target_species_json, regional_names_json, status, base_label, row_role)
+         VALUES ('IG-902', 'Balanceados', 'Fixture condicion no bloqueada', 'CONDICIONAL', '[]'::jsonb, '[]'::jsonb, 'published', 'Fixture rol', 'condicion')
+         ON CONFLICT (id) DO UPDATE SET sanitary_status = 'CONDICIONAL', row_role = 'condicion', status = 'published'`,
+      ),
+    );
+    invalidateFeedMasterCache();
+  });
+
+  afterAll(async () => {
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-902'`));
+    invalidateFeedMasterCache();
+    if (creados.length > 0) {
+      await db.delete(feedMovements).where(inArray(feedMovements.feedId, creados));
+      await db.delete(feedInventory).where(inArray(feedInventory.id, creados));
+    }
+  });
+
+  it("rechaza una fila de rol condicion aunque no esté bloqueada sanitariamente", async () => {
+    const rechazado = await alta({ standardCatalogId: "IG-902", currentStock: "0" });
+    expect(rechazado.status).toBe(400);
+    expect((await rechazado.json()).error).toContain("no se ofrece como alimento");
+  });
+
+  it("no deja reasignar una bodega existente a una fila que no es alimento", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Guard de Rol",
+      currentStock: "0",
+      unit: "kg",
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+
+    const reasignado = await feedPut(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: creado.id, standardCatalogId: "IG-902" }),
+      }),
+    );
+    expect(reasignado.status).toBe(400);
+    expect((await reasignado.json()).error).toContain("no se ofrece como alimento");
+  });
+
+  it("las filas advertidas del maestro siguen rechazadas y el camino feliz no se debilita", async () => {
+    for (const id of ["IG-027", "IG-037"]) {
+      const res = await alta({ standardCatalogId: id, currentStock: "0" });
+      expect(res.status, `alta de ${id}`).toBe(400);
+    }
+
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Camino Feliz",
+      currentStock: "0",
+      unit: "kg",
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    expect(creado.standardCatalogId).toBe("IG-015");
   });
 });

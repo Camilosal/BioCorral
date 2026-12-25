@@ -106,6 +106,24 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   return NextResponse.json(visibleItems);
 });
 
+/**
+ * `row_role` es vocabulario cerrado sin CHECK en la base (dictamen R-8 de la Tarea 5) y solo se
+ * filtra en el picker, así que se valida también en el borde: una bodega ligada por API a una fila
+ * `condicion` o `referencia` queda sin `<option>` que la muestre y ya no hay pantalla desde donde
+ * deshacer el vínculo. El bloqueo sanitario va antes —es la razón que el catálogo declara hoy para
+ * las nueve filas no `alimento`— y este guard cierra el caso restante: advertencia curada con estado
+ * `CONDICIONAL`, que no está bloqueada pero tampoco es de comer.
+ */
+function rechazoPorRol(item: StandardFeedItem | null): NextResponse | null {
+  if (!item || item.rowRole === "alimento") return null;
+  const motivo =
+    item.stateNote?.trim() ||
+    item.risks?.trim() ||
+    item.compositionNotes?.trim() ||
+    (item.rowRole === "referencia" ? "fila de comparación, no se ofrece de comer" : "advertencia sanitaria");
+  return NextResponse.json({ error: `${item.name} no se ofrece como alimento: ${motivo}` }, { status: 400 });
+}
+
 export const POST = withApiHandler(async (req: NextRequest) => {
   const body = await safeParseJson(req);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Cuerpo inválido" }, { status: 400 });
@@ -122,6 +140,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       { status: 400 },
     );
   }
+
+  const porRol = rechazoPorRol(standardItem);
+  if (porRol) return porRol;
 
   const dryMatterInput = body.dryMatterPct === undefined || body.dryMatterPct === "" ? standardItem?.dryMatterPct : body.dryMatterPct;
   const proteinInput = body.crudeProteinPct === undefined || body.crudeProteinPct === "" ? standardItem?.crudeProteinAsFedPct : body.crudeProteinPct;
@@ -263,6 +284,9 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       { status: 400 },
     );
   }
+
+  const porRol = rechazoPorRol(standardItem);
+  if (porRol) return porRol;
 
   const dryMatter = body.dryMatterPct === undefined ? undefined : parseOptionalPercent(body.dryMatterPct, "La materia seca", { positive: true });
   if (dryMatter && "error" in dryMatter) return NextResponse.json({ error: dryMatter.error }, { status: 400 });

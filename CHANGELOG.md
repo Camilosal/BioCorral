@@ -8,6 +8,20 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ### Cambiado
 - **Marca del producto:** se adopta **BioCorral** en documentación, recursos de agentes, interfaz, logotipos y metadatos (2026-12-03), manteniendo Iwagé como ecosistema matriz. El repositorio remoto se renombra a `Camilosal/BioCorral`. Identificadores técnicos heredados, rutas y dominios actuales se conservan por compatibilidad. El cambio visible en el sitio sigue pendiente de despliegue y verificación; las entradas históricas conservan sus fechas y nombres originales.
+- **Catálogo de alimentos agrupado y con procedencia.** Las 126 filas del maestro se
+  agrupan en 84 alimentos que la interfaz ofrece —86 etiquetas de padre, dos de ellas solo
+  advertencia sanitaria— por padre, fracción y estado: la interfaz muestra el alimento
+  primero y la presentación después, y las filas que son una advertencia sanitaria
+  (papa cruda verde, yuca sin tratar, soya cruda) dejan de ofrecerse como alimento y
+  pasan a ser nota del padre. Cada valor nutricional curado lleva su fuente, su fecha de
+  consulta y su veredicto por campo (`tabla`, `rango` o `no_generalizable`); los 12
+  concentrados comerciales quedan sin perfil generalizable porque su composición es del
+  fabricante. Migración `drizzle/0060_feed_master_grouping_and_provenance.sql`.
+- **La composición curada empieza a llegar a las granjas.** `catalog-alignment` ya llenaba
+  la composición del inventario cuando la granja tenía el valor en NULL: al enriquecer el
+  catálogo, esos NULL empiezan a recibir datos reales con su fuente. Lo confirmado a mano
+  por la granja se respeta y sigue mandando; la ficha del alimento muestra de dónde sale
+  cada número.
 
 ## [1.2.0] - 2026-11-17
 
