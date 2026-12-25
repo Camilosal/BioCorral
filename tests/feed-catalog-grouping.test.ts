@@ -3,6 +3,7 @@ import {
   FEED_FRACTION_LABELS,
   FEED_PROVENANCE_FIELDS,
   FEED_STATE_LABELS,
+  allFoodRowsHaveBaseLabel,
   describeValueProvenance,
   groupFeedsByBase,
   reasonForMissingValue,
@@ -211,6 +212,34 @@ describe("Agrupación del catálogo por alimento y estado", () => {
     expect(Object.keys(FEED_STATE_LABELS)).toHaveLength(16);
     expect(FEED_STATE_LABELS.sin_tratar).toBe("Sin tratar");
     expect(FEED_STATE_LABELS.hidropónico).toBe("Hidropónico");
+  });
+
+  it("la puerta de la palabra «alimentos» se cierra mientras falte el padre en una fila de alimento", () => {
+    const sinCurar = entrada({ id: "IG-034", name: "Avena en grano sin padre curar", baseLabel: null });
+    const incompleto = [
+      entrada({ id: "IG-015", name: "Maíz amarillo seco en grano", baseLabel: "Maíz" }),
+      entrada({ id: "IG-016", name: "Maíz blanco seco en grano", baseLabel: "Maíz" }),
+      entrada({ id: "IG-017", name: "Soya entera tostada", baseLabel: "Soya" }),
+      sinCurar,
+    ];
+    expect(allFoodRowsHaveBaseLabel(incompleto)).toBe(false);
+
+    // La misma lista con el padre de la última fila curado: el conteo ya se puede afirmar.
+    expect(
+      allFoodRowsHaveBaseLabel([
+        ...incompleto.slice(0, 3),
+        entrada({ id: "IG-034", name: sinCurar.name, baseLabel: "Avena" }),
+      ]),
+    ).toBe(true);
+
+    // Una fila que no es alimento no necesita padre para que el conteo sea cierto: agrupa por
+    // su nombre y cae como nota, no como cubo (it de arriba sobre roles no seleccionables).
+    expect(
+      allFoodRowsHaveBaseLabel([
+        ...incompleto.slice(0, 3),
+        entrada({ id: "IG-027", name: "Soya cruda sin tratamiento", baseLabel: null, rowRole: "condicion" }),
+      ]),
+    ).toBe(true);
   });
 });
 

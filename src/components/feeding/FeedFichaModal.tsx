@@ -16,6 +16,7 @@ import {
 } from "@/lib/feeding/standard-feed-catalog";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import {
+  allFoodRowsHaveBaseLabel,
   describeValueProvenance,
   groupFeedsByBase,
   reasonForMissingValue,
@@ -644,8 +645,8 @@ export function FeedCatalogExplorerModal({
 
   const basesDelMaestro = useMemo(() => groupFeedsByBase(feedCatalog, feedCatalog).length, [feedCatalog]);
 
-  /** Misma precondición que la página: sin `Base` curada no hay alimento padre que contar (R-2). */
-  const hayBaseCurada = useMemo(() => feedCatalog.some((item) => Boolean(item.baseLabel?.trim())), [feedCatalog]);
+  /** Misma precondición que la página: sin el `Base` de todas las filas de alimento no hay recuento que afirmar (R-2). */
+  const hayBaseCurada = useMemo(() => allFoodRowsHaveBaseLabel(feedCatalog), [feedCatalog]);
 
   return (
     <Modal

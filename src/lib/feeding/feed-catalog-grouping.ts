@@ -196,6 +196,17 @@ export function groupFeedsByBase<T extends GroupableFeed>(
   return [...buckets.values()].sort((a, b) => a.baseLabel.localeCompare(b.baseLabel, "es"));
 }
 
+/**
+ * ¿Se puede afirmar el recuento de alimentos? `groupFeedsByBase` agrupa por `Base` y cae al
+ * nombre de la fila cuando el padre no está curado, así que **cada fila sin curar forma su propio
+ * alimento**: con `some` bastaba una sola fila curada para inflar el conteo que la cabecera y la
+ * ficha prometen. La condición honesta es que *todas* las filas de alimento tengan padre; las de
+ * condición y referencia no cuentan como alimento y no necesitan uno.
+ */
+export function allFoodRowsHaveBaseLabel(items: readonly StandardFeedItem[]): boolean {
+  return items.every((item) => item.rowRole !== "alimento" || Boolean(item.baseLabel?.trim()));
+}
+
 export interface FeedValueProvenance {
   /** Nombre corto de la fuente, para mostrar en la ficha. */
   fuente: string;

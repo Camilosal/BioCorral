@@ -50,6 +50,9 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
 
   it("las filas de condición y referencia salen como nota del padre y no se pueden elegir", () => {
     expect(picker).toContain("<FeedBaseGroupSection");
+    // I-1: la identidad del dato que la pantalla le pasa a la pieza compartida. Sin estas dos
+    // cadenas, `grupo={{ ...grupo, notas: [] }}` en FeedSearchPicker.tsx:332 pasaría verde.
+    expect(picker).toContain("grupo={grupo}");
     expect(vistas).toContain("grupo.notas.map");
     expect(picker).not.toContain("onChange(nota.id)");
     expect(picker).not.toContain("onInspectFeed(nota)");
@@ -77,6 +80,10 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
     expect(picker).toContain("const catalogoResuelto = !loading && feedCatalog.length > 0;");
     expect(picker).toContain('{catalogoResuelto ? " · no se ofrece" : ""}');
     expect(picker).toContain("catalogoResuelto={catalogoResuelto}");
+    // I-1: `items={[]}` en FeedSearchPicker.tsx:395 deja de nombrar los descartes y seguía verde.
+    // `catalogo={feedCatalog}` es el argumento del que depende el rol que se nombra.
+    expect(picker).toContain("items={noOfrecidos}");
+    expect(picker).toContain("catalogo={feedCatalog}");
     expect(vistas).toContain("if (!catalogoResuelto || items.length === 0) return null;");
     expect(picker).toContain("useStandardFeedCatalog()");
     expect(picker).toContain("items: feedCatalog, loading");
@@ -160,6 +167,8 @@ describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como s
 
   it("no ofrece como elegibles las filas de condición ni de referencia", () => {
     expect(tab).toContain("<FeedBaseGroupSection");
+    // I-1: la identidad del grupo que la página le pasa a la pieza compartida.
+    expect(tab).toContain("grupo={grupo}");
     expect(vistas).toContain("grupo.notas.map");
     expect(tab).not.toContain("applyStandardFeed(nota.id)");
     expect(vistas).not.toContain("applyStandardFeed(nota.id)");
@@ -180,13 +189,22 @@ describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como s
   it("las filas de condición se nombran en la página, no desaparecen", () => {
     expect(tab).toContain("const noOfrecidos = useMemo(");
     expect(tab).toContain("<FeedNoOfrecidosBlock");
+    // I-1: la página y el picker tienen que pasarle a la misma pieza el mismo dato. Sin estas dos
+    // cadenas, `items={catalogGroups.flat()}` en AlimentacionTab.tsx:2371 pasaba verde.
+    expect(tab).toContain("items={noOfrecidos}");
+    expect(tab).toContain("catalogo={feedCatalog}");
     expect(tab).toContain("catalogGroups.length === 0 && noOfrecidos.length === 0");
     expect(tab).toContain("resolveFeedBase(filteredStandardCatalog[0], feedCatalog).selectable");
   });
 
-  it("la cabecera no afirma alimentos sin `Base` curada", () => {
-    expect(tab).toContain("const hayBaseCurada = useMemo(() => feedCatalog.some((item) => Boolean(item.baseLabel?.trim())), [feedCatalog]);");
+  it("la cabecera no afirma alimentos sin el `Base` de todas las filas de alimento", () => {
+    const puerta = "const hayBaseCurada = useMemo(() => allFoodRowsHaveBaseLabel(feedCatalog), [feedCatalog]);";
+    expect(tab).toContain(puerta);
     expect(tab).toContain('{hayBaseCurada ? `${basesDelCatalogo} alimentos · ` : ""}');
-    expect(ficha).toContain("hayBaseCurada");
+    expect(ficha).toContain(puerta);
+    expect(ficha).toContain("{hayBaseCurada ? <>");
+    // El gate débil ya no puede volver: `some` se abre con la primera fila curada de la tanda.
+    expect(tab).not.toContain("feedCatalog.some((item) => Boolean(item.baseLabel?.trim()))");
+    expect(ficha).not.toContain("feedCatalog.some((item) => Boolean(item.baseLabel?.trim()))");
   });
 });

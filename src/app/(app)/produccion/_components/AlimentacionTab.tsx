@@ -41,7 +41,7 @@ import {
   normalizeRegionalNamesList,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
-import { groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
+import { allFoodRowsHaveBaseLabel, groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import {
   suggestSafeSubstitutesForStandardId,
@@ -614,8 +614,8 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     [filteredStandardCatalog, feedCatalog],
   );
 
-  /** Sin `Base` curada no hay alimento padre que contar: se cuentan presentaciones y punto. */
-  const hayBaseCurada = useMemo(() => feedCatalog.some((item) => Boolean(item.baseLabel?.trim())), [feedCatalog]);
+  /** Sin el `Base` de todas las filas de alimento no hay alimento padre que contar: se cuentan presentaciones y punto. */
+  const hayBaseCurada = useMemo(() => allFoodRowsHaveBaseLabel(feedCatalog), [feedCatalog]);
 
   const applyStandardFeed = (stdId: string) => {
     if (!stdId) {
