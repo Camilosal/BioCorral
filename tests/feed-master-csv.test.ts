@@ -7,12 +7,18 @@ import {
   addCsvColumns,
   applyCurationPatch,
   assertCsvShape,
+  assertPatchVocabularios,
   decodeCsvBuffer,
   encodeCsvText,
   parseCsv,
   quoteCsvValue,
   splitCsvLine,
 } from "@/lib/feeding/feed-master-csv";
+import {
+  assertCuratedVocabularios,
+  dateOrNull,
+  fieldSourcesOrNull,
+} from "../scripts/load-feed-master-csv";
 
 const CSV_REAL = path.join(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
 const SCRIPT_CLI = path.join(process.cwd(), "scripts/apply-feed-master-curation.ts");
@@ -132,7 +138,135 @@ describe("Instrumento de curación del CSV del maestro de alimentos", () => {
   });
 });
 
+/**
+ * Los rechazos que hasta ahora solo se ejercitaban por el camino feliz de la
+ * carga. Cada uno falla con número de fila o nombrando la celda, que es lo que
+ * hace falta cuando el catálogo tiene 126 filas y el error aparece a las 3 de la
+ * madrugada sobre una copia parcheada.
+ */
+describe("Rechazos de la curación: vocabularios, fecha y fuentes", () => {
+  const celdas = { rowRole: "alimento", fraction: null, state: null };
+
+  it("Rol acepta los tres valores del spec y rechaza el resto", () => {
+    for (const rol of ["alimento", "condicion", "referencia"]) {
+      expect(assertCuratedVocabularios(2, { ...celdas, rowRole: rol }).rowRole).toBe(rol);
+    }
+    // El default heredado antes de curar era un texto libre: no es un rol.
+    expect(() => assertCuratedVocabularios(7, { ...celdas, rowRole: "ingrediente" })).toThrow(
+      /^Rol de fila inválido en fila 7: "ingrediente"$/,
+    );
+    expect(() => assertCuratedVocabularios(8, { ...celdas, rowRole: "" })).toThrow(
+      /^Rol de fila inválido en fila 8: ""$/,
+    );
+    // Mayúsculas y espacios no se perdonan: la BD guarda el valor crudo.
+    expect(() => assertCuratedVocabularios(9, { ...celdas, rowRole: " Alimento " })).toThrow(
+      /^Rol de fila inválido en fila 9:/,
+    );
+  });
+
+  it("Fracción y Estado admiten vacío pero ninguna palabra fuera del vocabulario", () => {
+    // Vacío permitido (el spec lo dice): llega como null desde textOrNull.
+    expect(assertCuratedVocabularios(2, celdas)).toEqual({
+      rowRole: "alimento",
+      fraction: null,
+      state: null,
+    });
+    // "insecto" es exactamente la celda que reventó la carga de la oleada D1.
+    expect(() => assertCuratedVocabularios(15, { ...celdas, fraction: "insecto" })).toThrow(
+      /^Fracción fuera del vocabulario cerrado en fila 15: "insecto"$/,
+    );
+    expect(() => assertCuratedVocabularios(16, { ...celdas, state: "fresca" })).toThrow(
+      /^Estado fuera del vocabulario cerrado en fila 16: "fresca"$/,
+    );
+    // Un valor válido no estorba a los otros dos.
+    expect(
+      assertCuratedVocabularios(17, { rowRole: "condicion", fraction: "hoja", state: "fresco" }),
+    ).toEqual({ rowRole: "condicion", fraction: "hoja", state: "fresco" });
+  });
+
+  it("Fecha consulta: la forma ISO no basta, hay que mirar el rango", () => {
+    expect(dateOrNull("2026-12-25")).toBe("2026-12-25");
+    expect(dateOrNull("   ")).toBeNull();
+    expect(() => dateOrNull("25/12/2026")).toThrow(/fuera de formato ISO en el CSV: "25\/12\/2026"/);
+    expect(() => dateOrNull("2026-12")).toThrow(/fuera de formato ISO/);
+    // El regex solo fija la forma: estos dos pasaban y Postgres los rechazaba al
+    // insertar, sin número de fila.
+    expect(() => dateOrNull("2026-13-01")).toThrow(/mes o día fuera de rango en el CSV: "2026-13-01"/);
+    expect(() => dateOrNull("2026-00-10")).toThrow(/mes o día fuera de rango/);
+    expect(() => dateOrNull("2026-01-32")).toThrow(/mes o día fuera de rango/);
+    // El largo real de cada mes lo sigue decidiendo el tipo date de Postgres.
+    expect(dateOrNull("2026-02-30")).toBe("2026-02-30");
+  });
+
+  it("Fuente por campo exige un objeto campo → texto no vacío", () => {
+    expect(fieldSourcesOrNull("")).toBeNull();
+    expect(fieldSourcesOrNull('{"energy":"feedtables.com/content/maize"}')).toEqual({
+      energy: "feedtables.com/content/maize",
+    });
+    expect(() => fieldSourcesOrNull("feedtables.com")).toThrow(/no es JSON válido/);
+    expect(() => fieldSourcesOrNull('["energy"]')).toThrow(/debe ser un objeto JSON/);
+    expect(() => fieldSourcesOrNull("null")).toThrow(/debe ser un objeto JSON/);
+    expect(() => fieldSourcesOrNull('{"energy":5}')).toThrow(/La fuente del campo "energy"/);
+    expect(() => fieldSourcesOrNull('{"Ca":"  "}')).toThrow(/debe ser texto no vacío/);
+  });
+
+  it("el instrumento no escribe un vocabulario imposible y el candado no se puede omitir", () => {
+    expect(() => assertPatchVocabularios([{ id: "IG-015", set: { Rol: "" } }])).toThrow(
+      /IG-015 escribe Rol="", fuera del vocabulario cerrado/,
+    );
+    expect(() => assertPatchVocabularios([{ id: "IG-021", set: { Fracción: "insecto" } }])).toThrow(
+      /IG-021 escribe Fracción="insecto", fuera del vocabulario cerrado/,
+    );
+    expect(() => assertPatchVocabularios([{ id: "IG-022", set: { Estado: "fresca" } }])).toThrow(
+      /IG-022 escribe Estado="fresca", fuera del vocabulario cerrado/,
+    );
+    // Vacío en Fracción/Estado no es falta; en Rol sí.
+    expect(() =>
+      assertPatchVocabularios([{ id: "IG-024", set: { Fracción: "", Estado: "", Rol: "referencia" } }]),
+    ).not.toThrow();
+    // El candado vive dentro de applyCurationPatch, no en el CLI: cualquier ruta de
+    // escritura lo cruza, y lo cruza antes de mirar columnas (la FIXTURE no tiene
+    // "Fracción", y el error sigue siendo el del vocabulario).
+    expect(() =>
+      applyCurationPatch(FIXTURE, [{ id: "IG-015", set: { Fracción: "insecto" } }]),
+    ).toThrow(/fuera del vocabulario cerrado/);
+  });
+
+  it("el CSV real respeta los tres vocabularios cerrados", () => {
+    const texto = decodeCsvBuffer(fs.readFileSync(CSV_REAL));
+    const filas = parseCsv(texto);
+    const header = filas[0];
+    const indice = (label: string) => {
+      const i = header.indexOf(label);
+      expect(i, `columna "${label}" ausente`).toBeGreaterThan(-1);
+      return i;
+    };
+    const Rol = indice("Rol");
+    const Fraccion = indice("Fracción");
+    const Estado = indice("Estado");
+    const Fecha = indice("Fecha consulta");
+    const Fuente = indice("Fuente por campo");
+    const datos = filas.slice(1);
+    expect(datos).toHaveLength(126);
+    datos.forEach((fila, i) => {
+      // Mismos rechazos que arriba, ahora sobre las 126 filas reales: si una celda
+      // vuelve a salirse del vocabulario, falla aquí y no en la carga.
+      expect(() =>
+        assertCuratedVocabularios(i + 2, {
+          rowRole: fila[Rol].trim(),
+          fraction: fila[Fraccion].trim() || null,
+          state: fila[Estado].trim() || null,
+        }),
+      ).not.toThrow();
+      expect(() => dateOrNull(fila[Fecha])).not.toThrow();
+      expect(() => fieldSourcesOrNull(fila[Fuente])).not.toThrow();
+    });
+    expect(new Set(datos.map((fila) => fila[Rol].trim())).size).toBe(3);
+  });
+});
+
 /** El único escritor de la fuente de verdad: su ruta de aborto deja la copia byte a byte. */
+
 function runCli(args: string[]): { status: number; stderr: string } {
   try {
     execFileSync("npx", ["tsx", SCRIPT_CLI, ...args], {

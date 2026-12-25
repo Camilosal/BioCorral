@@ -2028,9 +2028,12 @@ export const feedMasterItems = pgTable("feed_master_items", {
   totalPhosphorusDmPct: numeric("total_phosphorus_dm_pct"),
   fatDmPct: numeric("fat_dm_pct"),
   crudeFiberDmPct: numeric("crude_fiber_dm_pct"),
-  // Agrupación (sub-proyecto A): las 126 filas son 85 bases distintas. Estas
-  // columnas son derivadas del dato curado en docs/Catalogos/Catalogo Alimentos.csv,
-  // no una normalización: feed_inventory.standard_catalog_id referencia los IG-###.
+  // Agrupación (sub-proyecto A): las 126 filas son presentaciones de un mismo
+  // alimento padre, agrupadas por la columna `Base` (curada el 2026-12-25; el
+  // recuento de bases lo mide la app en runtime, no lo fija este comentario).
+  // Estas columnas son derivadas del dato curado en
+  // docs/Catalogos/Catalogo Alimentos.csv, no una normalización:
+  // feed_inventory.standard_catalog_id referencia los IG-###.
   baseLabel: varchar("base_label", { length: 120 }),
   fraction: varchar("fraction", { length: 60 }),
   state: varchar("state", { length: 60 }),

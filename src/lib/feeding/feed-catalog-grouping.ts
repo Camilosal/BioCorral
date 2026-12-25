@@ -5,8 +5,10 @@
  *
  * Las 126 filas del maestro son presentaciones, no 126 alimentos: quien elige un alimento piensa
  * en "Maíz" y después en si lo tiene seco, molido o germinado. El recuento de alimentos sale de la
- * columna `Base` del maestro, que está en curaduría (hoy vacía en todas las filas), de modo que
- * cada fila forma su propio grupo y lo que se muestra es un límite alto, no el total real. Este
+ * columna `Base` del maestro, curada fila por fila junto con su procedencia; una fila sin `Base`
+ * forma su propio grupo (el nombre de la fila hace de padre), así que contar cubos mientras queden
+ * filas sin curar inflaría el número de alimentos. Por eso la palabra «alimentos» en la página se
+ * puerta por `allFoodRowsHaveBaseLabel`. Este
  * módulo es puro para que el selector, la ficha y el explorador del catálogo compartan un solo
  * criterio en vez de tres ordenamientos distintos.
  */

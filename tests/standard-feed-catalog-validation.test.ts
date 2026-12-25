@@ -101,6 +101,42 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(body.items.some((i: { id: string }) => i.id === "IG-025")).toBe(true);
   });
 
+  // Los siete campos críticos son los que la ficha pinta como
+  // "Campos por completar de etiqueta/lote" (AlimentacionTab usa
+  // item.missingCriticalFields). Hasta ahora la lista omitía los dos aminoácidos
+  // digestibles: una fila con Lis/Met+Cys vacíos se mostraba como completa.
+  // El orden esperado es el del CSV, no un orden alfabético ni de relevancia.
+  it("reporta los siete campos críticos del CSV, aminoácidos digestibles incluidos", async () => {
+    const criticosEnOrdenDelCsv = [
+      "MS %",
+      "PB % MS",
+      "EM kcal/kg MS",
+      "Ca % MS",
+      "Lis dig % MS",
+      "Met+Cys dig % MS",
+      "P disp % MS",
+    ];
+
+    // IG-001 no trae ningún valor nutricional: faltan los siete.
+    expect((await findStandardFeedByIdAsync("IG-001"))?.missingCriticalFields).toEqual(
+      criticosEnOrdenDelCsv,
+    );
+    // IG-015/IG-021/IG-024 traen los siete medidos: no falta ninguno.
+    for (const id of ["IG-015", "IG-021", "IG-024"]) {
+      expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([]);
+    }
+    // IG-007/IG-008/IG-010/IG-011/IG-013 traen MS, PB, EM y Ca pero no los tres
+    // de relleno: antes de esta corrección devolvían [] y la ficha los pintaba
+    // como ingredientes completamente curados.
+    for (const id of ["IG-007", "IG-008", "IG-010", "IG-011", "IG-013"]) {
+      expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([
+        "Lis dig % MS",
+        "Met+Cys dig % MS",
+        "P disp % MS",
+      ]);
+    }
+  });
+
   it("precarga ficha estandarizada al crear alimento y bloquea ingredientes NO USAR", async () => {
     const blockedRes = await feedPost(
       new NextRequest("http://localhost:3000/api/produccion/alimentacion", {

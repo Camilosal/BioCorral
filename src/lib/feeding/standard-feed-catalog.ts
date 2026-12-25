@@ -42,8 +42,9 @@ export interface RawStandardFeedEntry {
   compositionNotes: string | null;
   formulationStatus: string | null;
   priority: string | null;
-  // Agrupación (sub-proyecto A): las 126 filas son 85 bases distintas desdobladas
-  // por fracción y estado. row_role decide si la fila se ofrece como alimento.
+  // Agrupación (sub-proyecto A): cada fila es una presentación de un alimento, y
+  // la columna `Base` es la que agrupa las presentaciones de un mismo padre.
+  // row_role decide si la fila se ofrece como alimento.
   baseLabel: string | null;
   fraction: string | null;
   state: string | null;
@@ -152,10 +153,16 @@ export function inferDefaultFeedType(entry: RawStandardFeedEntry): FeedTypeCurre
 
 function collectMissingCriticalFields(entry: RawStandardFeedEntry): string[] {
   const missing: string[] = [];
+  // Los siete campos críticos del catálogo, en el orden en que los lista el CSV
+  // (docs/Catalogos/Catalogo Alimentos.csv): son los que un formulador necesita
+  // para cerrar una ración, incluidos los aminoácidos digestibles. La misma lista
+  // es la que llena las columnas «Campos críticos informados/faltantes» del libro.
   if (entry.dryMatterPct === null) missing.push("MS %");
   if (entry.crudeProteinDmPct === null) missing.push("PB % MS");
   if (entry.energyKcalKgDm === null) missing.push("EM kcal/kg MS");
   if (entry.calciumDmPct === null) missing.push("Ca % MS");
+  if (entry.lysineDigDmPct === null) missing.push("Lis dig % MS");
+  if (entry.metCysDigDmPct === null) missing.push("Met+Cys dig % MS");
   if (entry.availablePhosphorusDmPct === null) missing.push("P disp % MS");
   return missing;
 }

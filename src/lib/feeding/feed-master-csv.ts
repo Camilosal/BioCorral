@@ -23,6 +23,28 @@ export const CP1252_C1: Record<number, string> = {
   0x9e: "\u017E", 0x9f: "\u0178",
 };
 
+/**
+ * Los tres vocabularios cerrados de las columnas de agrupación (spec §3), en una
+ * sola fuente: el cargador los valida al insertar y el instrumento de curación los
+ * valida al escribir el parche, para que un valor imposible se rompa contra quien
+ * lo escribe y no contra la carga de las 126 filas. Vacío es válido en `Fracción`
+ * y `Estado` (el spec lo permite); en `Rol` no.
+ */
+export const FEED_ROW_ROLE_VALUES = ["alimento", "condicion", "referencia"] as const;
+export type FeedRowRole = (typeof FEED_ROW_ROLE_VALUES)[number];
+
+export const FEED_FRACTION_VALUES = [
+  "grano", "plántula", "harina", "torta", "salvado", "semilla", "raíz", "tubérculo",
+  "rizoma", "cormo", "hoja", "tallo", "larva", "prepupa", "lombriz", "pulpa", "fruto",
+] as const;
+export type FeedFraction = (typeof FEED_FRACTION_VALUES)[number];
+
+export const FEED_STATE_VALUES = [
+  "fresco", "seco", "molido", "partido", "germinado", "cocido", "crudo", "deshidratado",
+  "desgrasado", "integral", "pelado", "tratado", "sin_tratar", "hidropónico", "ensilado", "peletizado",
+] as const;
+export type FeedState = (typeof FEED_STATE_VALUES)[number];
+
 const CP1252_C1_INVERSO: Record<string, number> = Object.fromEntries(
   Object.entries(CP1252_C1).map(([byte, caracter]) => [caracter, Number(byte)]),
 );
@@ -269,9 +291,49 @@ export interface CurationPatchRow {
   set: Record<string, string>;
 }
 
+/**
+ * Los vocabularios cerrados del spec §3 que un parche puede escribir, con su
+ * tolerancia al vacío: `Rol` siempre nombra un rol; `Fracción` y `Estado` admiten
+ * celda vacía (una raíz sin fracción declarada es curación honesta, no error).
+ * Viven aquí, junto a las listas, para que cargador, instrumento y tests compartan
+ * una sola fuente en vez de tres copias que se desincronicen.
+ */
+const VOCABULARIOS_DE_PATCH: ReadonlyArray<{
+  readonly etiqueta: string;
+  readonly valores: readonly string[];
+  readonly permiteVacio: boolean;
+}> = [
+  { etiqueta: "Rol", valores: FEED_ROW_ROLE_VALUES, permiteVacio: false },
+  { etiqueta: "Fracción", valores: FEED_FRACTION_VALUES, permiteVacio: true },
+  { etiqueta: "Estado", valores: FEED_STATE_VALUES, permiteVacio: true },
+];
+
+/**
+ * Rechaza un parche que escriba un valor imposible para esos tres campos. Corre
+ * dentro de `applyCurationPatch`, así que ninguna ruta de escritura puede
+ * omitirlo: antes el `Fracción` imposible se descubría minutos después, en la
+ * carga de las 126 filas, con el catálogo ya tocado.
+ */
+export function assertPatchVocabularios(parche: readonly CurationPatchRow[]): void {
+  for (const fila of parche) {
+    for (const { etiqueta, valores, permiteVacio } of VOCABULARIOS_DE_PATCH) {
+      if (!(etiqueta in fila.set)) continue;
+      const valor = String(fila.set[etiqueta] ?? "").trim();
+      const prohibido =
+        valor === "" ? !permiteVacio : !valores.includes(valor);
+      if (prohibido) {
+        throw new Error(
+          `${fila.id} escribe ${etiqueta}="${valor}", fuera del vocabulario cerrado (${valores.join(", ")}).`,
+        );
+      }
+    }
+  }
+}
+
 /** Parcha celdas concretas conservando byte a byte todo lo que no se nombra. */
 export function applyCurationPatch(text: string, patch: readonly CurationPatchRow[]): string {
   assertCsvForma(text);
+  assertPatchVocabularios(patch);
   const lines = splitLines(text);
   const header = splitCsvLine(lines[0]);
   const indiceDe = (label: string): number => {

@@ -57,7 +57,15 @@ import {
   inferDefaultFeedType,
   resolveStandardFeedEnrichment,
 } from "@/lib/feeding/standard-feed-catalog";
-import { decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
+import {
+  assertCsvShape,
+  decodeCsvBuffer,
+  FEED_FRACTION_VALUES,
+  FEED_ROW_ROLE_VALUES,
+  FEED_STATE_VALUES,
+  parseCsv,
+  type FeedRowRole,
+} from "@/lib/feeding/feed-master-csv";
 
 const CSV_PATH = path.resolve(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
 const EXPECTED_ROW_COUNT = 126;
@@ -65,16 +73,10 @@ const EXPECTED_ROW_COUNT = 126;
 type SanitaryStatusValue = "CONDICIONAL" | "RESTRINGIDO" | "NO USAR";
 const SANITARY_VALUES: readonly SanitaryStatusValue[] = ["CONDICIONAL", "RESTRINGIDO", "NO USAR"];
 
-type RowRoleValue = "alimento" | "condicion" | "referencia";
-const ROW_ROLE_VALUES: readonly RowRoleValue[] = ["alimento", "condicion", "referencia"];
-const FRACTION_VALUES: readonly string[] = [
-  "grano", "plántula", "harina", "torta", "salvado", "semilla", "raíz", "tubérculo",
-  "rizoma", "cormo", "hoja", "tallo", "larva", "prepupa", "lombriz", "pulpa", "fruto",
-];
-const STATE_VALUES: readonly string[] = [
-  "fresco", "seco", "molido", "partido", "germinado", "cocido", "crudo", "deshidratado",
-  "desgrasado", "integral", "pelado", "tratado", "sin_tratar", "hidropónico", "ensilado", "peletizado",
-];
+// Los vocabularios de Rol / Fracción / Estado no se repiten aquí: viven en
+// src/lib/feeding/feed-master-csv.ts, que es la misma fuente que consulta el
+// instrumento de curación antes de escribir el CSV.
+type RowRoleValue = FeedRowRole;
 
 /** Forma CSV cruda mapeada (estructuralmente compatible con RawStandardFeedEntry). */
 interface CsvFeedEntry {
@@ -130,17 +132,28 @@ function numberOrNull(value: string): number | null {
 }
 
 /** Fecha de consulta en ISO (YYYY-MM-DD): vacío → null. La BD la guarda como date. */
-function dateOrNull(value: string): string | null {
+export function dateOrNull(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!partes) {
     throw new Error(`Fecha de consulta fuera de formato ISO en el CSV: "${value}"`);
+  }
+  // El regex solo fija la forma: "2026-13-45" lo pasa y Postgres lo rechaza al
+  // insertar, que es más tarde y sin número de fila. Aquí se corta el rango
+  // declarado (mes 1-12, día 1-31); el largo real de cada mes lo sigue validando
+  // Postgres, que para eso tiene el tipo date.
+  const [, , mes, dia] = partes;
+  const mesNumero = Number(mes);
+  const diaNumero = Number(dia);
+  if (mesNumero < 1 || mesNumero > 12 || diaNumero < 1 || diaNumero > 31) {
+    throw new Error(`Fecha de consulta con mes o día fuera de rango en el CSV: "${value}"`);
   }
   return trimmed;
 }
 
 /** {"energy": "feedtables.com/content/maize (INRAE/CIRAD-AFZ)"} → objeto; vacío → null. */
-function fieldSourcesOrNull(value: string): Record<string, string> | null {
+export function fieldSourcesOrNull(value: string): Record<string, string> | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
   let parsed: unknown;
@@ -160,8 +173,43 @@ function fieldSourcesOrNull(value: string): Record<string, string> | null {
   return parsed as Record<string, string>;
 }
 
+/**
+ * Los tres vocabularios cerrados de la curación (Rol, Fracción, Estado) sobre las
+ * celdas ya recortadas de una fila. Vive exportado para que el rechazo se pruebe
+ * directo: hasta ahora las tres validaciones solo se ejercitaban por el camino
+ * feliz de la carga, y un valor imposible llegaba a `undefined` en vez de a un
+ * error con número de fila. Nombres y números de línea son los que estaban.
+ */
+export function assertCuratedVocabularios(
+  fila: number,
+  celdas: { rowRole: string; fraction: string | null; state: string | null },
+): { rowRole: RowRoleValue; fraction: string | null; state: string | null } {
+  const { rowRole, fraction, state } = celdas;
+  // Las listas son tuplas literales para que el tipo del dominio se derive de ellas;
+  // para preguntar membresía contra un string crudo del CSV se miran como readonly
+  // string[], que es lo que son en runtime.
+  const roles: readonly string[] = FEED_ROW_ROLE_VALUES;
+  const fracciones: readonly string[] = FEED_FRACTION_VALUES;
+  const estados: readonly string[] = FEED_STATE_VALUES;
+  if (!roles.includes(rowRole)) {
+    throw new Error(`Rol de fila inválido en fila ${fila}: "${rowRole}"`);
+  }
+  if (fraction !== null && !fracciones.includes(fraction)) {
+    throw new Error(`Fracción fuera del vocabulario cerrado en fila ${fila}: "${fraction}"`);
+  }
+  if (state !== null && !estados.includes(state)) {
+    throw new Error(`Estado fuera del vocabulario cerrado en fila ${fila}: "${state}"`);
+  }
+  return { rowRole: rowRole as RowRoleValue, fraction, state };
+}
+
 function buildEntries(): CsvFeedEntry[] {
-  const rows = parseCsv(decodeCsvBuffer(fs.readFileSync(CSV_PATH)));
+  // Decodificar, verificar la forma y solo entonces parsear: sin el guard, una
+  // fila corta o de más hace que `parseCsv` devuelva filas incompletas y el
+  // primer error sea «Cannot read properties of undefined» sin número de fila.
+  const texto = decodeCsvBuffer(fs.readFileSync(CSV_PATH));
+  assertCsvShape(texto, EXPECTED_ROW_COUNT);
+  const rows = parseCsv(texto);
   const header = rows[0];
   const index = (label: string): number => {
     const idx = header.indexOf(label);
@@ -205,26 +253,18 @@ function buildEntries(): CsvFeedEntry[] {
   };
 
   const entries: CsvFeedEntry[] = rows.slice(1).map((row, rowNumber) => {
+    const fila = rowNumber + 2;
     const sanitaryStatus = row[col.sanitaryStatus]?.trim();
     if (!SANITARY_VALUES.includes(sanitaryStatus as SanitaryStatusValue)) {
       throw new Error(
-        `Estado sanitario inválido en fila ${rowNumber + 2}: "${sanitaryStatus}"`,
+        `Estado sanitario inválido en fila ${fila}: "${sanitaryStatus}"`,
       );
     }
-    const rowRole = row[col.rowRole]?.trim();
-    if (!ROW_ROLE_VALUES.includes(rowRole as RowRoleValue)) {
-      throw new Error(`Rol de fila inválido en fila ${rowNumber + 2}: "${rowRole}"`);
-    }
-    const fraction = textOrNull(row[col.fraction]);
-    if (fraction !== null && !FRACTION_VALUES.includes(fraction)) {
-      throw new Error(
-        `Fracción fuera del vocabulario cerrado en fila ${rowNumber + 2}: "${fraction}"`,
-      );
-    }
-    const state = textOrNull(row[col.state]);
-    if (state !== null && !STATE_VALUES.includes(state)) {
-      throw new Error(`Estado fuera del vocabulario cerrado en fila ${rowNumber + 2}: "${state}"`);
-    }
+    const { rowRole, fraction, state } = assertCuratedVocabularios(fila, {
+      rowRole: row[col.rowRole]?.trim() ?? "",
+      fraction: textOrNull(row[col.fraction]),
+      state: textOrNull(row[col.state]),
+    });
     return {
       id: row[col.id].trim(),
       group: row[col.group].trim(),

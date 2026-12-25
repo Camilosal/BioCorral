@@ -38,14 +38,23 @@ function csvPath(argv: string[]): string {
   return path.resolve(ruta);
 }
 
-/** Las nueve columnas del sub-proyecto A, en el orden del spec §5. */
+/**
+ * Las nueve columnas del sub-proyecto A, en el orden del spec §5.
+ *
+ * Un solo criterio de comillado: `--patch` siempre comilla el valor que escribe
+ * (es el camino por el que entró la curación de 2026-12-25), así que
+ * `--add-columns` comilla también sus defaults. Antes `Rol` y `Fecha consulta`
+ * declaraban `quoted: false` y dejaban `alimento` desnudo junto a celdas
+ * `"condicion"` comilladas en la misma columna: dos criterios para un mismo
+ * campo, que es justo lo que este instrumento existe para no producir.
+ */
 const COLUMNAS_NUEVAS = [
   { label: "Base", defaultValue: null, quoted: true },
   { label: "Fracción", defaultValue: null, quoted: true },
   { label: "Estado", defaultValue: null, quoted: true },
-  { label: "Rol", defaultValue: "alimento", quoted: false },
+  { label: "Rol", defaultValue: "alimento", quoted: true },
   { label: "Nota de estado", defaultValue: null, quoted: true },
-  { label: "Fecha consulta", defaultValue: null, quoted: false },
+  { label: "Fecha consulta", defaultValue: null, quoted: true },
   { label: "Rango publicado", defaultValue: null, quoted: true },
   { label: "Veredicto por campo", defaultValue: null, quoted: true },
   { label: "Fuente por campo", defaultValue: null, quoted: true },
@@ -66,6 +75,8 @@ function main(): void {
     if (!archivo) throw new Error("--patch requiere la ruta del JSON de curaduría.");
     const parche = JSON.parse(fs.readFileSync(archivo, "utf8")) as CurationPatchRow[];
     if (!Array.isArray(parche)) throw new Error("El JSON de curaduría debe ser un arreglo de filas.");
+    // Los tres vocabularios cerrados se validan dentro de `applyCurationPatch`:
+    // así no existe ruta de escritura que pueda omitir el candado.
     salida = applyCurationPatch(texto, parche);
   } else {
     throw new Error("Modo desconocido. Uso: --add-columns | --patch <archivo.json>");
