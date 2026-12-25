@@ -7,6 +7,20 @@ function readSource(relPath: string): string {
   return readFileSync(path.join(process.cwd(), relPath), "utf8");
 }
 
+/**
+ * La ficha la leen dos `describe`: el de la Tarea 7 por sus anclas propias y el de la Tarea 8
+ * porque R-2 exige el mismo gate de `Base` curada en la etiqueta del explorador. Se declara una
+ * sola vez aquí para no duplicar la lectura; las aserciones siguen en su `describe`.
+ */
+const ficha = readSource("src/components/feeding/FeedFichaModal.tsx");
+
+/**
+ * R-3 muda el armazón de la tarjeta, el encabezado de grupo y el bloque de no-ofrecidos a una
+ * pieza compartida. Las anclas que copiaban ese markup siguen ancladas a la misma expresión
+ * literal; lo que cambia es el archivo que la contiene, y a cada pantalla se le ancla que la use.
+ */
+const vistas = readSource("src/components/feeding/FeedCatalogGroupViews.tsx");
+
 describe("El picker de alimentos agrupa por alimento padre y estado", () => {
   const picker = readSource("src/components/feeding/FeedSearchPicker.tsx");
 
@@ -29,14 +43,18 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
   });
 
   it("muestra el estado como segundo nivel y su nota en tooltip", () => {
-    expect(picker).toContain("{stateLabel && (");
-    expect(picker).toContain("{stateNote && <Tooltip text={stateNote} />}");
+    expect(picker).toContain("<FeedOptionCard");
+    expect(vistas).toContain("{stateLabel && (");
+    expect(vistas).toContain("{stateNote && <Tooltip text={stateNote} />}");
   });
 
   it("las filas de condición y referencia salen como nota del padre y no se pueden elegir", () => {
-    expect(picker).toContain("grupo.notas.map");
+    expect(picker).toContain("<FeedBaseGroupSection");
+    expect(vistas).toContain("grupo.notas.map");
     expect(picker).not.toContain("onChange(nota.id)");
     expect(picker).not.toContain("onInspectFeed(nota)");
+    expect(vistas).not.toContain("onChange(nota.id)");
+    expect(vistas).not.toContain("onInspectFeed(nota)");
   });
 
   it("un alimento guardado que ya no se ofrece sigue visible en el desplegable, marcado y sin poder elegirse", () => {
@@ -49,7 +67,8 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
 
   it("la búsqueda que solo casa con filas descartadas no deja un contenedor vacío", () => {
     expect(picker).toContain("noOfrecidos");
-    expect(picker).toContain("No se ofrecen como alimento:");
+    expect(picker).toContain("<FeedNoOfrecidosBlock");
+    expect(vistas).toContain("No se ofrecen como alimento:");
     expect(picker).toContain("resultGroups.length === 0 && noOfrecidos.length === 0");
     expect(picker).not.toContain("results.length === 0)");
   });
@@ -57,15 +76,14 @@ describe("El picker de alimentos agrupa por alimento padre y estado", () => {
   it("sin catálogo cargado el picker no afirma que un alimento no se ofrece", () => {
     expect(picker).toContain("const catalogoResuelto = !loading && feedCatalog.length > 0;");
     expect(picker).toContain('{catalogoResuelto ? " · no se ofrece" : ""}');
-    expect(picker).toContain("{catalogoResuelto && noOfrecidos.length > 0 && (");
+    expect(picker).toContain("catalogoResuelto={catalogoResuelto}");
+    expect(vistas).toContain("if (!catalogoResuelto || items.length === 0) return null;");
     expect(picker).toContain("useStandardFeedCatalog()");
     expect(picker).toContain("items: feedCatalog, loading");
   });
 });
 
 describe("La ficha del alimento dice de dónde sale cada valor", () => {
-  const ficha = readSource("src/components/feeding/FeedFichaModal.tsx");
-
   it("muestra el bloque Alimento y estado con la nota del estado", () => {
     expect(ficha).toContain('from "@/lib/feeding/feed-catalog-grouping"');
     expect(ficha).toContain("resolveFeedBase(std, feedCatalog)");
@@ -106,6 +124,14 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
     expect(ficha).toContain("no un alimento para elegir");
   });
 
+  it("el veredicto de fila se dice una sola vez y el tal cual de la granja no se cita como del maestro", () => {
+    expect(ficha).toContain("const hayCeldaVacia = VALORES_CON_CAMPO.some((metrica) => metrica.valor === null);");
+    expect(ficha).toContain("motivoAusencia && hayCeldaVacia && (");
+    expect(ficha).toContain("std?.fieldVerdict && !hayCeldaVacia && (");
+    expect(ficha).toContain("const pbAsFedRegistrado = feed.crudeProteinPct != null && feed.crudeProteinPct !== \"\";");
+    expect(ficha).toContain("deMaestro: !pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado,");
+  });
+
   it("la ficha agrupa el explorador y el recuento honesto sale de los grupos", () => {
     expect(ficha).toContain("groupFeedsByBase(feedCatalog, feedCatalog)");
     expect(ficha).toContain("{basesDelMaestro} alimentos · {feedCatalog.length} filas");
@@ -133,12 +159,34 @@ describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como s
   });
 
   it("no ofrece como elegibles las filas de condición ni de referencia", () => {
-    expect(tab).toContain("grupo.notas.map");
+    expect(tab).toContain("<FeedBaseGroupSection");
+    expect(vistas).toContain("grupo.notas.map");
     expect(tab).not.toContain("applyStandardFeed(nota.id)");
+    expect(vistas).not.toContain("applyStandardFeed(nota.id)");
   });
 
   it("la cabecera distingue alimentos de presentaciones", () => {
     expect(tab).toContain("alimentos ·");
     expect(tab).not.toContain("ingredientes · IG-001 a IG-126");
+  });
+
+  it("el grid del catálogo lee del módulo compartido y no de un criterio local", () => {
+    expect(tab).toContain("grupo.opciones.map");
+    expect(tab).toContain('from "@/components/feeding/FeedCatalogGroupViews"');
+    expect(tab).toContain("<FeedBaseGroupSection");
+    expect(tab).not.toContain("filteredStandardCatalog.map");
+  });
+
+  it("las filas de condición se nombran en la página, no desaparecen", () => {
+    expect(tab).toContain("const noOfrecidos = useMemo(");
+    expect(tab).toContain("<FeedNoOfrecidosBlock");
+    expect(tab).toContain("catalogGroups.length === 0 && noOfrecidos.length === 0");
+    expect(tab).toContain("resolveFeedBase(filteredStandardCatalog[0], feedCatalog).selectable");
+  });
+
+  it("la cabecera no afirma alimentos sin `Base` curada", () => {
+    expect(tab).toContain("const hayBaseCurada = useMemo(() => feedCatalog.some((item) => Boolean(item.baseLabel?.trim())), [feedCatalog]);");
+    expect(tab).toContain('{hayBaseCurada ? `${basesDelCatalogo} alimentos · ` : ""}');
+    expect(ficha).toContain("hayBaseCurada");
   });
 });

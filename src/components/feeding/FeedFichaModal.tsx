@@ -181,6 +181,7 @@ export function FeedFichaModal({
       ? Number(feed.crudeProteinPct)
       : std?.crudeProteinAsFedPct ?? null;
   const pbDmRegistrado = feed.crudeProteinDmPct != null && feed.crudeProteinDmPct !== "";
+  const pbAsFedRegistrado = feed.crudeProteinPct != null && feed.crudeProteinPct !== "";
   const pbDmCalculado = !pbDmRegistrado && pbAsFed != null && dmPct != null && dmPct > 0;
   const pbDm = pbDmRegistrado
     ? Number(feed.crudeProteinDmPct)
@@ -218,7 +219,7 @@ export function FeedFichaModal({
       label: "Proteína (MS)",
       field: "crude_protein",
       valor: pbDm !== null ? `${pbDm}%` : pbAsFed !== null ? `${pbAsFed}% tal cual` : null,
-      deMaestro: !pbDmRegistrado && !pbDmCalculado,
+      deMaestro: !pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado,
     },
     {
       label: "Energía EM",
@@ -245,6 +246,8 @@ export function FeedFichaModal({
       deMaestro: feed.crudeFiberDmPct == null || feed.crudeFiberDmPct === "",
     },
   ];
+  /** El veredicto de fila se dice una sola vez: bajo la grilla si falta un valor, bajo la cita si no falta ninguno. */
+  const hayCeldaVacia = VALORES_CON_CAMPO.some((metrica) => metrica.valor === null);
   const procedencia: Array<{
     label: string;
     valor: string;
@@ -466,7 +469,7 @@ export function FeedFichaModal({
               </div>
             ))}
           </div>
-          {motivoAusencia && VALORES_CON_CAMPO.some((metric) => metric.valor === null) && (
+          {motivoAusencia && hayCeldaVacia && (
             <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
               Sin valor curado en el maestro: {motivoAusencia}
             </p>
@@ -515,7 +518,7 @@ export function FeedFichaModal({
                 Proteína (MS) calculada de {pbAsFed}% tal cual ÷ {dmPct}% de materia seca.
               </p>
             )}
-            {std?.fieldVerdict && (
+            {std?.fieldVerdict && !hayCeldaVacia && (
               <p className="mt-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]">
                 {std.fieldVerdict}
               </p>
@@ -641,6 +644,9 @@ export function FeedCatalogExplorerModal({
 
   const basesDelMaestro = useMemo(() => groupFeedsByBase(feedCatalog, feedCatalog).length, [feedCatalog]);
 
+  /** Misma precondición que la página: sin `Base` curada no hay alimento padre que contar (R-2). */
+  const hayBaseCurada = useMemo(() => feedCatalog.some((item) => Boolean(item.baseLabel?.trim())), [feedCatalog]);
+
   return (
     <Modal
       open={open}
@@ -671,7 +677,7 @@ export function FeedCatalogExplorerModal({
                 : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
             }`}
           >
-            Catálogo estándar ({basesDelMaestro} alimentos · {feedCatalog.length} filas)
+            Catálogo estándar ({hayBaseCurada ? <>{basesDelMaestro} alimentos · {feedCatalog.length} filas</> : <>{feedCatalog.length} filas</>})
           </button>
         </div>
 

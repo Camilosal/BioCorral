@@ -41,7 +41,7 @@ import {
   normalizeRegionalNamesList,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
-import { groupFeedsByBase } from "@/lib/feeding/feed-catalog-grouping";
+import { groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import {
   suggestSafeSubstitutesForStandardId,
@@ -56,6 +56,12 @@ import {
   type FeedFichaRecord,
 } from "@/components/feeding/FeedFichaModal";
 import { FeedSearchPicker, compressFeedImageFile } from "@/components/feeding/FeedSearchPicker";
+import {
+  FeedBaseGroupSection,
+  FeedNoOfrecidosBlock,
+  FeedOptionCard,
+  motivoDeDescarte,
+} from "@/components/feeding/FeedCatalogGroupViews";
 import MicroInsightCard from "@/components/MicroInsightCard";
 import { buildFeedMicroInsight, type MicroInsightPayload } from "@/lib/micro-insights";
 
@@ -326,7 +332,7 @@ const stageColors: Record<string, string> = {
 export default function AlimentacionPage({ catalogView }: { catalogView?: "programs" | "feeds" } = {}) {
   const catalogOnly = Boolean(catalogView);
   const { values: masterValues } = useMasterSettings();
-  const { items: feedCatalog, groups: feedGroups } = useStandardFeedCatalog();
+  const { items: feedCatalog, groups: feedGroups, loading: catalogoCargando } = useStandardFeedCatalog();
   const varianceWarning = masterValues["feeding.comparison_variance_warning_pct"];
   const varianceLimit = varianceWarning === undefined ? null : Number(varianceWarning);
   const searchParams = useSearchParams();
@@ -598,6 +604,18 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
 
   /** Cuántos alimentos hay en el maestro, contado con el mismo criterio del grid. */
   const basesDelCatalogo = useMemo(() => groupFeedsByBase(feedCatalog, feedCatalog).length, [feedCatalog]);
+
+  /** Sin maestro cargado no hay rol verificado: la página no afirma que una fila no se ofrece. */
+  const catalogoResuelto = !catalogoCargando && feedCatalog.length > 0;
+
+  /** Coincidencias del filtro que el maestro marca como no elegibles: se nombran, no se esconden. */
+  const noOfrecidos = useMemo(
+    () => filteredStandardCatalog.filter((feed) => !resolveFeedBase(feed, feedCatalog).selectable),
+    [filteredStandardCatalog, feedCatalog],
+  );
+
+  /** Sin `Base` curada no hay alimento padre que contar: se cuentan presentaciones y punto. */
+  const hayBaseCurada = useMemo(() => feedCatalog.some((item) => Boolean(item.baseLabel?.trim())), [feedCatalog]);
 
   const applyStandardFeed = (stdId: string) => {
     if (!stdId) {
@@ -2199,7 +2217,9 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-bold text-[var(--iw-semantic-text-primary)]">
-                  Base estandarizada de alimentos ({basesDelCatalogo} alimentos · {feedCatalog.length} presentaciones)
+                  Base estandarizada de alimentos (
+                  {hayBaseCurada ? `${basesDelCatalogo} alimentos · ` : ""}
+                  {feedCatalog.length > 0 ? `${feedCatalog.length} presentaciones` : "sin catálogo cargado"})
                 </p>
                 <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
                   Elige un ingrediente estándar (incluye concentrados por especie) para precargar imagen, especies, sinónimos y nutrición.
@@ -2290,7 +2310,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                 type="button"
                 variant="secondary"
                 onClick={() => {
-                  if (filteredStandardCatalog.length === 1) {
+                  if (filteredStandardCatalog.length === 1 && resolveFeedBase(filteredStandardCatalog[0], feedCatalog).selectable) {
                     applyStandardFeed(filteredStandardCatalog[0].id);
                   }
                 }}
@@ -2302,105 +2322,57 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             </div>
 
             {/* Catálogo agrupado: alimento padre, presentaciones debajo y las filas que no se
-                ofrecen nombradas al pie del grupo, con el mismo criterio del picker. */}
-            <div className="max-h-[22rem] space-y-6 overflow-y-auto rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] p-3">
-              {catalogGroups.length === 0 && (
+                ofrecen nombradas al pie, con las mismas piezas compartidas del picker. */}
+            <div
+              aria-label="Catálogo de alimentos agrupado por alimento"
+              className="max-h-[22rem] space-y-6 overflow-y-auto rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] p-3"
+            >
+              {catalogGroups.length === 0 && noOfrecidos.length === 0 && (
                 <p className="rounded-xl border border-dashed border-[var(--iw-semantic-border-default)] py-8 text-center text-sm text-[var(--iw-semantic-text-secondary)]">
-                  {feedCatalog.length === 0
+                  {!catalogoResuelto
                     ? "Sin el catálogo de referencia no se pueden verificar los alimentos ni sus estados."
                     : "No hay alimentos que coincidan con esa búsqueda."}
                 </p>
               )}
 
-              {catalogGroups.map((grupo) => {
-                const headingId = `base-${grupo.baseLabel.replace(/[^\p{L}\p{N}]+/gu, "-")}`;
-                return (
-                  <section key={grupo.baseLabel} aria-labelledby={headingId} className="space-y-2">
-                    <h4
-                      id={headingId}
-                      className="flex flex-wrap items-baseline gap-x-2 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--iw-semantic-action-primary)]"
-                    >
-                      {grupo.baseLabel}
-                      <span className="font-sans text-[10px] font-semibold normal-case tracking-normal text-[var(--iw-semantic-text-secondary)]">
-                        {grupo.opciones.length} {grupo.opciones.length === 1 ? "presentación" : "presentaciones"}
-                      </span>
-                    </h4>
+              {catalogGroups.map((grupo) => (
+                <FeedBaseGroupSection key={grupo.baseLabel} grupo={grupo}>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {grupo.opciones.map(({ feed, stateLabel, stateNote }) => {
+                      const isSelected = feed.id === form.standardCatalogId;
+                      return (
+                        <FeedOptionCard
+                          key={feed.id}
+                          feedId={feed.id}
+                          nombre={feed.name}
+                          miniatura={feed.imageUrl}
+                          codigo={feed.id}
+                          stateLabel={stateLabel}
+                          stateNote={stateNote}
+                          isSelected={isSelected}
+                          onApply={applyStandardFeed}
+                          etiquetaAplicar="Usar"
+                          etiquetaSeleccionado="Vinculado"
+                          variante={isSelected ? "primary" : "secondary"}
+                        >
+                          <p className="text-[11px] tabular-nums text-[var(--iw-semantic-text-secondary)]">
+                            {feed.sanitaryStatus}
+                            {feed.dryMatterPct !== null ? ` · MS ${feed.dryMatterPct}%` : ""}
+                            {feed.crudeProteinDmPct !== null ? ` · PB ${feed.crudeProteinDmPct}% MS` : ""}
+                          </p>
+                        </FeedOptionCard>
+                      );
+                    })}
+                  </div>
+                </FeedBaseGroupSection>
+              ))}
 
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {grupo.opciones.map(({ feed, stateLabel, stateNote }) => {
-                        const isSelected = feed.id === form.standardCatalogId;
-                        return (
-                          <div
-                            key={feed.id}
-                            className={`flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
-                              isSelected
-                                ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)]"
-                                : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-start gap-3">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={feed.imageUrl}
-                                alt={feed.name}
-                                className="h-14 w-16 shrink-0 rounded-lg border border-[var(--iw-semantic-border-default)] object-cover"
-                              />
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">
-                                    {feed.name}
-                                  </span>
-                                  <span className="rounded border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--iw-semantic-text-secondary)]">
-                                    {feed.id}
-                                  </span>
-                                  {stateLabel && (
-                                    <span className="rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--iw-semantic-text-secondary)]">
-                                      {stateLabel}
-                                    </span>
-                                  )}
-                                  {stateNote && <FieldTooltip text={stateNote} />}
-                                </div>
-                                <p className="text-[11px] tabular-nums text-[var(--iw-semantic-text-secondary)]">
-                                  {feed.sanitaryStatus}
-                                  {feed.dryMatterPct !== null ? ` · MS ${feed.dryMatterPct}%` : ""}
-                                  {feed.crudeProteinDmPct !== null ? ` · PB ${feed.crudeProteinDmPct}% MS` : ""}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
-                              <Button
-                                type="button"
-                                variant={isSelected ? "primary" : "secondary"}
-                                onClick={() => applyStandardFeed(feed.id)}
-                                className="min-h-[36px] px-3 py-1 text-xs"
-                              >
-                                {isSelected ? "Vinculado" : "Usar"}
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {grupo.notas.length > 0 && (
-                      <ul className="space-y-1.5">
-                        {grupo.notas.map((nota) => (
-                          <li
-                            key={nota.id}
-                            className="flex items-start gap-2 rounded-lg border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-3 py-2 text-[11px] leading-relaxed text-[var(--iw-semantic-text-secondary)]"
-                          >
-                            <span>
-                              <strong className="font-semibold text-[var(--iw-semantic-text-primary)]">{nota.name}.</strong>{" "}
-                              {nota.texto}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-                );
-              })}
+              <FeedNoOfrecidosBlock
+                items={noOfrecidos}
+                catalogoResuelto={catalogoResuelto}
+                catalogo={feedCatalog}
+                motivoDeDescarte={motivoDeDescarte}
+              />
             </div>
 
             {selectedStandardItem && (
