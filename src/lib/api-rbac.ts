@@ -94,6 +94,9 @@ export function getApiPermission(
     if (pathname === "/api/telegram/vincular") return "integrations:manage";
     if (pathname === "/api/superadmin/granjas") return "settings:manage";
     if (startsWithPath(pathname, "/api/superadmin/conceptos-maestros")) return "settings:manage";
+    // El maestro de alimentos es tabla GLOBAL sin farm_id: la lectura ya es curatoría de plataforma,
+    // porque expone las filas `retirada` que el catálogo de granja no ve.
+    if (startsWithPath(pathname, "/api/superadmin/maestro-alimentos")) return "settings:manage";
 
     // Financial summaries are available to management and executives, while
     // raw ledgers, accounts, payroll, and supplier prices stay finance-only.
@@ -200,6 +203,12 @@ export function getApiPermission(
     return "settings:manage";
   }
   if (startsWithPath(pathname, "/api/superadmin/conceptos-maestros")) {
+    return "settings:manage";
+  }
+  // Alta y edición del maestro (POST/PATCH) solo desde plataforma; el guard del handler repite el
+  // predicado porque RBAC de granja no alcanza: `settings:manage` lo tiene el propietario de cualquier
+  // granja y aquí se escribe una tabla global sin `farm_id` que leen todas.
+  if (startsWithPath(pathname, "/api/superadmin/maestro-alimentos")) {
     return "settings:manage";
   }
 
