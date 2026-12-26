@@ -174,25 +174,16 @@ export function valorDeEnvio(campo: CampoEditable, texto: string): unknown {
 }
 
 /**
- * Token del candado que viaja en el envío N de la ficha. Una sola fuente para el componente (su `fetch`, con
- * `tokenActual`) y para la prueba conductual (el reintento, con la fila re-leída): sin `vigente` no hay
- * token nuevo — el reintento sale con el de la foto original y la ruta vuelve a responder 409, que es el
- * defecto de origen de I1. El fetch de la ficha queda anclado a la expresión literal (`bodyDeReintento(...)`)
- * y esta función es la que la conductual ejecuta; las dos líneas del re-baseo se cubren así por el mismo
- * camino.
+ * Envío N-ésimo de la ficha: la patch recalculada contra el baseline de apertura y el token VIVO del candado.
+ * Una sola fuente para el componente (su `fetch`, con `tokenActual`) y para la prueba conductual (el reintento,
+ * con la fila re-leída), y un solo parámetro de token a propósito: el re-baseo del 409 ya escribe la fila
+ * re-leída en `tokenActual`, así que «la vigente» y «el token vivo» son siempre el mismo valor. Pedir los dos
+ * —como hacía esta firma— abre un segundo camino a la misma respuesta y ningún llamador los hace divergir, o
+ * sea que la rama extra no se puede distinguir por conducta: generalidad muerta. Lo que sí corta el defecto
+ * de origen de I1 (reintentar con el token de la foto, 409 eterno) es que el body salga de `tokenActual`.
  */
-export function tokenParaEnvio(vigente: MaestroItem | null, tokenVigente: string): string {
-  return vigente ? vigente.updatedAt : tokenVigente;
-}
-
-/** Envío N-ésimo de la ficha: la patch recalculada contra el baseline de apertura y el token vivo. */
-export function bodyDeReintento(
-  iniciales: Celdas,
-  celdas: Celdas,
-  vigente: MaestroItem | null,
-  tokenVigente: string,
-): string {
-  return bodyDePatch(construirPatch(iniciales, celdas), tokenParaEnvio(vigente, tokenVigente));
+export function bodyDeReintento(iniciales: Celdas, celdas: Celdas, tokenVigente: string): string {
+  return bodyDePatch(construirPatch(iniciales, celdas), tokenVigente);
 }
 
 /**
@@ -691,11 +682,11 @@ export function bodyDePatch(patch: Record<string, unknown>, esperadoToken: strin
  * ancla que solo busca la cadena pasa con la línea enterrada en un IIFE o re-asignada a una constante local
  * (`const tokenActual = item.updatedAt`) y eso es exactamente el defecto de I1. Cada ancla se extrae de la
  * ventana real del `fetch` (desde su `method: "PATCH"` hasta el cierre del objeto de opciones) y se ejecuta
- * contra la semántica por la misma ruta: `bodyDeReintento`/`tokenParaEnvio` son lo que la prueba conductual
+ * contra la semántica por la misma ruta: `bodyDeReintento` es lo que la prueba conductual
  * calcula y manda, y el reintento sale del estado propio re-basado, no de la prop.
  */
 export const ANCLAS_RECUPERACION_409 = [
-  "body: bodyDeReintento(iniciales, celdas, null, tokenActual)",
+  "body: bodyDeReintento(iniciales, celdas, tokenActual)",
   "if (vigente) setTokenActual(vigente.updatedAt);",
 ] as const;
 
@@ -819,9 +810,8 @@ function FilaMaestroForm({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         // El token sale del estado propio (`tokenActual`), nunca de la prop: tras un 409 el re-baseo escribe
-        // la fila re-leída acá y el segundo clic no vuelve a chocar (I1). `null` como tercera posición fija
-        // que este primer envío NO está re-basado todavía — la función comparte camino con el reintento.
-        body: bodyDeReintento(iniciales, celdas, null, tokenActual),
+        // la fila re-leída acá y el segundo clic no vuelve a chocar (I1).
+        body: bodyDeReintento(iniciales, celdas, tokenActual),
       });
       const json = await res.json().catch(() => null);
       if (res.status === 400 && json?.errores) {
@@ -841,8 +831,8 @@ function FilaMaestroForm({
           // alternativa descartada, key = solo `item.id`, dejaría dos fichas abiertas sobre filas distintas
           // compartiendo baseline; el costo de esta es que tras un guardado exitoso el panel mostraría el
           // token viejo, y por eso el camino de éxito (`onSaved`) lo recalcula con la fila devuelta.
-          // La función que consume ese token en el reintento es `tokenParaEnvio` —la misma que ejecuta la
-          // prueba conductual—; mover o borrar esta línea cambia su cálculo y tumba la prueba por nombre.
+          // El reintento arma su body con `bodyDeReintento(..., tokenActual)` —la misma función que ejecuta la
+          // prueba conductual—; mover o borrar esta línea cambia el token que manda y tumba la prueba por nombre.
           if (vigente) setTokenActual(vigente.updatedAt);
           setConflicto({
             esperado: tokenActual,

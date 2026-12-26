@@ -374,7 +374,7 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
    * I1: el panel del 409 está bien pero no era salible — sin re-baseo el reintento choca otra vez y la única
    * salida era cerrar y reabrir, que remonta la ficha por la `key` y barre lo escrito. La prueba ejecuta la
    * MISMA función pura con la que la ficha arma cada envío (`bodyDeReintento`: patch contra el baseline de
-   * apertura + `tokenParaEnvio`, que sin fila re-leída NO inventa un token nuevo) y lo manda a la ruta real
+   * apertura + el token vivo del candado) y lo manda a la ruta real
    * importada (`maestroPatch`). No por `fetch`: en vitest no hay servidor levantado, un `fetch` a puerto
    * cerrado daría `TypeError` y «cae» sin medir el candado. Las mutaciones corridas —el body del componente
    * leyendo `item.updatedAt` en vez de `tokenActual`, y borrar `if (vigente) setTokenActual(...)`— tumban
@@ -395,23 +395,24 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     // (`tokenActual`) como token vigente; se ejecuta ESA misma expresión con el token de la foto, antes de
     // todo choque. Que la ficha pase por la función —y no por un `JSON.stringify` pelado— es lo que hace que
     // la mutación «el body lee `item.updatedAt`» caiga también en esta prueba conductual.
-    expect(pantalla).toContain("body: bodyDeReintento(iniciales, celdas, null, tokenActual)");
-    const primero = await parchar(item.id, JSON.parse(bodyDeReintento(iniciales, celdasEscritas, null, item.updatedAt)));
+    expect(pantalla).toContain("body: bodyDeReintento(iniciales, celdas, tokenActual)");
+    const primero = await parchar(item.id, JSON.parse(bodyDeReintento(iniciales, celdasEscritas, item.updatedAt)));
     expect(primero.status).toBe(409);
     // La rama de conflicto: re-lee la fila (`refrescarFila` pasa por `leerLista`) y re-basa SOLO el token;
-    // las celdas escritas no se tocan — por eso el reintento lleva LA MISMA patch. Ese re-baseo es lo que
-    // modela `tokenParaEnvio(vigente, ...)`: si la línea desaparece del componente, acá sale 409 otra vez.
+    // las celdas escritas no se tocan — por eso el reintento lleva LA MISMA patch. Ese token re-basado es el
+    // único argumento que cambia acá: si la línea de re-baseo desaparece del componente, este envío sale con
+    // el token muerto de la foto y la ruta responde 409 otra vez.
     const vigente = (await listar()).find((i) => i.id === item.id) as MaestroItem;
     expect(vigente.updatedAt).not.toBe(item.updatedAt);
     expect(pantalla).toContain("if (vigente) setTokenActual(vigente.updatedAt);");
-    const segundo = await parchar(item.id, JSON.parse(bodyDeReintento(iniciales, celdasEscritas, vigente, vigente.updatedAt)));
+    const segundo = await parchar(item.id, JSON.parse(bodyDeReintento(iniciales, celdasEscritas, vigente.updatedAt)));
     expect(segundo.status, "un reintento tras el re-baseo no puede volver a chocar").toBe(200);
     expect(segundo.json.cambiadas).toEqual(["publishedRange"]);
     expect(await celdaCruda(item.id, "published_range")).toBe("92–95 % MS");
 
-    // Y sin fila re-leída (el `GET` de conflicto falló) no hay re-baseo posible: `tokenParaEnvio` devuelve
-    // el token con el que se partió y el reintento vuelve a ser 409 por construcción — el defecto de origen.
-    const tercero = await parchar(item.id, JSON.parse(bodyDeReintento(iniciales, celdasEscritas, null, item.updatedAt)));
+    // Y si el `GET` de conflicto falló, el estado nunca se re-basó: el reintento sale con el token con el que
+    // se partió y vuelve a 409 por construcción — el defecto de origen que I1 cerró.
+    const tercero = await parchar(item.id, JSON.parse(bodyDeReintento(iniciales, celdasEscritas, item.updatedAt)));
     expect(tercero.status).toBe(409);
   });
 
@@ -637,7 +638,7 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
       // reintento llevaría el token muerto y sería 409 por construcción (I1). Se ancla DENTRO de la ventana
       // del fetch, no como cadena global: así la línea no puede esconderse en un comentario ni en un alias.
       if (cuerpo.includes("bodyDeReintento")) {
-        expect(llamada, "el body del PATCH tiene un solo punto de construcción").toContain("body: bodyDeReintento(iniciales, celdas, null, tokenActual)");
+        expect(llamada, "el body del PATCH tiene un solo punto de construcción").toContain("body: bodyDeReintento(iniciales, celdas, tokenActual)");
       } else {
         expect(llamada, "un PATCH sin token desactiva el candado optimista").toContain("expectedUpdatedAt");
         expect(llamada).toContain("body: JSON.stringify(");
