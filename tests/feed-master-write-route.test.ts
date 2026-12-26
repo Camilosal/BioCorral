@@ -10,7 +10,7 @@ import { pool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
-import { guardarMaestro } from "@/lib/feeding/feed-master-editable";
+import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, guardarMaestro } from "@/lib/feeding/feed-master-editable";
 import { invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/maestro-alimentos/route";
 
@@ -29,9 +29,19 @@ async function post(body: unknown) {
   return { status: res.status, json: await res.json() };
 }
 
-// La alta escribe una fila real en el maestro y `tests/feed-composition-provenance.test.ts` cuenta 126:
-// sin recoger el id asignado, el afterAll dejaría una fila huérfana que rompe la suite completa.
-let idCreado: string | null = null;
+// La alta escribe filas reales en el maestro y `tests/feed-composition-provenance.test.ts` cuenta 126:
+// sin recoger los ids asignados, el afterAll dejaría huérfanas que rompen la suite completa. Se anotan antes
+// de aseverar, para que un fallo en la aserción no deje la fila viva.
+const idsCreados: string[] = [];
+const registrarAlta = (json: unknown) => {
+  const id = (json as { item?: { id?: unknown } })?.item?.id;
+  if (typeof id === "string") idsCreados.push(id);
+};
+
+async function conteoMaestro(): Promise<number> {
+  const res = await controlDb.execute(sql`SELECT count(*)::int AS n FROM feed_master_items`);
+  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
+}
 
 beforeAll(async () => {
   await runPendingMigrations(pool);
@@ -43,9 +53,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
-  if (idCreado) {
-    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${idCreado}'`));
-    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${idCreado}'`));
+  for (const id of idsCreados) {
+    await controlDb.execute(sql`DELETE FROM feed_master_edits WHERE master_id = ${id}`);
+    await controlDb.execute(sql`DELETE FROM feed_master_items WHERE id = ${id}`);
   }
   invalidateFeedMasterCache();
 });
@@ -68,8 +78,7 @@ describe("alta del maestro desde la ruta de plataforma", () => {
   it("asigna el siguiente IG-### y nace publicada y como alimento", async () => {
     const antes = (await igNumeros()).rows[0].n;
     const { status, json } = await post({ name: "Ingrediente de prueba", group: "Pruebas" });
-    // Se anota antes de aseverar: si la aserción cae, la fila creada igual debe desaparecer del maestro.
-    if (json?.item?.id) idCreado = String(json.item.id);
+    registrarAlta(json);
     expect(status).toBe(201);
     expect(json.item.id).toBe(`IG-${String(antes + 1).padStart(3, "0")}`);
     expect(json.item.status).toBe("published");
@@ -82,6 +91,52 @@ describe("alta del maestro desde la ruta de plataforma", () => {
     expect(json.errores.fraction).toContain("grano");
   });
 
+  it("rechaza lo que la columna no puede almacenar, en vez de dejar que el INSERT reviente con 500", async () => {
+    // Medido antes de la validación: `name` de 250 caracteres devolvía 500 con `22001 value too long` y
+    // `sanitaryStatus` vacío 500 con `23502`. Un 500 no le dice al curador qué campo tocar.
+    const antes = await conteoMaestro();
+    const largo = await post({ name: "x".repeat(LIMITE_TEXTO.name + 50), group: "Pruebas" });
+    registrarAlta(largo.json); // si el guard se cae, la fila que escape tiene que tener quién la borre
+    expect(largo.status).toBe(400);
+    expect(largo.json.errores.name).toContain(String(LIMITE_TEXTO.name));
+    const obligatoria = await post({ name: "Prueba", group: "Pruebas", sanitaryStatus: "" });
+    registrarAlta(obligatoria.json);
+    expect(obligatoria.status).toBe(400);
+    expect(obligatoria.json.errores.sanitaryStatus).toContain("obligatoria");
+    expect(await conteoMaestro(), "ningún rechazo puede dejar fila").toBe(antes);
+  });
+
+  it("las columnas jsonb exigen su forma y aceptan la cadena JSON", async () => {
+    // `field_sources` es un objeto clave→cita y las dos listas son arreglos: una cadena sin comas ni llaves
+    // no es jsonb, y Postgres lo cobra con `22P02` dentro de la transacción (500).
+    const antes = await conteoMaestro();
+    const noParseable = await post({ name: "Prueba", group: "Pruebas", targetSpeciesJson: "gallinas" });
+    registrarAlta(noParseable.json);
+    expect(noParseable.status).toBe(400);
+    expect(noParseable.json.errores.targetSpeciesJson).toContain("No es JSON válido");
+    const formaEquivocada = await post({ name: "Prueba", group: "Pruebas", fieldSources: ["cita"] });
+    registrarAlta(formaEquivocada.json);
+    expect(formaEquivocada.status).toBe(400);
+    expect(formaEquivocada.json.errores.fieldSources).toContain("objeto");
+    expect(await conteoMaestro(), "un jsonb rechazado no escribe").toBe(antes);
+
+    const enviadaComoTexto = await post({
+      name: "Ingrediente de prueba json", group: "Pruebas",
+      targetSpeciesJson: '["Gallina"]', fieldSources: '{"crude_protein":"FAO"}',
+    });
+    registrarAlta(enviadaComoTexto.json);
+    expect(enviadaComoTexto.status).toBe(201);
+    const id = String(enviadaComoTexto.json.item.id);
+    const cruda = await controlDb.execute(sql`
+      SELECT target_species_json AS especies, field_sources AS fuentes,
+             jsonb_typeof(target_species_json) AS tipo_especies
+        FROM feed_master_items WHERE id = ${id}`);
+    const fila = (cruda as unknown as { rows: Array<Record<string, unknown>> }).rows[0];
+    expect(fila.tipo_especies).toBe("array");
+    expect(fila.especies).toEqual(["Gallina"]);
+    expect(fila.fuentes).toEqual({ crude_protein: "FAO" });
+  });
+
   it("la ruta está registrada en RBAC, sin lo cual el guard la apaga con 403", async () => {
     const src = fs.readFileSync(path.join(process.cwd(), "src/lib/api-rbac.ts"), "utf-8");
     const lecturas = src.match(/startsWithPath\(pathname, "\/api\/superadmin\/maestro-alimentos"\)/g) ?? [];
@@ -90,6 +145,49 @@ describe("alta del maestro desde la ruta de plataforma", () => {
     expect(getApiPermission("/api/superadmin/maestro-alimentos", "GET")).toBe("settings:manage");
     expect(hasApiPermission("admin", getApiPermission("/api/superadmin/maestro-alimentos", "POST"))).toBe(true);
     expect(hasApiPermission("granjero", getApiPermission("/api/superadmin/maestro-alimentos", "POST"))).toBe(false);
+  });
+});
+
+/**
+ * `LIMITE_TEXTO` y `OBLIGATORIAS` son una copia del esquema, y una copia sin contraste se pudre: si una
+ * migración mueve un `varchar(N)` o le quita el NOT NULL a una columna, el guard seguiría aceptando lo que la
+ * tabla rechaza y el curador volvería a ver 500. Esta prueba lee `information_schema` y obliga a que las dos
+ * listas digan lo mismo que la BD.
+ */
+describe("los límites del guard coinciden con el catálogo de la BD", () => {
+  const camel = (snake: string) => snake.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+
+  it("toda varchar editable tiene su longitud declarada y toda NOT NULL está listada", async () => {
+    const res = await controlDb.execute(sql`
+      SELECT column_name, data_type, character_maximum_length AS largo, is_nullable
+        FROM information_schema.columns WHERE table_name = 'feed_master_items'`);
+    const columnas = (res as unknown as {
+      rows: Array<{ column_name: string; data_type: string; largo: number | null; is_nullable: string }>;
+    }).rows;
+    const editables = new Set<string>(CAMPOS_EDITABLES);
+    const vistas = columnas.filter((c) => editables.has(camel(c.column_name)));
+    expect(vistas.length, "la whitelist no pinta nada sobre el esquema").toBeGreaterThan(20);
+    for (const col of vistas) {
+      const campo = camel(col.column_name);
+      if (VOCABULARIOS[campo as keyof typeof VOCABULARIOS]) continue; // la acota su vocabulario cerrado
+      if (col.data_type === "character varying") {
+        expect(LIMITE_TEXTO[campo], `${campo} es varchar(${col.largo}) en la BD y el guard no lo sabe`)
+          .toBe(col.largo);
+      }
+      // Las jsonb escapan de la regla porque «vaciar» no es NULL: `target_species_json` y
+      // `regional_names_json` son NOT NULL con default `[]`, y el guard escribe el arreglo vacío al quitar
+      // la marca. Pedirlas en OBLIGATORIAS prohibiría borrar una especie objetivo.
+      if (col.is_nullable === "NO" && col.data_type !== "jsonb") {
+        expect(OBLIGATORIAS.has(campo), `${campo} es NOT NULL en la BD y el guard permitiría vaciarla`).toBe(true);
+      }
+    }
+    for (const campo of Object.keys(LIMITE_TEXTO)) {
+      expect(vistas.map((c) => camel(c.column_name)), `${campo} declarado sin columna`).toContain(campo);
+    }
+    for (const campo of OBLIGATORIAS) {
+      const col = vistas.find((c) => camel(c.column_name) === campo);
+      expect(col?.is_nullable, `${campo} listada como obligatoria y la BD dice otra cosa`).toBe("NO");
+    }
   });
 });
 

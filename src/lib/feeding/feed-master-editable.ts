@@ -62,7 +62,7 @@ const NUMERICOS_PERCENT = new Set<string>([
   "dryMatterPct", "crudeProteinDmPct", "calciumDmPct", "availablePhosphorusDmPct", "totalPhosphorusDmPct",
   "lysineDigDmPct", "metCysDigDmPct", "fatDmPct", "crudeFiberDmPct",
 ]);
-const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
+export const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
   fraction: FEED_FRACTION_VALUES,
   state: FEED_STATE_VALUES,
   rowRole: FEED_ROW_ROLE_VALUES,
@@ -71,6 +71,27 @@ const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
 const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCENT.has(c) && !VOCABULARIOS[c]
   && !["energyKcalKgDm", "fieldSources", "targetSpeciesJson", "regionalNamesJson",
       "compositionReviewedAt"].includes(c)));
+
+/**
+ * Longitud de las columnas `varchar` editables y cuáles no admiten vacío: transcripción de la tabla en
+ * `src/db/schema.ts`, contrastada contra `information_schema.columns` por la prueba de catálogo de
+ * `tests/feed-master-write-route.test.ts`. Leer el catálogo dentro del guard era la alternativa, pero
+ * volvería asíncrona una validación que la pantalla llama campo por campo. Sin estos números, un `name` de
+ * 250 caracteres pasaba el guard y el INSERT devolvía 500 con `22001`, y un `sanitaryStatus` vacío 500 con
+ * `23502`, en vez de un 400 que nombre el campo a arreglar.
+ */
+export const LIMITE_TEXTO: Record<string, number> = {
+  name: 200, group: 80, botanicalName: 200, origin: 40, baseLabel: 120,
+  defaultCategory: 40, defaultFeedType: 40, sanitaryStatus: 24,
+};
+
+/** Editables `NOT NULL`. `status` y `rowRole` también lo son, pero las acota su vocabulario cerrado. */
+export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus"]);
+
+/** Las tres columnas jsonb del maestro: la forma que cada una almacena. */
+const FORMA_JSON: Partial<Record<CampoEditable, "objeto" | "arreglo">> = {
+  fieldSources: "objeto", targetSpeciesJson: "arreglo", regionalNamesJson: "arreglo",
+};
 
 /** Lo que el maestro no puede rechazar: una celda que una bodega aceptaría. */
 function validarCelda(campo: string, valor: unknown): { value: unknown } | { error: string } {
@@ -99,13 +120,34 @@ function validarCelda(campo: string, valor: unknown): { value: unknown } | { err
       ? { value: texto }
       : { error: "La fecha de consulta debe ser AAAA-MM-DD." };
   }
-  if (campo === "fieldSources" || campo === "targetSpeciesJson" || campo === "regionalNamesJson") {
-    return { value: valor };
+  const forma = FORMA_JSON[campo as CampoEditable];
+  if (forma) {
+    if (valor === undefined || valor === null || valor === "") return { value: null };
+    let dato = valor;
+    if (typeof dato === "string") {
+      try {
+        dato = JSON.parse(dato);
+      } catch {
+        return { error: "No es JSON válido." };
+      }
+    }
+    const esObjeto = typeof dato === "object" && dato !== null && !Array.isArray(dato);
+    if (forma === "objeto" ? !esObjeto : !Array.isArray(dato)) {
+      return { error: `Se espera ${forma === "objeto" ? 'un objeto {"clave": "cita"}' : "un arreglo de textos"}."` };
+    }
+    return { value: dato };
   }
   if (TEXTILES.has(campo)) {
-    if (valor === undefined || valor === null || valor === "") return { value: null };
+    if (valor === undefined || valor === null || valor === "") {
+      if (OBLIGATORIAS.has(campo)) return { error: "No puede quedar vacío: la columna es obligatoria." };
+      return { value: null };
+    }
     if (typeof valor !== "string") return { error: "Debe ser texto." };
-    return { value: valor.trim() };
+    const texto = valor.trim();
+    const limite = LIMITE_TEXTO[campo];
+    if (limite && texto.length > limite) return { error: `Máximo ${limite} caracteres.` };
+    if (!texto && OBLIGATORIAS.has(campo)) return { error: "No puede quedar vacío: la columna es obligatoria." };
+    return { value: texto };
   }
   return { value: valor };
 }
