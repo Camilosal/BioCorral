@@ -120,6 +120,15 @@ export function dbRowToStandardFeedItem(
  * usa para armar el envío— está escrita con los nombres de columna. Sin estas dos claves, un
  * `pick(item, CAMPOS_EDITABLES)` manda `null` en ellas, el guard lo convierte en `[]` y editar la proteína
  * de una fila borra sus especies objetivo dejando historia «honesta» del cambio.
+ *
+ * Las cuatro columnas de enriquecimiento (`default_category`, `default_feed_type`, `description`,
+ * `image_url`) se sobrescriben con el valor almacenado por la misma razón y con su reverso: el payload de
+ * plataforma es la fuente de verdad de la curatoría y el nombre por el que valida el guard, mientras que el
+ * contrato de granja sí debe ver el valor derivado (`buildStandardFeedItem` cae al builder cuando la columna
+ * está vacía, y eso es correcto para una ración). Un `pick` del payload tiene que round-tripear sin inventar
+ * celdas: dado que el alta solo escribe lo que el curador mandó, pintar la inferencia como si fuera la fila
+ * haría que la primera edición de una fila sin curar guardara enriquecimiento con historia firmada por quien
+ * no lo curó, y que la propagación (tarea 7) avisara a las bodegas por él.
  */
 export function filaPlataforma(fila: typeof feedMasterItems.$inferSelect) {
   return {
@@ -134,6 +143,10 @@ export function filaPlataforma(fila: typeof feedMasterItems.$inferSelect) {
     updatedAt: fila.updatedAt.toISOString(),
     targetSpeciesJson: fila.targetSpeciesJson,
     regionalNamesJson: fila.regionalNamesJson,
+    defaultCategory: fila.defaultCategory,
+    defaultFeedType: fila.defaultFeedType,
+    description: fila.description,
+    imageUrl: fila.imageUrl,
   };
 }
 

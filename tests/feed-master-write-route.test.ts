@@ -14,7 +14,7 @@ import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, diffDeCeldas, guardarMaestro,
   normalizarFuentesPorCampo, validarEnvioMaestro, type FilaMaestro } from "@/lib/feeding/feed-master-editable";
-import { getFeedMasterSnapshot, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
+import { filaPlataforma, getFeedMasterSnapshot, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/maestro-alimentos/route";
 import { PATCH as maestroPatch } from "@/app/api/superadmin/maestro-alimentos/[ig]/route";
@@ -1015,6 +1015,63 @@ describe("edición con historia y candado", () => {
     expect(await celdaCruda(IG_TEST, "regional_names_json")).toBe('["Maíz"]');
   });
 
+  /**
+   * Ronda de arreglo 2 / S2, por la vía de lectura. `buildStandardFeedItem` cae al builder de enriquecimiento
+   * cuando la columna curada está vacía (`standard-feed-catalog.ts:239-251`), y el `POST` del alta solo
+   * escribe lo que el curador mandó (`maestro-alimentos/route.ts:66-74`): o sea que el `item` de una fila
+   * recién creada mostraba `Preparados`, `Otro`, una descripción y una imagen que la fila nunca tuvo. La
+   * pantalla pinta ese payload y lo reenvía entero, así que sin la sobrecarga en `filaPlataforma` la primera
+   * edición de un alta nueva materializa enriquecimiento como dato curado.
+   */
+  it("el payload de una alta sin curar no inventa celdas al reenviarse", async () => {
+    const { status, json } = await post({ name: "Ingrediente sin curar", group: "Pruebas" });
+    registrarAlta(json);
+    expect(status).toBe(201);
+    const fila = await leer(String(json.item.id));
+    // Así arma el envío la pantalla (tarea 5): lo que no está en el item vale `null`, no se omite.
+    const envio = Object.fromEntries(CAMPOS_EDITABLES.map((c) => [c, json.item[c] ?? null]));
+    // No basta con que el diff salga vacío: las cuatro claves tienen que traer lo que guarda la fila. Una
+    // pantalla que pintara el valor inferido mostraría al curador una curación que nadie hizo, aunque el
+    // reenvío terminara siendo inocuo.
+    for (const campo of ["defaultCategory", "defaultFeedType", "description", "imageUrl"] as const) {
+      expect(envio[campo], `${campo} sale del payload con el valor inferido, no con la columna`).toBeNull();
+    }
+    const { errores, patch } = validarEnvioMaestro(envio, fila as never);
+    expect(errores).toEqual({});
+    expect(diffDeCeldas(fila as never, patch)).toEqual({});
+  });
+
+  /**
+   * Ronda de arreglo 2 / S2 por la vía de escritura: el mismo payload devuelto por el `POST`, reenviado por
+   * `PATCH` con una sola celda cambiada. Antes de la sobrecarga, `cambiadas` arrastraba las cuatro claves de
+   * enriquecimiento y cada una dejaba su fila en `feed_master_edits` firmada por un curador que no las tocó
+   * — y la tarea 7 propagaría y avisaría a bodegas por ellas.
+   */
+  it("editar una celda de un alta recién creada no escribe las cuatro de enriquecimiento", async () => {
+    // `dryMatterPct` se cura en el alta y con su fuente: la regla de fuente exige cita para una celda
+    // nutricional que nace sin valor, y este caso tiene que llegar al `UPDATE`, no a un 400 ajeno al arreglo.
+    const { status, json } = await post({
+      name: "Ingrediente de reenvío", group: "Pruebas", dryMatterPct: "86.30",
+      fieldSources: { dry_matter: "FAO" }, sourceUrl: "https://www.fao.org/es/",
+      compositionReviewedAt: "2026-12-20",
+    });
+    registrarAlta(json);
+    expect(status).toBe(201);
+    const id = String(json.item.id);
+    const envio = Object.fromEntries(CAMPOS_EDITABLES.map((c) => [c, json.item[c] ?? null]));
+    const editado = await parchar(id, {
+      patch: { ...envio, dryMatterPct: "88.00" }, expectedUpdatedAt: json.item.updatedAt,
+    });
+    expect(editado.status).toBe(200);
+    expect(editado.json.cambiadas).toEqual(["dryMatterPct"]);
+    expect(editado.json.historial).toBe(1);
+    // La tabla, no el conteo que devuelve la propia ruta: la ancla tiene que ver las filas que hay.
+    const historia = await historialDe(id);
+    expect(historia.map((h) => h.column_name).sort()).toEqual(["dryMatterPct"]);
+    expect(await celdaCruda(id, "default_category")).toBeNull();
+    expect(await celdaCruda(id, "description")).toBeNull();
+  });
+
   it("el `id` no se toca por `PATCH`: la ruta escribe la fila de la URL, no la del cuerpo", async () => {
     // Ronda de arreglo 1 / ancla 6 (hueco M-7). El guard recorre `CAMPOS_EDITABLES`, e `id` no está, así que
     // la clave se ignora; se ancla porque el `.set({ ...patch })` de la ruta castiga el patch y deja de
@@ -1160,6 +1217,23 @@ describe("edición con historia y candado", () => {
     expect(filasSembradas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBe(126);
     expect(errores, `filas que el guard no deja re-guardar:\n${errores.join("\n")}`).toEqual([]);
     expect(diffs, `filas cuyo reenvío inventa un cambio:\n${diffs.join("\n")}`).toEqual([]);
+
+    // Ronda de arreglo 2 / ancla 2. Las cuatro columnas de enriquecimiento tienen que salir del payload de
+    // plataforma con el valor de la columna. Sobre el dump actual esto se cumple también sin la sobrecarga de
+    // `filaPlataforma` —el generador del dump (`scripts/load-feed-master-csv.ts`) persiste exactamente lo que
+    // `buildStandardFeedItem` inferiría, medido: las 126 filas tienen las cuatro columnas no nulas y
+    // recortadas—, así que este lazo no discrimina el defecto de S2: fija que el día en que un dump deje de
+    // coincidir con la inferencia, la vista de plataforma siga mostrando lo curado y no lo derivado.
+    const desalineados: string[] = [];
+    for (const fila of filasSembradas) {
+      const item = filaPlataforma(fila as never);
+      for (const campo of ["defaultCategory", "defaultFeedType", "description", "imageUrl"] as const) {
+        if (item[campo] !== fila[campo]) {
+          desalineados.push(`${fila.id}.${campo}: ${JSON.stringify(fila[campo])} → ${JSON.stringify(item[campo])}`);
+        }
+      }
+    }
+    expect(desalineados, `el payload pinta algo distinto de la columna:\n${desalineados.join("\n")}`).toEqual([]);
   });
 
   afterAll(async () => {
