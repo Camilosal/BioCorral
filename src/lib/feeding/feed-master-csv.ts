@@ -36,6 +36,7 @@ export type FeedRowRole = (typeof FEED_ROW_ROLE_VALUES)[number];
 export const FEED_FRACTION_VALUES = [
   "grano", "plántula", "harina", "torta", "salvado", "semilla", "raíz", "tubérculo",
   "rizoma", "cormo", "hoja", "tallo", "larva", "prepupa", "lombriz", "pulpa", "fruto",
+  "insecto", "inflorescencia", "parte aérea",
 ] as const;
 export type FeedFraction = (typeof FEED_FRACTION_VALUES)[number];
 

@@ -171,10 +171,14 @@ describe("Rechazos de la curación: vocabularios, fecha y fuentes", () => {
       fraction: null,
       state: null,
     });
-    // "insecto" es exactamente la celda que reventó la carga de la oleada D1.
-    expect(() => assertCuratedVocabularios(15, { ...celdas, fraction: "insecto" })).toThrow(
-      /^Fracción fuera del vocabulario cerrado en fila 15: "insecto"$/,
+    // La sonda es "mineral": ni fracción botánica ni animal, así que sigue fuera del vocabulario.
+    // "insecto" ya no sirve para provocar el rechazo: entró a la lista al cerrar el sub-proyecto A,
+    // donde IG-014 (Grillos enteros secos) lo necesita.
+    expect(() => assertCuratedVocabularios(15, { ...celdas, fraction: "mineral" })).toThrow(
+      /^Fracción fuera del vocabulario cerrado en fila 15: "mineral"$/,
     );
+    // La memoria del hecho, ahora al revés: la palabra que borró siete celdas en la oleada D1 carga.
+    expect(assertCuratedVocabularios(15, { ...celdas, fraction: "insecto" }).fraction).toBe("insecto");
     expect(() => assertCuratedVocabularios(16, { ...celdas, state: "fresca" })).toThrow(
       /^Estado fuera del vocabulario cerrado en fila 16: "fresca"$/,
     );
@@ -214,8 +218,8 @@ describe("Rechazos de la curación: vocabularios, fecha y fuentes", () => {
     expect(() => assertPatchVocabularios([{ id: "IG-015", set: { Rol: "" } }])).toThrow(
       /IG-015 escribe Rol="", fuera del vocabulario cerrado/,
     );
-    expect(() => assertPatchVocabularios([{ id: "IG-021", set: { Fracción: "insecto" } }])).toThrow(
-      /IG-021 escribe Fracción="insecto", fuera del vocabulario cerrado/,
+    expect(() => assertPatchVocabularios([{ id: "IG-021", set: { Fracción: "mineral" } }])).toThrow(
+      /IG-021 escribe Fracción="mineral", fuera del vocabulario cerrado/,
     );
     expect(() => assertPatchVocabularios([{ id: "IG-022", set: { Estado: "fresca" } }])).toThrow(
       /IG-022 escribe Estado="fresca", fuera del vocabulario cerrado/,
@@ -224,11 +228,14 @@ describe("Rechazos de la curación: vocabularios, fecha y fuentes", () => {
     expect(() =>
       assertPatchVocabularios([{ id: "IG-024", set: { Fracción: "", Estado: "", Rol: "referencia" } }]),
     ).not.toThrow();
+    // Cuarto caso: `insecto` entró al vocabulario al cerrar A, así que el instrumento ya no lo
+    // rechaza. Sin esta línea, ampliar la lista sería indistinguible de haberla roto.
+    expect(() => assertPatchVocabularios([{ id: "IG-014", set: { Fracción: "insecto" } }])).not.toThrow();
     // El candado vive dentro de applyCurationPatch, no en el CLI: cualquier ruta de
     // escritura lo cruza, y lo cruza antes de mirar columnas (la FIXTURE no tiene
     // "Fracción", y el error sigue siendo el del vocabulario).
     expect(() =>
-      applyCurationPatch(FIXTURE, [{ id: "IG-015", set: { Fracción: "insecto" } }]),
+      applyCurationPatch(FIXTURE, [{ id: "IG-015", set: { Fracción: "mineral" } }]),
     ).toThrow(/fuera del vocabulario cerrado/);
   });
 

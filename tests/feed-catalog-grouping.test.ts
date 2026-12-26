@@ -92,8 +92,10 @@ describe("Agrupación del catálogo por alimento y estado", () => {
       selectable: true,
       rowRole: "alimento",
     });
-    expect(Object.keys(FEED_FRACTION_LABELS)).toHaveLength(17);
-    expect(FEED_FRACTION_LABELS.sin_tratar).toBeUndefined();
+    // La cobertura completa del vocabulario la fija el tipo `Record<FeedFraction, string>` de la
+    // lista: un valor nuevo sin etiqueta no compila. Aquí solo se prueba que la caída no reventar
+    // sigue viva para una palabra que no está en ninguna de las dos listas.
+    expect(Object.keys(FEED_FRACTION_LABELS)).not.toContain("sin_tratar");
   });
 
   it("agrupa por alimento padre con el estado como segundo nivel", () => {
@@ -208,8 +210,9 @@ describe("Agrupación del catálogo por alimento y estado", () => {
     expect(groupFeedsByBase([], sinBase)).toEqual([]);
   });
 
-  it("etiqueta los dieciséis estados del vocabulario cerrado", () => {
-    expect(Object.keys(FEED_STATE_LABELS)).toHaveLength(16);
+  it("etiqueta los estados del vocabulario cerrado, con el conteo fijado por el tipo", () => {
+    // El numero ya no se clava aqui: `Record<FeedState, string>` obliga a que cada estado de
+    // FEED_STATE_VALUES tenga etiqueta, y esa lista es la misma que valida el cargador.
     expect(FEED_STATE_LABELS.sin_tratar).toBe("Sin tratar");
     expect(FEED_STATE_LABELS.hidropónico).toBe("Hidropónico");
   });

@@ -18,8 +18,15 @@ import {
   type RowRole,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
+import type { FeedFraction, FeedState } from "@/lib/feeding/feed-master-csv";
 
-export const FEED_FRACTION_LABELS: Record<string, string> = {
+/**
+ * Unica fuente visual del vocabulario cerrado de `src/lib/feeding/feed-master-csv.ts`. El tipo
+ * `Record<FeedFraction, string>` es el candado: una fracción nueva del vocabulario no compila
+ * hasta que tenga etiqueta, así que el picker no puede pintar la clave cruda («insecto») en una
+ * pantalla que se vende de curada. Los conteos mágicos que hacían de ancla aquí ya no hacen falta.
+ */
+export const FEED_FRACTION_LABELS: Record<FeedFraction, string> = {
   grano: "Grano",
   plántula: "Plántula",
   harina: "Harina",
@@ -37,9 +44,12 @@ export const FEED_FRACTION_LABELS: Record<string, string> = {
   lombriz: "Lombriz",
   pulpa: "Pulpa",
   fruto: "Fruto",
+  insecto: "Insecto",
+  inflorescencia: "Inflorescencia",
+  "parte aérea": "Parte aérea",
 };
 
-export const FEED_STATE_LABELS: Record<string, string> = {
+export const FEED_STATE_LABELS: Record<FeedState, string> = {
   fresco: "Fresco",
   seco: "Seco",
   molido: "Molido",
@@ -101,6 +111,16 @@ export interface ResolvedFeedBase {
 }
 
 /**
+ * Etiqueta visible de un valor del vocabulario. La celda puede traer una palabra aún no listada
+ * (el CSV se cura antes de que la lista crezca): entonces se muestra el valor crudo, que es lo
+ * que hace visible el hueco en vez de ocultarlo. El tipo de `etiquetas` es lo que obliga a que
+ * toda fracción o estado del vocabulario cerrado tenga la suya.
+ */
+function etiquetaDe<T extends string>(etiquetas: Readonly<Record<T, string | undefined>>, valor: string): string {
+  return etiquetas[valor as T] ?? valor;
+}
+
+/**
  * Alimento padre y estado de una fila.
  *
  * `catalog` debe ser el maestro completo: si se pasa una lista filtrada, una fila que declara
@@ -135,8 +155,8 @@ export function resolveFeedBase(
   }
   return {
     baseLabel: item.baseLabel?.trim() || item.name,
-    fractionLabel: item.fraction ? (FEED_FRACTION_LABELS[item.fraction] ?? item.fraction) : "",
-    stateLabel: item.state ? (FEED_STATE_LABELS[item.state] ?? item.state) : "",
+    fractionLabel: item.fraction ? etiquetaDe(FEED_FRACTION_LABELS, item.fraction) : "",
+    stateLabel: item.state ? etiquetaDe(FEED_STATE_LABELS, item.state) : "",
     stateNote: item.stateNote,
     rowRole: item.rowRole,
     selectable: item.rowRole === "alimento",
