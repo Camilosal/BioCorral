@@ -149,12 +149,18 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
 
   it("la ficha agrupa el explorador y el recuento honesto sale de los grupos", () => {
     expect(ficha).toContain("groupFeedsByBase(feedCatalog, feedCatalog)");
-    expect(ficha).toContain("{basesDelMaestro} alimentos · {feedCatalog.length} filas");
-    expect(ficha).toContain("{basesDelMaestro} alimentos");
+    // B-4 (M-4): el recuento sale de una sola frase con su puerta, y las dos superficies que lo
+    // dicen la usan. R-4 (ledger): las anclas literales de JSX de este `it` mudaron con el fix.
+    expect(ficha).toContain(
+      "const explorarCatalogo = hayBaseCurada ? `${basesDelMaestro} alimentos` : `${feedCatalog.length} filas`;",
+    );
+    expect(ficha).toContain(
+      "Catálogo estándar ({hayBaseCurada ? `${explorarCatalogo} · ${feedCatalog.length} filas` : explorarCatalogo})",
+    );
+    expect(ficha).toContain("para explorar {explorarCatalogo}");
     // El vacío del inventario no puede contradecir a la cabecera: promete el recuento de
-    // grupos, no las 126 filas. Sin este ancla, el `toContain("{basesDelMaestro} alimentos")
-    // de arriba pasa solo con la cabecera y no discrimina el empty-state.
-    expect(ficha).toContain("para explorar {basesDelMaestro} alimentos");
+    // grupos, no las 126 filas — y sobre todo no puede afirmarlo cuando la puerta está cerrada.
+    expect(ficha).not.toContain("para explorar {basesDelMaestro} alimentos");
     expect(ficha).not.toContain("para explorar {feedCatalog.length} ingredientes base");
   });
 
@@ -210,7 +216,9 @@ describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como s
     expect(tab).toContain(puerta);
     expect(tab).toContain('{hayBaseCurada ? `${basesDelCatalogo} alimentos · ` : ""}');
     expect(ficha).toContain(puerta);
-    expect(ficha).toContain("{hayBaseCurada ? <>");
+    // R-4 (ledger): la ancla literal `{hayBaseCurada ? <>` mudó con B-4; en la ficha la puerta vive
+    // ahora en la frase compartida `explorarCatalogo`, que es lo que leen las dos superficies.
+    expect(ficha).toContain("const explorarCatalogo = hayBaseCurada ?");
     // El gate débil ya no puede volver: `some` se abre con la primera fila curada de la tanda.
     expect(tab).not.toContain("feedCatalog.some((item) => Boolean(item.baseLabel?.trim()))");
     expect(ficha).not.toContain("feedCatalog.some((item) => Boolean(item.baseLabel?.trim()))");

@@ -132,12 +132,12 @@ function numberOrNull(value: string): number | null {
 }
 
 /** Fecha de consulta en ISO (YYYY-MM-DD): vacío → null. La BD la guarda como date. */
-export function dateOrNull(value: string): string | null {
+export function dateOrNull(value: string, fila: number): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
   const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (!partes) {
-    throw new Error(`Fecha de consulta fuera de formato ISO en el CSV: "${value}"`);
+    throw new Error(`Fecha de consulta fuera de formato ISO en la fila ${fila} del CSV: "${value}"`);
   }
   // El regex solo fija la forma: "2026-13-45" lo pasa y Postgres lo rechaza al
   // insertar, que es más tarde y sin número de fila. Aquí se corta el rango
@@ -147,7 +147,7 @@ export function dateOrNull(value: string): string | null {
   const mesNumero = Number(mes);
   const diaNumero = Number(dia);
   if (mesNumero < 1 || mesNumero > 12 || diaNumero < 1 || diaNumero > 31) {
-    throw new Error(`Fecha de consulta con mes o día fuera de rango en el CSV: "${value}"`);
+    throw new Error(`Fecha de consulta con mes o día fuera de rango en la fila ${fila} del CSV: "${value}"`);
   }
   return trimmed;
 }
@@ -295,7 +295,7 @@ function buildEntries(): CsvFeedEntry[] {
       state: state,
       rowRole: rowRole as RowRoleValue,
       stateNote: textOrNull(row[col.stateNote]),
-      compositionReviewedAt: dateOrNull(row[col.compositionReviewedAt]),
+      compositionReviewedAt: dateOrNull(row[col.compositionReviewedAt], fila),
       publishedRange: textOrNull(row[col.publishedRange]),
       fieldVerdict: textOrNull(row[col.fieldVerdict]),
       fieldSources: fieldSourcesOrNull(row[col.fieldSources]),

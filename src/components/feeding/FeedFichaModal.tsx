@@ -665,6 +665,14 @@ export function FeedCatalogExplorerModal({
   /** Misma precondición que la página: sin el `Base` de todas las filas de alimento no hay recuento que afirmar (R-2). */
   const hayBaseCurada = useMemo(() => allFoodRowsHaveBaseLabel(feedCatalog), [feedCatalog]);
 
+  /**
+   * La frase «N alimentos» solo es cierta si cada fila de alimento tiene padre curado: sin la puerta
+   * el número cuenta agrupamientos, no bases. Las dos superficies que lo dicen —la cabecera del
+   * selector y el vacío del inventario— comparten la redacción, porque la ficha no puede prometer en
+   * una lo que niega en la otra.
+   */
+  const explorarCatalogo = hayBaseCurada ? `${basesDelMaestro} alimentos` : `${feedCatalog.length} filas`;
+
   return (
     <Modal
       open={open}
@@ -695,7 +703,7 @@ export function FeedCatalogExplorerModal({
                 : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
             }`}
           >
-            Catálogo estándar ({hayBaseCurada ? <>{basesDelMaestro} alimentos · {feedCatalog.length} filas</> : <>{feedCatalog.length} filas</>})
+            Catálogo estándar ({hayBaseCurada ? `${explorarCatalogo} · ${feedCatalog.length} filas` : explorarCatalogo})
           </button>
         </div>
 
@@ -776,7 +784,7 @@ export function FeedCatalogExplorerModal({
         {sourceMode === "inventario" ? (
           filteredInventory.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--iw-semantic-border-default)] p-8 text-center text-sm text-[var(--iw-semantic-text-secondary)]">
-              No se encontraron alimentos en tu inventario con esos filtros. Cambia a &ldquo;Catálogo estándar&rdquo; para explorar {basesDelMaestro} alimentos.
+              No se encontraron alimentos en tu inventario con esos filtros. Cambia a &ldquo;Catálogo estándar&rdquo; para explorar {explorarCatalogo}.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

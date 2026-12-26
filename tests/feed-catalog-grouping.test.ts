@@ -244,6 +244,20 @@ describe("Agrupación del catálogo por alimento y estado", () => {
       ]),
     ).toBe(true);
   });
+
+  /**
+   * Un `Base` de solo espacios no está curado: sin el `trim` de la puerta, `Boolean("   ")` es
+   * `true` y la ficha afirmaría «N alimentos» agrupando filas cuyo padre es whitespace. El
+   * cargador lo guarda así (textOrNull recorta), pero la puerta no puede depender de eso.
+   */
+  it("un padre de solo espacios no abre la puerta del conteo", () => {
+    expect(
+      allFoodRowsHaveBaseLabel([
+        entrada({ id: "IG-015", name: "Maíz amarillo seco en grano", baseLabel: "Maíz" }),
+        entrada({ id: "IG-016", name: "Maíz blanco seco en grano", baseLabel: "   " }),
+      ]),
+    ).toBe(false);
+  });
 });
 
 describe("Procedencia de cada valor nutricional", () => {

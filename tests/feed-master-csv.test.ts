@@ -189,17 +189,17 @@ describe("Rechazos de la curación: vocabularios, fecha y fuentes", () => {
   });
 
   it("Fecha consulta: la forma ISO no basta, hay que mirar el rango", () => {
-    expect(dateOrNull("2026-12-25")).toBe("2026-12-25");
-    expect(dateOrNull("   ")).toBeNull();
-    expect(() => dateOrNull("25/12/2026")).toThrow(/fuera de formato ISO en el CSV: "25\/12\/2026"/);
-    expect(() => dateOrNull("2026-12")).toThrow(/fuera de formato ISO/);
+    expect(dateOrNull("2026-12-25", 12)).toBe("2026-12-25");
+    expect(dateOrNull("   ", 12)).toBeNull();
+    expect(() => dateOrNull("25/12/2026", 12)).toThrow(/fuera de formato ISO en la fila 12 del CSV: "25\/12\/2026"/);
+    expect(() => dateOrNull("2026-12", 12)).toThrow(/fuera de formato ISO/);
     // El regex solo fija la forma: estos dos pasaban y Postgres los rechazaba al
     // insertar, sin número de fila.
-    expect(() => dateOrNull("2026-13-01")).toThrow(/mes o día fuera de rango en el CSV: "2026-13-01"/);
-    expect(() => dateOrNull("2026-00-10")).toThrow(/mes o día fuera de rango/);
-    expect(() => dateOrNull("2026-01-32")).toThrow(/mes o día fuera de rango/);
+    expect(() => dateOrNull("2026-13-01", 47)).toThrow(/mes o día fuera de rango en la fila 47 del CSV: "2026-13-01"/);
+    expect(() => dateOrNull("2026-00-10", 12)).toThrow(/mes o día fuera de rango/);
+    expect(() => dateOrNull("2026-01-32", 12)).toThrow(/mes o día fuera de rango/);
     // El largo real de cada mes lo sigue decidiendo el tipo date de Postgres.
-    expect(dateOrNull("2026-02-30")).toBe("2026-02-30");
+    expect(dateOrNull("2026-02-30", 12)).toBe("2026-02-30");
   });
 
   it("Fuente por campo exige un objeto campo → texto no vacío", () => {
@@ -265,7 +265,7 @@ describe("Rechazos de la curación: vocabularios, fecha y fuentes", () => {
           state: fila[Estado].trim() || null,
         }),
       ).not.toThrow();
-      expect(() => dateOrNull(fila[Fecha])).not.toThrow();
+      expect(() => dateOrNull(fila[Fecha], i + 2)).not.toThrow();
       expect(() => fieldSourcesOrNull(fila[Fuente])).not.toThrow();
     });
     expect(new Set(datos.map((fila) => fila[Rol].trim())).size).toBe(3);

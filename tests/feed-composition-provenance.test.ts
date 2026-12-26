@@ -204,6 +204,10 @@ const CAMPOS_NUTRICIONALES = [
   "crude_fiber_dm_pct",
 ] as const;
 
+// URL que es solo la raíz del dominio: no es una ficha, así que no publica ningún número. Anclado
+// para que «feedtables.com/content/maize» cuente como fuente real y «feedtables.com/» no.
+const URL_RAIZ = String.raw`^https?://(www\.)?(feedtables\.com|feedipedia\.org|www\.fao\.org)/?$`;
+
 describe("Contrato de procedencia (spec §4 y §7.1)", () => {
   it("todo valor nutricional no nulo tiene fecha de consulta, fuente y veredicto en su fila", async () => {
     const condicion = CAMPOS_NUTRICIONALES.map(
@@ -213,6 +217,28 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
     // filtro `id = ANY(...)` por las filas de la oleada que seguía sin curar.
     // Con D3 cerrado el catálogo entero está al día y el filtro sobra.
     const { rows } = await pool.query(`SELECT id FROM public.feed_master_items WHERE ${condicion} ORDER BY id`);
+    expect(rows.map((fila) => fila.id)).toEqual([]);
+  });
+
+  /**
+   * D-3 (F-I2): el invariante de honestidad. Una URL de raíz de dominio no es una ficha y no
+   * publica ningún número, así que ninguna fila citada así puede guardar un valor nutricional.
+   * Medido al cerrar la ola: 24 filas apuntan a la raíz y 0 de ellas traen número. La primera
+   * aserción es la que impide que el regex se apague y deje el ancla vaciándose sola.
+   */
+  it("ninguna fila citada solo por la raíz del dominio guarda un valor nutricional", async () => {
+    const columns = CAMPOS_NUTRICIONALES.join(", ");
+    const conValor = CAMPOS_NUTRICIONALES.map((campo) => `${campo} IS NOT NULL`).join(" OR ");
+
+    const raices = await pool.query("SELECT count(*)::int AS total FROM public.feed_master_items WHERE source_url ~ $1", [URL_RAIZ]);
+    expect(raices.rows[0].total, "el regex de raíz no casa ninguna fila: el ancla sería vacua").toBeGreaterThan(0);
+
+    const { rows } = await pool.query(
+      `SELECT id, source_url, ${columns} FROM public.feed_master_items
+        WHERE source_url ~ $1 AND (${conValor})
+        ORDER BY id`,
+      [URL_RAIZ],
+    );
     expect(rows.map((fila) => fila.id)).toEqual([]);
   });
 
@@ -284,11 +310,18 @@ describe("Catálogo completo con veredicto (spec §8, cierre de A)", () => {
     expect(rows.map((fila) => fila.id)).toEqual([]);
   });
 
+  /**
+   * Antes contaba filas con fecha y afirmaba `>= 126`: pasaba aunque una fila con número se
+   * quedara sin fecha, porque la cuenta no mira la implicación. Ahora se cuenta la violación.
+   */
   it("toda fila con un valor nutricional tiene fecha de consulta de esa sesión", async () => {
+    const conValor = CAMPOS_NUTRICIONALES.map((campo) => `${campo} IS NOT NULL`).join(" OR ");
     const { rows } = await pool.query(
-      "SELECT count(*)::int AS total FROM public.feed_master_items WHERE composition_reviewed_at IS NOT NULL",
+      `SELECT id FROM public.feed_master_items
+        WHERE (${conValor}) AND composition_reviewed_at IS NULL
+        ORDER BY id`,
     );
-    expect(rows[0].total).toBeGreaterThanOrEqual(126);
+    expect(rows.map((fila) => fila.id)).toEqual([]);
   });
 });
 
