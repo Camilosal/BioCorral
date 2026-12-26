@@ -17,7 +17,8 @@ import {
   findByIdInCatalog,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
-import { assertCsvShape, decodeCsvBuffer, FEED_ROW_ROLE_VALUES, parseCsv } from "@/lib/feeding/feed-master-csv";
+import { assertCsvShape, decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
+import { FEED_ROW_ROLE_VALUES } from "@/lib/feeding/feed-master-vocab";
 import {
   seedFeedMasterIfEmpty,
   invalidateFeedMasterCache,

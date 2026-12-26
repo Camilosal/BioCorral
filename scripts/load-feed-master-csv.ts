@@ -60,12 +60,14 @@ import {
 import {
   assertCsvShape,
   decodeCsvBuffer,
+  parseCsv,
+} from "@/lib/feeding/feed-master-csv";
+import {
   FEED_FRACTION_VALUES,
   FEED_ROW_ROLE_VALUES,
   FEED_STATE_VALUES,
-  parseCsv,
   type FeedRowRole,
-} from "@/lib/feeding/feed-master-csv";
+} from "@/lib/feeding/feed-master-vocab";
 
 const CSV_PATH = path.resolve(process.cwd(), "docs/Catalogos/Catalogo Alimentos.csv");
 const EXPECTED_ROW_COUNT = 126;
@@ -74,8 +76,8 @@ type SanitaryStatusValue = "CONDICIONAL" | "RESTRINGIDO" | "NO USAR";
 const SANITARY_VALUES: readonly SanitaryStatusValue[] = ["CONDICIONAL", "RESTRINGIDO", "NO USAR"];
 
 // Los vocabularios de Rol / Fracción / Estado no se repiten aquí: viven en
-// src/lib/feeding/feed-master-csv.ts, que es la misma fuente que consulta el
-// instrumento de curación antes de escribir el CSV.
+// src/lib/feeding/feed-master-vocab.ts, la misma fuente que consulta el cargador del CSV, el
+// instrumento de curación y, desde B0, la ruta de escritura de la pantalla.
 type RowRoleValue = FeedRowRole;
 
 /** Forma CSV cruda mapeada (estructuralmente compatible con RawStandardFeedEntry). */

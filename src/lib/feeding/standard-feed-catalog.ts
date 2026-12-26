@@ -1,4 +1,5 @@
 import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
+import type { FeedRowRole } from "@/lib/feeding/feed-master-vocab";
 import {
   FEEDING_SPECIES,
   SPECIES_LABELS,
@@ -9,7 +10,7 @@ import {
 export type SanitaryStatus = "CONDICIONAL" | "RESTRINGIDO" | "NO USAR";
 
 /** Rol de la fila en el catálogo: si se puede elegir como alimento o no. */
-export type RowRole = "alimento" | "condicion" | "referencia";
+export type RowRole = FeedRowRole;
 
 /**
  * Shape de entrada de los builders puros del catálogo: una fila cruda del

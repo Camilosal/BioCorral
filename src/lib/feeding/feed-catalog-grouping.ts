@@ -18,10 +18,10 @@ import {
   type RowRole,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
-import type { FeedFraction, FeedState } from "@/lib/feeding/feed-master-csv";
+import type { FeedFraction, FeedState } from "@/lib/feeding/feed-master-vocab";
 
 /**
- * Unica fuente visual del vocabulario cerrado de `src/lib/feeding/feed-master-csv.ts`. El tipo
+ * Unica fuente visual del vocabulario cerrado de `src/lib/feeding/feed-master-vocab.ts`. El tipo
  * `Record<FeedFraction, string>` es el candado: una fracción nueva del vocabulario no compila
  * hasta que tenga etiqueta, así que el picker no puede pintar la clave cruda («insecto») en una
  * pantalla que se vende de curada. Los conteos mágicos que hacían de ancla aquí ya no hacen falta.

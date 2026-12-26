@@ -10,6 +10,14 @@
  * curaduría. Un valor nuevo sale siempre comillado, que parsea al mismo valor.
  */
 
+// Los vocabularios cerrados ya no se declaran aquí: viven en un módulo neutro porque desde B0 los
+// consume también la ruta de escritura, y esa ruta no puede depender del parser de un archivo congelado.
+import {
+  FEED_FRACTION_VALUES,
+  FEED_ROW_ROLE_VALUES,
+  FEED_STATE_VALUES,
+} from "@/lib/feeding/feed-master-vocab";
+
 // El CSV proviene de Excel (cp1252): los bytes 0x80-0x9F son imprimibles
 // (p. ej. 0x96 = "–" en "salvado con 5–11 % fibra cruda") y la decodificación
 // latin1 los deja como controles C1 invisibles. Se remapean a sus equivalentes
@@ -22,29 +30,6 @@ export const CP1252_C1: Record<number, string> = {
   0x98: "\u02DC", 0x99: "\u2122", 0x9a: "\u0161", 0x9b: "\u203A", 0x9c: "\u0153",
   0x9e: "\u017E", 0x9f: "\u0178",
 };
-
-/**
- * Los tres vocabularios cerrados de las columnas de agrupación (spec §3), en una
- * sola fuente: el cargador los valida al insertar y el instrumento de curación los
- * valida al escribir el parche, para que un valor imposible se rompa contra quien
- * lo escribe y no contra la carga de las 126 filas. Vacío es válido en `Fracción`
- * y `Estado` (el spec lo permite); en `Rol` no.
- */
-export const FEED_ROW_ROLE_VALUES = ["alimento", "condicion", "referencia"] as const;
-export type FeedRowRole = (typeof FEED_ROW_ROLE_VALUES)[number];
-
-export const FEED_FRACTION_VALUES = [
-  "grano", "plántula", "harina", "torta", "salvado", "semilla", "raíz", "tubérculo",
-  "rizoma", "cormo", "hoja", "tallo", "larva", "prepupa", "lombriz", "pulpa", "fruto",
-  "insecto", "inflorescencia", "parte aérea",
-] as const;
-export type FeedFraction = (typeof FEED_FRACTION_VALUES)[number];
-
-export const FEED_STATE_VALUES = [
-  "fresco", "seco", "molido", "partido", "germinado", "cocido", "crudo", "deshidratado",
-  "desgrasado", "integral", "pelado", "tratado", "sin_tratar", "hidropónico", "ensilado", "peletizado",
-] as const;
-export type FeedState = (typeof FEED_STATE_VALUES)[number];
 
 const CP1252_C1_INVERSO: Record<string, number> = Object.fromEntries(
   Object.entries(CP1252_C1).map(([byte, caracter]) => [caracter, Number(byte)]),
