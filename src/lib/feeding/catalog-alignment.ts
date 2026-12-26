@@ -3,7 +3,12 @@ import { db } from "@/db";
 import { feedInventory } from "@/db/schema";
 import { currentFeedCategory, currentFeedType, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { STARTER_FEED_DEFINITIONS } from "@/lib/feeding/default-tenant-seed";
-import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
+import {
+  buildStandardProfileSnapshot,
+  columnasDerivadasDelMaestro,
+  findByIdInCatalog,
+  leerCamposDerivados,
+} from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { inferDefaultImageByFeed, inferDefaultSpeciesByFeed } from "@/lib/feeding/standard-feed-catalog";
 
@@ -173,10 +178,18 @@ export async function alignFarmFeedsToStandardCatalog(
     const upgradedDedicatedConcentrate =
       Boolean(row.standardCatalogId && LEGACY_GENERIC_POULTRY.has(row.standardCatalogId)) &&
       Boolean(inferred?.standardCatalogId && SPECIES_SPECIFIC_CATALOG_IDS.has(inferred.standardCatalogId));
-    const nextStdId = upgradedDedicatedConcentrate
+    const candidatoStdId = upgradedDedicatedConcentrate
       ? inferred!.standardCatalogId
       : row.standardCatalogId ?? inferred?.standardCatalogId ?? null;
-    const std = findByIdInCatalog(feedCatalog, nextStdId);
+    const stdCandidato = findByIdInCatalog(feedCatalog, candidatoStdId);
+    /**
+     * Solo una fila `alimento` del maestro puede sostener un vínculo de bodega (spec §6). El picker
+     * ya filtra, pero esta ruta escribe el id que infiere sin mirar el rol: si mañana el curador
+     * degrada una fila a `condicion`, la alineación la dejaría puesta y el formulador la contaría
+     * como ingrediente. Se quita el vínculo y, con él, todo lo que dependa del maestro.
+     */
+    const nextStdId = stdCandidato && stdCandidato.rowRole !== "alimento" ? null : candidatoStdId;
+    const std = nextStdId ? stdCandidato : null;
     const nextCategory = currentFeedCategory(row.category) ?? row.category;
     const rawFeedType = upgradedDedicatedConcentrate && inferred?.feedType ? inferred.feedType : row.feedType;
     const nextFeedType = currentFeedType(rawFeedType) ?? rawFeedType;
@@ -211,20 +224,31 @@ export async function alignFarmFeedsToStandardCatalog(
     const nextFiber =
       row.crudeFiberDmPct ??
       (std?.crudeFiberDmPct != null ? std.crudeFiberDmPct.toFixed(2) : inferred?.crudeFiberDmPct ?? null);
+    /**
+     * El mismo snapshot que escribe el alta de bodega: una sola lista de claves, con la procedencia
+     * completa (fuente por campo, veredicto, rango publicado, fecha de consulta, rol) y la marca de
+     * qué columnas llenó el maestro porque la granja no las tenía. Sin la marca, la ficha deduce
+     * «registrado en esta ficha» de una celda que relleno esta misma función.
+     */
+    const derivados = columnasDerivadasDelMaestro(std, {
+      dryMatterPct: row.dryMatterPct,
+      crudeProteinPct: row.crudeProteinPct,
+      energyKcalKgDm: row.energyKcalKgDm,
+      calciumDmPct: row.calciumDmPct,
+      availablePhosphorusDmPct: row.availablePhosphorusDmPct,
+      lysineDigDmPct: row.lysineDigDmPct,
+      metCysDigDmPct: row.metCysDigDmPct,
+      crudeFiberDmPct: row.crudeFiberDmPct,
+    });
+    const perfilPrevio =
+      row.nutritionProfile ?? (std ? buildStandardProfileSnapshot(std, undefined, derivados) : null);
     const nextProfile =
-      row.nutritionProfile ??
-      (std
-        ? {
-          group: std.group,
-          botanicalName: std.botanicalName,
-          presentation: std.presentation,
-          origin: std.origin,
-          preparation: std.preparation,
-          evidenceQuality: std.evidenceQuality,
-          risks: std.risks,
-          sourceUrl: std.sourceUrl,
-        }
-        : null);
+      perfilPrevio && derivados.length > 0
+        ? { ...perfilPrevio, derivedFromMaster: [...new Set([...leerCamposDerivados(perfilPrevio), ...derivados])] }
+        : perfilPrevio;
+    const derivadosCambian =
+      nextProfile !== null &&
+      JSON.stringify(leerCamposDerivados(row.nutritionProfile)) !== JSON.stringify(leerCamposDerivados(nextProfile));
 
     const existingSpecies = Array.isArray(row.allowedSpecies) ? row.allowedSpecies : [];
     const nextAllowedSpecies =
@@ -267,6 +291,7 @@ export async function alignFarmFeedsToStandardCatalog(
       nextMetCys !== row.metCysDigDmPct ||
       nextFiber !== row.crudeFiberDmPct ||
       (!row.nutritionProfile && nextProfile !== null) ||
+      derivadosCambian ||
       (JSON.stringify(existingSpecies) !== JSON.stringify(nextAllowedSpecies) && nextAllowedSpecies.length > 0) ||
       (nextImageUrl !== row.imageUrl && Boolean(nextImageUrl)) ||
       (!row.description && Boolean(nextDescription)) ||
@@ -316,6 +341,8 @@ export async function alignFarmFeedsToStandardCatalog(
       const nameHit = existing.some((r) => normalizeName(r.name) === normalizeName(def.name));
       if (nameHit) continue;
       const stdSeed = findByIdInCatalog(feedCatalog, def.standardCatalogId);
+      // La misma regla que arriba: una fila sembrada no puede quedar apuntando a una `condicion`.
+      if (stdSeed && stdSeed.rowRole !== "alimento") continue;
       await client.insert(feedInventory).values({
         farmId,
         name: def.name,

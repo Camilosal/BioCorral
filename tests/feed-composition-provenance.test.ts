@@ -6,13 +6,22 @@ import { GET as stdCatalogGet } from "@/app/api/produccion/alimentacion/catalogo
 import { eq, inArray, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
 import { controlDb } from "@/db/control";
+import { getCurrentFarmId } from "@/db/tenant-context";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
 import { POST as feedPost, PUT as feedPut } from "@/app/api/produccion/alimentacion/route";
+import { alignFarmFeedsToStandardCatalog } from "@/lib/feeding/catalog-alignment";
+import { suggestSafeSubstitutesForStandardId } from "@/lib/feeding/nutrition-validator";
+import {
+  buildStandardProfileSnapshot,
+  findByIdInCatalog,
+  type StandardFeedItem,
+} from "@/lib/feeding/standard-feed-catalog";
 import { assertCsvShape, decodeCsvBuffer, FEED_ROW_ROLE_VALUES, parseCsv } from "@/lib/feeding/feed-master-csv";
 import {
   seedFeedMasterIfEmpty,
   invalidateFeedMasterCache,
+  getFeedMasterSnapshot,
 } from "@/lib/feeding/feed-master-repository";
 
 describe("Procedencia y agrupación del maestro de alimentos", () => {
@@ -441,5 +450,196 @@ describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea
     expect(admitido.status).toBe(201);
     const creado = await admitido.json();
     expect(creado.standardCatalogId).toBe("IG-015");
+  });
+
+  /**
+   * D-2 (F-I1): `rechazoPorRol` miraba solo el body. Un PUT que no menciona `standardCatalogId`
+   * conserva el id guardado sin volver a consultarlo, así que bastaba degradar una fila del maestro
+   * (o haberla ligado antes de la degradación) para seguir escribiendo su ficha como alimento.
+   */
+  it("un PUT que no menciona el vínculo revalida el id que ya estaba guardado", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Vínculo Héritado",
+      currentStock: "0",
+      unit: "kg",
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    const filaId = String(creado.id);
+
+    // El estado que el guard de creación no pudo producir: el vínculo entró antes de que la fila
+    // del maestro se degradara. Se escribe por debajo del endpoint porque es justo lo que la
+    // edición ya no puede revalidar por su cuenta.
+    await db.update(feedInventory).set({ standardCatalogId: "IG-902" }).where(eq(feedInventory.id, filaId));
+
+    const editado = await feedPut(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: filaId, name: "Maíz Vínculo Héritado (renombrado)" }),
+      }),
+    );
+    expect(editado.status).toBe(400);
+    expect((await editado.json()).error).toContain("no se ofrece como alimento");
+
+    const [intacta] = await db.select().from(feedInventory).where(eq(feedInventory.id, filaId));
+    expect(intacta.name).toBe("Maíz Vínculo Héritado");
+  });
+
+  /**
+   * D-2 (F-I1): `alinear-catalogo` escribía `standardCatalogId` sin consultar el rol de la fila,
+   * y el filtro de sustitutos del validador miraba `isBlocked`, no el rol.
+   */
+  it("la alineación quita un vínculo a una fila que no es alimento", async () => {
+    const [fila] = await db
+      .insert(feedInventory)
+      .values({
+        name: "Fixture Alineación Condición",
+        category: "suplementario",
+        feedType: "maiz_comprado",
+        unit: "kg",
+        standardCatalogId: "IG-902",
+      })
+      .returning();
+    creados.push(fila.id);
+
+    const resultado = await alignFarmFeedsToStandardCatalog(getCurrentFarmId(), db, {
+      seedStarterCalciumAndRoot: false,
+    });
+    expect(resultado.alignedStandardIds).not.toContain("IG-902");
+
+    const [recargada] = await db.select().from(feedInventory).where(eq(feedInventory.id, fila.id));
+    expect(recargada.standardCatalogId).toBeNull();
+  });
+
+  it("un sustituto sugerido tiene que ser una fila de alimento, no solo estar sin bloquear", async () => {
+    const { items } = await getFeedMasterSnapshot();
+    // IG-027 prefiere IG-025, IG-026 y IG-007. Se degrada IG-025 sin bloquearla: es el caso que
+    // `isBlocked` no cubre (advertencia curada con estado CONDICIONAL).
+    const catalagoDegradado = items.map((item): StandardFeedItem =>
+      item.id === "IG-025" ? { ...item, rowRole: "condicion", isBlocked: false } : item,
+    );
+    const sugeridos = suggestSafeSubstitutesForStandardId("IG-027", catalagoDegradado);
+    expect(sugeridos.map((s) => s.standardCatalogId)).not.toContain("IG-025");
+    expect(sugeridos.length, "el resto de la lista sigue disponible").toBeGreaterThan(0);
+
+    const conIg902 = items.map((item): StandardFeedItem =>
+      item.id === "IG-026" ? { ...item, rowRole: "condicion" } : item,
+    );
+    expect(
+      suggestSafeSubstitutesForStandardId("IG-027", conIg902).map((s) => s.standardCatalogId),
+    ).not.toContain("IG-026");
+  });
+
+  /**
+   * D-3 (F-I2 + F-I3): el snapshot de procedencia se escribía de dos formas distintas y ninguna
+   * guardaba la fuente por campo ni el origen de cada número. Se prueba sobre las dos rutas reales.
+   */
+  it("los dos escritores dejan el mismo perfil, con procedencia y origen por columna", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Alta Con Procedencia",
+      currentStock: "0",
+      unit: "kg",
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    const [porAlta] = await db.select().from(feedInventory).where(eq(feedInventory.id, creado.id));
+
+    const [sinPerfil] = await db
+      .insert(feedInventory)
+      .values({
+        name: "Fixture Alineación Perfil",
+        category: "suplementario",
+        feedType: "maiz_comprado",
+        unit: "kg",
+        standardCatalogId: "IG-015",
+      })
+      .returning();
+    creados.push(sinPerfil.id);
+    await alignFarmFeedsToStandardCatalog(getCurrentFarmId(), db, { seedStarterCalciumAndRoot: false });
+    const [porAlineacion] = await db.select().from(feedInventory).where(eq(feedInventory.id, sinPerfil.id));
+
+    const perfilAlta = porAlta.nutritionProfile as Record<string, unknown>;
+    const perfilAlineacion = porAlineacion.nutritionProfile as Record<string, unknown>;
+    expect(Object.keys(perfilAlta).sort()).toEqual(Object.keys(perfilAlineacion).sort());
+
+    // Las claves que ninguna de las dos rutas escribía antes de este fix.
+    for (const campo of [
+      "fieldSources",
+      "fieldVerdict",
+      "publishedRange",
+      "compositionReviewedAt",
+      "rowRole",
+      "derivedFromMaster",
+    ]) {
+      expect(perfilAlta, `el alta no guardó ${campo}`).toHaveProperty(campo);
+      expect(perfilAlineacion, `la alineación no guardó ${campo}`).toHaveProperty(campo);
+    }
+
+    const { items } = await getFeedMasterSnapshot();
+    const esperados = buildStandardProfileSnapshot(findByIdInCatalog(items, "IG-015"));
+    expect(Object.keys(esperados ?? {}).sort()).toEqual(Object.keys(perfilAlta).sort());
+
+    // La fila creada con «Usar» no midió nada en bodega: los ocho números son del maestro.
+    expect(perfilAlta.rowRole).toBe("alimento");
+    expect(perfilAlta.derivedFromMaster).toEqual([
+      "dryMatterPct",
+      "crudeProteinPct",
+      "energyKcalKgDm",
+      "calciumDmPct",
+      "availablePhosphorusDmPct",
+      "lysineDigDmPct",
+      "metCysDigDmPct",
+      "crudeFiberDmPct",
+    ]);
+    expect(perfilAlineacion.derivedFromMaster).toContain("energyKcalKgDm");
+  });
+
+  it("la marca de procedencia sobrevive al re-guardado y se apaga cuando la granja mide", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Edición Con Marca",
+      currentStock: "0",
+      unit: "kg",
+    });
+    const creado = await admitido.json();
+
+    const renombrado = await feedPut(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: creado.id, name: "Maíz Edición Con Marca (renombrado)" }),
+      }),
+    );
+    expect(renombrado.status).toBe(200);
+    const [trasRenombrar] = await db.select().from(feedInventory).where(eq(feedInventory.id, creado.id));
+    expect((trasRenombrar.nutritionProfile as { derivedFromMaster: string[] }).derivedFromMaster).toContain(
+      "energyKcalKgDm",
+    );
+
+    // La granja mide su propia energía: ese número deja de ser del maestro, los demás siguen.
+    const medido = await feedPut(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: creado.id, energyKcalKgDm: "3100" }),
+      }),
+    );
+    expect(medido.status).toBe(200);
+    const [trasMedir] = await db.select().from(feedInventory).where(eq(feedInventory.id, creado.id));
+    const derivados = (trasMedir.nutritionProfile as { derivedFromMaster: string[] }).derivedFromMaster;
+    expect(derivados).not.toContain("energyKcalKgDm");
+    expect(derivados).toContain("calciumDmPct");
+    expect(trasMedir.energyKcalKgDm).toBe("3100.00");
+  });
+
+  it("la ficha lee la marca persistida y nombra la fila del maestro en el chip", () => {
+    const ficha = fs.readFileSync(path.join(process.cwd(), "src/components/feeding/FeedFichaModal.tsx"), "utf8");
+    expect(ficha).toContain("leerCamposDerivados(feed.nutritionProfile)");
+    expect(ficha).toContain('derivadosDelMaestro.has("energyKcalKgDm")');
+    expect(ficha).toContain("· valor del maestro ");
+    expect(ficha).toContain("no medido en bodega");
   });
 });

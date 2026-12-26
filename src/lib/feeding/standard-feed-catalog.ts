@@ -320,6 +320,134 @@ export interface StoredNutritionProfile {
   fatDmPct?: number | null;
   totalPhosphorusDmPct?: number | null;
   formulationStatus?: string | null;
+  /** Procedencia del maestro que quedaba huérfana si solo se guarda el valor. */
+  fieldSources?: Record<string, string> | null;
+  fieldVerdict?: string | null;
+  publishedRange?: string | null;
+  compositionReviewedAt?: string | null;
+  rowRole?: RowRole | null;
+  /**
+   * Columnas de `feed_inventory` cuyo número escritado era del maestro, no de la granja.
+   * Sin esta lista la ficha solo puede adivinar el origen mirando si la celda está vacía, y
+   * una fila creada con «Usar» tiene las seis celdas llenas: se citarían como propias.
+   */
+  derivedFromMaster?: string[];
+}
+
+/**
+ * Columnas de bodega que el alta y la alineación pueden rellenar con un valor del maestro.
+ * Es una lista cerrada: si mañana el POST rellena otra columna, agregarla aquí es lo que
+ * obliga a la ficha a atribuirla.
+ */
+export const COLUMNAS_DERIVABLES_DEL_MAESTRO = [
+  "dryMatterPct",
+  "crudeProteinPct",
+  "energyKcalKgDm",
+  "calciumDmPct",
+  "availablePhosphorusDmPct",
+  "lysineDigDmPct",
+  "metCysDigDmPct",
+  "crudeFiberDmPct",
+] as const;
+
+export type FeedDerivedColumn = (typeof COLUMNAS_DERIVABLES_DEL_MAESTRO)[number];
+
+/** Valor del maestro que va a cada columna de bodega (`crudeProteinPct` es en tal cual). */
+const VALOR_DEL_MAESTRO_POR_COLUMNAS: Record<FeedDerivedColumn, (item: StandardFeedItem) => number | null> = {
+  dryMatterPct: (item) => item.dryMatterPct,
+  crudeProteinPct: (item) => item.crudeProteinAsFedPct,
+  energyKcalKgDm: (item) => item.energyKcalKgDm,
+  calciumDmPct: (item) => item.calciumDmPct,
+  availablePhosphorusDmPct: (item) => item.availablePhosphorusDmPct,
+  lysineDigDmPct: (item) => item.lysineDigDmPct,
+  metCysDigDmPct: (item) => item.metCysDigDmPct,
+  crudeFiberDmPct: (item) => item.crudeFiberDmPct,
+};
+
+const sinValor = (valor: unknown) => valor === undefined || valor === null || String(valor).trim() === "";
+
+/**
+ * Qué columnas va a escribir el maestro porque la granja no trajo valor propio (o trajo uno vacío).
+ * Se decide sobre la intención del envío, nunca comparando números: «el granjero midió lo mismo»
+ * no es una copia, y una copia no es una medición.
+ */
+export function columnasDerivadasDelMaestro(
+  std: StandardFeedItem | null,
+  enviados: Partial<Record<FeedDerivedColumn, unknown>>,
+): FeedDerivedColumn[] {
+  if (!std) return [];
+  return COLUMNAS_DERIVABLES_DEL_MAESTRO.filter((columna) => {
+    if (!sinValor(enviados[columna])) return false;
+    return VALOR_DEL_MAESTRO_POR_COLUMNAS[columna](std) !== null;
+  });
+}
+
+/** Lista persistida en un `nutrition_profile`, filtrada al vocabulario cerrado de columnas. */
+export function leerCamposDerivados(profile: unknown): FeedDerivedColumn[] {
+  if (!profile || typeof profile !== "object") return [];
+  const lista = (profile as Record<string, unknown>).derivedFromMaster;
+  if (!Array.isArray(lista)) return [];
+  const permitidas: readonly string[] = COLUMNAS_DERIVABLES_DEL_MAESTRO;
+  return lista.filter((columna): columna is FeedDerivedColumn => permitidas.includes(String(columna)));
+}
+
+/**
+ * La marca de procedencia sobrevive a las ediciones: una columna sigue siendo del maestro
+ * mientras el valor guardado no cambie en este envío. Si el vínculo con el maestro cambia, las
+ * cifras que quedan en bodega pertenecen a otra fila y dejan de estar atribuidas a la nueva.
+ */
+export function actualizarCamposDerivados(
+  profilePrevio: unknown,
+  opcion: { vinculoIgual: boolean; editados: Partial<Record<FeedDerivedColumn, boolean>> },
+): FeedDerivedColumn[] {
+  if (!opcion.vinculoIgual) return [];
+  return leerCamposDerivados(profilePrevio).filter((columna) => opcion.editados[columna] !== true);
+}
+
+/** Dos cifras del formulario contra lo que ya estaba guardado: `true` solo si es otra medición. */
+export function columnaEditadaEn(envio: unknown, guardado: unknown): boolean {
+  if (envio === undefined) return false;
+  if (sinValor(envio) && sinValor(guardado)) return false;
+  const numero = toNumberOrNull(envio);
+  const previo = toNumberOrNull(guardado);
+  if (numero !== null && previo !== null) return numero !== previo;
+  return String(envio).trim() !== String(guardado).trim();
+}
+
+/**
+ * Única fuente del snapshot de procedencia que queda en `feed_inventory.nutrition_profile`.
+ * La llaman el alta/edición de bodega y la alineación del catálogo: mientras cada ruta armaba
+ * el suyo, un perfil creado por alineación no tenía `sourceUrl` y uno creado por el alta no
+ * tenía `fieldSources` — sin FK en la columna, el snapshot sin fuente es lo único que sobrevive
+ * si la fila del maestro desaparece.
+ */
+export function buildStandardProfileSnapshot(
+  std: StandardFeedItem | null,
+  existing?: unknown,
+  derivados: readonly string[] = [],
+): Record<string, unknown> | null {
+  if (!std) return existing && typeof existing === "object" ? (existing as Record<string, unknown>) : null;
+  return {
+    group: std.group,
+    botanicalName: std.botanicalName,
+    presentation: std.presentation,
+    origin: std.origin,
+    preparation: std.preparation,
+    evidenceQuality: std.evidenceQuality,
+    risks: std.risks,
+    sourceUrl: std.sourceUrl,
+    compositionNotes: std.compositionNotes,
+    crudeProteinDmPct: std.crudeProteinDmPct,
+    fatDmPct: std.fatDmPct,
+    totalPhosphorusDmPct: std.totalPhosphorusDmPct,
+    formulationStatus: std.formulationStatus,
+    fieldSources: std.fieldSources,
+    fieldVerdict: std.fieldVerdict,
+    publishedRange: std.publishedRange,
+    compositionReviewedAt: std.compositionReviewedAt,
+    rowRole: std.rowRole,
+    derivedFromMaster: [...new Set(derivados)],
+  };
 }
 
 export interface FeedNutritionSourceInput {

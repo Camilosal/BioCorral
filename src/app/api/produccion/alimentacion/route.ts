@@ -21,6 +21,10 @@ import {
   normalizeFeedImageUrl,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
+  buildStandardProfileSnapshot,
+  actualizarCamposDerivados,
+  columnaEditadaEn,
+  columnasDerivadasDelMaestro,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
@@ -30,25 +34,6 @@ import { canPerformAction } from "@/lib/rbac";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_SANITARY_STATUSES = new Set(["CONDICIONAL", "RESTRINGIDO", "NO USAR"]);
-
-function buildStandardProfileSnapshot(std: StandardFeedItem | null, existing?: unknown): Record<string, unknown> | null {
-  if (!std) return existing && typeof existing === "object" ? (existing as Record<string, unknown>) : null;
-  return {
-    group: std.group,
-    botanicalName: std.botanicalName,
-    presentation: std.presentation,
-    origin: std.origin,
-    preparation: std.preparation,
-    evidenceQuality: std.evidenceQuality,
-    risks: std.risks,
-    sourceUrl: std.sourceUrl,
-    compositionNotes: std.compositionNotes,
-    crudeProteinDmPct: std.crudeProteinDmPct,
-    fatDmPct: std.fatDmPct,
-    totalPhosphorusDmPct: std.totalPhosphorusDmPct,
-    formulationStatus: std.formulationStatus,
-  };
-}
 
 function validateExtraNutritionFields(body: Record<string, unknown>) {
   const energy =
@@ -114,14 +99,21 @@ export const GET = withApiHandler(async (req: NextRequest) => {
  * las nueve filas no `alimento`— y este guard cierra el caso restante: advertencia curada con estado
  * `CONDICIONAL`, que no está bloqueada pero tampoco es de comer.
  */
-function rechazoPorRol(item: StandardFeedItem | null): NextResponse | null {
+/** La razón por la que el maestro no ofrece esta fila, o `null` si se puede usar. */
+function motivoPorRol(item: StandardFeedItem | null): string | null {
   if (!item || item.rowRole === "alimento") return null;
-  const motivo =
+  return (
     item.stateNote?.trim() ||
     item.risks?.trim() ||
     item.compositionNotes?.trim() ||
-    (item.rowRole === "referencia" ? "fila de comparación, no se ofrece de comer" : "advertencia sanitaria");
-  return NextResponse.json({ error: `${item.name} no se ofrece como alimento: ${motivo}` }, { status: 400 });
+    (item.rowRole === "referencia" ? "fila de comparación, no se ofrece de comer" : "advertencia sanitaria")
+  );
+}
+
+function rechazoPorRol(item: StandardFeedItem | null): NextResponse | null {
+  const motivo = motivoPorRol(item);
+  if (!motivo) return null;
+  return NextResponse.json({ error: `${item?.name} no se ofrece como alimento: ${motivo}` }, { status: 400 });
 }
 
 export const POST = withApiHandler(async (req: NextRequest) => {
@@ -206,6 +198,22 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     ? normalizeRegionalNamesList(body.regionalNames)
     : standardItem?.regionalNames ?? [];
 
+  /**
+   * El alta copia los números del maestro a las columnas de bodega, así que la ficha ya no puede
+   * deducir de la vacancia qué cifra es propia y cuál fue medida en la granja. Se registra acá, en
+   * el único momento en que se sabe de verdad de dónde vino cada valor.
+   */
+  const derivadosAlCrear = columnasDerivadasDelMaestro(standardItem, {
+    dryMatterPct: body.dryMatterPct,
+    crudeProteinPct: body.crudeProteinPct,
+    energyKcalKgDm: body.energyKcalKgDm,
+    calciumDmPct: body.calciumDmPct,
+    availablePhosphorusDmPct: body.availablePhosphorusDmPct,
+    lysineDigDmPct: body.lysineDigDmPct,
+    metCysDigDmPct: body.metCysDigDmPct,
+    crudeFiberDmPct: body.crudeFiberDmPct,
+  });
+
   const rawDescription =
     typeof body.description === "string" ? body.description.trim().slice(0, 2000) : "";
   const description = rawDescription || standardItem?.description || null;
@@ -240,7 +248,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       lysineDigDmPct: toDecimalOrStd(extra.lysine, standardItem?.lysineDigDmPct),
       metCysDigDmPct: toDecimalOrStd(extra.metCys, standardItem?.metCysDigDmPct),
       crudeFiberDmPct: toDecimalOrStd(extra.fiber, standardItem?.crudeFiberDmPct),
-      nutritionProfile: body.nutritionProfile ?? buildStandardProfileSnapshot(standardItem),
+      nutritionProfile: body.nutritionProfile ?? buildStandardProfileSnapshot(standardItem, undefined, derivadosAlCrear),
       allowedSpecies,
       imageUrl,
       description,
@@ -329,6 +337,21 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const [updated] = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(feedInventory).where(eq(feedInventory.id, body.id)).for("update");
     if (!existing) return [];
+    if (requestedStdId === undefined && existing.standardCatalogId) {
+      // Un PUT que no menciona el vínculo conserva el id guardado, así que ese id también tiene que
+      // pasar el guard: sin esto, basta editar el nombre de una fila vinculada antes de que el
+      // maestro la degradara para volver a escribir su ficha como si fuera un alimento.
+      const vinculoGuardado = findByIdInCatalog(feedCatalog, existing.standardCatalogId);
+      const motivo = motivoPorRol(vinculoGuardado);
+      if (motivo) {
+        throw new ApiHttpError(400, `${vinculoGuardado?.name} no se ofrece como alimento: ${motivo}`);
+      }
+    }
+    /**
+     * El maestro vigente de la fila: el que llega en el body o el que ya estaba guardado. Es el único
+     * al que se le puede atribuir la procedencia cuando el PUT no menciona el vínculo.
+     */
+    const stdVigente = standardItem ?? findByIdInCatalog(feedCatalog, existing.standardCatalogId);
     if (body.unit != null && body.unit !== existing.unit) {
       const [history] = await tx.select({ id: feedMovements.id }).from(feedMovements)
         .where(eq(feedMovements.feedId, existing.id)).limit(1);
@@ -342,6 +365,24 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     const nextName = body.name ?? existing.name;
     const nextCategory = requestedCategory ?? existing.category;
     const nextFeedType = requestedFeedType ?? existing.feedType;
+    /**
+     * La atribución de cada número del maestro sobrevive mientras el valor no cambie: si la granja
+     * vuelve a guardar la ficha sin tocar la celda, el número sigue siendo del catálogo. Si cambia
+     * de fila base, lo que queda en las columnas pertenece a otra ficha y deja de estar atribuido.
+     */
+    const camposDerivados = actualizarCamposDerivados(existing.nutritionProfile, {
+      vinculoIgual: requestedStdId === undefined || requestedStdId === existing.standardCatalogId,
+      editados: {
+        dryMatterPct: columnaEditadaEn(body.dryMatterPct, existing.dryMatterPct),
+        crudeProteinPct: columnaEditadaEn(body.crudeProteinPct, existing.crudeProteinPct),
+        energyKcalKgDm: columnaEditadaEn(body.energyKcalKgDm, existing.energyKcalKgDm),
+        calciumDmPct: columnaEditadaEn(body.calciumDmPct, existing.calciumDmPct),
+        availablePhosphorusDmPct: columnaEditadaEn(body.availablePhosphorusDmPct, existing.availablePhosphorusDmPct),
+        lysineDigDmPct: columnaEditadaEn(body.lysineDigDmPct, existing.lysineDigDmPct),
+        metCysDigDmPct: columnaEditadaEn(body.metCysDigDmPct, existing.metCysDigDmPct),
+        crudeFiberDmPct: columnaEditadaEn(body.crudeFiberDmPct, existing.crudeFiberDmPct),
+      },
+    });
     const [row] = await tx.update(feedInventory).set({
       name: nextName,
       category: nextCategory,
@@ -374,8 +415,8 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       nutritionProfile:
         body.nutritionProfile !== undefined
           ? body.nutritionProfile
-          : standardItem
-            ? buildStandardProfileSnapshot(standardItem, existing.nutritionProfile)
+          : stdVigente
+            ? buildStandardProfileSnapshot(stdVigente, existing.nutritionProfile, camposDerivados)
             : requestedStdId === null
               ? null
               : existing.nutritionProfile,

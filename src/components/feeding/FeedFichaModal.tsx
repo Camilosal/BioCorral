@@ -8,6 +8,7 @@ import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
   findByIdInCatalog,
+  leerCamposDerivados,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
   resolveEffectiveFeedProfile,
@@ -176,6 +177,12 @@ export function FeedFichaModal({
     feed.sourceUrl || (profile.sourceUrl as string | undefined) || std?.sourceUrl || null;
   const sanitaryStatus = feed.sanitaryStatus || std?.sanitaryStatus || null;
 
+  /**
+   * Qué columnas de bodega escribió el maestro. La lista la redacta el servidor al dar de alta,
+   * editar o alinear la fila; deducirla de «la celda está vacía» falla justo en una ficha creada
+   * con «Usar», donde las seis celdas llegan llenas con números del catálogo.
+   */
+  const derivadosDelMaestro = new Set(leerCamposDerivados(feed.nutritionProfile));
   const dmPct = feed.dryMatterPct != null && feed.dryMatterPct !== "" ? Number(feed.dryMatterPct) : std?.dryMatterPct ?? null;
   const pbAsFed =
     feed.crudeProteinPct != null && feed.crudeProteinPct !== ""
@@ -202,7 +209,9 @@ export function FeedFichaModal({
 
   /**
    * Los seis valores que la ficha ya muestra. `deMaestro` dice si el número exibido vino del catálogo:
-   * si la granja lo sobreescribió (o lo derivó), citar la tabla sería atribuir un dato ajeno.
+   * si la granja lo sobreescribió (o lo derivó), citar la tabla sería atribuir un dato ajeno. Se lee
+   * primero la marca que escribió el servidor (`derivedFromMaster`) y después la vacancia de la celda,
+   * que cubre el valor que la ficha toma del maestro en vivo sin que exista fila guardada.
    */
   const VALORES_CON_CAMPO: Array<{
     label: string;
@@ -214,37 +223,42 @@ export function FeedFichaModal({
       label: "Materia Seca",
       field: "dry_matter",
       valor: dmPct !== null ? `${dmPct}%` : null,
-      deMaestro: feed.dryMatterPct == null || feed.dryMatterPct === "",
+      deMaestro: derivadosDelMaestro.has("dryMatterPct") || feed.dryMatterPct == null || feed.dryMatterPct === "",
     },
     {
       label: "Proteína (MS)",
       field: "crude_protein",
       valor: pbDm !== null ? `${pbDm}%` : pbAsFed !== null ? `${pbAsFed}% tal cual` : null,
-      deMaestro: !pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado,
+      deMaestro:
+        derivadosDelMaestro.has("crudeProteinPct") ||
+        (!pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado),
     },
     {
       label: "Energía EM",
       field: "energy",
       valor: energy !== null ? `${energy} kcal` : null,
-      deMaestro: feed.energyKcalKgDm == null || feed.energyKcalKgDm === "",
+      deMaestro: derivadosDelMaestro.has("energyKcalKgDm") || feed.energyKcalKgDm == null || feed.energyKcalKgDm === "",
     },
     {
       label: "Calcio",
       field: "calcium",
       valor: ca !== null ? `${ca}%` : null,
-      deMaestro: feed.calciumDmPct == null || feed.calciumDmPct === "",
+      deMaestro: derivadosDelMaestro.has("calciumDmPct") || feed.calciumDmPct == null || feed.calciumDmPct === "",
     },
     {
       label: "Fósforo disp.",
       field: "available_phosphorus",
       valor: phos !== null ? `${phos}%` : null,
-      deMaestro: feed.availablePhosphorusDmPct == null || feed.availablePhosphorusDmPct === "",
+      deMaestro:
+        derivadosDelMaestro.has("availablePhosphorusDmPct") ||
+        feed.availablePhosphorusDmPct == null ||
+        feed.availablePhosphorusDmPct === "",
     },
     {
       label: "Fibra bruta",
       field: "crude_fiber",
       valor: fiber !== null ? `${fiber}%` : null,
-      deMaestro: feed.crudeFiberDmPct == null || feed.crudeFiberDmPct === "",
+      deMaestro: derivadosDelMaestro.has("crudeFiberDmPct") || feed.crudeFiberDmPct == null || feed.crudeFiberDmPct === "",
     },
   ];
   /** El veredicto de fila se dice una sola vez: bajo la grilla si falta un valor, bajo la cita si no falta ninguno. */
@@ -492,6 +506,9 @@ export function FeedFichaModal({
                   <span className="font-semibold text-[var(--iw-semantic-text-primary)]">{fila.label}</span>
                   <span className="font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">{fila.valor}</span>
                   {!fila.deMaestro && <span>· registrado en esta ficha</span>}
+                  {fila.deMaestro && (
+                    <span>· valor del maestro {std?.id ?? feed.standardCatalogId}, no medido en bodega</span>
+                  )}
                   {fila.deMaestro && fila.dato && (
                     <>
                       {fila.dato.url ? (

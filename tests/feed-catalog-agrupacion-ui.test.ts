@@ -112,7 +112,12 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
   });
 
   it("un valor sobreescrito por la granja no se cita como si viniera del maestro", () => {
-    expect(ficha).toContain('deMaestro: feed.dryMatterPct == null || feed.dryMatterPct === ""');
+    // R-4 (ledger): ancla de JSX exacto que mudó con D-3. La ficha ya no deduce el origen de la
+    // vacancia de la celda —las filas creadas con «Usar» tienen la celda llena con números del
+    // maestro—, sino de la marca `derivedFromMaster` que escribe el servidor, y la vacancia queda
+    // como segundo camino para el valor que se lee del maestro en vivo.
+    expect(ficha).toContain('derivadosDelMaestro.has("dryMatterPct")');
+    expect(ficha).toContain('feed.dryMatterPct == null || feed.dryMatterPct === ""');
     expect(ficha).toContain("dato: metrica.deMaestro ? describeValueProvenance(std, metrica.field) : null");
     expect(ficha).toContain("· registrado en esta ficha");
     expect(ficha).toContain("· sin fuente declarada en el maestro");
@@ -136,7 +141,10 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
     expect(ficha).toContain("motivoAusencia && hayCeldaVacia && (");
     expect(ficha).toContain("std?.fieldVerdict && !hayCeldaVacia && (");
     expect(ficha).toContain("const pbAsFedRegistrado = feed.crudeProteinPct != null && feed.crudeProteinPct !== \"\";");
-    expect(ficha).toContain("deMaestro: !pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado,");
+    // R-4 (ledger): la ancla literal de `deMaestro: !pbDmRegistrado && …` mudó con D-3; la marca del
+    // servidor entra primero y la derivación de la granja sigue sin citarse como dato del catálogo.
+    expect(ficha).toContain('derivadosDelMaestro.has("crudeProteinPct")');
+    expect(ficha).toContain("(!pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado)");
   });
 
   it("la ficha agrupa el explorador y el recuento honesto sale de los grupos", () => {

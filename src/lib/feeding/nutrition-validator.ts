@@ -130,6 +130,10 @@ export function suggestSafeSubstitutesForStandardId(
   for (const stdId of preferredIds) {
     const std = findByIdInCatalog(catalog, stdId);
     if (!std || std.isBlocked) continue;
+    // Un sustituto tiene que ser comida: la lista de preferencias es fija y el maestro puede
+    // degradar una fila a `condicion` o `referencia` sin borrarla de aquí. `isBlocked` no alcanza,
+    // porque una advertencia curada con estado `CONDICIONAL` no está bloqueada pero no se ofrece.
+    if (std.rowRole !== "alimento") continue;
     const invMatch = availableFeeds.find((f) => f.standardCatalogId === std.id && f.sanitaryStatus !== "NO USAR");
     if (invMatch) {
       candidates.push({
@@ -650,6 +654,8 @@ function buildNutrientCandidates(params: {
     if (existingStandardIds.has(stdId)) continue;
     const std = findByIdInCatalog(catalog, stdId);
     if (!std || std.isBlocked) continue;
+    // Mismo candado que en los sustitutos preferidos: estas ids también son una lista fija.
+    if (std.rowRole !== "alimento") continue;
     if (candidates.some((c) => c.standardCatalogId === std.id)) continue;
 
     const alreadyInInv = availableFeeds.find((f) => f.standardCatalogId === std.id);
