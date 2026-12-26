@@ -514,9 +514,6 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     ));
     const [bruto] = (res as unknown as { rows: Array<Record<string, unknown>> }).rows;
     expect(bruto, "la fila de historia existe").toBeTruthy();
-    // Evidencia cruda para el reporte: la forma REAL de una fila de `feed_master_edits` creada por mi propio
-    // test (el `PATCH` inserta vía drizzle y el driver devuelve snake_case con los tipos del catálogo).
-    console.log("SELECT * FROM feed_master_edits LIMIT 1 →", JSON.stringify(bruto));
     // Columnas literales de la BD (snake) y claves literales de la respuesta que la tarea 8 debe exponer
     // (camel, los nombres drizzle con los que `[ig]/route.ts` construye el objeto).
     expect(Object.keys(bruto).sort())
