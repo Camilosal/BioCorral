@@ -41,7 +41,6 @@ export interface RawStandardFeedEntry {
   risks: string | null;
   sourceUrl: string | null;
   compositionNotes: string | null;
-  formulationStatus: string | null;
   priority: string | null;
   // Agrupación (sub-proyecto A): cada fila es una presentación de un alimento, y
   // la columna `Base` es la que agrupa las presentaciones de un mismo padre.
@@ -320,7 +319,6 @@ export interface StoredNutritionProfile {
   crudeProteinDmPct?: number | null;
   fatDmPct?: number | null;
   totalPhosphorusDmPct?: number | null;
-  formulationStatus?: string | null;
   /** Procedencia del maestro que quedaba huérfana si solo se guarda el valor. */
   fieldSources?: Record<string, string> | null;
   fieldVerdict?: string | null;
@@ -457,7 +455,6 @@ export function buildStandardProfileSnapshot(
     crudeProteinDmPct: std.crudeProteinDmPct,
     fatDmPct: std.fatDmPct,
     totalPhosphorusDmPct: std.totalPhosphorusDmPct,
-    formulationStatus: std.formulationStatus,
     fieldSources: std.fieldSources,
     fieldVerdict: std.fieldVerdict,
     publishedRange: std.publishedRange,

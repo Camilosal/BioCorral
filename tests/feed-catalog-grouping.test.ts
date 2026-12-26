@@ -41,7 +41,6 @@ const entrada = (overrides: Partial<RawStandardFeedEntry> = {}): StandardFeedIte
     risks: null,
     sourceUrl: "https://www.feedtables.com/content/maize",
     compositionNotes: null,
-    formulationStatus: "NO VALIDADA",
     priority: "Alta",
     baseLabel: "Maíz",
     fraction: "grano",

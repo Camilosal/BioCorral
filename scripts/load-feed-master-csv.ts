@@ -16,8 +16,8 @@
  * P total % MS→totalPhosphorusDmPct, Grasa % MS→fatDmPct,
  * Fibra bruta % MS→crudeFiberDmPct, Calidad de evidencia→evidenceQuality,
  * Riesgos / condiciones→risks, URL fuente→sourceUrl,
- * Notas de composición→compositionNotes, Estado para formulación→formulationStatus,
- * Prioridad→priority, Base→baseLabel, Fracción→fraction, Estado→state,
+ * Notas de composición→compositionNotes, Prioridad→priority, Base→baseLabel,
+ * Fracción→fraction, Estado→state,
  * Rol→rowRole, Nota de estado→stateNote, Fecha consulta→compositionReviewedAt,
  * Rango publicado→publishedRange, Veredicto por campo→fieldVerdict,
  * Fuente por campo→fieldSources.
@@ -104,7 +104,6 @@ interface CsvFeedEntry {
   risks: string | null;
   sourceUrl: string | null;
   compositionNotes: string | null;
-  formulationStatus: string | null;
   priority: string | null;
   baseLabel: string | null;
   fraction: string | null;
@@ -241,7 +240,6 @@ function buildEntries(): CsvFeedEntry[] {
     risks: index("Riesgos / condiciones"),
     sourceUrl: index("URL fuente"),
     compositionNotes: index("Notas de composición"),
-    formulationStatus: index("Estado para formulación"),
     priority: index("Prioridad"),
     baseLabel: index("Base"),
     fraction: index("Fracción"),
@@ -290,7 +288,6 @@ function buildEntries(): CsvFeedEntry[] {
       risks: textOrNull(row[col.risks]),
       sourceUrl: textOrNull(row[col.sourceUrl]),
       compositionNotes: textOrNull(row[col.compositionNotes]),
-      formulationStatus: textOrNull(row[col.formulationStatus]),
       priority: textOrNull(row[col.priority]),
       baseLabel: textOrNull(row[col.baseLabel]),
       fraction: fraction,
@@ -361,7 +358,6 @@ async function main(): Promise<{ inserted: number; skipped: number }> {
       risks: entry.risks,
       sourceUrl: entry.sourceUrl,
       compositionNotes: entry.compositionNotes,
-      formulationStatus: entry.formulationStatus,
       priority: entry.priority,
       baseLabel: entry.baseLabel,
       fraction: entry.fraction,

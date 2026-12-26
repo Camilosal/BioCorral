@@ -78,7 +78,6 @@ function dbRowToRawEntry(row: typeof feedMasterItems.$inferSelect): RawStandardF
     risks: row.risks,
     sourceUrl: row.sourceUrl,
     compositionNotes: row.compositionNotes,
-    formulationStatus: row.formulationStatus,
     priority: row.priority,
     baseLabel: row.baseLabel,
     fraction: row.fraction,

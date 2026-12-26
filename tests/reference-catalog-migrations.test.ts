@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { icaVademecumItems, epidemiologicalAlerts, normativeCatalogItems, divipolaMunicipalities, feedMasterItems } from "@/db/schema";
+import { FEED_STATUS_VALUES } from "@/lib/feeding/feed-master-vocab";
 
 const divipolaRow = {
   daneCode: "99999",
@@ -178,5 +179,97 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     expect(rows[0].dryMatterPct).toBe("86.3"); // numeric → string (patrón divipola)
     expect(rows[0].targetSpeciesJson).toEqual(["gallina"]);
     // Sin DELETE inline: la limpieza del fixture IG-900 vive en afterAll.
+  });
+
+  it("0061 acota el ciclo de vida, retira formulation_status y deja el historial fuera del alcance de la granja", async () => {
+    const columnas = await controlDb.execute(sql.raw(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'feed_master_items'`,
+    ));
+    // `as unknown as` en las proyecciones crudas: drizzle tipa `execute` como
+    // QueryResult<Record<string, unknown>> y el cast directo al tipo del dominio rechaza solapar.
+    const nombres = (columnas.rows as unknown as Array<{ column_name: string }>).map((r) => r.column_name);
+    expect(nombres).not.toContain("formulation_status");
+
+    const check = await controlDb.execute(sql.raw(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conname = 'feed_master_items_status_chk'`,
+    ));
+    const def = String((check.rows as unknown as Array<{ def: string }>)[0]?.def ?? "");
+    // Concordancia entre el CHECK de la BD y la lista de TypeScript: si una se mueve, esto se rompe.
+    for (const estado of FEED_STATUS_VALUES) expect(def).toContain(`'${estado}'`);
+    expect(def).not.toContain("'borrador'");
+
+    const tablas = await controlDb.execute(sql.raw(
+      `SELECT relname, relrowsecurity FROM pg_class
+        WHERE relname IN ('feed_master_edits', 'feed_master_notices') ORDER BY relname`,
+    ));
+    expect((tablas.rows as unknown as Array<{ relname: string }>).map((r) => r.relname))
+      .toEqual(["feed_master_edits", "feed_master_notices"]);
+
+    const privilegios = await controlDb.execute(sql.raw(
+      `SELECT c.relname, r.rolname, has_table_privilege(r.rolname, c.oid, 'INSERT') AS i,
+              has_table_privilege(r.rolname, c.oid, 'UPDATE') AS u,
+              has_table_privilege(r.rolname, c.oid, 'SELECT') AS s
+        FROM pg_class c CROSS JOIN pg_roles r
+        WHERE c.relname IN ('feed_master_edits', 'feed_master_notices')
+          AND r.rolname IN ('gallinero_tenant_role', 'gallinero_control_role')
+        ORDER BY c.relname, r.rolname`,
+    ));
+    // `rows` ya es un arreglo de registros: compararlo directo evita el cast y sigue fijando el mismo
+    // contrato exacto (cuatro filas, en este orden, con estos booleans).
+    expect(privilegios.rows).toEqual([
+      // El historial es interno de plataforma: la granja no ve ni escribe una sola fila.
+      { relname: "feed_master_edits", rolname: "gallinero_control_role", i: true, u: true, s: true },
+      { relname: "feed_master_edits", rolname: "gallinero_tenant_role", i: false, u: false, s: false },
+      { relname: "feed_master_notices", rolname: "gallinero_control_role", i: true, u: true, s: true },
+      // El aviso sí mira a la granja: lee y acusa, nunca crea.
+      { relname: "feed_master_notices", rolname: "gallinero_tenant_role", i: false, u: true, s: true },
+    ]);
+  });
+
+  it("0061 deja el historial sin clave foránea hacia users, que bloquearía la baja de la granja", async () => {
+    // Ningún otro test lo defendería: users.farm_id es NOT NULL, así que una FK aquí convierte cada
+    // edición en un hijo sin farm_id de una tabla de granja, y prepare_farm_lifecycle_purge
+    // (drizzle/0036:293-300) rechaza esa granja para siempre con FARM_LIFECYCLE_CROSS_TENANT_REFERENCE.
+    const fks = await controlDb.execute(sql.raw(
+      `SELECT conname FROM pg_constraint
+        WHERE conrelid = 'public.feed_master_edits'::regclass AND contype = 'f'`,
+    ));
+    expect((fks.rows as unknown as Array<{ conname: string }>).map((r) => r.conname)).toEqual([]);
+  });
+
+  it("0061 fuerza RLS en los avisos y les da a la tabla el trato del purgador de granjas", async () => {
+    const politicas = await controlDb.execute(sql.raw(
+      `SELECT policyname, cmd, roles::text, qual FROM pg_policies
+        WHERE tablename = 'feed_master_notices' ORDER BY policyname`,
+    ));
+    const filas = politicas.rows as unknown as Array<{ policyname: string; qual: string }>;
+    expect(filas.map((p) => p.policyname)).toEqual(
+      ["feed_master_notices_control_scope", "lifecycle_purger_scope", "tenant_isolation_policy"],
+    );
+    // Por nombre y no por índice: la tercera política es el scope del purgador (0036) y añade una
+    // posición; lo que se fija es qué qual tiene cada política, no en qué fila llegó.
+    const qual = Object.fromEntries(filas.map((p) => [p.policyname, p.qual]));
+    expect(qual["feed_master_notices_control_scope"], "sin esta política, escribir el aviso desde plataforma es 0 filas")
+      .toBe("true");
+    expect(qual["lifecycle_purger_scope"]).toBe("true");
+    expect(qual["tenant_isolation_policy"]).toContain("app.current_farm_id");
+
+    const rls = await controlDb.execute(sql.raw(
+      `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'feed_master_notices'`,
+    ));
+    expect((rls.rows as unknown as Array<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>)[0])
+      .toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+
+    // El purgador (0036) es SECURITY DEFINER y barre esta tabla desde su inventario dinámico de farm_id:
+    // sin DELETE y sin la política de arriba, la baja de una granja se cae a
+    // `permission denied for table feed_master_notices`; sin el guard, acepta escrituras a mitad de la baja.
+    const purgador = await controlDb.execute(sql.raw(
+      `SELECT has_table_privilege('gallinero_farm_purger', 'public.feed_master_notices', 'DELETE') AS d,
+              (SELECT count(*)::int FROM pg_trigger t
+                WHERE t.tgrelid = 'public.feed_master_notices'::regclass AND NOT t.tgisinternal) AS guardas`,
+    ));
+    expect((purgador.rows as unknown as Array<{ d: boolean; guardas: string | number }>)[0])
+      .toEqual({ d: true, guardas: 1 });
   });
 });
