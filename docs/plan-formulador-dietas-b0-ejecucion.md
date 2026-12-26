@@ -1465,10 +1465,14 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
   ronda 1 («no borra lo que no mandó»), pero tiene consecuencia de UI: el botón de limpiar de cada campo tiene que
   escribir `null` en el payload, no borrar la clave del estado. Si el modal borra la clave, el curador ve un campo
   vacío que **no se vació**.
-- **Un 400 en un campo que el curador no tocó se muestra, no se traga** (ruling D-11, tras cerrar el
-  vocabulario de clasificación en la ronda 3 de la tarea 4). Una fila con `default_category`/`default_feed_type`
-  legacy —por escritura directa fuera de la ruta— devuelve 400 en `defaultCategory`/`defaultFeedType` en
-  cualquier edición, aunque el curador no los toque. Medido hoy: **0** filas de las 126 en ese estado. La
+- **Un 400 se pinta bajo el campo que lo causa, no se traga** (ruling D-11, corregido por D-21 tras construir la
+  pantalla). Como el `PATCH` manda **solo las celdas tocadas** y el guard valida solo las claves presentes
+  (`feed-master-editable.ts:227-228`), una fila con `default_category` legacy ya **no** puede devolver 400 en un
+  campo que el curador no tocó: esa clave no viaja. El caso sigue vivo para cualquier otro cliente de la ruta
+  (un `_pick` del payload entero, una herramienta de carga, la propagación de la tarea 7), y por eso la pantalla
+  pinta el 400 por campo en vez de un mensaje genérico. Medido sobre las 126 filas sembradas: **0** legacy —
+  `default_category` solo tiene `Concentrado` (12) / `En Fresco` (68) / `Preparados` (46) y
+  `default_feed_type` 15 valores, todos dentro de `FEED_CURRENT_CATEGORIES` y `FEED_CURRENT_TYPES`. La
   pantalla pinta ese 400 bajo el campo y permite corregir la clasificación en el mismo modal; un mensaje
   genérico convertiría un dato malo visible en un bug invisible. La tarea 6 añade el contraste que mantiene
   abiertos los dos riesgos restantes del guard (ancho del vocabulario contra
@@ -1681,8 +1685,9 @@ aflojar el guard.
 - [ ] **Step 5.5: Contrastar los vocabularios contra el catálogo real (dos huecos cerrados, no un invento nuevo)**
 
 El bloque `los límites del guard coinciden con el catálogo de la BD` de `tests/feed-master-write-route.test.ts`
-(:446-488) lee `information_schema` y salteó los campos vocabulares desde que la ronda 3 de la tarea 4 metió
-`defaultCategory`/`defaultFeedType` en `VOCABULARIOS` (`:461-468`, el `continue`). Dos consecuencias medidas y
+(:464-506 tras la ronda 4; **ubicar por el nombre del `describe`**, los números corren con cada ronda) lee
+`information_schema` y salteó los campos vocabulares desde que la ronda 3 de la tarea 4 metió
+`defaultCategory`/`defaultFeedType` en `VOCABULARIOS` (`:479-486`, el `continue`). Dos consecuencias medidas y
 ninguna anclada: (a) `LIMITE_TEXTO` de esas dos claves (40) ya no se contrasta con la columna, así que un
 vocabulario que creciera por encima de 40 se rechazaría con `22001` → **500** en vez de 400; (b) el M-2 diferido
 de la revisión de la tarea 3: los tres vocabularios que sí tienen CHECK no se comparan con su CHECK, hoy casan

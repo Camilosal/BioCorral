@@ -225,9 +225,17 @@ propagación pasa contra `el_gallinero`, sospechar: pasó porque no había nada 
 ## 6. Interfaz
 
 - `src/app/(app)/configuracion/maestro-alimentos/page.tsx` con `_components/MaestroAlimentosTable.tsx`,
-  espejo de `conceptos-maestros`: lista agrupada por `base_label` (reusa `deriveFeedGroups`), buscador,
-  filtro por grupo y por `status`, y una fila de edición con las celdas nutricionales junto a su campo de
-  fuente y fecha. No es pantalla de granja: el acceso está detrás de `canManagePlatformTenants`.
+  espejo de `conceptos-maestros`: lista agrupada por `base_label` con un `Map` propio sobre
+  `normalizeSearch(item.baseLabel ?? item.name)`, buscador, filtro por grupo y por `status`, y una fila de edición
+  con las celdas nutricionales junto a su campo de fuente y fecha. No es pantalla de granja: el acceso está detrás
+  de `canManagePlatformTenants`.
+  *(Corregido al ejecutar, ruling D-24: la versión original decía «reusa `deriveFeedGroups`», y ni siquiera las
+  cláusulas de esta frase eran compatibles entre sí. Medido en `standard-feed-catalog.ts:257-261`, esa función
+  devuelve la **lista de cadenas** `item.group` —no grupos con sus filas, y por `group`, no por `base_label`—; y
+  `groupFeedsByBase` (`feed-catalog-grouping.ts:191-196`) agrupa filas de **bodega** y descarta las no
+  seleccionables, que es exactamente el defecto que el sub-proyecto A corrigió: una pantalla de curaduría tiene
+  que mostrar las filas `condicion` y `referencia` para poder editarlas. Reutilizar cualquiera de las dos habría
+  ocultado del maestro las filas que más necesitan curación.)*
 - Alta de fila con `id` mostrado como asignado-por-el-sistema, no como campo.
 - Baja con confirmación que dice el costo real antes de aceptar: «N bodegas ligadas en M granjas» —medido al
   abrir el diálogo, no después.
