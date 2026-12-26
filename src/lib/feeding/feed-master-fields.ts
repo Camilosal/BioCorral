@@ -58,6 +58,29 @@ export const CAMPOS_EDITABLES = [
 export type CampoEditable = (typeof CAMPOS_EDITABLES)[number];
 
 /**
+ * Etiqueta humana de cada columna curable. Obligatoria por tipo: una columna nueva no se queda sin nombre.
+ *
+ * Vive acá y no dentro de la pantalla porque la necesitan dos clientes con pesos muy distintos — la ficha de
+ * curación y `/inicio`, que muestra los avisos del maestro y no puede arrastrar el grafo completo de la tabla
+ * para decir «Materia seca» en vez de `dryMatterPct`.
+ */
+export const ETIQUETAS: Record<CampoEditable, string> = {
+  dryMatterPct: "Materia seca", crudeProteinDmPct: "Proteína cruda", energyKcalKgDm: "Energía metabolizable",
+  calciumDmPct: "Calcio", availablePhosphorusDmPct: "Fósforo disponible", totalPhosphorusDmPct: "Fósforo total",
+  lysineDigDmPct: "Lisina digestible", metCysDigDmPct: "Metionina + cistina", fatDmPct: "Grasa",
+  crudeFiberDmPct: "Fibra cruda",
+  publishedRange: "Rango publicado", fieldVerdict: "Veredicto de campo", fieldSources: "Fuentes por campo",
+  compositionReviewedAt: "Fecha de consulta", evidenceQuality: "Calidad de evidencia",
+  sourceUrl: "URL de la fuente", compositionNotes: "Notas de composición", preparation: "Preparación",
+  risks: "Riesgos", stateNote: "Nota del estado", sanitaryStatus: "Estado sanitario",
+  defaultCategory: "Categoría curada", defaultFeedType: "Tipo curado",
+  targetSpeciesJson: "Especies objetivo", regionalNamesJson: "Nombres regionales",
+  description: "Descripción", imageUrl: "Imagen", baseLabel: "Alimento padre (Base)",
+  fraction: "Fracción", state: "Estado", rowRole: "Rol de la fila", group: "Grupo", name: "Nombre",
+  botanicalName: "Nombre botánico", origin: "Origen", status: "Ciclo de vida",
+};
+
+/**
  * Las diez columnas `numeric` del maestro: las que se comparan por valor y no por texto, y las que la
  * pantalla pinta con dos decimales (ruling D-15). Es exactamente `CELDA_NUTRICIONAL` — `energyKcalKgDm`
  * también es `numeric`, solo que su techo no es 100 sino 9000.

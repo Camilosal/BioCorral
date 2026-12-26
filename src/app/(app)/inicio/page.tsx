@@ -37,6 +37,7 @@ import RoutineDayButtons from "@/components/RoutineDayButtons";
 import OnboardingWizardModal from "@/components/OnboardingWizardModal";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, Legend } from "recharts";
 import { apiFetch } from "@/lib/fetch";
+import { ETIQUETAS } from "@/lib/feeding/feed-master-fields";
 import { FEATURE_FLAG_BY_KEY, PROGRESSIVE_UNLOCKABLE_KEYS } from "@/lib/onboarding";
 import { canAccessAppRoute, canPerformAction } from "@/lib/rbac";
 import { useOnboardingState } from "@/lib/useOnboardingState";
@@ -130,6 +131,24 @@ interface AttentionItem {
   urgent: boolean;
 }
 
+/**
+ * Aviso de `feed_master_notices` en la forma camel que devuelve `GET /api/superadmin/maestro-alimentos/avisos`
+ * (tarea 8). La ruta ya filtra `ackAt IS NULL`, así que `ackAt` llega siempre vacío: se declara porque es parte
+ * del contrato de la fila y porque el `POST` de acuse lo escribe en la base.
+ */
+interface AvisoMaestro {
+  id: string;
+  masterId: string;
+  columnName: string;
+  valueBefore: string | null;
+  valueAfter: string | null;
+  bodegasAfectadas: number;
+  ackAt: string | null;
+}
+
+/** Vista relajada del mapa de la pantalla de curación: `columnName` viene de la base y puede traer cualquier clave. */
+const ETIQUETA_AVISO = ETIQUETAS as Record<string, string | undefined>;
+
 interface TareasPendientes {
   eggApplicable: boolean;
   eggCollectedToday: boolean;
@@ -177,6 +196,7 @@ export default function Dashboard() {
   const [farmCode, setFarmCode] = useState<string | null>(null);
   const [farmIdCopied, setFarmIdCopied] = useState(false);
   const [farmCodeCopied, setFarmCodeCopied] = useState(false);
+  const [avisosMaestro, setAvisosMaestro] = useState<AvisoMaestro[]>([]);
   const { state: onboardingState, flags: onboardingFlags, patchOnboarding, refresh: refreshOnboarding } = useOnboardingState();
 
   useEffect(() => {
@@ -232,8 +252,26 @@ export default function Dashboard() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => setTareas(data?.setup ? data : null))
       .catch(() => { });
+    // Avisos del maestro global. Un 403 (roles sin `settings:manage`) o un fallo de red dejan la lista vacía:
+    // en una pantalla de arranque, un aviso que no llega es mejor que un error tapando el día de la granja.
+    apiFetch("/api/superadmin/maestro-alimentos/avisos", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => setAvisosMaestro(Array.isArray(data?.avisos) ? data.avisos : []))
+      .catch(() => { });
     void refreshOnboarding();
   }, [refreshOnboarding]);
+
+  /** Acuse del aviso: se saca de la lista solo si el servidor lo confirmó. */
+  const acusarAviso = async (id: string) => {
+    const res = await apiFetch("/api/superadmin/maestro-alimentos/avisos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => null);
+    // El 404 también descarga el aviso: significa que ya estaba acusado (otro dispositivo, u otra sesión del
+    // mismo usuario). Dejarlo pintado sería prometer una acción que ya no existe.
+    if (res?.ok || res?.status === 404) setAvisosMaestro((previos) => previos.filter((a) => a.id !== id));
+  };
 
   const handleManualExternalSync = useCallback(async () => {
     setSyncingExternal(true);
@@ -839,6 +877,48 @@ export default function Dashboard() {
               </Link>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* Avisos del maestro global: la plataforma curó un número que esta granja heredó (spec B0 §6). */}
+      {avisosMaestro.length > 0 && (
+        <section
+          className="mb-6 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 overflow-hidden shadow-xs"
+          role="status"
+          aria-label="El maestro de alimentos cambió"
+        >
+          <div className="border-b border-emerald-200/70 bg-emerald-100/50 px-4 py-2.5">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+              El maestro de alimentos cambió
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Revise la ración si usted usaba estos ingredientes: la tabla ya trae el número nuevo.
+            </p>
+          </div>
+          <ul className="divide-y divide-emerald-100 bg-white">
+            {avisosMaestro.map((aviso) => (
+              <li key={aviso.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <p className="min-w-0 text-xs sm:text-sm text-slate-800">
+                  <span className="font-semibold">{aviso.masterId}</span>
+                  {" · "}
+                  {ETIQUETA_AVISO[aviso.columnName] ?? aviso.columnName}
+                  {` pasó de ${aviso.valueBefore?.trim() || "sin dato"} a ${aviso.valueAfter?.trim() || "sin dato"}`}
+                  {aviso.bodegasAfectadas > 0 && (
+                    <span className="text-slate-600">
+                      {` · ${aviso.bodegasAfectadas} ${aviso.bodegasAfectadas === 1 ? "bodega" : "bodegas"} en su inventario`}
+                    </span>
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void acusarAviso(aviso.id)}
+                  className="shrink-0 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-50"
+                >
+                  Entendido
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

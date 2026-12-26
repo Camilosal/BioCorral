@@ -8,7 +8,7 @@ import { apiFetch } from "@/lib/fetch";
 import { matchesTextQuery } from "@/lib/text";
 import { normalizeSearch, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import {
-  CAMPOS_EDITABLES, CELDA_NUTRICIONAL, CLAVE_DE_FUENTE, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS,
+  CAMPOS_EDITABLES, CELDA_NUTRICIONAL, CLAVE_DE_FUENTE, ETIQUETAS, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS,
   type CampoEditable,
 } from "@/lib/feeding/feed-master-fields";
 import { FEEDING_SPECIES } from "@/lib/species";
@@ -271,23 +271,6 @@ export function pasaFiltro(item: MaestroItem, grupoClave: string, filtros: Filtr
 export function filasDelGrupo(grupo: Grupo, filtros: FiltrosMaestro): MaestroItem[] {
   return grupo.filas.filter((item) => pasaFiltro(item, grupo.clave, filtros));
 }
-
-/** Etiqueta humana de cada columna curable. Obligatoria por tipo: una columna nueva no se queda sin nombre. */
-const ETIQUETAS: Record<CampoEditable, string> = {
-  dryMatterPct: "Materia seca", crudeProteinDmPct: "Proteína cruda", energyKcalKgDm: "Energía metabolizable",
-  calciumDmPct: "Calcio", availablePhosphorusDmPct: "Fósforo disponible", totalPhosphorusDmPct: "Fósforo total",
-  lysineDigDmPct: "Lisina digestible", metCysDigDmPct: "Metionina + cistina", fatDmPct: "Grasa",
-  crudeFiberDmPct: "Fibra cruda",
-  publishedRange: "Rango publicado", fieldVerdict: "Veredicto de campo", fieldSources: "Fuentes por campo",
-  compositionReviewedAt: "Fecha de consulta", evidenceQuality: "Calidad de evidencia",
-  sourceUrl: "URL de la fuente", compositionNotes: "Notas de composición", preparation: "Preparación",
-  risks: "Riesgos", stateNote: "Nota del estado", sanitaryStatus: "Estado sanitario",
-  defaultCategory: "Categoría curada", defaultFeedType: "Tipo curado",
-  targetSpeciesJson: "Especies objetivo", regionalNamesJson: "Nombres regionales",
-  description: "Descripción", imageUrl: "Imagen", baseLabel: "Alimento padre (Base)",
-  fraction: "Fracción", state: "Estado", rowRole: "Rol de la fila", group: "Grupo", name: "Nombre",
-  botanicalName: "Nombre botánico", origin: "Origen", status: "Ciclo de vida",
-};
 
 /** Los tres estados que no son una lista de cambios dicen cosas distintas; no se fusionan. */
 const MENSAJE_HISTORIAL: Record<"cargando" | "vacio" | "fallo", string> = {
