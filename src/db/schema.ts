@@ -2031,9 +2031,9 @@ export const feedMasterItems = pgTable("feed_master_items", {
   // Agrupación (sub-proyecto A): las 126 filas son presentaciones de un mismo
   // alimento padre, agrupadas por la columna `Base` (curada el 2026-12-25; el
   // recuento de bases lo mide la app en runtime, no lo fija este comentario).
-  // Estas columnas son derivadas del dato curado en
-  // docs/Catalogos/Catalogo Alimentos.csv, no una normalización:
-  // feed_inventory.standard_catalog_id referencia los IG-###.
+  // Estas columnas se sembraron desde el CSV congelado
+  // docs/Catalogos/Catalogo Alimentos.csv y hoy se curan en la tabla: no son una normalización del dato de
+  // granja. feed_inventory.standard_catalog_id referencia los IG-###.
   baseLabel: varchar("base_label", { length: 120 }),
   fraction: varchar("fraction", { length: 60 }),
   state: varchar("state", { length: 60 }),

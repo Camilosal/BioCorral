@@ -1,22 +1,17 @@
 /**
- * Lectura y escritura del CSV de curación del maestro de alimentos
- * (docs/Catalogos/Catalogo Alimentos.csv). El archivo viene de Excel: latin-1 con
+ * Lectura y decodificación del CSV semilla del maestro de alimentos
+ * (docs/Catalogos/Catalogo Alimentos.csv, congelado: solo lo abre el cargador de un arranque,
+ * `scripts/load-feed-master-csv.ts`). El archivo viene de Excel: latin-1 con
  * bytes cp1252 en el rango C1, terminadores CRLF y comillado mixto (el texto va
  * comillado; los enums y las fechas, desnudos; los números usan coma decimal y por
  * eso van comillados).
  *
  * La escritura es por campo, no por reescritura del archivo: conservar el texto
- * crudo de las celdas ajenas al parche es lo que hace revisable el diff de
- * curaduría. Un valor nuevo sale siempre comillado, que parsea al mismo valor.
+ * crudo de las celdas ajenas al cambio es lo que hace revisable el diff. Un valor nuevo
+ * sale siempre comillado, que parsea al mismo valor. Desde B0 la curación se escribe en la
+ * tabla (`/configuracion/maestro-alimentos`), no acá: el instrumento de edición del CSV fue
+ * retirado del repo junto con su CLI; lo que queda en este módulo lo consume solo el cargador.
  */
-
-// Los vocabularios cerrados ya no se declaran aquí: viven en un módulo neutro porque desde B0 los
-// consume también la ruta de escritura, y esa ruta no puede depender del parser de un archivo congelado.
-import {
-  FEED_FRACTION_VALUES,
-  FEED_ROW_ROLE_VALUES,
-  FEED_STATE_VALUES,
-} from "@/lib/feeding/feed-master-vocab";
 
 // El CSV proviene de Excel (cp1252): los bytes 0x80-0x9F son imprimibles
 // (p. ej. 0x96 = "–" en "salvado con 5–11 % fibra cruda") y la decodificación
@@ -162,13 +157,13 @@ function splitLines(text: string): string[] {
 
 /**
  * Verifica la forma del archivo y devuelve los ids de las filas de datos en orden.
- * El instrumento opera línea a línea, así que exige un registro por línea física:
+ * El cargador opera línea a línea, así que exige un registro por línea física:
  * si parseCsv cuenta más registros que líneas, hay un campo con newline embebido y
  * escribir por línea partiría un registro.
  *
  * También audita la columna de ids del archivo ya en disco (etiqueta del header,
- * forma IG-###, unicidad): un id duplicado o mal formado en el CSV desviaría un
- * parche en silencio y el candado de igualdad de ids del CLI no puede verlo porque
+ * forma IG-###, unicidad): un id duplicado o mal formado en el CSV desviaría la
+ * siembra en silencio, y el candado `EXPECTED_ROW_COUNT` del cargador no lo ve porque
  * compara contra el mismo archivo defectuoso.
  */
 export function assertCsvShape(text: string, expectedRowCount: number): string[] {
@@ -181,14 +176,14 @@ export function assertCsvShape(text: string, expectedRowCount: number): string[]
   const etiquetaId = splitCsvLine(lines[0])[0].value;
   if (etiquetaId !== "ID") {
     throw new Error(
-      `La primera columna del header se llama "${etiquetaId}", no "ID": este instrumento identifica cada fila por la columna 0.`,
+      `La primera columna del header se llama "${etiquetaId}", no "ID": el cargador identifica cada fila por la columna 0.`,
     );
   }
   const registros = parseCsv(text);
   if (registros.length !== lines.length) {
     throw new Error(
       `El CSV tiene ${registros.length} registros en ${lines.length} líneas físicas: hay un campo con ` +
-        "newline embebido. Este instrumento escribe línea a línea y no puede aplicarse así.",
+        "newline embebido. El cargador lee línea a línea y no puede aplicarse así.",
     );
   }
   const columnas = splitCsvLine(lines[0]).length;
@@ -215,7 +210,7 @@ export function assertCsvShape(text: string, expectedRowCount: number): string[]
     const repetido = ids.indexOf(id);
     if (repetido !== indice) {
       throw new Error(
-        `El id "${id}" aparece dos veces en el archivo (líneas ${repetido + 2} y ${indice + 2}): un parche nombraría esa id y no sabría a cuál fila escribir.`,
+        `El id "${id}" aparece dos veces en el archivo (líneas ${repetido + 2} y ${indice + 2}): la siembra nombraría esa id y no sabría a cuál fila escribir.`,
       );
     }
   }
@@ -262,99 +257,4 @@ export function addCsvColumns(text: string, specs: readonly CsvColumnSpec[]): st
     );
   }
   return añadidas.join("\r\n") + "\r\n";
-}
-
-export interface CurationPatchRow {
-  /**
-   * Id de la fila (columna "ID"). Contrato: una fila se declara una sola vez —
-   * todas sus celdas van agrupadas en este único objeto `set`. El instrumento no
-   * fusiona dos objetos con el mismo id, ni siquiera con columnas disjuntas: la
-   * curación se autoría por fila y una fila no puede quedar repartida entre
-   * objetos. Ver tests/feed-master-csv.test.ts.
-   */
-  id: string;
-  /** Etiqueta de columna del CSV → valor nuevo. Ningún valor puede contener \r o \n. */
-  set: Record<string, string>;
-}
-
-/**
- * Los vocabularios cerrados del spec §3 que un parche puede escribir, con su
- * tolerancia al vacío: `Rol` siempre nombra un rol; `Fracción` y `Estado` admiten
- * celda vacía (una raíz sin fracción declarada es curación honesta, no error).
- * Viven aquí, junto a las listas, para que cargador, instrumento y tests compartan
- * una sola fuente en vez de tres copias que se desincronicen.
- */
-const VOCABULARIOS_DE_PATCH: ReadonlyArray<{
-  readonly etiqueta: string;
-  readonly valores: readonly string[];
-  readonly permiteVacio: boolean;
-}> = [
-  { etiqueta: "Rol", valores: FEED_ROW_ROLE_VALUES, permiteVacio: false },
-  { etiqueta: "Fracción", valores: FEED_FRACTION_VALUES, permiteVacio: true },
-  { etiqueta: "Estado", valores: FEED_STATE_VALUES, permiteVacio: true },
-];
-
-/**
- * Rechaza un parche que escriba un valor imposible para esos tres campos. Corre
- * dentro de `applyCurationPatch`, así que ninguna ruta de escritura puede
- * omitirlo: antes el `Fracción` imposible se descubría minutos después, en la
- * carga de las 126 filas, con el catálogo ya tocado.
- */
-export function assertPatchVocabularios(parche: readonly CurationPatchRow[]): void {
-  for (const fila of parche) {
-    for (const { etiqueta, valores, permiteVacio } of VOCABULARIOS_DE_PATCH) {
-      if (!(etiqueta in fila.set)) continue;
-      const valor = String(fila.set[etiqueta] ?? "").trim();
-      const prohibido =
-        valor === "" ? !permiteVacio : !valores.includes(valor);
-      if (prohibido) {
-        throw new Error(
-          `${fila.id} escribe ${etiqueta}="${valor}", fuera del vocabulario cerrado (${valores.join(", ")}).`,
-        );
-      }
-    }
-  }
-}
-
-/** Parcha celdas concretas conservando byte a byte todo lo que no se nombra. */
-export function applyCurationPatch(text: string, patch: readonly CurationPatchRow[]): string {
-  assertCsvForma(text);
-  assertPatchVocabularios(patch);
-  const lines = splitLines(text);
-  const header = splitCsvLine(lines[0]);
-  const indiceDe = (label: string): number => {
-    const indice = header.findIndex((campo) => campo.value === label);
-    if (indice < 0) throw new Error(`Columna ausente en el header del CSV: "${label}"`);
-    return indice;
-  };
-  const filaDe = (id: string): number => {
-    const indice = lines.findIndex(
-      (linea, i) => i > 0 && splitCsvLine(linea)[0].value === id,
-    );
-    if (indice < 0) throw new Error(`El CSV no tiene ninguna fila con id "${id}".`);
-    return indice;
-  };
-  const salida = [...lines];
-  const vistas = new Set<string>();
-  for (const cambio of patch) {
-    if (vistas.has(cambio.id)) {
-      throw new Error(
-        `El parche declara la fila "${cambio.id}" dos veces; agrupe sus celdas en un solo objeto.`,
-      );
-    }
-    vistas.add(cambio.id);
-    const fila = filaDe(cambio.id);
-    const campos = splitCsvLine(salida[fila]);
-    for (const [label, valor] of Object.entries(cambio.set)) {
-      if (/[\r\n]/.test(valor)) {
-        throw new Error(
-          `El valor para la fila "${cambio.id}" columna "${label}" contiene un salto de línea: ` +
-            "el instrumento escribe un registro por línea física y un newline embebido partiría el CSV.",
-        );
-      }
-      campos[indiceDe(label)] = { raw: quoteCsvValue(valor), value: valor };
-    }
-    salida[fila] = campos.map((campo) => campo.raw).join(",");
-  }
-  return salida.join("\r\n") + "\r\n";
 }

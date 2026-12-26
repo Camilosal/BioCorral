@@ -1,11 +1,13 @@
 /**
- * Carga one-off del maestro global de alimentos:
+ * Carga one-off del maestro global de alimentos (el CSV está congelado: solo vale el primer arranque):
  *   docs/Catalogos/Catalogo Alimentos.csv (latin-1 con bytes cp1252 en el rango C1
  *   — ver src/lib/feeding/feed-master-csv.ts; 1 header + 126 filas, 41 columnas)
  *   → tabla de control public.feed_master_items (sin farm_id, dato de referencia global).
  *
- * Idempotente: INSERT ... ON CONFLICT (id) DO NOTHING con RETURNING id para contar
- * inserts reales. Imprime { inserted, skipped }.
+ * Aborta si la tabla ya tiene filas: desde B0 la curaduría vive en la tabla y se edita en
+ * /configuracion/maestro-alimentos, así que recargar sobre una tabla curada borraría la historia escrita
+ * por la pantalla. El `ON CONFLICT (id) DO NOTHING` con RETURNING id sigue contando inserts reales e
+ * imprime { inserted, skipped } para el caso legítimo restante: la tabla vacía.
  *
  * Mapeo CSV → feed_master_items: ID→id, Grupo→group,
  * Ingrediente específico→name, Especie / nombre botánico→botanicalName,
@@ -50,6 +52,7 @@ loadEnv();
 
 import fs from "node:fs";
 import path from "node:path";
+import { count } from "drizzle-orm";
 import { controlPool, controlDb } from "@/db/control";
 import { feedMasterItems } from "@/db/schema";
 import {
@@ -306,11 +309,24 @@ function buildEntries(): CsvFeedEntry[] {
   return entries;
 }
 
+// El CSV es semilla congelada de un solo arranque, no el instrumento de curación: desde B0 la curaduría vive
+// en public.feed_master_items y se edita en /configuracion/maestro-alimentos.
 async function main(): Promise<{ inserted: number; skipped: number }> {
   const entries = buildEntries();
   if (entries.length !== EXPECTED_ROW_COUNT) {
     throw new Error(
       `El CSV debe tener ${EXPECTED_ROW_COUNT} filas de datos; se parsearon ${entries.length}.`,
+    );
+  }
+
+  // El CSV está congelado: es la semilla del primer arranque, no el instrumento de curación. Desde B0 la
+  // curaduría vive en la tabla y se edita en /configuracion/maestro-alimentos. Recargar sobre una tabla curada
+  // borraría la historia que la pantalla escribió, así que el cargador se niega.
+  const [{ n: filas }] = await controlDb.select({ n: count() }).from(feedMasterItems);
+  if (filas > 0) {
+    throw new Error(
+      `El maestro de alimentos ya tiene ${filas} filas en la base de datos. ` +
+      `El CSV es semilla congelada de un solo arranque; para curar, usa /configuracion/maestro-alimentos.`,
     );
   }
 

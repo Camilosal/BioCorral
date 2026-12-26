@@ -19,7 +19,9 @@ de agrupación (`base_label`, `fraction`, `state`, `row_role`, `state_note`) y c
 `docs/Catalogos/Catalogo Alimentos.csv`, se carga a una BD de trabajo con `scripts/load-feed-master-csv.ts`,
 y el dump canónico `db/seed/feed-master-canonical.sql` se regenera con
 `scripts/generate-reference-catalog-dumps.ts`. Un instrumento nuevo (`scripts/apply-feed-master-curation.ts`)
-escribe las celdas curadas en el CSV sin romper su codificación latin-1/cp1252. La interfaz agrupa por
+escribe las celdas curadas en el CSV sin romper su codificación latin-1/cp1252. **[Retirado el 2026-12-26 por
+B0: la curación vive en la base de datos y se edita en `/configuracion/maestro-alimentos`; ver
+`docs/plan-formulador-dietas-b0-maestro-bd.md` §7.]** La interfaz agrupa por
 alimento padre y estado usando un módulo puro nuevo (`src/lib/feeding/feed-catalog-grouping.ts`).
 
 **Stack:** PostgreSQL + drizzle (migraciones numeradas en `drizzle/`), TypeScript, `tsx` para scripts,

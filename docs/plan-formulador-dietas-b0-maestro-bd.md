@@ -249,7 +249,19 @@ propagación pasa contra `el_gallinero`, sospechar: pasó porque no había nada 
 
 - `docs/Catalogos/Catalogo Alimentos.csv` queda **congelado** como semilla de un solo arranque y deja de ser
   el instrumento de curación. No se borra del repo (es la procedencia del estado actual del maestro) pero se
-  le declara inerte en el encabezado del archivo y en `src/db/schema.ts:2035`.
+  le declara inerte en `src/db/schema.ts` (comentario de `feedMasterItems`, sobre las columnas de agrupación) y
+  en este spec.
+  - **Por qué la declaración NO vive dentro del CSV (ruling D-28, medido sobre `436fee4`).** Un banner
+    `# CONGELADO…` en la línea 0 es imposible sin romper tres cosas: `assertCsvShape`
+    (`src/lib/feeding/feed-master-csv.ts`) exige que la columna 0 de la línea 0 sea `ID`; los vocabularios
+    cerrados ya no se declaran ahí porque la ruta de escritura no puede depender del parser de un archivo
+    congelado; y tres pruebas abren el archivo real y lo recorren línea por línea
+    (`tests/feed-master-csv.test.ts`, `tests/feed-composition-provenance.test.ts` ×2,
+    `tests/standard-feed-catalog-validation.test.ts`). Hoy el archivo tiene 0 líneas que empiecen por `#`: una
+    comentario arriba tumbaría el cargador y esas tres suites. El congelamiento se declara en los dos lugares
+    que sí se leen antes de tocar el dato —el schema y el spec— y el cargador lo repite en su `throw`. El CSV
+    queda byte a byte igual; `tests/feed-master-no-embedded.test.ts` ancla las dos cosas: que la palabra
+    `congelado` está en el schema y en el cargador, y que el archivo sigue sin líneas de comentario.
 - `scripts/load-feed-master-csv.ts` pasa a importador de una sola vez: si la tabla tiene filas, aborta con el
   mismo mensaje y el mismo 409-conceptual del seed financiero («la curaduría vive en la base de datos»).
 - `scripts/apply-feed-master-curation.ts` **se borra**. Su función pasa a ser la pantalla.

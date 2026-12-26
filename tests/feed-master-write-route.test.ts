@@ -12,8 +12,9 @@ import { controlPool } from "@/db/control";
 import { getSessionUser } from "@/lib/auth";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
-import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, diffDeCeldas, guardarMaestro,
-  normalizarFuentesPorCampo, validarEnvioMaestro, type FilaMaestro } from "@/lib/feeding/feed-master-editable";
+import { CAMPOS_EDITABLES, CELDA_NUTRICIONAL, CLAVE_DE_FUENTE, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS,
+  diffDeCeldas, guardarMaestro, normalizarFuentesPorCampo, validarEnvioMaestro,
+  type FilaMaestro } from "@/lib/feeding/feed-master-editable";
 import { filaPlataforma, getFeedMasterSnapshot, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/maestro-alimentos/route";
@@ -463,6 +464,10 @@ describe("alta del maestro desde la ruta de plataforma", () => {
  */
 describe("los límites del guard coinciden con el catálogo de la BD", () => {
   const camel = (snake: string) => snake.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+  // Hueco cerrado en la ronda 4 (tarea 6): desde que `defaultCategory`/`defaultFeedType` entraron a
+  // `VOCABULARIOS` el bucle salta los campos vocabulares, así que su `varchar(40)` dejó de contrastarse con la
+  // columna. Se anota aquí cada vocabulario con su columna real y la prueba siguiente lo enfrenta a los CHECK.
+  const vocabularesVistos = new Map<string, readonly string[]>();
 
   it("toda varchar editable tiene su longitud declarada y toda NOT NULL está listada", async () => {
     const res = await controlDb.execute(sql`
@@ -482,6 +487,13 @@ describe("los límites del guard coinciden con el catálogo de la BD", () => {
         if (col.is_nullable === "NO") {
           expect(OBLIGATORIAS.has(campo), `${campo} es NOT NULL y su vocabulario permitiría vaciarla`).toBe(true);
         }
+        const lista = VOCABULARIOS[campo as keyof typeof VOCABULARIOS] ?? [];
+        const masLargo = Math.max(0, ...lista.map((v) => v.length));
+        // Un `varchar(N)` rebasa con 22001 y eso sale como 500, no como 400. Para las columnas sin CHECK el
+        // vocabulario es la única puerta de longitud, así que su valor más ancho tiene que caber.
+        expect(masLargo, `${campo}: su valor más largo mide ${masLargo} y la columna es varchar(${col.largo})`)
+          .toBeLessThanOrEqual(col.largo ?? 0);
+        vocabularesVistos.set(campo, lista);
         continue;
       }
       if (col.data_type === "character varying") {
@@ -501,6 +513,50 @@ describe("los límites del guard coinciden con el catálogo de la BD", () => {
     for (const campo of OBLIGATORIAS) {
       const col = vistas.find((c) => camel(c.column_name) === campo);
       expect(col?.is_nullable, `${campo} listada como obligatoria y la BD dice otra cosa`).toBe("NO");
+    }
+  });
+
+  it("toda celda nutricional se valida por la rama numérica, no por la textil", () => {
+    // Las dos direcciones del contrato, columna por columna, para que un fallo nombre la culpable:
+    // (a) texto que no es número debe rechazarse —un textil lo aceptaría tal cual—, y (b) un valor con tres
+    // decimales no puede guardarse con tres decimales (ruling D-15: la pantalla pinta con dos).
+    for (const campo of CELDA_NUTRICIONAL) {
+      const ruido = validarEnvioMaestro({ [campo]: "ocho por ciento" }, null);
+      expect(ruido.errores[campo], `${campo} acepta texto: cae en la rama textil del guard`).toBeDefined();
+      const decimales = validarEnvioMaestro({
+        [campo]: "88.567",
+        fieldSources: { [CLAVE_DE_FUENTE[campo]]: "https://ejemplo.org/x" },
+        sourceUrl: "https://ejemplo.org/x",
+        compositionReviewedAt: "2026-12-26",
+      }, null);
+      expect(String(decimales.patch[campo]), `${campo}: se guardó con más de dos decimales`).toBe("88.57");
+    }
+  });
+
+  it("donde la tabla tiene un CHECK de lista, el vocabulario del guard es exactamente esa lista", async () => {
+    // El CHECK es la puerta de la base: si el guard admite un valor que el CHECK rechaza, el curador recibe
+    // 23514 convertido en 500. Si el guard rechaza uno que el CHECK admite, la pantalla pierde capacidad de
+    // curación. Las dos direcciones se miden aquí, y se miden contra la base, no contra otra copia.
+    // El `def` literal de Postgres (medido en `gallinero_ci`) es
+    //   CHECK (((row_role)::text = ANY ((ARRAY['alimento'::character varying, …])::text[])))
+    // o sea TRES paréntesis de apertura antes del nombre de columna y `= ANY ((ARRAY[` después; el regex de la
+    // tarea contaba dos y no casaba con ninguno de los cuatro CHECK de la tabla. Se corrigió la forma del
+    // regex a la real (instrucción del brief), no la aserción: sigue siendo igualdad celda por celda.
+    const res = await controlDb.execute(sql`
+      SELECT conrelid::regclass AS tabla, conname, pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+       WHERE contype = 'c' AND conrelid = 'feed_master_items'::regclass AND
+             pg_get_constraintdef(oid) ~* '^\\s*CHECK\\s*\\(\\(\\(([a-z_]+)\\)::text\\s*=\\s*ANY\\s*\\(\\(ARRAY\\['`);
+    const checks = (res as unknown as { rows: Array<{ tabla: string; conname: string; def: string }> }).rows;
+    expect(checks.length, "la tabla perdió sus CHECK de vocabulario").toBeGreaterThan(0);
+    for (const row of checks) {
+      const columna = /^\s*CHECK\s*\(\(\(([a-z_]+)\)::text\s*=\s*ANY/.exec(row.def)?.[1];
+      const campo = camel(String(columna));
+      const lista = vocabularesVistos.get(campo);
+      expect(lista, `${row.conname}: la columna ${columna} tiene CHECK y el guard no la lista como vocabulario`)
+        .toBeDefined();
+      const permitidos = [...row.def.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+      expect([...(lista ?? [])].sort(), `${row.conname} ≠ VOCABULARIOS.${campo}`).toEqual(permitidos.sort());
     }
   });
 });
