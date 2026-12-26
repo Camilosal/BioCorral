@@ -5,13 +5,14 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
+import { feedMasterItems } from "@/db/schema";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { pool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, guardarMaestro,
-  validarEnvioMaestro } from "@/lib/feeding/feed-master-editable";
+  normalizarFuentesPorCampo, validarEnvioMaestro } from "@/lib/feeding/feed-master-editable";
 import { invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/maestro-alimentos/route";
 
@@ -176,6 +177,10 @@ describe("alta del maestro desde la ruta de plataforma", () => {
     await controlDb.execute(sql.raw(
       `INSERT INTO feed_master_items (id, "group", name, sanitary_status) VALUES ('IG-999','Pruebas','centinela','CONDICIONAL')`,
     ));
+    // `registrarAlta` no puede anotar la centinela (el 409 no trae `item`), así que se registra a mano: sin
+    // esto, una aserción que falle a mitad del test deja la IG-999 viva, el `afterAll` no la toca, y toda
+    // alta posterior de cualquier archivo devuelve 409 con el maestro en 127 filas.
+    idsCreados.push("IG-999");
     const antes = await conteoMaestro();
     const saturada = await post({ name: "Prueba", group: "Pruebas" });
     registrarAlta(saturada.json);
@@ -185,19 +190,35 @@ describe("alta del maestro desde la ruta de plataforma", () => {
     await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-999'`));
   });
 
-  it("las columnas que la interfaz enlaza rechazan esquemas imposibles", async () => {
-    // `image_url`/`source_url` son texto sin límite y hoy solo llegan a un `<img src>`, donde un
-    // `javascript:` no se ejecuta; se acotan igualmente porque el maestro se comparte con todas las granjas
-    // y cualquier `<a href>` futuro sí lo ejecutaría.
+  it("las columnas que la interfaz enlaza aceptan las formas sembradas y rechazan esquemas imposibles", async () => {
+    // `imageUrl` delega en `normalizeFeedImageUrl`, que es la puerta que ya usa la lectura del catálogo
+    // (`standard-feed-catalog.ts:231`) y la escritura de bodega: preset `/images/…`, adjunto
+    // `/api/adjuntos?id=…`, `http(s)` y data URI acotado. Medido: las 126 filas del maestro guardan ruta
+    // relativa, así que un regex propio más estrecho las volvía ineditables a todas y dejaba a la plataforma
+    // con menos capacidad de curación que la bodega. `sourceUrl` sí queda acotado a http(s): la pantalla lo
+    // pinta como `<a href>`, y un `javascript:` ahí sí se ejecuta.
     const antes = await conteoMaestro();
     const script = await post({ name: "Prueba", group: "Pruebas", imageUrl: "javascript:alert(1)" });
     registrarAlta(script.json);
     expect(script.status).toBe(400);
     expect(script.json.errores.imageUrl).toContain("https://");
+    const citaRelativa = await post({ name: "Prueba", group: "Pruebas", sourceUrl: "/documentos/fao.pdf" });
+    registrarAlta(citaRelativa.json);
+    expect(citaRelativa.status).toBe(400);
+    expect(citaRelativa.json.errores.sourceUrl).toContain("http");
     const datos = await post({ name: "Prueba", group: "Pruebas", sourceUrl: "data:text/html,<script>" });
     registrarAlta(datos.json);
     expect(datos.status).toBe(400);
     expect(await conteoMaestro(), "una URL rechazada no escribe").toBe(antes);
+
+    const preset = await post({ name: "Ingrediente con preset", group: "Pruebas",
+      imageUrl: "/images/alimentos/concentrado-aves.svg" });
+    registrarAlta(preset.json);
+    expect(preset.status, "la forma que usan las 126 filas debe seguir siendo almacenable").toBe(201);
+    const adjunto = await post({ name: "Ingrediente con adjunto", group: "Pruebas",
+      imageUrl: `/api/adjuntos?id=${DEFAULT_FARM_ID}` });
+    registrarAlta(adjunto.json);
+    expect(adjunto.status, "la bodega sube fotos por adjuntos; el maestro no puede admitir menos").toBe(201);
   });
 
   it("vaciar `fieldSources` guarda NULL, no `{}`: la edición no puede inventar un cambio", async () => {
@@ -210,6 +231,96 @@ describe("alta del maestro desde la ruta de plataforma", () => {
       .toBeNull();
     expect(validarEnvioMaestro({ name: "X", group: "G", fieldSources: '{"lysine":"ICB"}' } as never, null)
       .patch.fieldSources).toEqual({ lysine: "ICB" });
+  });
+
+  it("el body no decide qué columnas se escriben: las de fuera de la whitelist se ignoran", async () => {
+    // El bucle del guard recorre `CAMPOS_EDITABLES`, no las claves del body: por eso «ignoradas, no
+    // rechazadas» es cierto. Se fija por prueba porque `route.ts` castiga el patch
+    // (`patch as Partial<$inferInsert>`), lo que desactiva al compilador como segunda puerta, y porque
+    // reordenar el bucle hacia `Object.keys(body)` es justamente como se «arregla» un 400 molesto bajo
+    // presión: las columnas no curables (`presentation`, `priority`, `syncedAt`) y `updatedAt` volverían a
+    // lo que mande el cliente sin que ningún test se quejara.
+    const antes = await conteoMaestro();
+    const sucio = JSON.parse('{"name":"Ingrediente blindado","group":"Pruebas","presentation":"pellet",'
+      + '"priority":"P1","syncedAt":"2020-01-01T00:00:00.000Z","updatedAt":"2000-01-01T00:00:00.000Z",'
+      + '"__proto__":{"contaminado":true}}');
+    const { status, json } = await post(sucio);
+    registrarAlta(json);
+    expect(status).toBe(201);
+    const cruda = await controlDb.execute(sql`
+      SELECT presentation AS presentacion, priority AS prioridad, synced_at AS sincronizado,
+             extract(year FROM updated_at)::int AS anio
+        FROM feed_master_items WHERE id = ${String(json.item.id)}`);
+    const fila = (cruda as unknown as { rows: Array<Record<string, unknown>> }).rows[0];
+    expect(fila.presentacion, "`presentation` no es curable por la ruta").toBeNull();
+    expect(fila.prioridad, "`priority` no es curable por la ruta").toBeNull();
+    expect(fila.sincronizado, "`synced_at` no es curable por la ruta").toBeNull();
+    expect(fila.anio, "el `updatedAt` forzado por el servidor no lo fija el cliente").toBe(
+      new Date().getUTCFullYear());
+    // El `__proto__` del JSON llega como propiedad propia; si el guard copiara claves del body en un objeto
+    // nuevo, la contaminación sería de proceso, no de fila.
+    expect(({} as Record<string, unknown>).contaminado, "prototype pollution").toBeUndefined();
+    expect(await conteoMaestro()).toBe(antes + 1);
+  });
+
+  it("el alta ignora `status` y `rowRole` en vez de rebotar por un campo que el servidor pisa", async () => {
+    // Los selects del formulario de alta pueden llegar vacíos. La ruta fuerza `status: "published"` y
+    // `rowRole: "alimento"` tres líneas más abajo, así que rechazar el `""` por estar en `OBLIGATORIAS` era
+    // un 400 por un valor que no se iba a usar: ruido de contrato para la pantalla de la tarea 5. En el
+    // `PATCH` no se recorta nada — ahí `status` sí es editable, porque retirar y reactivar es curación.
+    const antes = await conteoMaestro();
+    const { status, json } = await post({ name: "Ingrediente de alta vacía", group: "Pruebas",
+      status: "", rowRole: "" });
+    registrarAlta(json);
+    expect(status).toBe(201);
+    expect(json.item.status).toBe("published");
+    expect(json.item.rowRole).toBe("alimento");
+    expect(await conteoMaestro()).toBe(antes + 1);
+  });
+
+  it("una celda nutricional en blanco no se almacena como cero", () => {
+    // `Number("  ")` y `Number([])` valen 0 y `Number(true)` vale 1, y los helpers de la casa solo consideran
+    // vacío el `""` sin recortar. Un cero en `crude_protein_dm_pct` significa «analizado, sin proteína» para
+    // el cálculo de ración (`ration.ts` condiciona `proteínaComplete` a que la celda exista); en la tarea 4
+    // además genera historia `86.30 → 0.00` y aviso a bodegas por un campo que el curador dejó vacío.
+    const blanco = validarEnvioMaestro({ name: "X", group: "G", crudeProteinDmPct: " " } as never, null);
+    expect(blanco.errores).toEqual({});
+    expect(blanco.patch.crudeProteinDmPct).toBeNull();
+    expect(validarEnvioMaestro({ name: "X", group: "G", crudeProteinDmPct: [] } as never, null)
+      .errores.crudeProteinDmPct).toContain("número");
+    expect(validarEnvioMaestro({ name: "X", group: "G", lysineDigDmPct: true } as never, null)
+      .errores.lysineDigDmPct).toContain("número");
+    // Con `filaActual` sin la celda, el `86.3` nuevo cae en la regla de fuente (una proteína que nace acá
+    // necesita su cita) y el envío vuelve con `patch: {}`; se prueba sobre una fila que ya la tenía.
+    expect(validarEnvioMaestro({ name: "X", group: "G", crudeProteinDmPct: " 86.3 " } as never,
+      { crudeProteinDmPct: "80.00" } as never).patch.crudeProteinDmPct).toBe("86.30");
+  });
+
+  it("las listas jsonb exigen elementos de texto, no cualquier arreglo", () => {
+    // `["Gallina", 5, {}]` es un arreglo y se almacenaba tal cual: la lectura lo contiene
+    // (`normalizeFeedSpeciesList`), así que el costo no es un 500 sino un maestro compartido con tipos
+    // mezclados que cada consumidor tendría que defenderse de leer.
+    expect(validarEnvioMaestro({ name: "X", group: "G", targetSpeciesJson: ["Gallina", 5] } as never, null)
+      .errores.targetSpeciesJson).toContain("texto");
+    expect(validarEnvioMaestro({ name: "X", group: "G", fieldSources: { lysine: 5 } } as never, null)
+      .errores.fieldSources).toContain("texto");
+    expect(validarEnvioMaestro({ name: "X", group: "G", targetSpeciesJson: ["Gallina"] } as never, null)
+      .patch.targetSpeciesJson).toEqual(["Gallina"]);
+  });
+
+  it("`{}` sembrado y NULL son el mismo estado: la normalización sirve a los dos lados del diff", () => {
+    // Medido en `gallinero_ci`: 37 filas tienen `field_sources = '{}'::jsonb` y 38 NULL. La regla del guard
+    // llegaba solo al valor entrante, así que el `PATCH` de la tarea 4 contaba `{} → NULL` como cambio en
+    // esas 37 filas: historia que nadie escribió y aviso a bodegas. `normalizarFuentesPorCampo` es ahora la
+    // función que el diff de la tarea 4 usa también sobre el lado previo.
+    expect(normalizarFuentesPorCampo({})).toBeNull();
+    expect(normalizarFuentesPorCampo(null)).toBeNull();
+    expect(normalizarFuentesPorCampo("")).toBeNull();
+    expect(normalizarFuentesPorCampo("no es json")).toBeNull();
+    expect(normalizarFuentesPorCampo([])).toBeNull();
+    expect(normalizarFuentesPorCampo({ lysine: "ICB" })).toEqual({ lysine: "ICB" });
+    expect(normalizarFuentesPorCampo('{"lysine":"ICB"}')).toEqual({ lysine: "ICB" });
+    expect(normalizarFuentesPorCampo({})).toBe(normalizarFuentesPorCampo(null));
   });
 
   it("el candado del alta es EXCLUSIVE: SHARE MODE muere en deadlock medido", async () => {
@@ -283,6 +394,33 @@ describe("los límites del guard coinciden con el catálogo de la BD", () => {
       const col = vistas.find((c) => camel(c.column_name) === campo);
       expect(col?.is_nullable, `${campo} listada como obligatoria y la BD dice otra cosa`).toBe("NO");
     }
+  });
+});
+
+/**
+ * El guard se escribió y se ancló contra valores inventados (`"x".repeat(250)`, `"gallinas"`,
+ * `javascript:`), pero el maestro se cura sobre dato real. Esta prueba toma cada fila sembrada, la reenvía
+ * por `validarEnvioMaestro` con sus propios valores y exige cero errores. Cayó de inmediato sobre los dos
+ * defectos que las anclas sintéticas no veían: las 126 `image_url` relativas que un regex propio de URL
+ * rechazaba —toda edición de la tarea 4 devolvería 400 en un campo que el curador no tocó— y los 37
+ * `field_sources = '{}'::jsonb`. Sin esta ancla un guard puede ser localmente correcto e inaplicable sobre
+ * el catálogo entero, que es lo mismo que no servir.
+ */
+describe("reenviar lo que el maestro ya contiene no produce errores", () => {
+  it("las 126 filas pasan por el guard con sus propios valores", async () => {
+    const filas = await controlDb.select().from(feedMasterItems);
+    expect(filas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBeGreaterThan(100);
+    const editables = new Set<string>(CAMPOS_EDITABLES);
+    const rotas: string[] = [];
+    for (const fila of filas) {
+      const cuerpo: Record<string, unknown> = {};
+      for (const [clave, valor] of Object.entries(fila as unknown as Record<string, unknown>)) {
+        if (editables.has(clave)) cuerpo[clave] = valor;
+      }
+      const { errores } = validarEnvioMaestro(cuerpo, fila);
+      if (Object.keys(errores).length > 0) rotas.push(`${fila.id}: ${JSON.stringify(errores)}`);
+    }
+    expect(rotas, `filas que el propio guard no deja re-guardar:\n${rotas.join("\n")}`).toEqual([]);
   });
 });
 

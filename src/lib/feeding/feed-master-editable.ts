@@ -10,6 +10,7 @@ import { controlDb } from "@/db/control";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
+import { normalizeFeedImageUrl } from "@/lib/feeding/standard-feed-catalog";
 import {
   FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_SANITARY_VALUES, FEED_STATE_VALUES, FEED_STATUS_VALUES,
   esVocabulario,
@@ -82,6 +83,11 @@ const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCE
  * 250 caracteres pasaba el guard y el INSERT devolvía 500 con `22001`, y un `sanitaryStatus` vacío 500 con
  * `23502`, en vez de un 400 que nombre el campo a arreglar.
  */
+// Ocho columnas `varchar` acotadas. Las texto libres del maestro (`description`, `preparation`, `risks`,
+// `compositionNotes`, `stateNote`, `publishedRange`, `fieldVerdict`, `evidenceQuality`) son `text` en la BD:
+// no admiten un 500 por longitud, así que quedan sin techo declarado a propósito — una cita larga o una
+// advertencia de uso no se recortan. El costo es que un envío abusivo se almacena y se propaga a todas las
+// granjas; se acepta porque el escriba es plataforma autenticada, no la bodega.
 export const LIMITE_TEXTO: Record<string, number> = {
   name: 200, group: 80, botanicalName: 200, origin: 40, baseLabel: 120,
   defaultCategory: 40, defaultFeedType: 40,
@@ -95,8 +101,12 @@ export const LIMITE_TEXTO: Record<string, number> = {
  */
 export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus", "rowRole", "status"]);
 
-/** Columnas que la interfaz convierte en enlaces: solo esquemas que un navegador pueda seguir. */
-const URLS = new Set<string>(["sourceUrl", "imageUrl"]);
+/**
+ * Cita de la fuente: la interfaz la convierte en `<a href>`, así que admite solo esquemas que un navegador
+ * pueda seguir (medido: las 126 filas sembradas de `source_url` son http/https). No comparte regla con
+ * `imageUrl` porque las formas legítimas de una imagen del maestro son otras y ya tienen validador propio.
+ */
+const URL_DE_CITA = new Set<string>(["sourceUrl"]);
 
 /** Las tres columnas jsonb del maestro: la forma que cada una almacena. */
 const FORMA_JSON: Partial<Record<CampoEditable, "objeto" | "arreglo">> = {
@@ -105,15 +115,24 @@ const FORMA_JSON: Partial<Record<CampoEditable, "objeto" | "arreglo">> = {
 
 /** Lo que el maestro no puede rechazar: una celda que una bodega aceptaría. */
 function validarCelda(campo: string, valor: unknown): { value: unknown } | { error: string } {
-  if (NUMERICOS_PERCENT.has(campo)) {
+  if (NUMERICOS_PERCENT.has(campo) || campo === "energyKcalKgDm") {
+    // «Sin dato» y «cero» no son lo mismo en una ración: `ration.ts` deriva proteína completa solo si la
+    // celda existe, así que un `0.00` sembrado por error se lee como «analizado, sin proteína» (y en la
+    // tarea 4 genera historia `86.30 → 0.00` más aviso a bodegas). Los helpers de la casa consideran vacío
+    // solo `""`, y `Number("  ") === 0`, `Number([]) === 0`, `Number(true) === 1`: sin este filtro un
+    // espacio en el input se almacenaba como cero legítimo.
+    if (typeof valor !== "string" && typeof valor !== "number" && valor !== null && valor !== undefined) {
+      return { error: "Debe ser un número." };
+    }
+    const numero = typeof valor === "string" ? valor.trim() : valor;
+    if (campo === "energyKcalKgDm") {
+      // Mismo helper y mismo tope que la ruta de bodegas (api/produccion/alimentacion/route.ts:42-60).
+      return parseOptionalNutrientDecimal(numero, "Energía metabolizable (kcal/kg MS)", { max: 9000 });
+    }
     const etiqueta = `${campo} (%)`;
     return campo === "dryMatterPct"
-      ? parseOptionalPercent(valor, etiqueta, { positive: true })
-      : parseOptionalPercent(valor, etiqueta);
-  }
-  if (campo === "energyKcalKgDm") {
-    // Mismo helper y mismo tope que la ruta de bodegas (api/produccion/alimentacion/route.ts:42-60).
-    return parseOptionalNutrientDecimal(valor, "Energía metabolizable (kcal/kg MS)", { max: 9000 });
+      ? parseOptionalPercent(numero, etiqueta, { positive: true })
+      : parseOptionalPercent(numero, etiqueta);
   }
   const vocabulario = VOCABULARIOS[campo as CampoEditable];
   if (vocabulario) {
@@ -132,6 +151,9 @@ function validarCelda(campo: string, valor: unknown): { value: unknown } | { err
     // Sin «hoy» implícito: quien cura declara la fecha en que consultó. La forma no basta — `2026-02-31`
     // tiene la máscara correcta y Postgres la rechaza con `22007` dentro de la transacción (500 medido).
     const [anio, mes, dia] = texto.split("-").map(Number);
+    // `Date.UTC` remapea los años 00-99 a 1900-1999, así que para ellos la comprobación de abajo siempre
+    // casa y el mensaje sería mentira. La máscara exige cuatro dígitos; esto exige que el año lo sea.
+    if (anio < 1000) return { error: "El año de consulta debe ser un año real (AAAA)." };
     const calendarizada = new Date(Date.UTC(anio, mes - 1, dia));
     return calendarizada.getUTCFullYear() === anio && calendarizada.getUTCMonth() === mes - 1
       && calendarizada.getUTCDate() === dia
@@ -153,19 +175,30 @@ function validarCelda(campo: string, valor: unknown): { value: unknown } | { err
     if (forma === "objeto" ? !esObjeto : !Array.isArray(dato)) {
       return { error: `Se espera ${forma === "objeto" ? 'un objeto {"clave": "cita"}' : "un arreglo de textos"}."` };
     }
+    // `["Gallina", 5, {}]` es un arreglo y se almacenaba tal cual: la lectura lo contiene
+    // (`normalizeFeedSpeciesList`), así que el daño no es un 500 sino un maestro con tipos mezclados que
+    // cada consumidor tendría que defenderse de leer. Las claves de `fieldSources` son texto→cita.
+    const elementos = esObjeto ? Object.values(dato as Record<string, unknown>) : (dato as unknown[]);
+    if (!elementos.every((v) => typeof v === "string")) {
+      return { error: esObjeto ? "Cada cita debe ser texto." : "Cada elemento debe ser texto." };
+    }
     return { value: dato };
   }
-  if (URLS.has(campo)) {
+  // `imageUrl` no tiene regla propia: la casa ya tiene `normalizeFeedImageUrl`, que es la puerta de la
+  // lectura del catálogo (`standard-feed-catalog.ts:231`, dentro de `dbRowToStandardFeedItem`, o sea la que
+  // alimenta el `GET` de esta misma ruta) y la de la escritura de bodega
+  // (`api/produccion/alimentacion/route.ts:179`). Acepta preset local `/images/…`, adjunto
+  // `/api/adjuntos?id=…`, `http(s)` y data URI acotado. Medido: las 126 filas del maestro guardan ruta
+  // relativa; un regex propio más estrecho devolvería 400 en toda edición de la tarea 4 sobre un campo que
+  // el curador no tocó, y dejaría a la plataforma con menos capacidad de curación que la bodega.
+  if (campo === "imageUrl") return normalizeFeedImageUrl(valor);
+  if (URL_DE_CITA.has(campo)) {
     if (valor === undefined || valor === null || valor === "") return { value: null };
     if (typeof valor !== "string") return { error: "Debe ser texto." };
     const texto = valor.trim();
-    if (texto === "") return { value: null };
-    // Hoy `image_url` solo llega a un `<img src>` (`FeedFichaModal.tsx:872`), donde un `javascript:` no se
-    // ejecuta. Pero la columna se reparte a todas las granjas y cualquier `<a href>` futuro sí lo haría: un
-    // catálogo compartido no debe guardar un esquema que cada consumidor tenga que adivinar.
-    return /^https?:\/\/\S+$/i.test(texto)
-      ? { value: texto }
-      : { error: "Debe empezar por http:// o https://." };
+    return texto === "" || /^https?:\/\/\S+$/i.test(texto)
+      ? { value: texto === "" ? null : texto }
+      : { error: "La fuente debe empezar por http:// o https://." };
   }
   if (TEXTILES.has(campo)) {
     if (valor === undefined || valor === null || valor === "") {
@@ -205,6 +238,27 @@ function fuenteCubre(campo: string, fusion: Record<string, unknown>): boolean {
     && Boolean(fusion.compositionReviewedAt);
 }
 
+/**
+ * «Sin fuentes por campo» tiene una sola representación: NULL. Se aplica a **los dos lados** de la
+ * comparación, no solo al valor entrante — medido en `gallinero_ci`, 37 filas del maestro tienen
+ * `field_sources = '{}'::jsonb` y 38 NULL, las dos representaciones conviven en el dato sembrado. Si el diff
+ * de la tarea 4 compara en crudo, un `PATCH` que reenvíe una de esas 37 filas sin tocar nada produce
+ * `{} → NULL`, inserta una fila en `feed_master_edits` que nadie provocó y activa el aviso a bodegas: el
+ * mismo daño que la normalización quería evitar, cambiado de dirección. Las dos listas jsonb no colapsan
+ * igual: son NOT NULL con default `[]`, así que su vacío legítimo es el arreglo vacío.
+ */
+export function normalizarFuentesPorCampo(valor: unknown): Record<string, string> | null {
+  const dato = typeof valor === "string" ? (() => {
+    try {
+      return JSON.parse(valor) as unknown;
+    } catch {
+      return null;
+    }
+  })() : rebanadaJson(valor);
+  if (typeof dato !== "object" || dato === null || Array.isArray(dato)) return null;
+  return Object.keys(dato).length === 0 ? null : dato as Record<string, string>;
+}
+
 export interface ResultadoValidacion {
   patch: Record<string, unknown>;
   errores: Record<string, string>;
@@ -233,15 +287,7 @@ export function validarEnvioMaestro(
   }
 
   // JSON de texto a valor almacenable en jsonb.
-  if ("fieldSources" in patch) {
-    const fuentes = rebanadaJson(patch.fieldSources);
-    // «Sin fuentes por campo» tiene una sola representación: NULL. Dejar `{}` produciría dos (nunca llenado /
-    // borrado) y el diff de la tarea 4 contaría `NULL → {}` como una celda modificada que nadie tocó, con
-    // historia falsa y aviso a las bodegas. Las dos listas jsonb no colapsan igual: son NOT NULL con default
-    // `[]`, así que su vacío legítimo es el arreglo vacío.
-    patch.fieldSources = fuentes && typeof fuentes === "object" && !Array.isArray(fuentes)
-      && Object.keys(fuentes).length === 0 ? null : fuentes;
-  }
+  if ("fieldSources" in patch) patch.fieldSources = normalizarFuentesPorCampo(patch.fieldSources);
   for (const campo of ["targetSpeciesJson", "regionalNamesJson"] as const) {
     if (!(campo in patch)) continue;
     // La columna es jsonb con default `[]`: borrar la marca no deja la celda en NULL, la deja vacía.

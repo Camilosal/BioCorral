@@ -42,7 +42,13 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       { status: 400 },
     );
   }
-  const { patch, errores } = validarEnvioMaestro(body as Record<string, unknown>, null);
+  // `status` y `rowRole` los fija esta ruta más abajo, así que un select que el formulario de alta manda
+  // vacío no debe rebotar contra `OBLIGATORIAS` por una columna que el servidor pisa de todos modos. En el
+  // `PATCH` (tarea 4) no se recorta nada: ahí `status` sí es editable, porque retirar y reactivar es curación.
+  const envio: Record<string, unknown> = { ...body };
+  delete envio.status;
+  delete envio.rowRole;
+  const { patch, errores } = validarEnvioMaestro(envio, null);
   if (Object.keys(errores).length > 0) {
     return NextResponse.json({ error: "Revisa los campos marcados.", errores }, { status: 400 });
   }

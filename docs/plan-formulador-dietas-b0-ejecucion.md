@@ -1173,6 +1173,15 @@ const CAMPOS_NUMERICOS = new Set<string>(CELDA_NUTRICIONAL);
  * fijó la procedencia en A, de ahí que se importe y no se redeclare.
  */
 function valorComparable(campo: string, valor: unknown): string | null {
+  // `fieldSources` no se compara en crudo: su forma canónica vive en `normalizarFuentesPorCampo` (módulo de
+  // la tarea 3) y hay que aplicarla a los **dos** lados. Medido: 37 filas del maestro guardan `'{}'::jsonb`
+  // y 38 NULL, así que sin esto cada `PATCH` sobre esas 37 contaría un diff `{} → NULL` que nadie escribió
+  // — historia falsa y aviso a bodegas, el daño que la normalización entrante quería evitar, cambiado de
+  // dirección. El `JSON.stringify` con claves ordenadas se conserva para las fuentes reales.
+  if (campo === "fieldSources") {
+    const fuentes = normalizarFuentesPorCampo(valor);
+    return fuentes === null ? null : JSON.stringify(fuentes, Object.keys(fuentes).sort());
+  }
   if (valor === null || valor === undefined || String(valor).trim() === "") return null;
   if (valor instanceof Date) return valor.toISOString();
   if (typeof valor === "object") return JSON.stringify(valor, Object.keys(valor as object).sort());
@@ -1287,11 +1296,14 @@ prueba de RBAC de la tarea 3 sigue cubriendo el 403.
 
 **Restricciones medidas que llegan de la tarea 3 (van en el dispatch; el implementador no las re-inventa):**
 
-1. **`fieldSources` vacío es NULL, no `{}`.** El cierre de la tarea 3 colapsa el objeto vacío a NULL en
-   `validarEnvioMaestro`, porque la columna es nullable y su tipo declarado es
-   `Record<string, string> | null` (`standard-feed-catalog.ts:57`). El `diffDeCeldas` de esta tarea compara
-   contra eso: si normalizara `{}` como valor distinto de NULL, una edición que no tocó las fuentes escribiría
-   historia falsa (`NULL → {}`) y la tarea 7 avisaría a las bodegas por nada.
+1. **`fieldSources` vacío es NULL, no `{}`, en los dos lados.** El cierre de la tarea 3 colapsa el objeto
+   vacío a NULL con `normalizarFuentesPorCampo` (exportada desde el módulo compartido), porque la columna es
+   nullable y su tipo declarado es `Record<string, string> | null` (`standard-feed-catalog.ts:57`). El diff de
+   esta tarea **debe usar esa misma función sobre el lado previo**, no solo sobre el entrante: medido, 37 filas
+   del maestro tienen `field_sources = '{}'::jsonb` y 38 NULL — las dos representaciones conviven en el dato
+   sembrado, así que comparar en crudo escribe historia `{} → NULL` en cada edición de esas 37 filas y la
+   tarea 7 avisa a las bodegas por nada. La ancla está en
+   `tests/feed-master-write-route.test.ts` («`{}` sembrado y NULL son el mismo estado»).
 2. **`LIMITE_TEXTO` ya no declara `sanitaryStatus`** y `OBLIGATORIAS` cubre las cinco columnas `NOT NULL` sin
    vacío legal (`name`, `group`, `sanitaryStatus`, `rowRole`, `status`); `sanitaryStatus` se acota ahora por
    vocabulario (`FEED_SANITARY_VALUES`, medida: «Bueno» rebotaba contra el CHECK con 23514 → 500). La prueba de
@@ -1303,6 +1315,18 @@ prueba de RBAC de la tarea 3 sigue cubriendo el 403.
 4. **`updated_at` conserva microsegundos y el token viaja en milisegundos** (medido: una fila sembrada con
    `now()` del servidor guardó `07:54:22.172349+00`). Por eso el `WHERE` de la última escritura trunca con
    `date_trunc('milliseconds', …)` y la comprobación en JS usa `getTime()`.
+6. **`imageUrl` delega en `normalizeFeedImageUrl`, no en un regex del guard.** Medido: las 126 filas del
+   maestro guardan ruta relativa (`/images/alimentos/…svg`) y el `GET` las devuelve así porque la lectura del
+   catálogo ya pasa por ese helper (`standard-feed-catalog.ts:231`). Un `PATCH` que reenvíe la fila tal cual
+   debe aceptar la forma sembrada; si el guard volviera a exigir `^https?://`, **el 100 % de las filas con
+   ilustración quedaría ineditable por la plataforma** y la bodega conservaría una capacidad (subir foto por
+   `/api/adjuntos?id=…`) que la plataforma no tiene. `sourceUrl` sí queda acotado a http(s): se pinta como
+   `<a href>`.
+7. **Una celda nutricional en blanco no es cero.** `Number("  ")` y `Number([])` valen 0 y los helpers de
+   la casa solo consideran vacío el `""` sin recortar; el guard ya trima y rechaza tipos que no son número ni
+   texto. Consecuencia para esta tarea: un `null` en el patch significa «sin dato» y debe salir del diff como
+   tal, mientras que un `0.00` legítimo sí es un valor curado (`ration.ts` lee una celda presente como
+   «analizado»). Confundirlos guarda una proteína de 0 % y dispara el aviso de la tarea 7.
 5. **El historial se escribe con el pool de control** (`feed_master_edits` no tiene privilegio de granja) y el
    nombre del curador se resuelve con `LEFT JOIN users` más la etiqueta «usuario eliminado» cuando el join no
    casa: `edited_by` no tiene FK por la decisión D-5 del ledger (con FK, el guard de `drizzle/0036:293-317`
