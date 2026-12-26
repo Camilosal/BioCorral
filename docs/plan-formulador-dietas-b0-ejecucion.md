@@ -1459,6 +1459,12 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
   Consecuencia visible y correcta: una celda sin curar se pinta **vacía** en el modal aunque la granja vea un
   valor derivado; eso es exactamente lo que la pantalla de curaduría debe decir («esto todavía no está curado,
   el catálogo lo deriva»).
+- **Vaciar una celda curada exige mandar la clave con `null` explícito** (ruling D-20, medido en la ronda 4). La
+  clave ausente —o `undefined`, que `JSON.stringify` descarta— **no** borra: el `PATCH` la trata como «no tocada»
+  y la celda curada sobrevive (200, `cambiadas` sin el campo). Ese es el contrato correcto y ya anclado desde la
+  ronda 1 («no borra lo que no mandó»), pero tiene consecuencia de UI: el botón de limpiar de cada campo tiene que
+  escribir `null` en el payload, no borrar la clave del estado. Si el modal borra la clave, el curador ve un campo
+  vacío que **no se vació**.
 - **Un 400 en un campo que el curador no tocó se muestra, no se traga** (ruling D-11, tras cerrar el
   vocabulario de clasificación en la ronda 3 de la tarea 4). Una fila con `default_category`/`default_feed_type`
   legacy —por escritura directa fuera de la ruta— devuelve 400 en `defaultCategory`/`defaultFeedType` en
@@ -1503,26 +1509,36 @@ Expected: PASS (sin el registro del step 3 falla con `Páginas sin entrada de na
 /configuracion/maestro-alimentos`). Si se añade un par búsqueda→ruta al test, solo si se afirma que
 funciona; no hinchar la lista.
 
-- [ ] **Step 5: Criterio de cierre de la oleada, medido en local**
+- [ ] **Step 5: Criterio de cierre de la oleada, sin tocar el servidor del usuario (ruling D-17)**
 
-Arrancar contra `gallinero_ci` (no contra producción) y comprobar que un cambio de celda hecho por la
-pantalla se ve en el catálogo de granja en menos de 60 s sin tocar git:
+Hay un `next dev -p 3005` del usuario levantado **desde este mismo directorio** desde hace días, con
+`DATABASE_URL` apuntando a la base de producción `el_gallinero`. Dos `next dev` sobre el mismo árbol comparten
+`.next/dev` (Turbopack), así que **no se arranca un segundo dev server** y **no se prueba ninguna escritura por
+`:3005`**: por ahí se llegaría al maestro de producción y a sus 37 bodegas. El cierre medible es este, en orden:
+
+1. **Ruta contra `gallinero_ci`** (el patrón que ya fija `tests/feed-master-write-route.test.ts`): crear una fila
+   por `POST`, pintar su `item`, mandarle un `PATCH` con la misma forma que arma el componente y comprobar que el
+   `GET /api/produccion/alimentacion/catalogo-estandar` refleja el valor nuevo tras
+   `invalidateFeedMasterCache()`. Eso es lo que el plan quería decir con «se ve en el catálogo de granja en
+   menos de 60 s», medido sin navegador.
+2. **Ancla de contrato de fuente sobre el cliente**: leer el `.tsx` con `fs.readFileSync` y aseverar que el cuerpo
+   del `PATCH` incluye `expectedUpdatedAt` siempre (también en la baja lógica) y que las claves enviadas salen de
+   `CAMPOS_EDITABLES` filtradas por «tocadas», no de un `pick` del payload entero. Este ancla es la que pidió la
+   re-revisión de la tarea 4 (ruling D-14): el requisito se ancla, no se afirma.
+3. **No se escribe «probado en pantalla»** en el reporte ni en el mensaje del commit si no hubo navegador. Se deja
+   consignado, como en A y en las tareas 1-4.
 
 ```bash
-export DATABASE_URL="postgresql://gallinero_ci:ci_only_not_a_secret@127.0.0.1:5433/gallinero_ci"
-export DEMO_ADMIN_PASSWORD=ci_local_test_only_12345
-npx next dev -p 3999
+DATABASE_URL="postgresql://gallinero_ci:ci_only_not_a_secret@127.0.0.1:5433/gallinero_ci" \
+  npx vitest run tests/feed-master-curation-screen.test.ts tests/feed-master-write-route.test.ts \
+  tests/navigation-coverage.test.ts --pool=forks --reporter=dot
 ```
-
-Si no se puede abrir la pantalla (falta de credenciales), **no se afirma «probado en pantalla»**: se deja
-consignado en el mensaje del commit y en la tarea 9, igual que en A. El reemplazo medible es la ruta: cambiar
-una celda por `PATCH` y ver el valor nuevo en `GET /api/produccion/alimentacion/catalogo-estandar` tras
-invalidar la caché.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add "src/app/(app)/configuracion/maestro-alimentos" src/lib/navigation.ts
+git add "src/app/(app)/configuracion/maestro-alimentos" src/lib/navigation.ts \
+  tests/feed-master-curation-screen.test.ts src/lib/prensa.ts
 git commit -m "feat(maestro): pantalla de curación del maestro de alimentos"
 ```
 
@@ -1723,7 +1739,7 @@ contrastes hizo.
 - [ ] **Step 6: Suite focal, contador y commit**
 
 Run: `DATABASE_URL="postgresql://gallinero_ci:ci_only_not_a_secret@127.0.0.1:5433/gallinero_ci" npx vitest run tests/feed-master-no-embedded.test.ts tests/feed-master-csv.test.ts tests/feed-catalog-grouping.test.ts tests/feed-master-write-route.test.ts --pool=forks --maxWorkers=3 --reporter=dot`
-Expected: PASS. `src/lib/prensa.ts:185` → `"177"`.
+Expected: PASS. `src/lib/prensa.ts:185` → `"178"` (176 hoy + la pantalla nueva de la tarea 5 + el guard de la 6).
 
 ```bash
 git add tests/feed-master-no-embedded.test.ts src/lib/feeding/feed-master-csv.ts tests/feed-master-csv.test.ts \
@@ -2128,7 +2144,7 @@ Un test que sigue verde con su fix revertido no distingue: se reescribe o se reu
 - [ ] **Step 7: Suite focal, contador y commit**
 
 Run: `npx vitest run tests/feed-master-propagation.test.ts tests/feed-master-write-route.test.ts --pool=forks --maxWorkers=3 --reporter=dot`
-Expected: PASS. `src/lib/prensa.ts:185` → `"178"`.
+Expected: PASS. `src/lib/prensa.ts:185` → `"179"` (la pantalla nueva de la tarea 5 mueve toda la cadena).
 
 ```bash
 git add src/lib/feeding/feed-master-propagation.ts src/lib/feeding/standard-feed-catalog.ts \
@@ -2310,9 +2326,10 @@ arranque, y un error de red no puede tapar el día de la granja.
 - [ ] **Step 4: Verificar, contador y commit**
 
 Run: `npx vitest run tests/feed-master-notices-ui.test.ts tests/navigation-coverage.test.ts --pool=forks --maxWorkers=3 --reporter=dot`
-Expected: PASS. `src/lib/prensa.ts:185` → `"179"` — la cadena del plan es 174 → 175 (vocab, T1) → 176
-(write-route, T3) → 177 (no-embedded, T6) → 178 (propagation, T7) → 179 (notices-ui, T8): cinco archivos
-nuevos en total. Medir con `ls tests/*.test.ts | wc -l` y escribir el valor medido, no el calculado.
+Expected: PASS. `src/lib/prensa.ts:185` → `"180"` — la cadena del plan es 174 → 175 (vocab, T1) → 176
+(write-route, T3) → 177 (pantalla, T5) → 178 (no-embedded, T6) → 179 (propagation, T7) → 180 (notices-ui,
+T8): seis archivos nuevos en total. Medir con `ls tests/*.test.ts | wc -l` y escribir el valor medido, no el
+calculado.
 
 ```bash
 git add src/app/api/superadmin/maestro-alimentos/avisos/route.ts "src/app/(app)/inicio/page.tsx" \
