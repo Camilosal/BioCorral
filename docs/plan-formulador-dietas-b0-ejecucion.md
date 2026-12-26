@@ -919,7 +919,16 @@ export const GET = withApiHandler(async () => {
   // Lee la tabla directa, no el snapshot: el snapshot filtra status='published' y la pantalla de
   // curación tiene que poder re-activar una fila retirada.
   const rows = await controlDb.select().from(feedMasterItems).orderBy(asc(feedMasterItems.id));
-  return NextResponse.json({ items: rows.map(dbRowToStandardFeedItem) });
+  return NextResponse.json({
+    items: rows.map((row) => ({
+      ...dbRowToStandardFeedItem(row),
+      // El token del candado optimista. `StandardFeedItem` NO tiene `updatedAt` (es el contrato de granja,
+      // 126 filas consumidas por catálogo y validaciones) y no se le añade: la ruta de plataforma, que es la
+      // única que edita, es la que lo expone. Sin este campo la pantalla no tiene qué devolver en
+      // `expectedUpdatedAt` y el candado de la tarea 4 queda decorativo.
+      updatedAt: row.updatedAt.toISOString(),
+    })),
+  });
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {
@@ -1342,7 +1351,9 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
 - Fila de edición en `Modal`: las diez celdas de `CELDA_NUTRICIONAL` cada una junto a su casilla de
   `field_sources[clave]`, más `sourceUrl` y `compositionReviewedAt`. El `id` se muestra como texto
   «asignado por el sistema» en el alta, **no** como `<Input>`.
-- Guardar envía `{ patch, expectedUpdatedAt }`; un 400 pinta `errores[campo]` bajo el campo y un 409 muestra
+- Guardar envía `{ patch, expectedUpdatedAt }` — `expectedUpdatedAt` sale del `updatedAt` que el `GET` de la
+  ruta de plataforma expone (tarea 3); omitirlo desactiva el candado, así que la pantalla **siempre** lo manda;
+ un 400 pinta `errores[campo]` bajo el campo y un 409 muestra
   el valor actual al lado del intentado. El botón de guardar re-carga la fila después del éxito para que la
   fila de la tabla y el modal compartan `updatedAt`.
 - Baja lógica: botón `Baja lógica` (nunca «Eliminar») que **antes** de confirmar pide
@@ -2174,7 +2185,8 @@ celda queda vacía y se consigna en el cierre. Ningún valor se approxima ni se 
 - [ ] **Step 3: Curar por la ruta de escritura**
 
 Con el servidor de desarrollo contra `gallinero_ci`, tres llamadas `PATCH` (una por celda), cada una con su
-`patch` de tres piezas juntas — la columna nutricional, `fieldSources[clave]` con la cita textual medida y
+`expectedUpdatedAt` leído del `GET` de la ruta (no omitiendo el campo: la curación tiene que exercitar el
+mismo camino que la pantalla) y su `patch` de tres piezas juntas — la columna nutricional, `fieldSources[clave]` con la cita textual medida y
 `sourceUrl` + `compositionReviewedAt` reales. Después de cada llamada, verificar:
 
 ```bash
