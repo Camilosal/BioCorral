@@ -201,7 +201,8 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   /**
    * El alta copia los números del maestro a las columnas de bodega, así que la ficha ya no puede
    * deducir de la vacancia qué cifra es propia y cuál fue medida en la granja. Se registra acá, en
-   * el único momento en que se sabe de verdad de dónde vino cada valor.
+   * el único momento en que se sabe de verdad de dónde vino cada valor: el formulario declara
+   * cuáles casillas siguen con el texto del maestro y este contraste lo verifica.
    */
   const derivadosAlCrear = columnasDerivadasDelMaestro(standardItem, {
     dryMatterPct: body.dryMatterPct,
@@ -212,7 +213,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     lysineDigDmPct: body.lysineDigDmPct,
     metCysDigDmPct: body.metCysDigDmPct,
     crudeFiberDmPct: body.crudeFiberDmPct,
-  });
+  }, body.derivedFromMaster);
 
   const rawDescription =
     typeof body.description === "string" ? body.description.trim().slice(0, 2000) : "";
@@ -342,6 +343,12 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       // pasar el guard: sin esto, basta editar el nombre de una fila vinculada antes de que el
       // maestro la degradara para volver a escribir su ficha como si fuera un alimento.
       const vinculoGuardado = findByIdInCatalog(feedCatalog, existing.standardCatalogId);
+      if (vinculoGuardado?.isBlocked) {
+        throw new ApiHttpError(
+          400,
+          `Ingrediente bloqueado (NO USAR): ${vinculoGuardado.name}. ${vinculoGuardado.risks || vinculoGuardado.preparation || ""}`.trim(),
+        );
+      }
       const motivo = motivoPorRol(vinculoGuardado);
       if (motivo) {
         throw new ApiHttpError(400, `${vinculoGuardado?.name} no se ofrece como alimento: ${motivo}`);

@@ -20,8 +20,11 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 - **La composición curada empieza a llegar a las granjas.** `catalog-alignment` ya llenaba
   la composición del inventario cuando la granja tenía el valor en NULL: al enriquecer el
   catálogo, esos NULL empiezan a recibir datos reales con su fuente. Lo confirmado a mano
-  por la granja se respeta y sigue mandando; la ficha del alimento muestra de dónde sale
-  cada número.
+  por la granja se respeta y sigue mandando. La ficha dice de dónde sale cada número: los que
+  escribió el catálogo se citan con su `IG-xxx`, su fuente y su fecha de consulta, y los que la
+  granja midió quedan marcados como propios. Las bodegas creadas antes de esta marca no tienen
+  registrado su origen: los números que ya traían llenos siguen citados como propios, y
+  reatribuirlos queda pendiente.
 
 ## [1.2.0] - 2026-11-17
 

@@ -406,7 +406,7 @@ describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea
    * Registrar el id antes de aseverar: si el guard no existe, el POST devuelve 201 y la fila
    * quedaría como residuo contaminando las corridas siguientes contra el mismo DB.
    */
-  async function alta(body: Record<string, string>): Promise<Response> {
+  async function alta(body: Record<string, unknown>): Promise<Response> {
     const res = await feedPost(
       new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
         method: "POST",
@@ -524,6 +524,38 @@ describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea
    * D-2 (F-I1): `alinear-catalogo` escribía `standardCatalogId` sin consultar el rol de la fila,
    * y el filtro de sustitutos del validador miraba `isBlocked`, no el rol.
    */
+  /**
+   * M-2 de la re-revisión: el guard del vínculo heredado revalidaba el rol y no el bloqueo sanitario,
+   * así que degradar la fila del maestro *después* del alta dejaba la ficha editable. IG-106 es rol
+   * `alimento` con estado `NO USAR`: el único guard que lo atrapaba era el que faltaba.
+   */
+  it("un PUT que hereda el vínculo rechaza una fila del maestro que pasó a NO USAR", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Aguacate Bloqueo Héritado",
+      currentStock: "0",
+      unit: "kg",
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    const filaId = String(creado.id);
+
+    await db.update(feedInventory).set({ standardCatalogId: "IG-106" }).where(eq(feedInventory.id, filaId));
+
+    const editado = await feedPut(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: filaId, name: "Aguacate Bloqueo Héritado (renombrado)" }),
+      }),
+    );
+    expect(editado.status).toBe(400);
+    expect((await editado.json()).error).toContain("Ingrediente bloqueado (NO USAR)");
+
+    const [intacta] = await db.select().from(feedInventory).where(eq(feedInventory.id, filaId));
+    expect(intacta.name).toBe("Aguacate Bloqueo Héritado");
+  });
+
   it("la alineación quita un vínculo a una fila que no es alimento", async () => {
     const [fila] = await db
       .insert(feedInventory)
@@ -628,6 +660,112 @@ describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea
       "crudeFiberDmPct",
     ]);
     expect(perfilAlineacion.derivedFromMaster).toContain("energyKcalKgDm");
+  });
+
+  /**
+   * I-1 de la re-revisión: el body que prueba el ancla anterior (`standardCatalogId` + nombre +
+   * stock) es un body que esta UI nunca manda. `openNewFeedFromStandard` copia los números del
+   * maestro al formulario y `saveFeed` los envía llenos, así que la regla «el body no trajo valor»
+   * no se cumple nunca en el camino real y la marca quedaba vacía. Aquí el body se reconstruye
+   * campo por campo desde esa función, incluido el relleno de `crudeProteinPct` con la proteína
+   * *tal cual* (no la de MS) que es lo que la UI escribe en esa casilla.
+   */
+  it("una bodega creada con «Usar» conserva la procedencia de los números que la UI copió", async () => {
+    const { items } = await getFeedMasterSnapshot();
+    const std = findByIdInCatalog(items, "IG-015");
+    expect(std).toBeTruthy();
+    const copiado = (valor: number | null) => (valor !== null ? String(valor) : "");
+
+    const admitido = await alta({
+      standardCatalogId: std!.id,
+      catalogGroup: std!.group,
+      sanitaryStatus: std!.sanitaryStatus,
+      name: "Maíz Camino Real Usar",
+      category: std!.defaultCategory,
+      feedType: std!.defaultFeedType,
+      dryMatterPct: copiado(std!.dryMatterPct),
+      crudeProteinPct: copiado(std!.crudeProteinAsFedPct),
+      energyKcalKgDm: copiado(std!.energyKcalKgDm),
+      calciumDmPct: copiado(std!.calciumDmPct),
+      availablePhosphorusDmPct: copiado(std!.availablePhosphorusDmPct),
+      lysineDigDmPct: copiado(std!.lysineDigDmPct),
+      metCysDigDmPct: copiado(std!.metCysDigDmPct),
+      crudeFiberDmPct: copiado(std!.crudeFiberDmPct),
+      unit: "kg",
+      regionalNames: [],
+      // Las casillas que el granjero no tocó: las seis que el maestro trae llenas en IG-015.
+      derivedFromMaster: [
+        "dryMatterPct",
+        "crudeProteinPct",
+        "energyKcalKgDm",
+        "calciumDmPct",
+        "availablePhosphorusDmPct",
+        "crudeFiberDmPct",
+      ],
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    const [fila] = await db.select().from(feedInventory).where(eq(feedInventory.id, creado.id));
+    const perfil = fila.nutritionProfile as Record<string, unknown>;
+
+    expect(perfil.derivedFromMaster).toEqual([
+      "dryMatterPct",
+      "crudeProteinPct",
+      "energyKcalKgDm",
+      "calciumDmPct",
+      "availablePhosphorusDmPct",
+      "crudeFiberDmPct",
+    ]);
+    // Sin la marca, la ficha no tenía cómo saberlo: las celdas llegaron llenas.
+    expect(fila.energyKcalKgDm).toBe("3660.00");
+    expect(fila.crudeProteinPct).toBe("7.59");
+  });
+
+  /**
+   * La declaración viaja desde el navegador, así que el servidor la contrasta: una columna se
+   * atribuye al maestro solo si el número enviado es el del maestro. Si no, alguien midió (o
+   * escribió) y atribuirlo a IG-015 sería citar una tabla por un dato ajeno.
+   */
+  it("el servidor no le presta el maestro a un número que no es el del maestro", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Declaración Dishonesta",
+      energyKcalKgDm: "3100",
+      calciumDmPct: "0.05",
+      unit: "kg",
+      derivedFromMaster: ["energyKcalKgDm", "calciumDmPct", "nombreQueNoEsColumna"],
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    const [fila] = await db.select().from(feedInventory).where(eq(feedInventory.id, creado.id));
+    const derivados = (fila.nutritionProfile as { derivedFromMaster: string[] }).derivedFromMaster;
+    expect(derivados).not.toContain("energyKcalKgDm");
+    expect(derivados).toContain("calciumDmPct");
+    expect(derivados).not.toContain("nombreQueNoEsColumna");
+  });
+
+  /**
+   * El corolario del párrafo anterior: la coincidencia numérica no basta para marcar. Este body manda
+   * la energía y el calcio exactos del maestro sin declarar nada —así se ve un valor medido que resultó
+   * igual al de tabla— y esas dos columnas no se atribuyen. Las que dejó vacías sí las escribe el
+   * maestro, y esa es la otra cara de la misma regla.
+   */
+  it("un número que coincide con el maestro no se marca si nadie lo declaró copiado", async () => {
+    const admitido = await alta({
+      standardCatalogId: "IG-015",
+      name: "Maíz Medido En Bodega",
+      energyKcalKgDm: "3660",
+      calciumDmPct: "0.05",
+      unit: "kg",
+    });
+    expect(admitido.status).toBe(201);
+    const creado = await admitido.json();
+    const [fila] = await db.select().from(feedInventory).where(eq(feedInventory.id, creado.id));
+    const derivados = (fila.nutritionProfile as { derivedFromMaster: string[] }).derivedFromMaster;
+    expect(derivados).not.toContain("energyKcalKgDm");
+    expect(derivados).not.toContain("calciumDmPct");
+    expect(derivados).toContain("dryMatterPct");
+    expect(fila.energyKcalKgDm).toBe("3660.00");
   });
 
   it("la marca de procedencia sobrevive al re-guardado y se apaga cuando la granja mide", async () => {

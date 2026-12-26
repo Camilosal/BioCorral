@@ -211,6 +211,17 @@ describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como s
     expect(tab).toContain("resolveFeedBase(filteredStandardCatalog[0], feedCatalog).selectable");
   });
 
+  /**
+   * I-1 de la re-revisión: el body que ancla la procedencia en el servidor lo arma esta pantalla,
+   * así que si el relleno deja de declararse el alta vuelve a escribir ocho números de tabla como si
+   * los hubiera medido la granja, y la ficha los cita como propios.
+   */
+  it("el alta desde el catálogo declara qué casillas siguen con el número del maestro", () => {
+    expect(tab).toContain("setCopiadoDelMaestro(Object.fromEntries(");
+    expect(tab).toContain("String(item.crudeProteinAsFedPct)");
+    expect(tab).toContain("{ derivedFromMaster: sinTocar }");
+  });
+
   it("la cabecera no afirma alimentos sin el `Base` de todas las filas de alimento", () => {
     const puerta = "const hayBaseCurada = useMemo(() => allFoodRowsHaveBaseLabel(feedCatalog), [feedCatalog]);";
     expect(tab).toContain(puerta);

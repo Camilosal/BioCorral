@@ -7,6 +7,8 @@
  *
  * Uso: DATABASE_URL=<url de BD con catálogos curados> npx tsx scripts/generate-reference-catalog-dumps.ts
  * Prerrequisito: tablas sembradas (npm run db:seed-reference-catalogs sobre esa BD).
+ * `gallinero_ci` solo trae el maestro de alimentos y los ajustes de referencia: con los otros tres
+ * catálogos vacíos el script aborta sin escribir, así que sus dumps se regeneran desde la BD curada.
  */
 import fs from "node:fs";
 import path from "node:path";

@@ -403,6 +403,12 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     regionalNamesText: "",
   };
   const [form, setForm] = useState(emptyFeedForm);
+  /**
+   * Texto exacto con el que «Usar» llenó cada casilla numérica. Al guardar se compara contra lo que
+   * sigue ahí: es lo único que distingue un número copiado del maestro de uno medido en la granja,
+   * porque para el servidor las dos casillas llegan igual de llenas.
+   */
+  const [copiadoDelMaestro, setCopiadoDelMaestro] = useState<Record<string, string>>({});
   const [feedError, setFeedError] = useState("");
   const [feedImageError, setFeedImageError] = useState("");
   const [savingFeed, setSavingFeed] = useState(false);
@@ -662,6 +668,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     setCatalogSearch("");
     setCatalogGroup("all");
     setCatalogSpecies("all");
+    setCopiadoDelMaestro({});
     setForm(emptyFeedForm);
     setModalOpen(true);
   };
@@ -673,14 +680,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     setCatalogSearch("");
     setCatalogGroup(item.group);
     setCatalogSpecies("all");
-    setForm({
-      ...emptyFeedForm,
-      standardCatalogId: item.id,
-      catalogGroup: item.group,
-      sanitaryStatus: item.sanitaryStatus,
-      name: item.name,
-      category: item.defaultCategory,
-      feedType: item.defaultFeedType,
+    const numeros = {
       dryMatterPct: item.dryMatterPct !== null ? String(item.dryMatterPct) : "",
       crudeProteinPct: item.crudeProteinAsFedPct !== null ? String(item.crudeProteinAsFedPct) : "",
       energyKcalKgDm: item.energyKcalKgDm !== null ? String(item.energyKcalKgDm) : "",
@@ -689,6 +689,17 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       lysineDigDmPct: item.lysineDigDmPct !== null ? String(item.lysineDigDmPct) : "",
       metCysDigDmPct: item.metCysDigDmPct !== null ? String(item.metCysDigDmPct) : "",
       crudeFiberDmPct: item.crudeFiberDmPct !== null ? String(item.crudeFiberDmPct) : "",
+    };
+    setCopiadoDelMaestro(Object.fromEntries(Object.entries(numeros).filter(([, texto]) => texto !== "")));
+    setForm({
+      ...emptyFeedForm,
+      standardCatalogId: item.id,
+      catalogGroup: item.group,
+      sanitaryStatus: item.sanitaryStatus,
+      name: item.name,
+      category: item.defaultCategory,
+      feedType: item.defaultFeedType,
+      ...numeros,
       allowedSpecies: item.targetSpecies,
       imageUrl: item.imageUrl,
       description: item.description,
@@ -721,6 +732,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     );
 
     setEditing(f);
+    setCopiadoDelMaestro({});
     setFeedError("");
     setFeedImageError("");
     setCatalogSearch("");
@@ -774,11 +786,16 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         return;
       }
     }
+    /** Casillas que siguen con el número que puso «Usar»: la declaración de procedencia del alta. */
+    const sinTocar = Object.entries(copiadoDelMaestro)
+      .filter(([campo, texto]) => String((restForm as Record<string, unknown>)[campo] ?? "").trim() === texto)
+      .map(([campo]) => campo);
     const payload = {
       ...restForm,
       currentStock: catalogView === "feeds" ? undefined : restForm.currentStock,
       unit: catalogView === "feeds" && editing ? undefined : restForm.unit,
       regionalNames: normalizeRegionalNamesList(regionalNamesText),
+      ...(editing || sinTocar.length === 0 ? {} : { derivedFromMaster: sinTocar }),
     };
     const body = editing ? { ...payload, id: editing.id } : payload;
     setFeedError("");
@@ -1098,6 +1115,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       setCatalogSearch("");
       setCatalogGroup("all");
       setCatalogSpecies("all");
+      setCopiadoDelMaestro({});
       setForm(emptyFeedForm);
       setModalOpen(true);
     },

@@ -367,18 +367,34 @@ const VALOR_DEL_MAESTRO_POR_COLUMNAS: Record<FeedDerivedColumn, (item: StandardF
 const sinValor = (valor: unknown) => valor === undefined || valor === null || String(valor).trim() === "";
 
 /**
- * Qué columnas va a escribir el maestro porque la granja no trajo valor propio (o trajo uno vacío).
- * Se decide sobre la intención del envío, nunca comparando números: «el granjero midió lo mismo»
- * no es una copia, y una copia no es una medición.
+ * Qué columnas de bodega escribe el maestro en vez de una medición de la granja. Dos casos, y cada
+ * uno lo sabe un actor distinto:
+ *
+ * 1. La granja no trajo valor (body ausente o vacío) → el maestro lo rellena.
+ * 2. El formulario copió el número del maestro y el granjero no tocó la casilla. Esto lo declara
+ *    quien lo vio de verdad —la pantalla— porque desde el servidor una celda llena es idéntica ya
+ *    sea si alguien midió o si alguien pulsó «Usar». El servidor no traga la declaración: la
+ *    contrasta, y solo marca la columna cuyo número enviado coincide con el del maestro. Así la
+ *    comparación sigue sin servir para *deducir* procedencia —«el granjero midió lo mismo» no es
+ *    una copia—, solo para verificar una copia que alguien declaró.
  */
 export function columnasDerivadasDelMaestro(
   std: StandardFeedItem | null,
   enviados: Partial<Record<FeedDerivedColumn, unknown>>,
+  declaradas?: unknown,
 ): FeedDerivedColumn[] {
   if (!std) return [];
+  const permitidas: readonly string[] = COLUMNAS_DERIVABLES_DEL_MAESTRO;
+  const declaracion = new Set(
+    Array.isArray(declaradas) ? declaradas.map(String).filter((columna) => permitidas.includes(columna)) : [],
+  );
   return COLUMNAS_DERIVABLES_DEL_MAESTRO.filter((columna) => {
-    if (!sinValor(enviados[columna])) return false;
-    return VALOR_DEL_MAESTRO_POR_COLUMNAS[columna](std) !== null;
+    const delMaestro = VALOR_DEL_MAESTRO_POR_COLUMNAS[columna](std);
+    if (delMaestro === null) return false;
+    if (sinValor(enviados[columna])) return true;
+    if (!declaracion.has(columna)) return false;
+    const enviado = toNumberOrNull(enviados[columna]);
+    return enviado !== null && round2(enviado) === round2(delMaestro);
   });
 }
 
