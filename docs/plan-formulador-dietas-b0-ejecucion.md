@@ -2163,7 +2163,7 @@ tarea se arma con las claves que realmente se van a escribir, no con spreads con
 
 Tres roturas, cada una contra su caso:
 
-- Quitar el candado 1 → el **tercer** test debe fallar (se estaría pisando una bodega sin procedencia).
+- Quitar el candado 1 → el **tercer** test debe fallar (se estaría pisando una bodega que no declaró la columna como derivada).
 - Quitar el candado 2 → el **segundo** test debe fallar (se estaría pisando el número midió el granjero).
 - Sustituir `MAESTRO_A_BODEGA` por filtrar el diff directo contra `COLUMNAS_DERIVABLES_DEL_MAESTRO`: tiene que
   aparecer una diferencia medible. Si nada falla, el mapeo no estaba haciendo nada y hay que volver a medir
@@ -2422,7 +2422,9 @@ responde 400 por fuente, la regla funcionó: se completa la cita, no se retira l
 - [ ] **Step 4: Documentar**
 
 `CHANGELOG.md`: entrada con fecha, qué se centralizó, qué es `retirada`, que la propagación estrena sin filas
-vivas que tocar (37 bodegas, 0 con procedencia) y que las bodegas creadas antes de la marca no se reatribuyen.
+vivas que tocar —medido el 2026-12-26 en solo-lectura sobre `el_gallinero`: 37 bodegas ligadas al maestro
+(`standard_catalog_id` puesto) y 0 con la marca `nutrition_profile ? 'derivedFromMaster'`; no «37 bodegas sin
+procedencia»— y que las bodegas creadas antes de la marca no se reatribuyen.
 `src/lib/novedades.ts`: solo lo efectivamente desplegado. El spec §10 pide que el redado del aviso llegue a
 prensa/novedades; si B0 no está desplegado, no se publica como novedad.
 

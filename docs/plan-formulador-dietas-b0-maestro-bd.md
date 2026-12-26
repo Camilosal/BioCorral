@@ -226,12 +226,20 @@ Después del commit del maestro, fuera de su transacción:
 1. Descubrir las granjas que pueden tener el `IG` en bodega. **Como se escribió acá no funciona** (C-1,
    medido en la tarea 7): el `SELECT DISTINCT farm_id FROM feed_inventory` hecho con el pool de control falla,
    porque `gallinero_control_role` no tiene privilegios sobre `feed_inventory`
-   (`has_table_privilege('gallinero_control_role', …)` = `false`). Lo ejecutado: listar `farms` con
-   `controlDb` —la única global que sí puede leer— y, granja por granja, abrir `runWithFarmContext(farmId, …)`
-   para buscar y tocar las bodegas ligadas. Darle a la plataforma lectura de todo el inventario de todas las
-   granjas habría sido la alternativa; se descartó por ampliar el radio de datos del rol de curatoría. El
-   recorrido inverso tampoco sirve: `farms` tiene RLS *forzado* con `id = current_setting('app.current_farm_id')`,
-   así que listar las granjas con el pool de granja devuelve **una** fila, no el padrón.
+   (`information_schema.role_table_grants` no tiene fila para ese par; `has_table_privilege` = `false`). Lo
+   peor del caso es que **se prueba verde y falla afuera**: en `gallinero_ci` las migraciones y `controlDb`
+   corren como el dueño de la BD, así que la consulta prohibida responde sin queja —el mismo accidente que
+   advierte `drizzle/0058:5-11`—. Medido el 2026-12-26, el par `gallinero_control_role`/`feed_inventory` tiene
+   0 filas de grant en **ambos** lados (`gallinero_ci` y `el_gallinero`): la diferencia no es el catálogo de
+   privilegios, es con qué rol entra cada pool. Lo ejecutado: listar `farms` con `controlDb` —la única global
+   que sí puede leer, `runtime_control_access USING (true)`— y, granja por granja, abrir
+   `runWithFarmContext(farmId, …)` para buscar y tocar las bodegas ligadas. El costo es visitar el padrón
+   completo por edición en vez de solo las ligadas: hoy son 2 filas en `farms` de `el_gallinero` —«Granja
+   Iwagé» con 18 bodegas y «Demo GO offline» con 19, las 37 ligadas al maestro—. La alternativa era darle a la
+   plataforma lectura de todo el inventario
+   de todas las granjas, y se descartó por ampliar el radio de datos del rol de curatoría. El recorrido inverso
+   tampoco sirve: `farms` tiene RLS *forzado* con `id = current_setting('app.current_farm_id')`, así que listar
+   las granjas con el pool de granja devuelve **una** fila, no el padrón.
 2. Por granja, dentro de `runWithFarmContext(farmId, () => db.transaction(...))`: en cada bodega ligada,
    por cada columna tocada, reemplazar el valor **solo si** la columna sigue listada en
    `nutrition_profile.derivedFromMaster` **y** el valor guardado coincide con `valor_antes` (comparación
