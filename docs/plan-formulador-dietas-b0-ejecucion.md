@@ -30,6 +30,12 @@ lleva su porqué medido.
 | C-3 | §3: dos tablas nuevas, sin más | `tests/reference-catalog-privileges.test.ts:113-128` inventaría **toda** tabla global sin `farm_id` que el rol de granja pueda escribir y afirma `toEqual([{ relname: "farms", relrowsecurity: true }])`. | `feed_master_edits` no lleva `farm_id` y **no** recibe ningún grant hacia `gallinero_tenant_role` (el historial es interno de plataforma). `feed_master_notices` sí lleva `farm_id`, queda fuera de esa inventaría y recibe `SELECT, UPDATE` al rol de granja para el acuse. |
 
 ## Global Constraints
+- **Decimales con punto.** El guard del maestro valida con `parseOptionalPercent` /
+  `parseOptionalNutrientDecimal` — la misma puerta de la ruta de bodega — que acepta punto y rechaza la
+  coma con 400 que nombra el campo (ruling D-1, 2026-12-26). Todos los literales de prueba de este plan usan
+  punto. No se ensancha la gramática de `ration.ts` para aceptar coma: ahí ampliaría la sintaxis de los
+  cálculos de ración que otras pruebas fijan, y la vía real de entrada (`<input type="number">`) ya normaliza.
+
 
 - **Marco:** Next.js 16.4.6. `AGENTS.md` advierte que no es la versión entrenada; antes de tocar una API de
   framework, leer `node_modules/next/dist/docs/`. Los handlers dinámicos reciben
@@ -1059,7 +1065,7 @@ git commit -m "feat(maestro): alta y lectura de plataforma con validación de vo
   describe("edición con historia y candado", () => {
     it("deja una fila de historial por celda cambiada, con antes y después", async () => {
       const fila = await leer(IG_TEST);
-      const res = await parchar(IG_TEST, { patch: { dryMatterPct: "88,5" } , expectedUpdatedAt: fila.updatedAt });
+      const res = await parchar(IG_TEST, { patch: { dryMatterPct: "88.5" } , expectedUpdatedAt: fila.updatedAt });
       expect(res.status).toBe(200);
       const hist = await controlDb.execute(sql.raw(
         `SELECT column_name, value_before, value_after FROM feed_master_edits
@@ -1072,9 +1078,9 @@ git commit -m "feat(maestro): alta y lectura de plataforma con validación de vo
 
     it("`expectedUpdatedAt` viejo es 409 y devuelve el valor actual", async () => {
       const fila = await leer(IG_TEST);
-      await parchar(IG_TEST, { patch: { dryMatterPct: "89,0" } }); // mueve updatedAt
+      await parchar(IG_TEST, { patch: { dryMatterPct: "89.0" } }); // mueve updatedAt
       const res = await parchar(IG_TEST, {
-        patch: { crudeProteinDmPct: "12,0" },
+        patch: { crudeProteinDmPct: "12.0" },
         expectedUpdatedAt: fila.updatedAt, // el que se leyó antes del cambio ajeno
       });
       expect(res.status).toBe(409);
@@ -1082,7 +1088,7 @@ git commit -m "feat(maestro): alta y lectura de plataforma con validación de vo
     });
 
     it("una celda que pasa de vacía a valor sin fuente es 400 con el campo marcado", async () => {
-      const res = await parchar(IG_TEST, { patch: { availablePhosphorusDmPct: "0,35" } });
+      const res = await parchar(IG_TEST, { patch: { availablePhosphorusDmPct: "0.35" } });
       expect(res.status).toBe(400);
       expect(res.json.errores.availablePhosphorusDmPct).toContain("available_phosphorus");
     });
@@ -1117,7 +1123,13 @@ import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository"; //
 
 ```ts
 async function leer(ig: string) {
-  const res = await controlDb.execute(sql.raw(`SELECT * FROM feed_master_items WHERE id = '${ig}'`));
+  // `SELECT *` entrega `updated_at` en snake_case y con microsegundos; el token del candado es el
+  // `toISOString()` de tres decimales que expone el GET de plataforma, así que se formatea igual aquí.
+  const res = await controlDb.execute(sql.raw(
+    `SELECT id, name, row_role, sanitary_status, status, dry_matter_pct, crude_protein_dm_pct,`
+    + ` to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "updatedAt"`
+    + ` FROM feed_master_items WHERE id = '${ig}'`,
+  ));
   return (res as { rows: Array<Record<string, string>> }).rows[0];
 }
 
@@ -1422,6 +1434,25 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
   confirmar. Confirmar manda `PATCH { patch: { status: "retirada" } }`.
 - Historial por fila: los últimos cambios de `feed_master_edits` en la ficha (`GET .../[ig]/historial`,
   tarea 8 lo expone junto con avisos), con usuario y fecha; si está vacío, «Sin cambios registrados».
+
+**Decisiones heredadas de la ronda de arreglo de la tarea 4 (fijas para esta pantalla):**
+
+- **Los números entran con `type="number"`** (o `inputMode="decimal"` si el primitivo del repo no lo permite). El
+  guard del maestro acepta punto y rechaza la coma con 400 que nombra el campo (ruling D-1). El riesgo de un
+  locale es-AR no es la coma —que un `type="number"` ya normaliza— sino el campo **inválido** con `value === ""`,
+  que el guard lee como «vaciar la celda»: por eso el modal debe pintar el 400 bajo el campo y no puede
+  reenviar un `""` silencioso.
+- **Si se quiere tolerancia a la coma** (el CSV curado del maestro la usa, `tests/feed-master-csv.test.ts:29`),
+  el único lugar legítimo es la capa de pantalla, normalizando en el `submit`. **No** en `ration.ts`, donde
+  ampliaría la gramática de los cálculos de ración que otras pruebas fijan.
+- **El `GET` de plataforma ya expone `targetSpeciesJson`, `regionalNamesJson`, `status` y `updatedAt`** bajo el
+  mismo nombre que valida el guard (helper compartido `filaPlataforma`, ruling D-7). Un
+  `pick(item, CAMPOS_EDITABLES)` es seguro: antes de ese arreglo, editar proteína mandaba esas dos claves en
+  `null` y **borraba las especies objetivo con 200**. La ficha pinta las especies desde
+  `item.targetSpeciesJson`, no desde el alias de granja.
+- **`expectedUpdatedAt` siempre viaja**, incluido el `PATCH { patch: { status: "retirada" } }` de la baja lógica:
+  una retirada sin token es last-writer-wins sobre una fila que otro curador pudo cambiar.
+
 
 **Ruling de orden (se consigna, no se esconde):** las rutas `avisos?medir=` e `historial` nacen en la tarea 8,
 después de esta pantalla. En el commit de la tarea 5 el diálogo de baja recibe 404, toma la rama de «no se
@@ -1764,7 +1795,7 @@ Los tres casos, cada uno con su bodega sembrada antes del `PATCH`:
 describe("propagación con doble candado", () => {
   it("celda declarada derivada y coincidente: se actualiza y hay un aviso", async () => {
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "88.00");
-    const res = await parchar({ patch: { dryMatterPct: "90,5" } });
+    const res = await parchar({ patch: { dryMatterPct: "90.5" } });
     expect(res.status).toBe(200);
     expect(res.json.propagacion.propagadas).toBe(1);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(90.5, 2);
@@ -1774,7 +1805,7 @@ describe("propagación con doble candado", () => {
   it("celda declarada pero con número distinto: intacta y sin aviso", async () => {
     const antes = await contarAvisos();
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "85.00"); // el granjero midió
-    const res = await parchar({ patch: { dryMatterPct: "91,0" } });
+    const res = await parchar({ patch: { dryMatterPct: "91.0" } });
     expect(res.json.propagacion.propagadas).toBe(0);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(85.0, 2);
     expect(await contarAvisos()).toBe(antes);
@@ -1783,7 +1814,7 @@ describe("propagación con doble candado", () => {
   it("bodega sin `derivedFromMaster`: intacta y sin aviso", async () => {
     const antes = await contarAvisos();
     const id = await sembrarBodega({}, "88.00");
-    const res = await parchar({ patch: { dryMatterPct: "92,0" } });
+    const res = await parchar({ patch: { dryMatterPct: "92.0" } });
     expect(res.json.propagacion.propagadas).toBe(0);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(88.0, 2);
     expect(await contarAvisos()).toBe(antes);
@@ -1798,7 +1829,7 @@ describe("propagación con doble candado", () => {
         availablePhosphorusDmPct: null,
       });
       const antes = await contarAvisos();
-      const res = await parchar({ patch: { availablePhosphorusDmPct: "0,35",
+      const res = await parchar({ patch: { availablePhosphorusDmPct: "0.35",
         fieldSources: { available_phosphorus: "fao.org/x: disponible | g/kg | 350" },
         sourceUrl: "fao.org/x", compositionReviewedAt: "2026-12-26" } });
       expect(res.status).toBe(200);
@@ -1809,12 +1840,12 @@ describe("propagación con doble candado", () => {
 
   it("reintentar no duplica avisos ni reescribe celdas", async () => {
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "92.00");
-    const res = await parchar({ patch: { dryMatterPct: "92,0" } }); // mismo valor → diff vacío
+    const res = await parchar({ patch: { dryMatterPct: "92.0" } }); // mismo valor → diff vacío
     expect(res.json.cambiadas).toEqual([]);
     expect(res.json.propagacion).toBeUndefined(); // sin cambio no hay nada que propagar
     const avisos = await contarAvisos();
-    await parchar({ patch: { dryMatterPct: "93,0" } });
-    await parchar({ patch: { dryMatterPct: "93,0" } }); // reintento del mismo cambio
+    await parchar({ patch: { dryMatterPct: "93.0" } });
+    await parchar({ patch: { dryMatterPct: "93.0" } }); // reintento del mismo cambio
     expect(await contarAvisos()).toBe(avisos + 1);
   });
 });
