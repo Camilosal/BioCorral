@@ -1,0 +1,225 @@
+// tests/formulador-dieta.test.ts
+/**
+ * Contrato de `GET /api/formulador/dieta` y del desempate de etapa (`resolverEtapa`).
+ *
+ * Lo que se prueba acá es lo que la pantalla necesita poder afirmar: que la ruta rechaza lo que no significa
+ * nada, que los precios de compra solo viajan a quien lee finanzas, que los precios salen de la bodega de la
+ * granja y no de una tabla fija, y que la etapa confirmada por la granja manda sobre la referencia del libro.
+ * Las cifras del embudo de curación (126 → 22 → …) viven en `tests/diet-calculator.test.ts`; aquí se verifican
+ * relaciones, para que curar una fila no rompa este contrato.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import crypto from "node:crypto";
+import { NextRequest } from "next/server";
+import { db, pool } from "@/db";
+import { runPendingMigrations } from "@/db/migrate-prod";
+import { farms, feedInventory } from "@/db/schema";
+import { runWithFarmContext } from "@/db/tenant-context";
+import { GET as dietaGET } from "@/app/api/formulador/dieta/route";
+import { resolverEtapa, type ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
+import { purgeTestFarm } from "./helpers";
+
+const mockedSessionUser = vi.hoisted(() => ({
+  current: null as null | {
+    id: string; username: string; name: string; role: string; farmId: string; homeFarmId: string;
+  },
+}));
+
+// `withApiHandler` toma la sesión de `getSessionUser` y ejecuta el handler bajo `runWithFarmContext`
+// (src/lib/api-handler.ts:393), así que una ruta de API solo se prueba cambiando esta sesión simulada.
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  return { ...actual, getSessionUser: vi.fn(async () => mockedSessionUser.current) };
+});
+
+const granja = crypto.randomUUID();
+const ETAPA = NUTRITION_STAGES.find((s) => s.stageKey === "gallina_postura")!;
+const QUERY_BASE = "especie=gallina&etapa=gallina_postura&sinReferencia=1";
+
+function sesion(role: string) {
+  mockedSessionUser.current = {
+    id: "00000000-0000-0000-0000-000000000099", username: `prueba-${role}`, name: "Usuario de prueba",
+    role, farmId: granja, homeFarmId: granja,
+  };
+}
+
+async function consultar(query: string): Promise<Response> {
+  return dietaGET(new NextRequest(`http://localhost/api/formulador/dieta?${query}`));
+}
+
+/** 200 garantizado: los casos de error se comprueban contra `consultar` directamente. */
+async function calcular(query: string): Promise<ResultadoCalculadora> {
+  const res = await consultar(query);
+  expect(res.status, await res.clone().text()).toBe(200);
+  return await res.json() as ResultadoCalculadora;
+}
+
+beforeAll(async () => {
+  await runPendingMigrations(pool);
+  await db.insert(farms).values({ id: granja, slug: `formulador-${granja.slice(0, 8)}`, name: "Granja Formulador Test" });
+  sesion("propietario");
+}, 180_000);
+
+afterAll(async () => {
+  mockedSessionUser.current = null;
+  await purgeTestFarm(granja).catch(() => undefined);
+});
+
+describe("GET /api/formulador/dieta", () => {
+  it("formula con los datos de la granja y dice de dónde salió cada número", async () => {
+    const body = await calcular(`${QUERY_BASE}&gramos=130&precio=2800`);
+
+    expect(body.especie).toBe("gallina");
+    expect(body.etapa).toEqual({ stageKey: "gallina_postura", stageLabel: ETAPA.stageLabel, source: ETAPA.source });
+    expect(body.consumoDiarioGTalCual).toBe(130);
+    // Nada se pierde entre el maestro y la pantalla: toda fila es candidata o está nombrada con su motivo.
+    expect(body.descartes.length + body.filasFormulables).toBe(body.filasMaestro);
+    expect(body.filasFormulables).toBeGreaterThan(1);
+    for (const d of body.descartes) expect(d.motivo.trim().length, `${d.ig} sin motivo`).toBeGreaterThan(3);
+
+    expect(body.formulacion.estado, `motivo: ${body.formulacion.motivo ?? "—"}`).toBe("optimada");
+    const perfil = body.formulacion.perfil!;
+    // Los rangos se leen de la etapa, no de constantes del test: cambiar la etapa no vuelve a validar el motor.
+    expect(perfil.proteinaDmPct).toBeGreaterThanOrEqual(ETAPA.proteinDmMinPct! - 1e-6);
+    expect(perfil.proteinaDmPct).toBeLessThanOrEqual(ETAPA.proteinDmMaxPct! + 1e-6);
+    expect(perfil.energiaKcalKgDm).toBeGreaterThanOrEqual(ETAPA.energyKcalKgDmMin! - 1e-6);
+    expect(perfil.calcioDmPct).toBeGreaterThanOrEqual(ETAPA.calciumDmMinPct! - 1e-6);
+    expect(body.formulacion.restricciones.length).toBeGreaterThan(0);
+    // La suma de lo que hay que echar es exactamente la ración pedida.
+    const gramos = (body.formulacion.gramosPorAnimal ?? []).reduce((s, g) => s + g.gramosTalCual, 0);
+    expect(gramos).toBeCloseTo(130, 3);
+    // 130 g confrontados con la ventana de la etapa: la ruta reporta el chequeo, no lo calla.
+    expect(body.ingesta!.texto).toContain("130 g/día");
+
+    // `sinReferencia=1` corta la lectura de lotes: la mezcla sale y la conversión se niega con su motivo.
+    expect(body.conversion.carne).toBeNull();
+    expect(body.conversion.huevo!.estimada).toBeNull();
+    expect(body.conversion.huevo!.motivo!.length).toBeGreaterThan(10);
+  });
+
+  it("el precio declarado como supuesto queda escrito en la respuesta", async () => {
+    const body = await calcular(`${QUERY_BASE}&precio=2800`);
+    expect(body.filasConPrecioIndicado).toBeGreaterThan(0);
+    expect(body.formulacion.supuestos.join(" ")).toContain("2800");
+    expect(body.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
+  });
+
+  it("los precios de compra no viajan a un rol que no lee finanzas, pero la mezcla sí", async () => {
+    sesion("operario");
+    const res = await consultar(`${QUERY_BASE}&precio=2800`);
+    expect(res.status).toBe(200);
+    const texto = await res.text();
+    const body = JSON.parse(texto) as ResultadoCalculadora;
+
+    // El redactor (`FINANCE_ONLY_FIELDS` en src/lib/api-handler.ts) borra la clave: no llega en cero ni tachada.
+    for (const clave of ["costoKgTalCual", "costoKgMateriaSeca", "costoPorKilogramoMateriaSeca"]) {
+      expect(texto, clave).not.toContain(clave);
+    }
+    expect("costoKgTalCual" in body.formulacion.perfil!).toBe(false);
+    expect("costoPorKilogramoMateriaSeca" in body.formulacion.lineas[0]).toBe(false);
+    expect("costoKiloProducto" in body.conversion.huevo!).toBe(false);
+
+    // Lo que el operario sí necesita para echar la mezcla sigue intacto.
+    expect(body.formulacion.estado).toBe("optimada");
+    expect(body.formulacion.lineas[0].participacionTalCualPct).toBeGreaterThan(0);
+    expect(body.formulacion.perfil!.energiaKcalKgDm).toBeGreaterThan(0);
+    expect(body.ingesta!.texto.length).toBeGreaterThan(10);
+
+    // Mismo query y rol distinto: la diferencia la hace el permiso, no la consulta.
+    sesion("propietario");
+    const conCostos = await calcular(`${QUERY_BASE}&precio=2800`);
+    expect("costoKgTalCual" in conCostos.formulacion.perfil!).toBe(true);
+    expect(typeof conCostos.formulacion.perfil!.costoKgTalCual).toBe("number");
+    expect("costoPorKilogramoMateriaSeca" in conCostos.formulacion.lineas[0]).toBe(true);
+    // Sin lectura de lotes la clave existe y vale `null`: «no medido» no es lo mismo que «sin permiso».
+    expect("costoKiloProducto" in conCostos.conversion.huevo!).toBe(true);
+    expect(conCostos.conversion.huevo!.costoKiloProducto).toBeNull();
+  });
+
+  it("los precios salen de la bodega de la granja", async () => {
+    sesion("propietario");
+    const antes = await calcular(QUERY_BASE);
+    // Una granja de prueba sin bodega no puede formular: el LP excluye a TODAS las candidatas por precio y lo dice.
+    expect(antes.filasConPrecioDeBodega).toBe(0);
+    expect(antes.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(antes.filasFormulables);
+    expect(antes.formulacion.estado).toBe("sin_candidatos");
+    expect(antes.formulacion.motivo).toContain("precio");
+    const elegida = antes.formulacion.excluidas[0].ig;
+
+    await runWithFarmContext(granja, async () => {
+      await db.insert(feedInventory).values({
+        name: `Bodega formulador ${elegida}`, category: "Concentrado", feedType: "Otro", unit: "kg",
+        currentStock: "40", costPerUnit: "3700", standardCatalogId: elegida,
+      });
+    });
+
+    const despues = await calcular(QUERY_BASE);
+    expect(despues.filasConPrecioDeBodega).toBe(1);
+    expect(despues.formulacion.excluidas.filter((e) => e.motivo.includes("precio")))
+      .toHaveLength(despues.filasFormulables - 1);
+    // La fila sembrada entró al optimizador: dejó de estar entre las excluidas.
+    expect(despues.formulacion.excluidas.some((e) => e.ig === elegida)).toBe(false);
+  });
+
+  it.each([
+    { caso: "falta la especie", query: "etapa=gallina_postura" },
+    { caso: "especie inexistente", query: "especie=dinosaurio" },
+    { caso: "etapa que la especie no tiene", query: "especie=gallina&etapa=pollo_engorde" },
+    { caso: "gramos no numéricos", query: "especie=gallina&gramos=un-poco" },
+    { caso: "gramos fuera de rango", query: "especie=gallina&gramos=9000" },
+    { caso: "tope de fresco imposible", query: "especie=gallina&fresco=140" },
+    { caso: "precio sin valor", query: "especie=gallina&precio=0" },
+    { caso: "fecha mal formada", query: "especie=gallina&fecha=26-12-2026" },
+  ])("rechaza con 400: $caso", async ({ query }) => {
+    sesion("propietario");
+    const res = await consultar(query);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBeTruthy();
+  });
+
+  it("exige sesión y no abre la calculadora al rol de solo consulta", async () => {
+    mockedSessionUser.current = null;
+    expect((await consultar(`${QUERY_BASE}&precio=2800`)).status).toBe(401);
+
+    // `directivo` queda fuera por dos puertas: `canReadApi` reserva el rol a los agregados de análisis y
+    // `getApiPermission` pide `inventory:read`. La página usa el mismo predicado (`canAccessAppRoute`).
+    sesion("directivo");
+    expect((await consultar(`${QUERY_BASE}&precio=2800`)).status).toBe(403);
+  });
+});
+
+describe("la etapa que usa la calculadora", () => {
+  it("toma la referencia del libro cuando la granja no confirmó nada", () => {
+    const etapa = resolverEtapa("gallina", "gallina_postura", {});
+    expect(etapa?.source).not.toBe("Configuración de la granja");
+    expect(etapa?.dailyIntakeMinG).toBe(ETAPA.dailyIntakeMinG);
+  });
+
+  it("cede a la configuración de la granja solo si está toda confirmada", () => {
+    const campos = [
+      "dailyIntakeMinG", "dailyIntakeMaxG", "proteinDmMinPct", "proteinDmMaxPct", "energyKcalKgDmMin",
+      "energyKcalKgDmMax", "calciumDmMinPct", "calciumDmMaxPct", "availablePhosphorusDmMinPct",
+      "fiberDmMinPct", "fiberDmMaxPct", "freshShareMaxPct",
+    ] as const;
+    const confirmados: Record<string, string> = {};
+    for (const campo of campos) {
+      const valor = ETAPA[campo];
+      if (valor !== undefined) confirmados[`nutrition.gallina_postura.${campo}`] = String(Number(valor) + 1);
+    }
+    const etapa = resolverEtapa("gallina", "gallina_postura", confirmados);
+    expect(etapa?.source).toBe("Configuración de la granja");
+    expect(etapa?.dailyIntakeMinG).toBe(ETAPA.dailyIntakeMinG! + 1);
+
+    // Media confirmación no mezcla el piso de la granja con el techo del libro: sigue la referencia.
+    delete confirmados["nutrition.gallina_postura.calciumDmMinPct"];
+    const parcial = resolverEtapa("gallina", "gallina_postura", confirmados);
+    expect(parcial?.source).not.toBe("Configuración de la granja");
+    expect(parcial?.calciumDmMinPct).toBe(ETAPA.calciumDmMinPct);
+  });
+
+  it("dice null si la etapa no existe para la especie, en vez de caer en la primera disponible", () => {
+    expect(resolverEtapa("gallina", "pollo_engorde", {})).toBeNull();
+    expect(resolverEtapa("gallina", undefined, {})?.species).toBe("gallina");
+  });
+});

@@ -245,6 +245,8 @@ export function canAccessAppRoute(role: string | null | undefined, href: string)
   if (path.startsWith("/inventarios/")) return canPerformAction(normalized, "inventory:read");
   if (path === "/inventarios") return canPerformAction(normalized, "inventory:read");
   if (path === "/almacen") return canPerformAction(normalized, "inventory:read");
+  // Mismo predicado que la ruta de API (`getApiPermission`): si el menú muestra la calculadora, el GET responde.
+  if (path === "/formulador") return canPerformAction(normalized, "inventory:read");
 
   if (path.startsWith("/produccion/adquisiciones") || path.startsWith("/produccion/plan-parvada")) {
     return canPerformAction(normalized, "animal:manage") || canPerformAction(normalized, "planning:write");

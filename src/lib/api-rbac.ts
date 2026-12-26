@@ -148,6 +148,11 @@ export function getApiPermission(
     }
     if (startsWithPath(pathname, "/api/produccion/plan-parvada")) return "planning:write";
     if (pathname === "/api/produccion/alimentacion/catalogo-estandar") return "inventory:read";
+    // La calculadora es herramienta de quien gestiona alimento: lee el maestro, los precios de bodega y la
+    // conversión medida de la granja. El redactor del handler retira los costos a quien no lee finanzas, así que
+    // un operario ve la mezcla sin precios de compra. No se abre a `directivo` porque `canReadApi` reserva ese
+    // rol a los agregados de análisis: la página (`canAccessAppRoute`) usa el mismo predicado.
+    if (startsWithPath(pathname, "/api/formulador")) return "inventory:read";
     if (startsWithPath(pathname, "/api/produccion/etapas")) return "production:write";
     if (startsWithPath(pathname, "/api/produccion/incubacion") || startsWithPath(pathname, "/api/produccion/reproduccion")) {
       return "production:write";

@@ -177,12 +177,12 @@ export interface PrensaCifra {
 
 export const PRENSA_CIFRAS: PrensaCifra[] = [
   { valor: "6", etiqueta: "especies gestionadas en un solo modelo", fuente: "src/lib/species-pages.ts" },
-  { valor: "77", etiqueta: "fichas de cálculo publicadas, con su fórmula", fuente: "docs/formulas-y-calculos.md" },
+  { valor: "79", etiqueta: "fichas de cálculo publicadas, con su fórmula", fuente: "docs/formulas-y-calculos.md" },
   { valor: "216", etiqueta: "parámetros de referencia curados", fuente: "db/seed/reference-settings-canonical.sql" },
   { valor: "12", etiqueta: "referencias normativas cargadas en el catálogo", fuente: "db/seed/normative-catalog-canonical.sql" },
   { valor: "0", etiqueta: "de esas referencias verificadas contra el texto vigente", fuente: "db/seed/normative-catalog-canonical.sql" },
   { valor: "74", etiqueta: "capturas reales de pantalla publicadas", fuente: "public/images/guia" },
-  { valor: "181", etiqueta: "archivos de prueba automatizada", fuente: "tests" },
+  { valor: "182", etiqueta: "archivos de prueba automatizada", fuente: "tests" },
   { valor: "55", etiqueta: "páginas públicas indexables del sitio", fuente: "src/lib/seo.ts" },
   { valor: "4", etiqueta: "calculadoras abiertas, sin cuenta y sin enviar datos", fuente: "src/app/recursos/herramientas" },
 ];

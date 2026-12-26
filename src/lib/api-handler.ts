@@ -52,6 +52,9 @@ const FINANCE_ONLY_FIELDS = new Set([
   "salary", "wage", "withholding", "taxamount", "subtotalamount", "income", "expenses", "profit", "netprofit",
   "feedcostperkgcop", "initialunitcostcop", "pointoflayunitvaluecop", "breederunitvaluecop",
   "acquisitioncostcop", "costoalimentototal", "costoalimentoporcabeza", "costototal", "margenneto", "margenporcentaje",
+  // Salidas del formulador de raciones (/api/formulador/dieta): la mezcla se puede ver sin leer finanzas, el
+  // precio de compra no.
+  "costokgtalcual", "costokgmateriaseca", "costoporkilogramomateriaseca", "costokiloproducto",
 ]);
 
 const SALES_OR_FINANCE_FIELDS = new Set([

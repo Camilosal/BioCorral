@@ -21,7 +21,9 @@ import {
   costoPorKiloDeProducto, escalarConversion, gramosDiaParaLaMismaEnergia, revisarIngesta,
   type ConversionEstimada, type DensidadEnergetica,
 } from "@/lib/feeding/diet-conversion";
-import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
+import { applyConfirmedNutrition, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
+import { getSettings } from "@/lib/settings";
+import type { StageNutritionRequirement } from "@/lib/feeding/nutrition-validator";
 import { loadEggFeedConversion, loadMeasuredGrowth } from "@/lib/analytics/measured-feed-conversion";
 import { FEEDING_SPECIES, SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 
@@ -310,6 +312,25 @@ export function bloqueDesdeReferencia(args: {
 }
 
 /**
+ * Etapa sobre la que se formula. Primero la referencia del maestro (`stage-nutrition-references.json`); si la
+ * granja confirmó TODOS los parámetros de esa etapa en `app_settings`, manda su configuración y la fuente pasa
+ * a «Configuración de la granja». Se expone aparte para poder probar el desempate sin escribir `app_settings`.
+ */
+export function resolverEtapa(
+  especie: FeedingSpecies,
+  stageKey: string | undefined,
+  valoresConfirmados: Readonly<Record<string, string>>,
+): StageNutritionRequirement | null {
+  const base = stageKey
+    ? NUTRITION_STAGES.find((s) => s.stageKey === stageKey && s.species === especie) ?? null
+    : NUTRITION_STAGES.find((s) => s.species === especie) ?? null;
+  if (!base) return null;
+  // `applyConfirmedNutrition` devuelve `null` si falta un solo campo: media confirmación no reemplaza el
+  // estándar de la raza, porque mezclaría el piso propio de la granja con el techo del libro.
+  return applyConfirmedNutrition(base, valoresConfirmados) ?? base;
+}
+
+/**
  * Formulación completa para una especie y etapa. `stageKey` fuerza una etapa concreta; sin ella se usa la
  * primera declarada para la especie, que es la que el maestro trae primero.
  */
@@ -329,12 +350,13 @@ export async function calcularRacion(args: {
   sinReferencia?: boolean;
 }): Promise<ResultadoCalculadora> {
   const fecha = args.fecha ?? new Date().toISOString().slice(0, 10);
-  const etapa = args.stageKey
-    ? NUTRITION_STAGES.find((s) => s.stageKey === args.stageKey && s.species === args.especie) ?? null
-    : NUTRITION_STAGES.find((s) => s.species === args.especie) ?? null;
+
+  const [{ items }, precios, valores] = await Promise.all([
+    getFeedMasterSnapshot(), cargarPreciosPorKilo(), getSettings(),
+  ]);
+  const etapa = resolverEtapa(args.especie, args.stageKey, valores);
   const frescoMaxPct = args.frescoMaxPct ?? etapa?.freshShareMaxPct ?? null;
 
-  const [{ items }, precios] = await Promise.all([getFeedMasterSnapshot(), cargarPreciosPorKilo()]);
   const { ingredientes, descartes } = prepararCandidatos({
     items, precios, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
   });

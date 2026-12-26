@@ -165,6 +165,7 @@ const EXACT_ROUTE_THEMES: Record<string, HeroThemeKey> = {
   "/almacen": "insumos",
   "/inventarios": "insumos",
   "/inventarios/alimentacion": "alimentacion",
+  "/formulador": "alimentacion",
   "/inventarios/insumos": "insumos",
   "/inventarios/huevos": "huevos",
   "/inventarios/carne": "carne",

@@ -79,6 +79,7 @@ export const navigationGroups: MenuGroup[] = [
     keywords: ["almacen", "insumos", "materiales", "alimentos", "mantenimiento", "bodega", "compras"],
     items: [
       { href: "/produccion?tab=alimentacion", label: "Gestión de alimentación", icon: "feed" },
+      { href: "/formulador", label: "Formulador de raciones", icon: "calculator" },
       { href: "/inventarios/alimentacion", label: "Inventario de alimentos", icon: "bar-chart" },
       { href: "/inventarios/insumos", label: "Insumos", icon: "package-open" },
       { href: "/operaciones/activos", label: "Activos y equipos", icon: "equipment" },
@@ -195,6 +196,7 @@ const ITEM_KEYWORDS: Record<string, string[]> = {
   "/produccion?tab=carne": ["carne", "sacrificio", "beneficio", "faena", "canal", "despiece", "pollo", "gallina", "pato", "conejo", "cuy", "cuyes", "matanza", "kilos", "rendimiento"],
   "/produccion?tab=gallinaza": ["gallinaza", "abono", "estiercol", "fertilizante", "compost", "venta", "ajuste", "pollinaza"],
   "/produccion?tab=alimentacion": ["alimentacion", "alimento", "comida", "concentrado", "maiz", "racion", "dieta", "dieta combinada", "consumo", "programa", "etapas", "nutricion", "forraje", "%ms", "%pc", "materia seca", "proteina", "vitamina c", "oreo", "fcr", "comparativo", "prediccion"],
+  "/formulador": ["formulador", "calculadora", "calculadora de alimento", "balancear", "balancear dieta", "dieta", "racion balanceada", "mezcla", "receta", "armar alimento", "hacer mi propio alimento", "como mezclo", "maiz y soya", "proteina", "energia", "calcio", "aminoacidos", "costo de la dieta", "cuanto alimento", "conversion alimenticia", "fcr", "carne", "huevo"],
   "/produccion?tab=incubacion": ["incubacion", "incubar", "huevos", "fertil", "nacimiento", "pollitos", "eclosion", "empollando"],
   "/produccion/adquisiciones": ["adquisicion", "adquisiciones", "compra", "compras", "donacion", "ingreso", "aves", "proveedor", "inversion", "genetica", "genetico", "linaje", "genealogia", "pedigri", "origen genetico", "criador", "granja de origen", "generacion", "progenitores", "madre", "padre", "lote de origen", "lugar de destino"],
   "/produccion/mortalidad": ["mortalidad", "muerte", "muertes", "bajas", "fallecidas", "causa", "perdidas", "aves", "se me murieron", "se murieron", "murieron", "se me muerto"],

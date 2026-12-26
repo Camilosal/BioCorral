@@ -8,7 +8,7 @@
 export const METODOLOGIA_DOC = {
   ruta: "docs/formulas-y-calculos.md",
   fechaVerificacion: "14 de noviembre de 2026",
-  fichas: 77,
+  fichas: 79,
   secciones: 16,
   camposFicha: ["Variable", "Definición", "Fórmula", "Cálculo", "Origen", "Destino"],
   citas: {
@@ -48,7 +48,7 @@ export const METODOLOGIA_PREFIJOS: PrefijoFicha[] = [
   { codigo: "HUE", nombre: "Producción de huevos", fichas: 8 },
   { codigo: "INV", nombre: "Inventarios", fichas: 7 },
   { codigo: "ZOO", nombre: "Zootecnia", fichas: 7 },
-  { codigo: "ALI", nombre: "Alimentación", fichas: 7 },
+  { codigo: "ALI", nombre: "Alimentación", fichas: 9 },
   { codigo: "GAL", nombre: "Gallinaza y compostaje", fichas: 5 },
   { codigo: "CIC", nombre: "Ciclo de vida y parvada", fichas: 4 },
   { codigo: "SAN", nombre: "Sanidad y bioseguridad", fichas: 4 },

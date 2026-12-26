@@ -1,0 +1,533 @@
+"use client";
+
+/**
+ * Pantalla del formulador (sub-proyecto B, paso C3).
+ *
+ * Todo lo que aquí se muestra viene de `/api/formulador/dieta`, es decir de la BD de la granja: filas curadas
+ * del maestro de alimentos, precios de bodega, etapa confirmada y conversión medida. La pantalla no inventa
+ * números ni esconde las faltas: cuando el motor dice «no se puede afirmar», la pantalla dice «—» y el motivo.
+ */
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { AlertTriangle, BadgeCheck, Calculator, CircleDollarSign, Drumstick, Egg, Layers, Scale, TriangleAlert, Wheat } from "lucide-react";
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, StatCard, Table } from "@/components/ui";
+import { LineaFuente } from "@/components/FuenteRepo";
+import { apiFetch } from "@/lib/fetch";
+import { canPerformAction } from "@/lib/rbac";
+import { useAppRole } from "@/lib/useAppRole";
+import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
+import { FEEDING_SPECIES, SPECIES_LABELS, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
+import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+
+const NUM = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+const dec = (v: number | null | undefined, d = 2): string =>
+  v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d);
+const cop = (v: number | null | undefined): string =>
+  v === null || v === undefined || !Number.isFinite(v) ? "—" : `$${NUM.format(v)}`;
+/**
+ * El redactor por rol (`src/lib/api-handler.ts`) elimina la clave entera cuando el usuario no lee finanzas, así
+ * que en el navegador llega `undefined` aunque el tipo la declare obligatoria.
+ */
+const opt = (v: number | undefined): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+interface Formulario {
+  especie: FeedingSpecies;
+  etapa: string;
+  gramos: string;
+  fresco: string;
+  precio: string;
+  sinReferencia: boolean;
+}
+
+const ETAPAS_DE = (especie: FeedingSpecies) => NUTRITION_STAGES.filter((s) => s.species === especie);
+
+function desdeUrl(params: URLSearchParams): Formulario {
+  const crudo = params.get("especie");
+  const especie = isFeedingSpecies(crudo) ? crudo : "gallina";
+  const etapa = params.get("etapa");
+  return {
+    especie,
+    etapa: etapa && ETAPAS_DE(especie).some((s) => s.stageKey === etapa) ? etapa : ETAPAS_DE(especie)[0]?.stageKey ?? "",
+    gramos: params.get("gramos") ?? "",
+    fresco: params.get("fresco") ?? "",
+    precio: params.get("precio") ?? "",
+    sinReferencia: params.get("sinReferencia") === "1",
+  };
+}
+
+function aQuery(f: Formulario): string {
+  const q = new URLSearchParams({ especie: f.especie, etapa: f.etapa });
+  if (f.gramos.trim()) q.set("gramos", f.gramos.trim());
+  if (f.fresco.trim()) q.set("fresco", f.fresco.trim());
+  if (f.precio.trim()) q.set("precio", f.precio.trim());
+  if (f.sinReferencia) q.set("sinReferencia", "1");
+  return q.toString();
+}
+
+export default function FormuladorRacionClient() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const role = useAppRole();
+  const puedeVerCostos = canPerformAction(role, "finance:read");
+
+  const [form, setForm] = useState<Formulario>(() => desdeUrl(new URLSearchParams(searchParams.toString())));
+  const [consulta, setConsulta] = useState<string | null>(() => {
+    const inicial = new URLSearchParams(searchParams.toString());
+    return inicial.get("especie") ? inicial.toString() : null;
+  });
+  const [datos, setDatos] = useState<ResultadoCalculadora | null>(null);
+  // Arranca en carga si la URL ya trae consulta: el efecto de abajo dispara ese fetch en el primer render.
+  const [cargando, setCargando] = useState(() => Boolean(consulta));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!consulta) return;
+    let vivo = true;
+    apiFetch(`/api/formulador/dieta?${consulta}`)
+      .then(async (res) => {
+        const cuerpo = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(cuerpo?.error ?? `La calculadora no respondió (HTTP ${res.status}).`);
+        return cuerpo as ResultadoCalculadora;
+      })
+      .then((r) => {
+        if (vivo) setDatos(r);
+      })
+      .catch((e: Error) => {
+        if (vivo) {
+          setDatos(null);
+          setError(e.message);
+        }
+      })
+      .finally(() => {
+        if (vivo) setCargando(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [consulta]);
+
+  const calcular = useCallback(() => {
+    const q = aQuery(form);
+    router.replace(`/formulador?${q}`);
+    // Misma consulta: el efecto no volvería a correr y el banderín de carga quedaría prendido sobre un resultado
+    // que ya está en pantalla.
+    if (q === consulta) return;
+    setCargando(true);
+    setError(null);
+    setConsulta(q);
+  }, [form, router, consulta]);
+
+  const cambiarEspecie = (especie: FeedingSpecies) => {
+    setForm((f) => ({ ...f, especie, etapa: ETAPAS_DE(especie)[0]?.stageKey ?? "" }));
+  };
+
+  const etapa = datos?.etapa ?? null;
+  const etapaElegida = ETAPAS_DE(form.especie).find((s) => s.stageKey === form.etapa) ?? null;
+  const gramos = datos?.consumoDiarioGTalCual ?? 0;
+  const gramosPorAve = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const g of datos?.formulacion.gramosPorAnimal ?? []) mapa.set(g.ig, g.gramosTalCual);
+    return mapa;
+  }, [datos]);
+
+  const encabezados = puedeVerCostos
+    ? ["Ingrediente", "% de la mezcla", "g por ave/día", "Proteína", "Energía", "Calcio", "Costo/kg MS"]
+    : ["Ingrediente", "% de la mezcla", "g por ave/día", "Proteína", "Energía", "Calcio"];
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Almacén · Alimentación"
+        title="Formulador de raciones"
+        description="Arma una mezcla con los ingredientes que tienes, contréstala contra el requerimiento de la etapa y estima cuánto costaría convertir en carne o en huevo."
+        icon={<Calculator className="w-6 h-6" />}
+        help="La mezcla sale de un programador lineal que minimize el costo sin salirse de los rangos de la etapa. La conversión se estima por densidad energética a partir de una conversión realmente medida en tu granja: si no la hay, se muestra «—» con su motivo."
+      />
+
+      <Card>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Select label="Especie" value={form.especie} onChange={(e) => cambiarEspecie(e.target.value as FeedingSpecies)}>
+            {FEEDING_SPECIES.map((s) => (
+              <option key={s} value={s}>{SPECIES_LABELS[s].plural}</option>
+            ))}
+          </Select>
+          <Select label="Etapa" value={form.etapa} onChange={(e) => setForm((f) => ({ ...f, etapa: e.target.value }))}>
+            {ETAPAS_DE(form.especie).map((s) => (
+              <option key={s.stageKey} value={s.stageKey}>{s.stageLabel}</option>
+            ))}
+          </Select>
+          <Input
+            label="Ración por ave (g/día)"
+            type="number"
+            min={1}
+            max={5000}
+            suffix="g"
+            placeholder={etapaElegida ? `${Math.round((etapaElegida.dailyIntakeMinG + etapaElegida.dailyIntakeMaxG) / 2)}` : "125"}
+            help={etapaElegida ? `Ventana de la etapa: ${etapaElegida.dailyIntakeMinG}–${etapaElegida.dailyIntakeMaxG} g.` : undefined}
+            value={form.gramos}
+            onChange={(e) => setForm((f) => ({ ...f, gramos: e.target.value }))}
+          />
+          <Input
+            label="Tope de fresco (% tal cual)"
+            type="number"
+            min={0}
+            max={100}
+            suffix="%"
+            placeholder={etapaElegida ? String(etapaElegida.freshShareMaxPct ?? 20) : "20"}
+            value={form.fresco}
+            onChange={(e) => setForm((f) => ({ ...f, fresco: e.target.value }))}
+          />
+          <Input
+            label="Precio de referencia (kg)"
+            type="number"
+            min={1}
+            suffix="$"
+            placeholder="Solo si no hay precio en bodega"
+            help="Se usa únicamente para las filas sin precio de bodega y queda declarado como supuesto, no como cifra de compra."
+            value={form.precio}
+            onChange={(e) => setForm((f) => ({ ...f, precio: e.target.value }))}
+          />
+          <label className="flex items-end gap-2 pb-3 text-sm font-medium text-[var(--iw-semantic-text-primary)]">
+            <input
+              type="checkbox"
+              className="h-5 w-5 rounded border-[var(--iw-semantic-border-input)]"
+              checked={form.sinReferencia}
+              onChange={(e) => setForm((f) => ({ ...f, sinReferencia: e.target.checked }))}
+            />
+            Sin lecturas de lote (solo la mezcla)
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button onClick={calcular} disabled={cargando || !form.etapa}>
+            <Wheat className="w-4 h-4" />
+            {cargando ? "Calculando…" : "Calcular ración"}
+          </Button>
+          <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
+            Usa {datos?.filasMaestro ?? "las"} filas curadas del maestro de alimentos y los precios de tu bodega.
+          </p>
+        </div>
+      </Card>
+
+      {error && (
+        <Card className="border-[var(--iw-semantic-status-danger)]">
+          <div className="flex items-start gap-3">
+            <TriangleAlert className="mt-0.5 w-5 h-5 shrink-0 text-[var(--iw-semantic-status-danger)]" />
+            <div>
+              <p className="text-sm font-semibold text-[var(--iw-semantic-status-danger)]">No se pudo calcular</p>
+              <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">{error}</p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {!consulta && !error && (
+        <EmptyState
+          icon={<Calculator className="w-7 h-7" />}
+          message="Escoge la especie y la etapa, luego pulsa «Calcular ración»."
+        />
+      )}
+
+      {cargando && !datos && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-20 animate-pulse rounded-2xl bg-[var(--iw-semantic-bg-subtle)]" />
+          ))}
+        </div>
+      )}
+
+      {datos && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label={`filas del maestro que pueden entrar a la mezcla (${datos.filasMaestro} en total)`}
+              value={`${datos.filasFormulables}`}
+              icon={<Layers className="w-6 h-6" />}
+              color={datos.filasFormulables >= 12 ? "green" : "yellow"}
+            />
+            <StatCard
+              label={datos.filasConPrecioIndicado > 0
+                ? `con precio real de bodega · ${datos.filasConPrecioIndicado} con el precio que indicaste`
+                : "con precio real de bodega"}
+              value={`${datos.filasConPrecioDeBodega}`}
+              icon={<CircleDollarSign className="w-6 h-6" />}
+              color={datos.filasConPrecioDeBodega >= 12 ? "green" : "red"}
+            />
+            <StatCard
+              label={`ración diaria por ave · ${datos.ingesta?.dentro ? "dentro de la ventana" : "ventana no confirmada"}`}
+              value={`${gramos} g`}
+              icon={<Scale className="w-6 h-6" />}
+              color={datos.ingesta && !datos.ingesta.dentro ? "yellow" : "green"}
+            />
+            <StatCard
+              label={etapa ? `energía de la mezcla · ${etapa.stageLabel}` : "energía de la mezcla"}
+              value={dec(datos.formulacion.perfil?.energiaKcalKgDm, 0)}
+              icon={<Wheat className="w-6 h-6" />}
+              color="blue"
+            />
+          </div>
+
+          <Card>
+            <EstadoRacion datos={datos} puedeVerCostos={puedeVerCostos} />
+          </Card>
+
+          {datos.formulacion.estado === "optimada" && datos.formulacion.lineas.length > 0 && (
+            <Card>
+              <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">La mezcla</h2>
+              <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
+                {gramos} g por ave al día pesan así los ingredientes, en el orden en que hay que echarlos.
+              </p>
+              <div className="mt-3">
+                <Table headers={encabezados}>
+                  {datos.formulacion.lineas.map((l) => (
+                    <tr key={l.ig}>
+                      <td className="px-4 py-2.5">
+                        <span className="font-medium">{l.nombre}</span>
+                        <span className="ml-2 text-xs text-[var(--iw-semantic-text-secondary)]">{l.ig}</span>
+                      </td>
+                      <td className="px-4 py-2.5">{dec(l.participacionTalCualPct, 1)} %</td>
+                      <td className="px-4 py-2.5">{dec(gramosPorAve.get(l.ig), 1)} g</td>
+                      <td className="px-4 py-2.5">{dec(l.proteinaDmPct, 1)} %</td>
+                      <td className="px-4 py-2.5">{dec(l.energiaKcalKgDm, 0)}</td>
+                      <td className="px-4 py-2.5">{dec(l.calcioDmPct, 2)} %</td>
+                      {puedeVerCostos && (
+                        <td className="px-4 py-2.5">{cop(opt(l.costoPorKilogramoMateriaSeca))}</td>
+                      )}
+                    </tr>
+                  ))}
+                </Table>
+              </div>
+              <PerfilRacion datos={datos} puedeVerCostos={puedeVerCostos} />
+            </Card>
+          )}
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Card>
+              <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Conversión estimada</h2>
+              <div className="mt-3 space-y-4">
+                <BloqueConversionVista
+                  titulo="En carne"
+                  icon={<Drumstick className="w-4 h-4" />}
+                  bloque={datos.conversion.carne}
+                  puedeVerCostos={puedeVerCostos}
+                />
+                <BloqueConversionVista
+                  titulo="En huevo"
+                  icon={<Egg className="w-4 h-4" />}
+                  bloque={datos.conversion.huevo}
+                  puedeVerCostos={puedeVerCostos}
+                />
+              </div>
+              <LineaFuente archivo="src/lib/feeding/diet-conversion.ts" />
+            </Card>
+
+            <Card>
+              <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Supuestos y datos que faltan</h2>
+              <ul className="mt-3 space-y-2 text-sm text-[var(--iw-semantic-text-secondary)]">
+                {datos.formulacion.supuestos.length === 0 && (
+                  <li>Sin supuestos adicionales: la mezcla usa los rangos de la etapa y los precios de bodega.</li>
+                )}
+                {datos.formulacion.supuestos.map((s) => (
+                  <li key={s} className="flex gap-2">
+                    <AlertTriangle className="mt-0.5 w-4 h-4 shrink-0 text-[var(--iw-semantic-status-warning)]" />
+                    <span>{s}</span>
+                  </li>
+                ))}
+                {datos.formulacion.omitidas.map((o) => (
+                  <li key={o.metrica} className="flex gap-2">
+                    <AlertTriangle className="mt-0.5 w-4 h-4 shrink-0 text-[var(--iw-semantic-status-warning)]" />
+                    <span>
+                      No se restringió «{o.metrica}»: {o.filasSinDato.length} fila(s) del maestro no traen el dato
+                      ({o.filasSinDato.slice(0, 4).join(", ")}{o.filasSinDato.length > 4 ? "…" : ""}).
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Faltantes
+                titulo={`Filas del maestro que no entraron (${datos.descartes.length})`}
+                filas={datos.descartes.map((d) => ({ ig: d.ig, nombre: d.nombre, motivo: d.motivo }))}
+                pie="Curar %MS, proteína, energía o calcio en esas filas amplía la mezcla posible."
+              />
+              {datos.formulacion.excluidas.length > 0 && (
+                <Faltantes
+                  titulo={`Candidatas excluidas por el optimizador (${datos.formulacion.excluidas.length})`}
+                  filas={datos.formulacion.excluidas}
+                  pie="Estas filas sí tienen nutrientes, pero el LP no las pudo usar."
+                />
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function EstadoRacion({ datos, puedeVerCostos }: { datos: ResultadoCalculadora; puedeVerCostos: boolean }) {
+  const { formulacion, ingesta } = datos;
+  const perfil = formulacion.perfil;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">
+          {datos.etapa ? `${datos.etapa.stageLabel}` : "Sin etapa declarada"}
+        </h2>
+        {formulacion.estado === "optimada" && <Badge color="success">mezcla encontrada</Badge>}
+        {formulacion.estado === "infeasible" && <Badge color="danger">no hay mezcla posible</Badge>}
+        {formulacion.estado === "sin_candidatos" && <Badge color="warning">sin filas valorables</Badge>}
+        {datos.etapa && <Badge color="neutral">fuente: {datos.etapa.source}</Badge>}
+      </div>
+      {formulacion.motivo && (
+        <p className="text-sm text-[var(--iw-semantic-status-danger)]">{formulacion.motivo}</p>
+      )}
+      {ingesta && (
+        <p className={`text-sm ${ingesta.dentro ? "text-[var(--iw-semantic-status-success)]" : "text-[var(--iw-semantic-status-warning)]"}`}>
+          {ingesta.texto}
+        </p>
+      )}
+      {formulacion.restricciones.length > 0 && (
+        <div>
+          <Table headers={["Métrica", "Mínimo", "Máximo", "La ración", "Cómo salió"]}>
+            {formulacion.restricciones.map((r) => {
+              const dentro = r.obtenido !== null
+                && (r.min === null || r.obtenido >= r.min - 1e-6)
+                && (r.max === null || r.obtenido <= r.max + 1e-6);
+              return (
+                <tr key={r.metrica}>
+                  <td className="px-4 py-2.5 font-medium">{r.metrica}</td>
+                  <td className="px-4 py-2.5">{r.min === null ? "—" : dec(r.min, 2)}</td>
+                  <td className="px-4 py-2.5">{r.max === null ? "—" : dec(r.max, 2)}</td>
+                  <td className="px-4 py-2.5">{dec(r.obtenido, 2)}</td>
+                  <td className="px-4 py-2.5">
+                    <Badge color={dentro ? "success" : "danger"}>
+                      <BadgeCheck className="mr-1 inline w-3.5 h-3.5" />
+                      {dentro ? "cumple" : "no cumple"}
+                    </Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+          <p className="mt-2 text-xs text-[var(--iw-semantic-text-secondary)]">
+            Los mínimos y máximos son los de la etapa; la ración es lo que la mezcla realmente entrega.
+          </p>
+        </div>
+      )}
+      {perfil && puedeVerCostos && (
+        <p className="text-sm text-[var(--iw-semantic-text-secondary)]">
+          Costo de la mezcla: <span className="font-semibold text-[var(--iw-semantic-text-primary)]">
+            {cop(opt(perfil.costoKgTalCual))
+            }</span> por kilo tal cual · {cop(opt(perfil.costoKgMateriaSeca))} por kilo de materia seca.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PerfilRacion({ datos, puedeVerCostos }: { datos: ResultadoCalculadora; puedeVerCostos: boolean }) {
+  const perfil = datos.formulacion.perfil;
+  if (!perfil) return null;
+  const celdas: Array<[string, string]> = [
+    ["Materia seca", `${dec(perfil.materiaSecaPct, 1)} %`],
+    ["Proteína", `${dec(perfil.proteinaDmPct, 2)} %`],
+    ["Energía", `${dec(perfil.energiaKcalKgDm, 0)} kcal/kg MS`],
+    ["Calcio", `${dec(perfil.calcioDmPct, 2)} %`],
+    ["Fósforo disponible", perfil.fosforoDisponibleDmPct === null ? "—" : `${dec(perfil.fosforoDisponibleDmPct, 2)} %`],
+    ["Fibra", perfil.fibraDmPct === null ? "—" : `${dec(perfil.fibraDmPct, 2)} %`],
+    ["Lisina", perfil.lisinaDmPct === null ? "—" : `${dec(perfil.lisinaDmPct, 2)} %`],
+    ["Metionina + cistina", perfil.metCistinaDmPct === null ? "—" : `${dec(perfil.metCistinaDmPct, 2)} %`],
+    ["Fresco en la mezcla", `${dec(perfil.frescoPctTalCual, 1)} %`],
+  ];
+  if (puedeVerCostos) celdas.push(["Costo/kg tal cual", cop(opt(perfil.costoKgTalCual))]);
+  return (
+    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-3 lg:grid-cols-5">
+      {celdas.map(([label, valor]) => (
+        <div key={label}>
+          <dt className="text-xs text-[var(--iw-semantic-text-secondary)]">{label}</dt>
+          <dd className="font-semibold tabular-nums text-[var(--iw-semantic-text-primary)]">{valor}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function BloqueConversionVista({
+  titulo, icon, bloque, puedeVerCostos,
+}: {
+  titulo: string;
+  icon: ReactNode;
+  bloque: BloqueConversion | null;
+  puedeVerCostos: boolean;
+}) {
+  if (!bloque) {
+    return (
+      <div className="rounded-[var(--iw-radius-control)] border border-dashed border-[var(--iw-semantic-border-default)] p-3">
+        <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">{titulo}</p>
+        <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
+          Esta especie no tiene producción de {titulo === "En carne" ? "carne" : "huevo"} que convertir.
+        </p>
+      </div>
+    );
+  }
+  const e = bloque.estimada;
+  return (
+    <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3">
+      <div className="flex items-center gap-2">
+        <span className="text-[var(--iw-semantic-action-primary)]">{icon}</span>
+        <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">{titulo}</p>
+        {e ? <Badge color="success">{dec(e.fcrEstimada, 2)}</Badge> : <Badge color="neutral">—</Badge>}
+      </div>
+      {e ? (
+        <div className="mt-2 space-y-1 text-sm text-[var(--iw-semantic-text-secondary)]">
+          <p className="font-mono text-[13px] text-[var(--iw-semantic-text-primary)]">{e.formula}</p>
+          <p className="text-xs">
+            kcal/kg tal cual: referencia {dec(e.densidadReferencia, 0)} · ración {dec(e.densidadRacion, 0)} ·
+            factor {dec(e.factor, 4)}
+          </p>
+          {bloque.referencia && <p className="text-xs">medido en: {bloque.referencia.fuente}</p>}
+          {puedeVerCostos && bloque.costoKiloProducto !== null && (
+            <p>
+              Costo del kilo de producto: <span className="font-semibold text-[var(--iw-semantic-text-primary)]">
+                {cop(bloque.costoKiloProducto)}</span>
+            </p>
+          )}
+          {bloque.gramosDiaEquivalente !== null && (
+            <p>{dec(bloque.gramosDiaEquivalente, 1)} g/día entregarían la misma energía que la dieta medida.</p>
+          )}
+        </div>
+      ) : (
+        <div className="mt-2 space-y-1 text-sm">
+          <p className="text-[var(--iw-semantic-text-secondary)]">{bloque.motivo}</p>
+          {bloque.referencia && (
+            <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
+              Conversión medida que sí tienes: {dec(bloque.referencia.fcr, 2)} ({bloque.referencia.fuente}).
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Faltantes({
+  titulo, filas, pie,
+}: {
+  titulo: string;
+  filas: Array<{ ig: string; nombre: string; motivo: string }>;
+  pie: string;
+}) {
+  if (filas.length === 0) return null;
+  return (
+    <details className="mt-4 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3">
+      <summary className="cursor-pointer text-sm font-semibold text-[var(--iw-semantic-text-primary)]">{titulo}</summary>
+      <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto text-xs text-[var(--iw-semantic-text-secondary)]">
+        {filas.map((f) => (
+          <li key={`${f.ig}-${f.motivo}`}>
+            <span className="font-medium text-[var(--iw-semantic-text-primary)]">{f.nombre}</span>
+            {" "}<span className="font-mono">{f.ig}</span> — {f.motivo}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-[var(--iw-semantic-text-secondary)]">{pie}</p>
+    </details>
+  );
+}
