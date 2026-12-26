@@ -3,7 +3,7 @@ import { asc, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { feedMasterItems } from "@/db/schema";
 import { safeParseJson, withApiHandler } from "@/lib/api-handler";
-import { dbRowToStandardFeedItem, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
+import { filaPlataforma, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import { guardarMaestro, siguienteIdMaestro, validarEnvioMaestro } from "@/lib/feeding/feed-master-editable";
 
 export const dynamic = "force-dynamic";
@@ -14,19 +14,9 @@ export const GET = withApiHandler(async () => {
   // Lee la tabla directa, no el snapshot: el snapshot filtra status='published' y la pantalla de
   // curación tiene que poder re-activar una fila retirada.
   const rows = await controlDb.select().from(feedMasterItems).orderBy(asc(feedMasterItems.id));
-  return NextResponse.json({
-    items: rows.map((row) => ({
-      ...dbRowToStandardFeedItem(row),
-      // `StandardFeedItem` tampoco trae `status` (es el contrato de granja, donde una retirada no existe):
-      // sin él la pantalla no puede distinguir published de retirada ni re-activar la fila.
-      status: row.status,
-      // El token del candado optimista. `StandardFeedItem` NO tiene `updatedAt` (es el contrato de granja,
-      // 126 filas consumidas por catálogo y validaciones) y no se le añade: la ruta de plataforma, que es la
-      // única que edita, es la que lo expone. Sin este campo la pantalla no tiene qué devolver en
-      // `expectedUpdatedAt` y el candado de la tarea 4 queda decorativo.
-      updatedAt: row.updatedAt.toISOString(),
-    })),
-  });
+  // Una sola forma para el cuerpo de las tres rutas: lo que el `GET` pinta es lo que el `PATCH` acepta, así
+  // que la pantalla puede reenviar lo que leyó sin inventar `null` en las columnas que no expuso.
+  return NextResponse.json({ items: rows.map((row) => filaPlataforma(row)) });
 });
 
 export const POST = withApiHandler(async (req: NextRequest) => {
@@ -99,6 +89,6 @@ export const POST = withApiHandler(async (req: NextRequest) => {
     ok: true,
     id: fila.id,
     // Mismo cuerpo que el `GET`: la pantalla reusa la fila para pintar el alta sin recargar la lista.
-    item: { ...dbRowToStandardFeedItem(fila), status: fila.status, updatedAt: fila.updatedAt.toISOString() },
+    item: filaPlataforma(fila),
   }, { status: 201 });
 });

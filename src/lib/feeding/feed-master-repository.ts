@@ -108,6 +108,35 @@ export function dbRowToStandardFeedItem(
   return buildStandardFeedItem(dbRowToRawEntry(row));
 }
 
+/**
+ * Fila para las rutas de plataforma (`GET`, `POST` y `PATCH` de maestro-alimentos): el contrato de granja
+ * más lo que solo la pantalla de curatoría necesita. Vive junto a `dbRowToStandardFeedItem` porque las tres
+ * rutas tienen que devolver literalmente el mismo cuerpo: si una añade un campo y las otras no, la pantalla
+ * reenvía lo que leyó y la edición borra lo que la otra no expuso.
+ *
+ * `targetSpeciesJson` y `regionalNamesJson` se exponen con el nombre de la COLUMNA, no con
+ * `targetSpecies`/`regionalNames` (los nombres del contrato de granja, ya filtrados por vocabulario en
+ * `buildStandardFeedItem`), porque `CAMPOS_EDITABLES` —la whitelist que el guard valida y que la pantalla
+ * usa para armar el envío— está escrita con los nombres de columna. Sin estas dos claves, un
+ * `pick(item, CAMPOS_EDITABLES)` manda `null` en ellas, el guard lo convierte en `[]` y editar la proteína
+ * de una fila borra sus especies objetivo dejando historia «honesta» del cambio.
+ */
+export function filaPlataforma(fila: typeof feedMasterItems.$inferSelect) {
+  return {
+    ...dbRowToStandardFeedItem(fila),
+    // `StandardFeedItem` tampoco trae `status` (es el contrato de granja, donde una retirada no existe):
+    // sin él la pantalla no puede distinguir published de retirada ni re-activar la fila.
+    status: fila.status,
+    // El token del candado optimista. `StandardFeedItem` NO tiene `updatedAt` (es el contrato de granja,
+    // 126 filas consumidas por catálogo y validaciones) y no se le añade: la ruta de plataforma, que es la
+    // única que edita, es la que lo expone. Sin este campo la pantalla no tiene qué devolver en
+    // `expectedUpdatedAt` y el candado de la tarea 4 queda decorativo.
+    updatedAt: fila.updatedAt.toISOString(),
+    targetSpeciesJson: fila.targetSpeciesJson,
+    regionalNamesJson: fila.regionalNamesJson,
+  };
+}
+
 export async function getFeedMasterSnapshot(options?: {
   bypassCache?: boolean;
 }): Promise<FeedMasterSnapshot> {
