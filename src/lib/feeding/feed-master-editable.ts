@@ -8,14 +8,22 @@ import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { getSessionUser } from "@/lib/auth";
-import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
 import { normalizeFeedImageUrl, round2 } from "@/lib/feeding/standard-feed-catalog";
+import { esVocabulario } from "@/lib/feeding/feed-master-vocab";
+// La declaración de las columnas curables vive en un módulo sin servidor (`feed-master-fields.ts`) para que la
+// pantalla de curación —que es `"use client"`— arme su envío con LA MISMA lista que valida este guard, en vez
+// de una copia que se pudre el día que la whitelist crece. Se reexporta acá para que las rutas y las pruebas
+// ya escritas sigan importando de este módulo.
 import {
-  FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_SANITARY_VALUES, FEED_STATE_VALUES, FEED_STATUS_VALUES,
-  esVocabulario,
-} from "@/lib/feeding/feed-master-vocab";
+  CAMPOS_EDITABLES, CELDA_NUTRICIONAL, CLAVE_DE_FUENTE, CAMPOS_NUMERICOS, FORMA_JSON, LIMITE_TEXTO,
+  OBLIGATORIAS, VOCABULARIOS, type CampoEditable,
+} from "@/lib/feeding/feed-master-fields";
+export {
+  CAMPOS_EDITABLES, CELDA_NUTRICIONAL, CLAVE_DE_FUENTE, CAMPOS_NUMERICOS, FORMA_JSON, LIMITE_TEXTO,
+  OBLIGATORIAS, VOCABULARIOS, type CampoEditable,
+} from "@/lib/feeding/feed-master-fields";
 import type { feedMasterItems } from "@/db/schema";
 
 /**
@@ -30,104 +38,15 @@ export type FilaMaestro = Omit<Partial<typeof feedMasterItems.$inferSelect>, "fi
   fieldSources?: unknown;
 };
 
-/** Clave de `field_sources` que documenta cada columna nutricional del maestro. */
-export const CELDA_NUTRICIONAL = [
-  "dryMatterPct", "crudeProteinDmPct", "energyKcalKgDm", "calciumDmPct", "availablePhosphorusDmPct",
-  "totalPhosphorusDmPct", "lysineDigDmPct", "metCysDigDmPct", "fatDmPct", "crudeFiberDmPct",
-] as const;
-
-/**
- * Mapeo columna → clave de `field_sources`. Las diez claves son las medidas en las 48 filas del maestro que
- * tienen fuente por campo (`psql`: jsonb_object_keys → crude_protein 48, calcium 47, dry_matter 47, …); hasta
- * ahora eran costumbre del curador, no un contrato, y la regla de fuente las necesita nombrables.
- */
-export const CLAVE_DE_FUENTE: Record<(typeof CELDA_NUTRICIONAL)[number], string> = {
-  dryMatterPct: "dry_matter",
-  crudeProteinDmPct: "crude_protein",
-  energyKcalKgDm: "energy",
-  calciumDmPct: "calcium",
-  availablePhosphorusDmPct: "available_phosphorus",
-  totalPhosphorusDmPct: "total_phosphorus",
-  lysineDigDmPct: "lysine",
-  metCysDigDmPct: "met_cys",
-  fatDmPct: "fat",
-  crudeFiberDmPct: "crude_fiber",
-};
-
-/**
- * Whitelist de la tarea 2 del spec §4, en los nombres camelCase que ya usan `StandardFeedItem` y la
- * pantalla: una sola puerta de nombres entre lo que se envía, lo que se valida y lo que se pinta.
- * `presentation` y `priority` quedan fuera a propósito; no las consume ningún cálculo y abrirlas sería
- * ampliar el alcance del spec sin pedirlo.
- */
-export const CAMPOS_EDITABLES = [
-  ...CELDA_NUTRICIONAL,
-  "publishedRange", "fieldVerdict", "fieldSources", "compositionReviewedAt", "evidenceQuality",
-  "sourceUrl", "compositionNotes", "preparation", "risks", "stateNote", "sanitaryStatus",
-  "defaultCategory", "defaultFeedType", "targetSpeciesJson", "regionalNamesJson", "description",
-  "imageUrl", "baseLabel", "fraction", "state", "rowRole", "group", "name", "botanicalName", "origin",
-  "status",
-] as const;
-
-export type CampoEditable = (typeof CAMPOS_EDITABLES)[number];
-
+// Las nueve columnas que `parseOptionalPercent` acota a 0-100. No es `CAMPOS_NUMERICOS` (las diez):
+// `energyKcalKgDm` también es `numeric` pero su techo es 9000 y va por `parseOptionalNutrientDecimal`.
 const NUMERICOS_PERCENT = new Set<string>([
   "dryMatterPct", "crudeProteinDmPct", "calciumDmPct", "availablePhosphorusDmPct", "totalPhosphorusDmPct",
   "lysineDigDmPct", "metCysDigDmPct", "fatDmPct", "crudeFiberDmPct",
 ]);
-export const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
-  fraction: FEED_FRACTION_VALUES,
-  state: FEED_STATE_VALUES,
-  rowRole: FEED_ROW_ROLE_VALUES,
-  status: FEED_STATUS_VALUES,
-  sanitaryStatus: FEED_SANITARY_VALUES,
-  // Las dos columnas de clasificación entran porque `buildStandardFeedItem` las compara **exactas** contra el
-  // vocabulario actual (`curatedEnumOrNull`, `standard-feed-catalog.ts:186-194`): un `granja_procesado`
-  // guardado se lee como «sin curar» y cae a la inferencia, o sea que el curador ve en la pantalla un valor
-  // que la granja nunca usa — curación fantasma, alcanzable desde que el payload de plataforma devuelve la
-  // columna cruda. Ninguna de las dos tiene CHECK (medido: las 126 filas del dump caen dentro de los dos
-  // vocabularios), así que esta lista es la única puerta. No se normaliza acentos ni se reescribe con
-  // `trim` antes de comparar: rechazar es el contrato, y la lectura no puede arreglar en secreto lo que la
-  // escritura dejó pasar.
-  defaultCategory: FEED_CURRENT_CATEGORIES,
-  defaultFeedType: FEED_CURRENT_TYPES,
-};
 const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCENT.has(c) && !VOCABULARIOS[c]
   && !["energyKcalKgDm", "fieldSources", "targetSpeciesJson", "regionalNamesJson",
       "compositionReviewedAt"].includes(c)));
-
-/**
- * Longitud de las columnas `varchar` editables y cuáles no admiten vacío: transcripción de la tabla en
- * `src/db/schema.ts`, contrastada contra `information_schema.columns` por la prueba de catálogo de
- * `tests/feed-master-write-route.test.ts`. Leer el catálogo dentro del guard era la alternativa, pero
- * volvería asíncrona una validación que la pantalla llama campo por campo. Sin estos números, un `name` de
- * 250 caracteres pasaba el guard y el INSERT devolvía 500 con `22001`, y un `sanitaryStatus` vacío 500 con
- * `23502`, en vez de un 400 que nombre el campo a arreglar.
- */
-// Siete columnas `varchar` acotadas. `defaultCategory` y `defaultFeedType` siguen listadas como copia del
-// `varchar(40)`, aunque la puerta viva de esas dos es ahora `VOCABULARIOS`: la lista las frena antes de
-// llegar acá y la prueba de catálogo salta los campos vocabulares, así que el número ya no decide nada — se
-// conserva porque es el ancho real de la columna. Regla general: para todo campo de `VOCABULARIOS` el techo
-// efectivo es la lista, no este número, y la entrada queda solo como referencia del ancho de la columna.
-// Las texto libres del maestro (`description`, `preparation`,
-// `risks`, `compositionNotes`, `stateNote`, `publishedRange`, `fieldVerdict`, `evidenceQuality`) son `text`
-// en la BD: no admiten un 500 por longitud, así que quedan sin techo declarado a propósito — una cita larga
-// o una advertencia de uso no se recortan. El costo es que un envío abusivo se almacena y se propaga a todas
-// las granjas; se acepta porque el escriba es plataforma autenticada, no la bodega.
-export const LIMITE_TEXTO: Record<string, number> = {
-  name: 200, group: 80, botanicalName: 200, origin: 40, baseLabel: 120,
-  defaultCategory: 40, defaultFeedType: 40,
-};
-
-/**
- * Editables `NOT NULL`: el vacío nunca es un valor almacenable, así que se rechaza en vez de dejar que el
- * INSERT reviente con `23502`. Las tres columnas de vocabulario cerrado (`sanitaryStatus`, `rowRole`,
- * `status`) entran también: para ellas el vacío se rechaza antes de mirar la lista, porque «""» no es uno de
- * sus valores y la columna no admite NULL. `fraction`, `state` y las dos de clasificación
- * (`defaultCategory`, `defaultFeedType`) son las vocabulares nullable: ahí el vacío significa «sin curar» y
- * sí es un estado legítimo del alta.
- */
-export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus", "rowRole", "status"]);
 
 /**
  * Cita de la fuente: la interfaz la convierte en `<a href>`, así que admite solo esquemas que un navegador
@@ -135,11 +54,6 @@ export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus", 
  * `imageUrl` porque las formas legítimas de una imagen del maestro son otras y ya tienen validador propio.
  */
 const URL_DE_CITA = new Set<string>(["sourceUrl"]);
-
-/** Las tres columnas jsonb del maestro: la forma que cada una almacena. */
-const FORMA_JSON: Partial<Record<CampoEditable, "objeto" | "arreglo">> = {
-  fieldSources: "objeto", targetSpeciesJson: "arreglo", regionalNamesJson: "arreglo",
-};
 
 /** Lo que el maestro no puede rechazar: una celda que una bodega aceptaría. */
 function validarCelda(campo: string, valor: unknown): { value: unknown } | { error: string } {
@@ -366,12 +280,6 @@ export async function siguienteIdMaestro(
   return max >= 999 ? null : `IG-${String(max + 1).padStart(3, "0")}`;
 }
 
-/**
- * Las diez columnas `numeric` del maestro: las que se comparan por valor y no por texto. La decisión se toma
- * por el NOMBRE del campo, no por el tipo del valor, porque `numeric` llega como string de node-postgres y
- * crudo a crudo «86.3» contra «86.30» diría que cambió.
- */
-const CAMPOS_NUMERICOS = new Set<string>(CELDA_NUTRICIONAL);
 
 /**
  * Comparación estable para el diff, en la forma canónica con la que cada celda se escribe y se pinta: número

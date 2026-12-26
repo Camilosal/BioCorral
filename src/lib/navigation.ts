@@ -177,6 +177,7 @@ export const CONFIGURACION_MENU_GROUP: MenuGroup = {
     { href: "/configuracion/usuarios", label: "Usuarios y Roles", icon: "users" },
     { href: "/configuracion/granjas", label: "Panel de Granjas", icon: "shield" },
     { href: "/configuracion/conceptos-maestros", label: "Conceptos Maestros", icon: "folder" },
+    { href: "/configuracion/maestro-alimentos", label: "Maestro de Alimentos", icon: "folder" },
     { href: "/configuracion/plan", label: "Plan y Pagos", icon: "credit-card" },
     { href: "/configuracion/modulos", label: "Escala y Módulos", icon: "sparkles" },
     { href: "/configuracion/catalogos", label: "Catálogos Maestros", icon: "folder" },
@@ -240,6 +241,10 @@ const ITEM_KEYWORDS: Record<string, string[]> = {
   "/configuracion/usuarios": ["usuarios", "roles", "equipo", "operario", "veterinario", "gerente", "socio", "accesos", "permisos", "contrasenas", "credenciales", "whatsapp"],
   "/configuracion/granjas": ["super admin", "superadmin", "granjas", "tenants", "multi granja", "fincas", "soporte", "alta llave en mano", "vencimientos", "cupos", "recuperacion"],
   "/configuracion/conceptos-maestros": ["conceptos maestros", "maestro", "cst", "cap", "capex", "egresos", "familias", "curaduria", "catalogo financiero"],
+  "/configuracion/maestro-alimentos": [
+    "maestro de alimentos", "ingredientes", "alimentos", "curaduria", "catalogo alimentos",
+    "tabla de composicion", "ig",
+  ],
   "/configuracion/plan": ["plan", "suscripcion", "ciclo", "pagos", "nequi", "daviplata", "pse", "wompi", "cosecha", "renovar", "facturacion"],
   "/configuracion/modulos": ["onboarding", "escala", "pequeno", "mediano", "modulos", "feature flags", "niveles", "telegram", "bot", "vincular", "delegacion", "asistente", "canal telegram"],
   "/configuracion/fallas": ["fallas", "reporte", "reportar error", "errores", "bug", "incidencia", "soporte", "tags", "diagnostico"],
