@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { getSessionUser } from "@/lib/auth";
+import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
 import { normalizeFeedImageUrl, round2 } from "@/lib/feeding/standard-feed-catalog";
@@ -80,6 +81,16 @@ export const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
   rowRole: FEED_ROW_ROLE_VALUES,
   status: FEED_STATUS_VALUES,
   sanitaryStatus: FEED_SANITARY_VALUES,
+  // Las dos columnas de clasificación entran porque `buildStandardFeedItem` las compara **exactas** contra el
+  // vocabulario actual (`curatedEnumOrNull`, `standard-feed-catalog.ts:186-194`): un `granja_procesado`
+  // guardado se lee como «sin curar» y cae a la inferencia, o sea que el curador ve en la pantalla un valor
+  // que la granja nunca usa — curación fantasma, alcanzable desde que el payload de plataforma devuelve la
+  // columna cruda. Ninguna de las dos tiene CHECK (medido: las 126 filas del dump caen dentro de los dos
+  // vocabularios), así que esta lista es la única puerta. No se normaliza acentos ni se reescribe con
+  // `trim` antes de comparar: rechazar es el contrato, y la lectura no puede arreglar en secreto lo que la
+  // escritura dejó pasar.
+  defaultCategory: FEED_CURRENT_CATEGORIES,
+  defaultFeedType: FEED_CURRENT_TYPES,
 };
 const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCENT.has(c) && !VOCABULARIOS[c]
   && !["energyKcalKgDm", "fieldSources", "targetSpeciesJson", "regionalNamesJson",
@@ -93,11 +104,14 @@ const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCE
  * 250 caracteres pasaba el guard y el INSERT devolvía 500 con `22001`, y un `sanitaryStatus` vacío 500 con
  * `23502`, en vez de un 400 que nombre el campo a arreglar.
  */
-// Ocho columnas `varchar` acotadas. Las texto libres del maestro (`description`, `preparation`, `risks`,
-// `compositionNotes`, `stateNote`, `publishedRange`, `fieldVerdict`, `evidenceQuality`) son `text` en la BD:
-// no admiten un 500 por longitud, así que quedan sin techo declarado a propósito — una cita larga o una
-// advertencia de uso no se recortan. El costo es que un envío abusivo se almacena y se propaga a todas las
-// granjas; se acepta porque el escriba es plataforma autenticada, no la bodega.
+// Siete columnas `varchar` acotadas. `defaultCategory` y `defaultFeedType` siguen listadas como copia del
+// `varchar(40)`, aunque la puerta viva de esas dos es ahora `VOCABULARIOS`: la lista las frena antes de
+// llegar acá y la prueba de catálogo salta los campos vocabulares, así que el número ya no decide nada — se
+// conserva porque es el ancho real de la columna. Las texto libres del maestro (`description`, `preparation`,
+// `risks`, `compositionNotes`, `stateNote`, `publishedRange`, `fieldVerdict`, `evidenceQuality`) son `text`
+// en la BD: no admiten un 500 por longitud, así que quedan sin techo declarado a propósito — una cita larga
+// o una advertencia de uso no se recortan. El costo es que un envío abusivo se almacena y se propaga a todas
+// las granjas; se acepta porque el escriba es plataforma autenticada, no la bodega.
 export const LIMITE_TEXTO: Record<string, number> = {
   name: 200, group: 80, botanicalName: 200, origin: 40, baseLabel: 120,
   defaultCategory: 40, defaultFeedType: 40,
@@ -107,7 +121,9 @@ export const LIMITE_TEXTO: Record<string, number> = {
  * Editables `NOT NULL`: el vacío nunca es un valor almacenable, así que se rechaza en vez de dejar que el
  * INSERT reviente con `23502`. Las tres columnas de vocabulario cerrado (`sanitaryStatus`, `rowRole`,
  * `status`) entran también: para ellas el vacío se rechaza antes de mirar la lista, porque «""» no es uno de
- * sus valores y la columna no admite NULL. `fraction` y `state` son las únicas vocabulares nullable.
+ * sus valores y la columna no admite NULL. `fraction`, `state` y las dos de clasificación
+ * (`defaultCategory`, `defaultFeedType`) son las vocabulares nullable: ahí el vacío significa «sin curar» y
+ * sí es un estado legítimo del alta.
  */
 export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus", "rowRole", "status"]);
 

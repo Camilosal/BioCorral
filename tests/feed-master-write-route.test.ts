@@ -102,6 +102,21 @@ async function conteoMaestro(): Promise<number> {
   return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
 }
 
+async function conteoEdits(): Promise<number> {
+  const res = await controlDb.execute(sql`SELECT count(*)::int AS n FROM feed_master_edits`);
+  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
+}
+
+/**
+ * Así arma el envío la pantalla (tarea 5): toma el payload de plataforma y manda **todas** las editables, con
+ * `null` en las que el item no trae — no las omite. Vive una sola vez porque el contrato es ese reenvío
+ * entero: un `pick` que dejara de mandar una clave, en vez de mandarla vacía, taparía el hueco que las anclas
+ * del payload intentan cerrar.
+ */
+function envioPintado(item: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(CAMPOS_EDITABLES.map((c) => [c, item[c] ?? null]));
+}
+
 beforeAll(async () => {
   await runPendingMigrations(pool);
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
@@ -474,28 +489,34 @@ describe("los límites del guard coinciden con el catálogo de la BD", () => {
 
 /**
  * El guard se escribió y se ancló contra valores inventados (`"x".repeat(250)`, `"gallinas"`,
- * `javascript:`), pero el maestro se cura sobre dato real. Esta prueba toma cada fila sembrada, la reenvía
- * por `validarEnvioMaestro` con sus propios valores y exige cero errores. Cayó de inmediato sobre los dos
- * defectos que las anclas sintéticas no veían: las 126 `image_url` relativas que un regex propio de URL
- * rechazaba —toda edición de la tarea 4 devolvería 400 en un campo que el curador no tocó— y los 37
- * `field_sources = '{}'::jsonb`. Sin esta ancla un guard puede ser localmente correcto e inaplicable sobre
- * el catálogo entero, que es lo mismo que no servir.
+ * `javascript:`), pero el maestro se cura sobre dato real. Esta prueba toma cada fila de la tabla, la pinta
+ * con `filaPlataforma` —la forma exacta en que la pantalla la reenvía, no la cruda de la columna— y exige
+ * cero errores y cero diff. Cayó de inmediato sobre los dos defectos que las anclas sintéticas no veían: las
+ * 126 `image_url` relativas que un regex propio de URL rechazaba —toda edición de la tarea 4 devolvería 400
+ * en un campo que el curador no tocó— y los 37 `field_sources = '{}'::jsonb`. Sin esta ancla un guard puede
+ * ser localmente correcto e inaplicable sobre el catálogo entero, que es lo mismo que no servir.
+ *
+ * Se pinta y no se lee la columna cruda porque el contrato público es el payload: si `filaPlataforma`
+ * introduce una forma que el guard no deja re-guardar (o que `diffDeCeldas` cuenta como cambio), el defecto
+ * aparece acá sobre todas las filas vivas, no en la pantalla de un curador. Las filas que el describe de
+ * alta dejó sin curar son las que discriminan: para ellas columna e inferencia no coinciden.
  */
 describe("reenviar lo que el maestro ya contiene no produce errores", () => {
-  it("las 126 filas pasan por el guard con sus propios valores", async () => {
+  it("el payload pintado de cada fila del maestro reenvía su propio valor", async () => {
     const filas = await controlDb.select().from(feedMasterItems);
+    // 126 del dump más las altas vivas del describe anterior y la centinela: el bucle recorre la tabla
+    // completa, y son justamente esas filas sin curar las que discriminan el payload pintado.
     expect(filas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBeGreaterThan(100);
-    const editables = new Set<string>(CAMPOS_EDITABLES);
-    const rotas: string[] = [];
+    const malas: string[] = [];
     for (const fila of filas) {
-      const cuerpo: Record<string, unknown> = {};
-      for (const [clave, valor] of Object.entries(fila as unknown as Record<string, unknown>)) {
-        if (editables.has(clave)) cuerpo[clave] = valor;
-      }
-      const { errores } = validarEnvioMaestro(cuerpo, fila);
-      if (Object.keys(errores).length > 0) rotas.push(`${fila.id}: ${JSON.stringify(errores)}`);
+      const envio = envioPintado(filaPlataforma(fila as never) as Record<string, unknown>);
+      const { errores, patch } = validarEnvioMaestro(envio, fila);
+      if (Object.keys(errores).length > 0) malas.push(`${fila.id}: errores ${JSON.stringify(errores)}`);
+      const cambiadas = Object.keys(diffDeCeldas(fila as never, patch));
+      if (cambiadas.length > 0) malas.push(`${fila.id}: diff ${cambiadas.join(", ")}`);
     }
-    expect(rotas, `filas que el propio guard no deja re-guardar:\n${rotas.join("\n")}`).toEqual([]);
+    expect(malas, `filas cuyo reenvío pintado el propio guard no deja re-guardar:\n${malas.join("\n")}`)
+      .toEqual([]);
   });
 });
 
@@ -628,6 +649,8 @@ describe("diffDeCeldas: solo lo que realmente cambió", () => {
 describe("edición con historia y candado", () => {
   /** Copia en memoria del maestro sembrado: el round-trip no escribe, así que no contamina nada. */
   const filasSembradas: Array<Record<string, unknown>> = [];
+  /** Orden estable sobre esa copia: las muestras por forma no pueden depender del orden de `SELECT *`. */
+  const porId = (a: Record<string, unknown>, b: Record<string, unknown>) => String(a.id).localeCompare(String(b.id));
   let idsSemilla: { rows: Array<{ id: string }> } = { rows: [] };
 
   /**
@@ -675,13 +698,16 @@ describe("edición con historia y candado", () => {
 
   beforeEach(async () => {
     // Cada caso empieza con la fila y su historia intactas: los `PATCH` de un test mueven `updated_at` y
-    // dejarían al siguiente con un token viejo, o con historia acumulada que falsea sus conteos.
+    // dejarían al siguiente con un token viejo, o con historia acumulada que falsea sus conteos. Las dos
+    // columnas de clasificación entran en el reset por la misma razón: los anclas del vocabulario las escriben
+    // en `IG_TEST`, y un `cambiadas` contado sobre el valor que dejó el caso anterior sería orden-dependiente.
     await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
     await controlDb.execute(sql.raw(`
       UPDATE feed_master_items SET dry_matter_pct = 86.30, crude_protein_dm_pct = NULL,
         available_phosphorus_dm_pct = NULL, status = 'published', name = 'Ingrediente de edición',
         image_url = '/images/alimentos/maiz.svg', source_url = 'https://www.feedipedia.org/node/1',
         composition_reviewed_at = '2026-12-25', field_verdict = 'generalizable', field_sources = NULL,
+        default_category = NULL, default_feed_type = NULL,
         updated_at = '2026-12-25 12:00:00.000+00'
        WHERE id = '${IG_TEST}'`));
     invalidateFeedMasterCache();
@@ -1001,8 +1027,7 @@ describe("edición con historia y candado", () => {
     const item = items.find((i: { id: string }) => i.id === IG_TEST) as Record<string, unknown>;
     expect(item.targetSpeciesJson).toEqual(["Gallina"]);
     expect(item.regionalNamesJson).toEqual(["Maíz"]);
-    // Así pinta la pantalla (tarea 5): lo que no está en el item vale `null`, no se omite.
-    const envio = Object.fromEntries(CAMPOS_EDITABLES.map((c) => [c, item[c] ?? null]));
+    const envio = envioPintado(item);
     const { status, json } = await parchar(IG_TEST, {
       patch: { ...envio, crudeProteinDmPct: "23.50" },
       expectedUpdatedAt: item.updatedAt,
@@ -1028,8 +1053,7 @@ describe("edición con historia y candado", () => {
     registrarAlta(json);
     expect(status).toBe(201);
     const fila = await leer(String(json.item.id));
-    // Así arma el envío la pantalla (tarea 5): lo que no está en el item vale `null`, no se omite.
-    const envio = Object.fromEntries(CAMPOS_EDITABLES.map((c) => [c, json.item[c] ?? null]));
+    const envio = envioPintado(json.item);
     // No basta con que el diff salga vacío: las cuatro claves tienen que traer lo que guarda la fila. Una
     // pantalla que pintara el valor inferido mostraría al curador una curación que nadie hizo, aunque el
     // reenvío terminara siendo inocuo.
@@ -1058,7 +1082,7 @@ describe("edición con historia y candado", () => {
     registrarAlta(json);
     expect(status).toBe(201);
     const id = String(json.item.id);
-    const envio = Object.fromEntries(CAMPOS_EDITABLES.map((c) => [c, json.item[c] ?? null]));
+    const envio = envioPintado(json.item);
     const editado = await parchar(id, {
       patch: { ...envio, dryMatterPct: "88.00" }, expectedUpdatedAt: json.item.updatedAt,
     });
@@ -1149,6 +1173,90 @@ describe("edición con historia y candado", () => {
     expect(await historialDe(IG_TEST)).toEqual([]);
   });
 
+  /**
+   * Ronda de arreglo 3 / preocupación 4 de la ronda 2. `granja_procesado` es uno de los valores legacy que
+   * todavía circulan por `currentFeedCategory`: `buildStandardFeedItem` lo compara **exacto** contra
+   * `FEED_CURRENT_TYPES` (`curatedEnumOrNull`, `standard-feed-catalog.ts:186-194`) y, si no casa, lo tira a
+   * la inferencia. Con el payload devolviendo la columna cruda, antes de este guard el curador lo guardaba,
+   * recibía 200 con su fila de historia firmada y la granja mostraba otra cosa: curación fantasma. La columna
+   * no tiene CHECK (medido: las 126 del dump caen dentro de los dos vocabularios), así que el guard es la
+   * única puerta. El mensaje lo produce la maquinaria que ya existía para `fraction`/`state`.
+   */
+  it("un `defaultFeedType` legacy es 400 que nombra el campo, sin historia y sin tocar la fila", async () => {
+    // `defaultCategory` viaja con un valor legítimo en el mismo envío: si el diff o el guard empezaran a
+    // fallar en bloque, el `not.toHaveProperty` de abajo denuncia que el rechazo no es del campo nombrado.
+    const antes = await conteoEdits();
+    const { status, json } = await parchar(IG_TEST, {
+      patch: { defaultFeedType: "granja_procesado", defaultCategory: "En Fresco" },
+    });
+    expect(status).toBe(400);
+    expect(json.errores.defaultFeedType).toContain("granja_procesado");
+    expect(json.errores.defaultFeedType).toContain("Purinas");
+    expect(json.errores).not.toHaveProperty("defaultCategory");
+    expect(await celdaCruda(IG_TEST, "default_feed_type")).toBeNull();
+    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await conteoEdits(), "un rechazo no puede dejar historia huérfana").toBe(antes);
+  });
+
+  it("un `defaultCategory` legacy es 400 y el otro vocabulario sigue validando aparte", async () => {
+    // Las dos claves se anclan por separado porque la mutación del guard se hace por entrada de
+    // `VOCABULARIOS`: si una de las dos volviera a colarse, tiene que caer el nombre de ESTA prueba.
+    const antes = await conteoEdits();
+    const { status, json } = await parchar(IG_TEST, {
+      patch: { defaultCategory: "granja_fresco", defaultFeedType: "Forraje Verde" },
+    });
+    expect(status).toBe(400);
+    expect(json.errores.defaultCategory).toContain("granja_fresco");
+    expect(json.errores.defaultCategory).toContain("En Fresco");
+    expect(json.errores).not.toHaveProperty("defaultFeedType");
+    expect(await celdaCruda(IG_TEST, "default_category")).toBeNull();
+    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await conteoEdits(), "un rechazo no puede dejar historia huérfana").toBe(antes);
+  });
+
+  it("vaciar la clasificación sigue siendo legítimo: `\"\"` y `null` guardan NULL, no un 400", async () => {
+    // «Sin curar» es un estado real —el alta nace así y la ronda 2 pinta la celda vacía a propósito—, así que
+    // el vocabulario tiene que cerrar el valor imposible y no el vacío. Se cura y se vacía en el mismo caso
+    // para que el 200 no pueda ser el no-op de una fila que ya estaba vacía.
+    const curada = await parchar(IG_TEST, {
+      patch: { defaultCategory: "En Fresco", defaultFeedType: "Forraje Verde" },
+    });
+    expect(curada.status).toBe(200);
+    expect(curada.json.item.defaultCategory).toBe("En Fresco");
+    const vacia = await parchar(IG_TEST, { patch: { defaultCategory: "", defaultFeedType: null } });
+    expect(vacia.status).toBe(200);
+    expect(vacia.json.item.defaultCategory).toBeNull();
+    expect(vacia.json.item.defaultFeedType).toBeNull();
+    expect(await celdaCruda(IG_TEST, "default_category")).toBeNull();
+    expect(await celdaCruda(IG_TEST, "default_feed_type")).toBeNull();
+    expect((await historialDe(IG_TEST)).map((h) => h.column_name).sort())
+      .toEqual(["defaultCategory", "defaultCategory", "defaultFeedType", "defaultFeedType"]);
+  });
+
+  it("reenviar la clasificación propia de una fila sembrada es 200 y no escribe nada", async () => {
+    // Regresión que hay que excluir del guard nuevo: las 126 filas del dump pasan los dos vocabularios, y
+    // ninguna de ellas puede quedarse sin editar por una validación que llegó después. Va por la ruta y no
+    // solo por el bucle de lógica pura porque lo que se ancla es la respuesta: 200 con `cambiadas: []`, sin
+    // historia y sin mover `updated_at`. Si alguna fila sembrada empezara a fallar acá, la regla es reportar
+    // cuál, no relajar el guard.
+    const sembrada = [...filasSembradas].sort(porId)
+      .find((f) => f.defaultCategory && f.defaultFeedType) as Record<string, unknown>;
+    expect(sembrada, "la muestra necesita una fila sembrada con clasificación curada").toBeDefined();
+    const id = String(sembrada.id);
+    const antes = await conteoEdits();
+    const { status, json } = await parchar(id, {
+      patch: { defaultCategory: sembrada.defaultCategory, defaultFeedType: sembrada.defaultFeedType },
+    });
+    expect(status, `rechazo a una fila sembrada: ${JSON.stringify(json?.errores ?? json)}`).toBe(200);
+    expect(json.cambiadas).toEqual([]);
+    expect(json.item.defaultCategory).toBe(sembrada.defaultCategory);
+    expect(await historialDe(id)).toEqual([]);
+    expect(await conteoEdits(), "el reenvío de una sembrada no puede escribir historia").toBe(antes);
+    expect(await celdaCruda(id, "default_category")).toBe(String(sembrada.defaultCategory));
+    // El candado sin tocar: si el no-op hubiera hecho `UPDATE`, esta comparación es la que lo denuncia.
+    expect((await leer(id)).updatedAt).toEqual(sembrada.updatedAt);
+  });
+
   it("no borra lo que no mandó: el patch parcial deja el resto de la fila intacto", async () => {
     const antes = await leer(IG_TEST);
     const { status } = await parchar(IG_TEST, { patch: { name: "Renombrado" } });
@@ -1196,44 +1304,47 @@ describe("edición con historia y candado", () => {
     expect(await conteoMaestro(), "ninguno de los dos rechazos puede crear fila").toBe(antes);
   });
 
-  it("reenviar una fila sembrada con sus propios valores no produce diff ni errores", () => {
-    // Ancla de round-trip sobre dato real, que es lo que le faltaba al guard según I-2 de la re-revisión de
-    // la tarea 3. Va con `diffDeCeldas` + `validarEnvioMaestro` (lógica pura) y no por la ruta: abrir un
-    // `PATCH` sobre una fila del seed escribiría en la tabla compartida y dependería del orden de corrida de
-    // otros archivos — `feed-composition-provenance` exige 126 filas y pisos de cobertura por campo exactos.
-    // Sobre las 126: cualquier forma que el propio guard no deje re-guardar aparece aquí, no en producción.
-    let diffs: string[] = [];
-    let errores: string[] = [];
-    for (const fila of filasSembradas) {
-      const cuerpo: Record<string, unknown> = {};
-      for (const campo of CAMPOS_EDITABLES) {
-        if (campo in fila) cuerpo[campo] = fila[campo];
-      }
-      const validado = validarEnvioMaestro(cuerpo, fila as never);
-      if (Object.keys(validado.errores).length > 0) errores.push(`${fila.id}: ${JSON.stringify(validado.errores)}`);
-      const cambiadas = Object.keys(diffDeCeldas(fila as never, validado.patch));
-      if (cambiadas.length > 0) diffs.push(`${fila.id}: ${cambiadas.join(", ")}`);
-    }
+  /**
+   * Ronda de arreglo 3 / §1.2. El round-trip pintado sobre ocho filas sembradas escogidas por FORMA y no por
+   * id: descripción corta y larga (el extremo llega a 431 caracteres), `field_sources` sembrado como `'{}'`
+   * en vez de NULL, y lista jsonb vacía. Medido: ninguna de las 126 carece de `image_url`, así que la forma
+   * «sin imagen» solo existe en un alta sin curar y la ancla de arriba es la que la cubre.
+   *
+   * Es ancla de **regresión del contrato**, no prueba del arreglo: sobre el dump actual este lazo pasaría
+   * igual con las sobrecargas de `filaPlataforma` quitadas, porque la siembra
+   * (`scripts/load-feed-master-csv.ts`) copió en la columna exactamente lo que `buildStandardFeedItem`
+   * inferiría. Lo que fija es el día en que un dump deje de casar con la inferencia: nombra la fila, la
+   * columna y las dos formas. La discriminación del arreglo vive en el alta sin curar y en el bucle pintado
+   * del describe de reenvío, que sí corre sobre filas con la columna en NULL.
+   */
+  it("ocho filas sembradas con formas distintas reenvían su payload pintado sin diff ni errores", () => {
     expect(filasSembradas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBe(126);
-    expect(errores, `filas que el guard no deja re-guardar:\n${errores.join("\n")}`).toEqual([]);
-    expect(diffs, `filas cuyo reenvío inventa un cambio:\n${diffs.join("\n")}`).toEqual([]);
+    const cubrir = (n: number, forma: (f: Record<string, unknown>) => boolean) =>
+      filasSembradas.filter(forma).sort(porId).slice(0, n);
+    const ocho = [...new Set([
+      ...cubrir(2, (f) => String(f.description).length < 140),
+      ...cubrir(2, (f) => String(f.description).length > 370),
+      ...cubrir(2, (f) => f.fieldSources !== null && normalizarFuentesPorCampo(f.fieldSources) === null),
+      ...cubrir(2, (f) => Array.isArray(f.targetSpeciesJson) && f.targetSpeciesJson.length === 0),
+    ])].sort(porId);
+    expect(ocho.map((f) => f.id), "las cuatro formas del seed tienen que dar ocho filas distintas")
+      .toHaveLength(8);
 
-    // Ronda de arreglo 2 / ancla 2. Las cuatro columnas de enriquecimiento tienen que salir del payload de
-    // plataforma con el valor de la columna. Sobre el dump actual esto se cumple también sin la sobrecarga de
-    // `filaPlataforma` —el generador del dump (`scripts/load-feed-master-csv.ts`) persiste exactamente lo que
-    // `buildStandardFeedItem` inferiría, medido: las 126 filas tienen las cuatro columnas no nulas y
-    // recortadas—, así que este lazo no discrimina el defecto de S2: fija que el día en que un dump deje de
-    // coincidir con la inferencia, la vista de plataforma siga mostrando lo curado y no lo derivado.
-    const desalineados: string[] = [];
-    for (const fila of filasSembradas) {
-      const item = filaPlataforma(fila as never);
+    const malas: string[] = [];
+    for (const fila of ocho) {
+      const item = filaPlataforma(fila as never) as Record<string, unknown>;
+      // El contrato público: el payload pinta la COLUMNA, no lo que el builder derivaría de ella.
       for (const campo of ["defaultCategory", "defaultFeedType", "description", "imageUrl"] as const) {
         if (item[campo] !== fila[campo]) {
-          desalineados.push(`${fila.id}.${campo}: ${JSON.stringify(fila[campo])} → ${JSON.stringify(item[campo])}`);
+          malas.push(`${fila.id}.${campo}: ${JSON.stringify(fila[campo])} → ${JSON.stringify(item[campo])}`);
         }
       }
+      const { errores, patch } = validarEnvioMaestro(envioPintado(item), fila as never);
+      if (Object.keys(errores).length > 0) malas.push(`${fila.id}: errores ${JSON.stringify(errores)}`);
+      const cambiadas = Object.keys(diffDeCeldas(fila as never, patch));
+      if (cambiadas.length > 0) malas.push(`${fila.id}: diff ${cambiadas.join(", ")}`);
     }
-    expect(desalineados, `el payload pinta algo distinto de la columna:\n${desalineados.join("\n")}`).toEqual([]);
+    expect(malas, `el reenvío pintado de las filas sembradas inventa algo:\n${malas.join("\n")}`).toEqual([]);
   });
 
   afterAll(async () => {
