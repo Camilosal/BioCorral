@@ -71,7 +71,8 @@ en 5433):
   `% MS` de IG-117 (fosfato dicálcico), `% MS` de IG-114 (conchilla) y `P disponible` de IG-117. La
   agregación todo-o-nada de `src/lib/feeding/ration.ts:84-93` amplifica ese hueco: una sola línea sin `% MS`
   anula los cinco ejes de la ración completa.
-- **Las 37 bodegas reales de esta granja no tienen procedencia registrada.** Medido en `el_gallinero`:
+- **Las 37 bodegas reales de esta granja están ligadas al maestro pero sin la marca de derivación.** Medido en
+  `el_gallinero` y vuelto a medir el 2026-12-26:
   37 filas de `feed_inventory` con `standard_catalog_id` válido y **0** con `derivedFromMaster` no vacío en
   `nutrition_profile`. Consecuencia directa, y hay que decirla antes de programar: **la propagación, el día
   que se estrene, no toca ninguna fila viva.** Ningún número que hoy ve el usuario va a cambiar solo. Esto no
@@ -148,6 +149,17 @@ del rol de control, en el estilo de `lifecycle_purger_scope`. Sin esa segunda po
 puede escribir el aviso aunque tenga grants, porque RLS está *forzado* y ningún rol tiene BYPASSRLS salvo
 `admin`.
 
+**Y ningún grant de escritura del tenant sobre `feed_master_edits` (C-3).** El párrafo de arriba habla de
+políticas y calla los grants, que es donde el diseño choca contra un pin preexistente: `feed_master_edits` no
+tiene columna `farm_id`, así que entraría en el inventario de `tests/reference-catalog-privileges.test.ts:118`
+(«la única tabla global que el tenant puede escribir es `farms`», `expect(res.rows).toEqual([{ relname: "farms",
+relrowsecurity: true }])`). Como `drizzle/0001:169` dejó `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL`,
+toda tabla nueva nace escribible por el pool de runtime: la migración tiene que `REVOKE ALL` de los dos lados.
+Lo ejecutado en `drizzle/0061:53-70`: `SELECT, INSERT, UPDATE, DELETE` al rol de control en ambas tablas,
+`REVOKE ALL` al de granja, y en `feed_master_notices` una reapertura medida —solo `SELECT, UPDATE`, para que la
+granja vea sus pendientes y estampe `ack_at`; nunca inserta su propio aviso ni toca historia. Un grant de más aquí
+no rompe una prueba nuestra: rompe la del bloqueo de los catálogos de referencia.
+
 **Radio de impacto de retirar `formulation_status`** (todo va en la misma tarea, no en tres):
 `src/db/schema.ts:2012`, `src/lib/feeding/feed-master-repository.ts:81`,
 `src/lib/feeding/standard-feed-catalog.ts:43,322,459`, `scripts/load-feed-master-csv.ts:105,242,291,362`,
@@ -162,6 +174,16 @@ Rutas: `POST /api/superadmin/maestro-alimentos` (alta), `PATCH /api/superadmin/m
 (edición de una fila), `DELETE` **no** existe; la baja es un `PATCH` que pone `status='retirada'`. Todas con
 `withApiHandler`, `getSessionUser()` y `canManagePlatformTenants` (403 si no), sobre `controlDb`,
 `force-dynamic`.
+
+**Registrar la ruta en `src/lib/api-rbac.ts` (C-2, aprendido en la tarea 6).** Nada de lo de arriba autoriza
+la ruta: `getApiPermission` decide por prefijo antes de llamar al handler y **devuelve `null` para una ruta no
+catalogada**, y `hasApiPermission(null)` es rechazo. Una ruta nueva del maestro sin su `startsWithPath` queda
+negada aunque el usuario sea administrador y el guard del handler esté bien. La entrada por prefijo
+(`/api/superadmin/maestro-alimentos` → `settings:manage`) cubre además `[ig]/historial` y `avisos`. Lo que el
+prefijo **no** resuelve es la asimetría de `avisos`: la granja necesita acusar recibo por la misma ruta, así
+que el guard de plataforma se aplica por rama —solo en `?medir`, que recorre el padrón— y no a la entrada completa;
+en el `PATCH` sí van las dos capas, porque RBAC de granja no alcanza para escribir una tabla global que leen
+todas.
 
 Whitelist editable: los diez campos nutricionales (`dry_matter_pct`, `crude_protein_dm_pct`,
 `energy_kcal_kg_dm`, `calcium_dm_pct`, `available_phosphorus_dm_pct`, `total_phosphorus_dm_pct`,
@@ -201,8 +223,15 @@ rechaza el `id` si viene en el cuerpo. Nace con `status='published'` y `row_role
 
 Después del commit del maestro, fuera de su transacción:
 
-1. Leer con el pool de control qué granjas tienen bodegas ligadas al IG tocado
-   (`SELECT DISTINCT farm_id FROM feed_inventory WHERE standard_catalog_id = :ig`).
+1. Descubrir las granjas que pueden tener el `IG` en bodega. **Como se escribió acá no funciona** (C-1,
+   medido en la tarea 7): el `SELECT DISTINCT farm_id FROM feed_inventory` hecho con el pool de control falla,
+   porque `gallinero_control_role` no tiene privilegios sobre `feed_inventory`
+   (`has_table_privilege('gallinero_control_role', …)` = `false`). Lo ejecutado: listar `farms` con
+   `controlDb` —la única global que sí puede leer— y, granja por granja, abrir `runWithFarmContext(farmId, …)`
+   para buscar y tocar las bodegas ligadas. Darle a la plataforma lectura de todo el inventario de todas las
+   granjas habría sido la alternativa; se descartó por ampliar el radio de datos del rol de curatoría. El
+   recorrido inverso tampoco sirve: `farms` tiene RLS *forzado* con `id = current_setting('app.current_farm_id')`,
+   así que listar las granjas con el pool de granja devuelve **una** fila, no el padrón.
 2. Por granja, dentro de `runWithFarmContext(farmId, () => db.transaction(...))`: en cada bodega ligada,
    por cada columna tocada, reemplazar el valor **solo si** la columna sigue listada en
    `nutrition_profile.derivedFromMaster` **y** el valor guardado coincide con `valor_antes` (comparación
@@ -217,10 +246,11 @@ Después del commit del maestro, fuera de su transacción:
 Idempotencia por construcción: el candado `valor_antes` hace que reintentar no reescriba ni duplique avisos.
 Los reintentos son una nueva llamada a la misma ruta, no un estado pendiente.
 
-**Criterio de aceptación honesto, dado el hecho de §1 (37 bodegas, 0 con procedencia):** en la granja real
-de esta máquina la propagación no toca ninguna fila y no genera ningún aviso. La prueba de que funciona vive
-en `gallinero_ci` con una bodega creada dentro del test con `derivedFromMaster` poblado. Si un test de
-propagación pasa contra `el_gallinero`, sospechar: pasó porque no había nada que propagar.
+**Criterio de aceptación honesto**, dado el hecho de §1 — medido otra vez el 2026-12-26 en solo-lectura sobre
+`el_gallinero`: **37 bodegas ligadas al maestro (`standard_catalog_id` puesto) y 0 con la marca `nutrition_profile ? 'derivedFromMaster'`** —:
+en la granja real de esta máquina la propagación no toca ninguna fila y no genera ningún aviso. La prueba de que
+funciona vive en `gallinero_ci` con una bodega creada dentro del test con `derivedFromMaster` poblado. Si un
+test de propagación pasa contra `el_gallinero`, sospechar: pasó porque no había nada que propagar.
 
 ## 6. Interfaz
 
@@ -315,8 +345,9 @@ completa está verde.
   partir de ahora: la segunda política de RLS sobre `feed_master_notices` y el candado `valor_antes` son lo
   único que lo limita. Si alguien afloja el candado «sigue declarada derivada y coincide», la plataforma
   empieza a pisar números medidos por el granjero, y eso es un daño de confianza, no un bug.
-- La propagación estrena sin datos vivos (37 bodegas, 0 con procedencia). Su primera aplicación real será
-  sobre bodegas nuevas; hasta que no exista una en producción, el camino está probado pero no ejercitado.
+- La propagación estrena sin datos vivos (37 bodegas ligadas al maestro, 0 con `derivedFromMaster`). Su primera
+  aplicación real será sobre bodegas nuevas; hasta que no exista una en producción, el camino está probado pero
+  no ejercitado.
 - Retirar `formulation_status` toca 6 archivos y 4 suites de catálogo de referencia; si alguno de esos pins
   se actualiza «para que pase» sin entender por qué, se pierde el control que ese test ponía.
 - Las 12 filas de concentrado comercial conservan su veredicto `no_generalizable`: ahora son editables por

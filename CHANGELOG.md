@@ -6,6 +6,31 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 
 ## [Unreleased]
 
+### Agregado
+- **El maestro de alimentos se cura desde la pantalla (2026-12-26).** `/configuracion/maestro-alimentos`,
+  solo para plataforma: alta y edición de las 126 filas con candado optimista doble —el `updatedAt` que leyó
+  el curador se comprueba en la aplicación **y** en el `WHERE` del UPDATE, y si difiere la respuesta es 409
+  con el valor vigente al lado del intentado—, historia por celda en `feed_master_edits` (valor antes, valor
+  después, quién editó y la cita que respalda), regla de fuente —una celda nutricional no pasa de vacío a
+  valor si `field_sources` no la cubre con su `composition_reviewed_at`; una fila puede existir sin fuente,
+  una celda curada no— y baja lógica: no existe `DELETE`, la baja es un `PATCH` que pone `status='retirada'`.
+  Migración `drizzle/0061_feed_master_lifecycle_and_history.sql`. Dos lecturas nuevas para el curador:
+  `GET /api/superadmin/maestro-alimentos/[ig]/historial` y `GET /api/superadmin/maestro-alimentos/avisos`.
+- **La enmienda del maestro llega a las bodegas y se anuncia.** Después del commit, y fuera de su
+  transacción, cada granja que tiene ese `IG` en bodega recibe la corrección solo en las columnas que aún
+  declara derivadas del maestro (`nutrition_profile.derivedFromMaster`) **y** cuyo número sigue casando con
+  el valor anterior: doble candado, para que lo que el granjero midió no se pise nunca. Si la columna quedó
+  `retirada` o en `sanitary_status='NO USAR'` no se borra nada —se deja el número y se avisa—. El aviso nace
+  por granja en `feed_master_notices` y `/inicio` lo muestra con su etiqueta humana de columna y su botón
+  «Entendido». Una granja que falla no detiene a las demás y la ruta nunca responde 500 después de haber
+  commiteado el maestro, porque eso dejaría el número curado sin propagar y sin registro de que faltó. Un
+  diff vacío no propaga ni avisa: reenviar una edición no duplica pendientes.
+- **Contar antes de retirar.** `GET /api/superadmin/maestro-alimentos/avisos?medir` recorre `farms` granja
+  por granja desde el pool de control y devuelve las bodegas ligadas al `IG` y las granjas afectadas; el
+  recorrido va por control porque `farms` tiene RLS forzado con `id = app.current_farm_id` y con el pool de
+  granja reportaría una sola. Lleva guard de plataforma, a diferencia del GET sin `medir`, que la granja
+  necesita para acusar recibo.
+
 ### Cambiado
 - **Marca del producto:** se adopta **BioCorral** en documentación, recursos de agentes, interfaz, logotipos y metadatos (2026-12-03), manteniendo Iwagé como ecosistema matriz. El repositorio remoto se renombra a `Camilosal/BioCorral`. Identificadores técnicos heredados, rutas y dominios actuales se conservan por compatibilidad. El cambio visible en el sitio sigue pendiente de despliegue y verificación; las entradas históricas conservan sus fechas y nombres originales.
 - **Catálogo de alimentos agrupado y con procedencia.** Las 126 filas del maestro se
@@ -25,6 +50,25 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   granja midió quedan marcados como propios. Las bodegas creadas antes de esta marca no tienen
   registrado su origen: los números que ya traían llenos siguen citados como propios, y
   reatribuirlos queda pendiente.
+- **El CSV pasa a ser semilla congelada, no fuente de verdad.** `scripts/load-feed-master-csv.ts` aborta si
+  la tabla `feed_master_items` ya tiene filas y el parche puntual `apply-feed-master-curation.ts` sale del
+  repositorio: la curación desde B0 se hace por la pantalla y queda auditada celda a celda. `db/seed/feed-master-canonical.sql`
+  sigue siendo el dump que siembra un ambiente nuevo; se regenera desde la BD, no se edita a mano.
+- **Tres celdas con su cita medida, no con su valor inventado.** `IG-114` (`dry_matter` 99,6 %), `IG-117`
+  (`dry_matter` 97,4 %) e `IG-117` (`available_phosphorus` 13,7 %) ya traían el número correcto; lo que
+  faltaba era la cita textual de la ficha INRAE/CIRAD-AFZ publicada en feedtables, y ahora está en
+  `field_sources` con su `composition_reviewed_at`. Se escribieron por el `PATCH` real de la ruta —con su
+  candado, su regla de fuente y su fila en `feed_master_edits`—, no con un `UPDATE` directo a la tabla; el
+  recorrido fue el handler invocado desde una prueba sobre `gallinero_ci`, no un clic en la pantalla. Verificado en solo-lectura sobre `el_gallinero` el 2026-12-26: **37 bodegas
+  ligadas al maestro (`standard_catalog_id` puesto) y 0 con la marca `nutrition_profile ? 'derivedFromMaster'`**
+  —las bodegas creadas antes de la marca no se reatribuyen, así que la propagación estrena sin filas vivas que
+  tocar y ninguna bodega real cambia de número con este cambio. La prueba de que la propagación funciona vive
+  en `gallinero_ci` con una bodega sembrada dentro del test.
+- **Lo que no se verificó en navegador.** La pantalla de curación y el bloque de aviso de `/inicio` están
+  probados contra `gallinero_ci` por las rutas y los componentes —44 casos entre
+  `tests/feed-master-curation-screen.test.ts` y `tests/feed-master-notices-ui.test.ts`—, no recorridos a mano
+  en un navegador: el contrato, la historia, el candado y el acuse están medidos; la apariencia y la ergonomía
+  del clic quedan pendientes de una pasada visual.
 
 ## [1.2.0] - 2026-11-17
 
