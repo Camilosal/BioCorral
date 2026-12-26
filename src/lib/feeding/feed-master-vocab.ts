@@ -36,6 +36,14 @@ export type FeedState = (typeof FEED_STATE_VALUES)[number];
 export const FEED_STATUS_VALUES = ["published", "retirada"] as const;
 export type FeedStatus = (typeof FEED_STATUS_VALUES)[number];
 
+/**
+ * Estado sanitario. Lista del CHECK `feed_master_items_sanitary_check` y del `sanitary_status` de
+ * `feed_inventory` (`src/db/schema.ts:408`), no una convención del cargador: medida antes de la validación,
+ * un valor fuera de ella (p. ej. «Bueno») pasaba el guard y el INSERT devolvía 500 con `23514`.
+ */
+export const FEED_SANITARY_VALUES = ["CONDICIONAL", "RESTRINGIDO", "NO USAR"] as const;
+export type FeedSanitaryValue = (typeof FEED_SANITARY_VALUES)[number];
+
 /** Un valor enviado solo es válido si es uno de la lista, sin espacios ni mayúsculas de cortesía. */
 export function esVocabulario<T extends string>(valores: readonly T[], valor: unknown): valor is T {
   return typeof valor === "string" && (valores as readonly string[]).includes(valor);

@@ -33,7 +33,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const { denied } = await guardarMaestro();
   if (denied) return denied;
   const body = await safeParseJson(req);
-  if (!body || typeof body !== "object") {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
   }
   if (body.id !== undefined) {
@@ -53,9 +53,17 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 
   // El siguiente IG se calcula DENTRO de la transacción y bajo LOCK: dos altas concurrentes que leyeran el
   // máximo por fuera elegirían el mismo id y la segunda reventaría contra la PRIMARY KEY.
-  const fila = await controlDb.transaction(async (tx) => {
-    await tx.execute(sql.raw("LOCK TABLE feed_master_items IN SHARE MODE"));
+  //
+  // `EXCLUSIVE`, no `SHARE`: medido con dos sesiones concurrentes, SHARE MODE deja que ambas tomen el candado
+  // (SHARE es compatible con SHARE) y luego el INSERT de cada una pide ROW EXCLUSIVE, que choca con el SHARE
+  // de la otra → `deadlock detected` (40P01) y una de las dos altas muere rebotada. Con EXCLUSIVE la segunda
+  // espera en el LOCK: cuatro altas simultáneas repartieron IG-127, 128, 129 y 130 sin errores. EXCLUSIVE sí
+  // bloquea escrituras y deja pasar las lecturas (`ACCESS SHARE`), que es lo que quiere un catálogo curado
+  // por una persona a la vez.
+  const resultado = await controlDb.transaction(async (tx) => {
+    await tx.execute(sql.raw("LOCK TABLE feed_master_items IN EXCLUSIVE MODE"));
     const nuevo = await siguienteIdMaestro(tx);
+    if (!nuevo) return { agotado: true as const, insertada: null };
     // `name` y `group` van explícitos porque son las dos NOT NULL que el alta exige arriba; el resto del
     // patch ya pasó por la whitelist y por `validarCelda`, que devuelve para cada columna un valor del
     // tipo que la columna almacena (numeric como texto con dos decimales, date como AAAA-MM-DD).
@@ -69,8 +77,15 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       updatedAt: new Date(),
     };
     const [insertada] = await tx.insert(feedMasterItems).values(valores).returning();
-    return insertada;
+    return { agotado: false as const, insertada };
   });
+  if (resultado.agotado) {
+    return NextResponse.json({
+      error: "El maestro llegó a la IG-999: la numeración de tres dígitos está agotada y hay que ampliarla "
+        + "en una migración antes de dar de alta otra fila.",
+    }, { status: 409 });
+  }
+  const fila = resultado.insertada;
   if (!fila) return NextResponse.json({ error: "No se pudo crear la fila." }, { status: 500 });
 
   invalidateFeedMasterCache();

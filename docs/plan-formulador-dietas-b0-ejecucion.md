@@ -952,7 +952,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   // El siguiente IG se calcula DENTRO de la transacción y bajo LOCK: dos altas concurrentes que leyeran el
   // máximo por fuera elegirían el mismo id y la segunda reventaría contra la PRIMARY KEY.
   const fila = await controlDb.transaction(async (tx) => {
-    await tx.execute(sql.raw("LOCK TABLE feed_master_items IN SHARE MODE"));
+    await tx.execute(sql.raw("LOCK TABLE feed_master_items IN EXCLUSIVE MODE"));
     const nuevo = await siguienteIdMaestro(tx);
     const [insertada] = await tx.insert(feedMasterItems).values({
       ...patch,
@@ -973,7 +973,16 @@ export const POST = withApiHandler(async (req: NextRequest) => {
 `LOCK TABLE` exige algún privilegio sobre la tabla: el rol de control lo tiene (los grants de la tarea 2), y en
 `gallinero_ci` las migraciones corren como dueño. Es el mismo instrumento que ya usa la numeración de
 conceptos financieros; si el ejecutor encuentra uno mejor en el repo, lo reemplaza y lo anota, no quita el
-candado. Sin `!` en ningún punto: la fila sale del `.returning()` de la propia transacción.
+candado.
+
+**Corrección medida durante la ejecución (2026-12-26):** el nivel es `EXCLUSIVE`, no `SHARE`. Dos sesiones
+concurrentes con `IN SHARE MODE` toman el candado a la vez (SHARE es compatible con SHARE) y luego cada INSERT
+pide ROW EXCLUSIVE, que choca con el SHARE de la otra → `deadlock detected` (40P01) con una de las dos altas
+rebotada; reproducido en `gallinero_ci` con `LOCK TABLE feed_master_items IN SHARE MODE` + `pg_sleep` y dos
+INSERT. Con `IN EXCLUSIVE MODE` la segunda sesión espera en el LOCK: cuatro altas concurrentes repartieron
+IG-127, 128, 129 y 130 sin errores. Es además el nivel que ya usan las ~10 rutas del repo que numeran o
+reservan identificador (`src/app/api/ubicaciones/route.ts:93`, `produccion/adquisiciones/route.ts:244`, …). La
+tarea 7 toma de aquí el mismo criterio: candado de escritura sobre la tabla que se numera, no SHARE. Sin `!` en ningún punto: la fila sale del `.returning()` de la propia transacción.
 
 El alta **no** escribe `feed_master_edits`: no hay valor anterior que registrar. El historial nace en la
 primera edición (tarea 4). Ruling consignado aquí porque el spec §9 dice «cada cambio de celda deja
@@ -1230,7 +1239,7 @@ export const PATCH = withApiHandler(async (req: NextRequest, { params }: { param
       ? await tx.update(feedMasterItems)
           .set({ ...patch, updatedAt: new Date() })
           .where(and(eq(feedMasterItems.id, ig), esperado
-            ? eq(feedMasterItems.updatedAt, new Date(esperado))
+            ? sql`date_trunc('milliseconds', ${feedMasterItems.updatedAt}) = ${new Date(esperado)}`
             : undefined))
           .returning()
       : [fila];
@@ -1264,9 +1273,40 @@ export const PATCH = withApiHandler(async (req: NextRequest, { params }: { param
 });
 ```
 
+**Precisión del candado (corrección medida, 2026-12-26):** la columna es `timestamp with time zone` y guarda
+microsegundos; el token que expone el `GET` es `toISOString()`, que truncó a milisegundos. Un `eq` pelado contra
+`new Date(esperado)` puede no casar si alguna vez se escribió la columna con `now()` del servidor (el default de
+la tabla lo hace). Medido hoy en `gallinero_ci`: **cero** filas con dígitos sub-milisegundos — `now()` devolvió
+`.031+00` sin tres decimales —, así que el `eq` simple funcionaría; se trunca igual porque la forma barata de
+romper el candado no es un riesgo que se deja abierto. La comparación en JS de la línea de arriba (`getTime()`)
+ya es inmune al problema.
+
 Con el guard del paso 4 de la tarea 3, `editedBy: user.id` sale de la misma lectura de sesión y el narrowing
 de `GuardMaestro` garantiza que si `denied` es `null`, `user` existe: sin `!` y sin segunda consulta. La
 prueba de RBAC de la tarea 3 sigue cubriendo el 403.
+
+**Restricciones medidas que llegan de la tarea 3 (van en el dispatch; el implementador no las re-inventa):**
+
+1. **`fieldSources` vacío es NULL, no `{}`.** El cierre de la tarea 3 colapsa el objeto vacío a NULL en
+   `validarEnvioMaestro`, porque la columna es nullable y su tipo declarado es
+   `Record<string, string> | null` (`standard-feed-catalog.ts:57`). El `diffDeCeldas` de esta tarea compara
+   contra eso: si normalizara `{}` como valor distinto de NULL, una edición que no tocó las fuentes escribiría
+   historia falsa (`NULL → {}`) y la tarea 7 avisaría a las bodegas por nada.
+2. **`LIMITE_TEXTO` ya no declara `sanitaryStatus`** y `OBLIGATORIAS` cubre las cinco columnas `NOT NULL` sin
+   vacío legal (`name`, `group`, `sanitaryStatus`, `rowRole`, `status`); `sanitaryStatus` se acota ahora por
+   vocabulario (`FEED_SANITARY_VALUES`, medida: «Bueno» rebotaba contra el CHECK con 23514 → 500). La prueba de
+   catálogo contra `information_schema` obliga a que toda columna editable `NOT NULL` con vocabulario esté en
+   `OBLIGATORIAS`, así que si esta tarea añade una columna nueva al maestro, esa prueba la denuncia.
+3. **Un cuerpo `[]` ya no es un alta.** La ruta rechaza `Array.isArray(body)` con 400 «Solicitud inválida»;
+   antes el arreglo vacío pasaba el `typeof body === "object"` y caía en «El nombre es obligatorio». Si el
+   `PATCH` revalida el cuerpo, usa el mismo predicado.
+4. **`updated_at` conserva microsegundos y el token viaja en milisegundos** (medido: una fila sembrada con
+   `now()` del servidor guardó `07:54:22.172349+00`). Por eso el `WHERE` de la última escritura trunca con
+   `date_trunc('milliseconds', …)` y la comprobación en JS usa `getTime()`.
+5. **El historial se escribe con el pool de control** (`feed_master_edits` no tiene privilegio de granja) y el
+   nombre del curador se resuelve con `LEFT JOIN users` más la etiqueta «usuario eliminado» cuando el join no
+   casa: `edited_by` no tiene FK por la decisión D-5 del ledger (con FK, el guard de `drizzle/0036:293-317`
+   habría bloqueado para siempre la baja de la granja de ese usuario).
 
 - [ ] **Step 4: Romper cada ancla por mutación antes de commitear**
 

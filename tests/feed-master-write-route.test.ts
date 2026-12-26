@@ -10,7 +10,8 @@ import { pool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
-import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, guardarMaestro } from "@/lib/feeding/feed-master-editable";
+import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, guardarMaestro,
+  validarEnvioMaestro } from "@/lib/feeding/feed-master-editable";
 import { invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/maestro-alimentos/route";
 
@@ -137,6 +138,93 @@ describe("alta del maestro desde la ruta de plataforma", () => {
     expect(fila.fuentes).toEqual({ crude_protein: "FAO" });
   });
 
+  it("las cuatro rutas que devolvían 500 nombran ahora el campo", async () => {
+    // Medido sobre la tabla real antes de este cambio: `sanitaryStatus: "Bueno"` reventaba contra el CHECK
+    // `feed_master_items_sanitary_check` (23514), `compositionReviewedAt: "2026-02-31"` contra el tipo `date`
+    // (22007), un cuerpo `[]` con propiedades se colaba por el `typeof body === "object"` y con la IG-999 viva
+    // el alta pedía `IG-1000`, que el CHECK `^IG-[0-9]{3}$` también rechaza (23514). Los cuatro eran 500 sin
+    // decirle al curador qué tocar.
+    const antes = await conteoMaestro();
+    const sanitario = await post({ name: "Prueba", group: "Pruebas", sanitaryStatus: "Bueno" });
+    registrarAlta(sanitario.json);
+    expect(sanitario.status).toBe(400);
+    expect(sanitario.json.errores.sanitaryStatus).toContain("RESTRINGIDO");
+
+    const impossible = await post({ name: "Prueba", group: "Pruebas", compositionReviewedAt: "2026-02-31" });
+    registrarAlta(impossible.json);
+    expect(impossible.status).toBe(400);
+    expect(impossible.json.errores.compositionReviewedAt).toContain("no existe en el calendario");
+    const doce = await post({ name: "Prueba", group: "Pruebas", compositionReviewedAt: "2026-13-01" });
+    registrarAlta(doce.json);
+    expect(doce.json.errores.compositionReviewedAt).toContain("no existe en el calendario");
+
+    const arreglo = await post([{ name: "Prueba", group: "Pruebas" }]);
+    expect(arreglo.status).toBe(400);
+    expect(arreglo.json.error).toContain("Solicitud inválida");
+
+    // Una fecha con calendario real sigue entrando: el rechazo no puede ser un `400` para todo.
+    const legitima = await post({ name: "Ingrediente fechado", group: "Pruebas", compositionReviewedAt: "2026-02-28" });
+    registrarAlta(legitima.json);
+    expect(legitima.status).toBe(201);
+    expect(await conteoMaestro(), "los rechazos no escriben; la fecha legítima sí").toBe(antes + 1);
+  });
+
+  it("el maestro saturado devuelve 409 con causa, no un 500 de CHECK", async () => {
+    // La numeración cabe en tres dígitos por contrato del CHECK. Agotar no es un error del curador, es una
+    // decisión de esquema: se anuncia con la salida que le toca (409) y sin dejar fila.
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-999'`));
+    await controlDb.execute(sql.raw(
+      `INSERT INTO feed_master_items (id, "group", name, sanitary_status) VALUES ('IG-999','Pruebas','centinela','CONDICIONAL')`,
+    ));
+    const antes = await conteoMaestro();
+    const saturada = await post({ name: "Prueba", group: "Pruebas" });
+    registrarAlta(saturada.json);
+    expect(saturada.status).toBe(409);
+    expect(saturada.json.error).toContain("IG-999");
+    expect(await conteoMaestro(), "la alta agotada no escribe").toBe(antes);
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = 'IG-999'`));
+  });
+
+  it("las columnas que la interfaz enlaza rechazan esquemas imposibles", async () => {
+    // `image_url`/`source_url` son texto sin límite y hoy solo llegan a un `<img src>`, donde un
+    // `javascript:` no se ejecuta; se acotan igualmente porque el maestro se comparte con todas las granjas
+    // y cualquier `<a href>` futuro sí lo ejecutaría.
+    const antes = await conteoMaestro();
+    const script = await post({ name: "Prueba", group: "Pruebas", imageUrl: "javascript:alert(1)" });
+    registrarAlta(script.json);
+    expect(script.status).toBe(400);
+    expect(script.json.errores.imageUrl).toContain("https://");
+    const datos = await post({ name: "Prueba", group: "Pruebas", sourceUrl: "data:text/html,<script>" });
+    registrarAlta(datos.json);
+    expect(datos.status).toBe(400);
+    expect(await conteoMaestro(), "una URL rechazada no escribe").toBe(antes);
+  });
+
+  it("vaciar `fieldSources` guarda NULL, no `{}`: la edición no puede inventar un cambio", async () => {
+    // Con `{}`, una edición que no tocó las fuentes produce `NULL → {}` y el diff del PATCH (tarea 4) lo lee
+    // como celda modificada: nacería historia de un cambio que nadie hizo y, en la propagación, un aviso a las
+    // bodegas por nada. La columna es nullable y su tipo declarado es `Record<string, string> | null`.
+    expect(validarEnvioMaestro({ name: "X", group: "G", fieldSources: "" } as never, null).patch.fieldSources)
+      .toBeNull();
+    expect(validarEnvioMaestro({ name: "X", group: "G", fieldSources: {} } as never, null).patch.fieldSources)
+      .toBeNull();
+    expect(validarEnvioMaestro({ name: "X", group: "G", fieldSources: '{"lysine":"ICB"}' } as never, null)
+      .patch.fieldSources).toEqual({ lysine: "ICB" });
+  });
+
+  it("el candado del alta es EXCLUSIVE: SHARE MODE muere en deadlock medido", async () => {
+    // Dos sesiones con `LOCK TABLE ... IN SHARE MODE` toman el candado a la vez (SHARE es compatible con
+    // SHARE) y luego cada INSERT pide ROW EXCLUSIVE, que choca con el SHARE de la otra: `deadlock detected`
+    // con una de las dos transacciones rebotadas. EXCLUSIVE hace que la segunda espere en el LOCK. La prueba
+    // es de fuente porque el deadlock es de concurrencia entre conexiones, no algo que un test secuencial
+    // pueda reproducir sin un segundo pool.
+    const src = fs.readFileSync(
+      path.join(process.cwd(), "src/app/api/superadmin/maestro-alimentos/route.ts"), "utf-8",
+    );
+    expect(src).toContain("LOCK TABLE feed_master_items IN EXCLUSIVE MODE");
+    expect(src).not.toContain("IN SHARE MODE");
+  });
+
   it("la ruta está registrada en RBAC, sin lo cual el guard la apaga con 403", async () => {
     const src = fs.readFileSync(path.join(process.cwd(), "src/lib/api-rbac.ts"), "utf-8");
     const lecturas = src.match(/startsWithPath\(pathname, "\/api\/superadmin\/maestro-alimentos"\)/g) ?? [];
@@ -169,7 +257,14 @@ describe("los límites del guard coinciden con el catálogo de la BD", () => {
     expect(vistas.length, "la whitelist no pinta nada sobre el esquema").toBeGreaterThan(20);
     for (const col of vistas) {
       const campo = camel(col.column_name);
-      if (VOCABULARIOS[campo as keyof typeof VOCABULARIOS]) continue; // la acota su vocabulario cerrado
+      if (VOCABULARIOS[campo as keyof typeof VOCABULARIOS]) {
+        // El vocabulario acota la longitud, pero no el vacío: `""` no está en la lista y una columna NOT NULL
+        // vaciada a NULL es `23502`. La lista `OBLIGATORIAS` es lo que impide que el guard devuelva null.
+        if (col.is_nullable === "NO") {
+          expect(OBLIGATORIAS.has(campo), `${campo} es NOT NULL y su vocabulario permitiría vaciarla`).toBe(true);
+        }
+        continue;
+      }
       if (col.data_type === "character varying") {
         expect(LIMITE_TEXTO[campo], `${campo} es varchar(${col.largo}) en la BD y el guard no lo sabe`)
           .toBe(col.largo);

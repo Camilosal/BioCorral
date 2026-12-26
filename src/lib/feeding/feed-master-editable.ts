@@ -11,7 +11,8 @@ import { getSessionUser } from "@/lib/auth";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
 import {
-  FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_STATE_VALUES, FEED_STATUS_VALUES, esVocabulario,
+  FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_SANITARY_VALUES, FEED_STATE_VALUES, FEED_STATUS_VALUES,
+  esVocabulario,
 } from "@/lib/feeding/feed-master-vocab";
 import type { feedMasterItems } from "@/db/schema";
 
@@ -67,6 +68,7 @@ export const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
   state: FEED_STATE_VALUES,
   rowRole: FEED_ROW_ROLE_VALUES,
   status: FEED_STATUS_VALUES,
+  sanitaryStatus: FEED_SANITARY_VALUES,
 };
 const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCENT.has(c) && !VOCABULARIOS[c]
   && !["energyKcalKgDm", "fieldSources", "targetSpeciesJson", "regionalNamesJson",
@@ -82,11 +84,19 @@ const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCE
  */
 export const LIMITE_TEXTO: Record<string, number> = {
   name: 200, group: 80, botanicalName: 200, origin: 40, baseLabel: 120,
-  defaultCategory: 40, defaultFeedType: 40, sanitaryStatus: 24,
+  defaultCategory: 40, defaultFeedType: 40,
 };
 
-/** Editables `NOT NULL`. `status` y `rowRole` también lo son, pero las acota su vocabulario cerrado. */
-export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus"]);
+/**
+ * Editables `NOT NULL`: el vacío nunca es un valor almacenable, así que se rechaza en vez de dejar que el
+ * INSERT reviente con `23502`. Las tres columnas de vocabulario cerrado (`sanitaryStatus`, `rowRole`,
+ * `status`) entran también: para ellas el vacío se rechaza antes de mirar la lista, porque «""» no es uno de
+ * sus valores y la columna no admite NULL. `fraction` y `state` son las únicas vocabulares nullable.
+ */
+export const OBLIGATORIAS = new Set<string>(["name", "group", "sanitaryStatus", "rowRole", "status"]);
+
+/** Columnas que la interfaz convierte en enlaces: solo esquemas que un navegador pueda seguir. */
+const URLS = new Set<string>(["sourceUrl", "imageUrl"]);
 
 /** Las tres columnas jsonb del maestro: la forma que cada una almacena. */
 const FORMA_JSON: Partial<Record<CampoEditable, "objeto" | "arreglo">> = {
@@ -108,17 +118,25 @@ function validarCelda(campo: string, valor: unknown): { value: unknown } | { err
   const vocabulario = VOCABULARIOS[campo as CampoEditable];
   if (vocabulario) {
     const texto = typeof valor === "string" ? valor.trim() : "";
-    if (texto === "" && (campo === "fraction" || campo === "state")) return { value: null };
+    if (texto === "") {
+      if (OBLIGATORIAS.has(campo)) return { error: "No puede quedar vacío: la columna es obligatoria." };
+      return { value: null };
+    }
     if (esVocabulario(vocabulario, texto)) return { value: texto };
     return { error: `Valor desconocido "${texto}". Permitidos: ${vocabulario.join(", ")}.` };
   }
   if (campo === "compositionReviewedAt") {
     const texto = typeof valor === "string" ? valor.trim() : "";
     if (texto === "") return { value: null };
-    // Sin «hoy» implícito: quien cura declara la fecha en que consultó.
-    return /^\d{4}-\d{2}-\d{2}$/.test(texto)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return { error: "La fecha de consulta debe ser AAAA-MM-DD." };
+    // Sin «hoy» implícito: quien cura declara la fecha en que consultó. La forma no basta — `2026-02-31`
+    // tiene la máscara correcta y Postgres la rechaza con `22007` dentro de la transacción (500 medido).
+    const [anio, mes, dia] = texto.split("-").map(Number);
+    const calendarizada = new Date(Date.UTC(anio, mes - 1, dia));
+    return calendarizada.getUTCFullYear() === anio && calendarizada.getUTCMonth() === mes - 1
+      && calendarizada.getUTCDate() === dia
       ? { value: texto }
-      : { error: "La fecha de consulta debe ser AAAA-MM-DD." };
+      : { error: `El día ${dia} del mes ${mes} de ${anio} no existe en el calendario.` };
   }
   const forma = FORMA_JSON[campo as CampoEditable];
   if (forma) {
@@ -136,6 +154,18 @@ function validarCelda(campo: string, valor: unknown): { value: unknown } | { err
       return { error: `Se espera ${forma === "objeto" ? 'un objeto {"clave": "cita"}' : "un arreglo de textos"}."` };
     }
     return { value: dato };
+  }
+  if (URLS.has(campo)) {
+    if (valor === undefined || valor === null || valor === "") return { value: null };
+    if (typeof valor !== "string") return { error: "Debe ser texto." };
+    const texto = valor.trim();
+    if (texto === "") return { value: null };
+    // Hoy `image_url` solo llega a un `<img src>` (`FeedFichaModal.tsx:872`), donde un `javascript:` no se
+    // ejecuta. Pero la columna se reparte a todas las granjas y cualquier `<a href>` futuro sí lo haría: un
+    // catálogo compartido no debe guardar un esquema que cada consumidor tenga que adivinar.
+    return /^https?:\/\/\S+$/i.test(texto)
+      ? { value: texto }
+      : { error: "Debe empezar por http:// o https://." };
   }
   if (TEXTILES.has(campo)) {
     if (valor === undefined || valor === null || valor === "") {
@@ -203,7 +233,15 @@ export function validarEnvioMaestro(
   }
 
   // JSON de texto a valor almacenable en jsonb.
-  if ("fieldSources" in patch) patch.fieldSources = rebanadaJson(patch.fieldSources) ?? {};
+  if ("fieldSources" in patch) {
+    const fuentes = rebanadaJson(patch.fieldSources);
+    // «Sin fuentes por campo» tiene una sola representación: NULL. Dejar `{}` produciría dos (nunca llenado /
+    // borrado) y el diff de la tarea 4 contaría `NULL → {}` como una celda modificada que nadie tocó, con
+    // historia falsa y aviso a las bodegas. Las dos listas jsonb no colapsan igual: son NOT NULL con default
+    // `[]`, así que su vacío legítimo es el arreglo vacío.
+    patch.fieldSources = fuentes && typeof fuentes === "object" && !Array.isArray(fuentes)
+      && Object.keys(fuentes).length === 0 ? null : fuentes;
+  }
   for (const campo of ["targetSpeciesJson", "regionalNamesJson"] as const) {
     if (!(campo in patch)) continue;
     // La columna es jsonb con default `[]`: borrar la marca no deja la celda en NULL, la deja vacía.
@@ -233,17 +271,19 @@ export function validarEnvioMaestro(
 }
 
 /**
- * `IG-` + (máximo numérico + 1) con tres dígitos. Recibe el ejecutor de la transacción: calcularlo con
- * `controlDb` por fuera dejaría el alta expuesta a dos lecturas simultáneas del mismo máximo.
+ * `IG-` + (máximo numérico + 1) con tres dígitos, o `null` si el maestro ya no cabe en el CHECK
+ * `feed_master_items_id_check` (`^IG-[0-9]{3}$`, medido: con la IG-999 viva el alta devolvía 500 con
+ * `23514` al intentar `IG-1000`). Recibe el ejecutor de la transacción: calcularlo con `controlDb` por
+ * fuera dejaría el alta expuesta a dos lecturas simultáneas del mismo máximo.
  */
 export async function siguienteIdMaestro(
   ejecutor: Pick<typeof controlDb, "execute"> = controlDb,
-): Promise<string> {
+): Promise<string | null> {
   const res = await ejecutor.execute(sql.raw(
     `SELECT max(substr(id, 4)::int) AS n FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$'`,
   ));
   const max = Number((res as unknown as { rows: Array<{ n: number | string }> }).rows[0]?.n ?? 0) || 0;
-  return `IG-${String(max + 1).padStart(3, "0")}`;
+  return max >= 999 ? null : `IG-${String(max + 1).padStart(3, "0")}`;
 }
 
 type Sesión = Awaited<ReturnType<typeof getSessionUser>>;
