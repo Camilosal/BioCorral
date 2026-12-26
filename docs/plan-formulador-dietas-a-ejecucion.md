@@ -4,6 +4,11 @@
 > (recomendado) o `superpowers:executing-plans` para implementar este plan tarea por tarea. Los pasos
 > usan sintaxis de checkbox (`- [ ]`) para seguimiento.
 
+**Estado: ejecutado y cerrado** (31 commits, `0b5dd99` a `9e2148a`). Los checkboxes de este archivo no se
+fueron marcando: el seguimiento por task y tanda de revisión vive en el ledger local
+`.superpowers/sdd/plan-formulador-dietas-a-ejecucion/progress.md`, y las decisiones que este plan no tomaba,
+junto con lo que quedó sin verificar, están en [`plan-formulador-dietas-a-rulings.md`](plan-formulador-dietas-a-rulings.md).
+
 **Meta:** convertir las 126 filas del maestro de alimentos en un catálogo agrupado por alimento y estado,
 con composición nutricional respaldada por fuente consultada y veredicto por campo, para que el formulador
 de dietas (sub-proyecto B) tenga sobre qué afirmar.
