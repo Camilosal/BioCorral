@@ -1467,6 +1467,9 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
   genérico convertiría un dato malo visible en un bug invisible. La tarea 6 añade el contraste que mantiene
   abiertos los dos riesgos restantes del guard (ancho del vocabulario contra
   `information_schema.character_maximum_length` y lista del guard contra el `CHECK` real en `pg_constraint`).
+  Desde la ronda 4 de la tarea 4 hay un caso más bajo esta regla: un tipo equivocado en un campo vocabular es
+  400, no el 200 que vaciaba la celda curada y firmaba historia (medido: `defaultCategory: 42` → 200, columna
+  `NULL` y fila `"Concentrado" → null`); los `select` de la pantalla son la única fuente válida de esos valores.
 
 
 **Ruling de orden (se consigna, no se esconde):** las rutas `avisos?medir=` e `historial` nacen en la tarea 8,

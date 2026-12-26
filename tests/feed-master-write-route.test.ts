@@ -88,6 +88,24 @@ async function historialDe(ig: string) {
   }).rows;
 }
 
+/** Nombre de la columna cruda a partir del nombre editable que usa el guard (`defaultCategory` → `default_category`). */
+const columnaDe = (campo: string) => campo.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+/** Filas de historia de UNA IG, contadas en la tabla: el `cambiadas` de la respuesta no es evidencia. */
+async function filasDeHistoria(ig: string): Promise<number> {
+  const res = await controlDb.execute(sql`SELECT count(*)::int AS n FROM feed_master_edits WHERE master_id = ${ig}`);
+  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
+}
+
+/**
+ * Siembra una celda vocabular en crudo (un `PATCH` para esto dejaría justo la historia que las anclas de la
+ * ronda 4 niegan). El valor entra como parámetro, no interpolado.
+ */
+async function sembrarCelda(campo: string, valor: string): Promise<void> {
+  await controlDb.execute(sql`
+    UPDATE feed_master_items SET ${sql.raw(columnaDe(campo))} = ${valor} WHERE id = ${IG_TEST}`);
+}
+
 // La alta escribe filas reales en el maestro y `tests/feed-composition-provenance.test.ts` cuenta 126:
 // sin recoger los ids asignados, el afterAll dejaría huérfanas que rompen la suite completa. Se anotan antes
 // de aseverar, para que un fallo en la aserción no deje la fila viva.
@@ -701,6 +719,9 @@ describe("edición con historia y candado", () => {
     // dejarían al siguiente con un token viejo, o con historia acumulada que falsea sus conteos. Las dos
     // columnas de clasificación entran en el reset por la misma razón: los anclas del vocabulario las escriben
     // en `IG_TEST`, y un `cambiadas` contado sobre el valor que dejó el caso anterior sería orden-dependiente.
+    // Con la ronda 4 el reset cubre **todas** las columnas de `VOCABULARIOS` (también `fraction`, `state`,
+    // `row_role` y `sanitary_status`), porque el bucle nuevo las siembra y su aserción de «la columna no se
+    // movió» tiene que partir de un estado conocido, no del que dejó el caso que corrió antes.
     await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
     await controlDb.execute(sql.raw(`
       UPDATE feed_master_items SET dry_matter_pct = 86.30, crude_protein_dm_pct = NULL,
@@ -708,6 +729,7 @@ describe("edición con historia y candado", () => {
         image_url = '/images/alimentos/maiz.svg', source_url = 'https://www.feedipedia.org/node/1',
         composition_reviewed_at = '2026-12-25', field_verdict = 'generalizable', field_sources = NULL,
         default_category = NULL, default_feed_type = NULL,
+        fraction = NULL, state = NULL, row_role = 'alimento', sanitary_status = 'CONDICIONAL',
         updated_at = '2026-12-25 12:00:00.000+00'
        WHERE id = '${IG_TEST}'`));
     invalidateFeedMasterCache();
@@ -1231,6 +1253,102 @@ describe("edición con historia y candado", () => {
     expect(await celdaCruda(IG_TEST, "default_feed_type")).toBeNull();
     expect((await historialDe(IG_TEST)).map((h) => h.column_name).sort())
       .toEqual(["defaultCategory", "defaultCategory", "defaultFeedType", "defaultFeedType"]);
+  });
+
+  /**
+   * Ronda de arreglo 4 / §1, medido por el controlador sobre `IG-950` antes del arreglo: un
+   * `{ defaultCategory: 42 }` devolvía **200**, dejaba `default_category` en `NULL` y firmaba en
+   * `feed_master_edits` la fila `"Concentrado" → null`. Igual con `true`, con un arreglo y con un objeto, y
+   * en los cuatro nullable (`fraction`, `state`, `defaultCategory`, `defaultFeedType`). La causa es que la
+   * rama vocabular colapsaba cualquier no-cadena a `""`
+   * (`typeof valor === "string" ? valor.trim() : ""`) y, como esas columnas son nullable y no están en
+   * `OBLIGATORIAS`, ese `""` se leía como «limpiar». Un tipo equivocado es un envío corrupto, no una orden de
+   * borrar dato curado.
+   *
+   * El bucle deriva los campos de `Object.keys(VOCABULARIOS)` — la misma lista que valida el guard — y no de
+   * cuatro casos escritos a mano: si mañana se suma un octavo vocabular queda cubierto sin tocar el archivo.
+   * Cada caso siembra la celda con `VOCABULARIOS[campo][0]` para que «la columna no cambió» signifique algo
+   * (los tres obligatorios nacen con su valor de siembra, que también es un miembro de su lista).
+   */
+  it.each(Object.keys(VOCABULARIOS))(
+    "un envío de tipo equivocado en el vocabulario %s es 400, no una celda vacía", async (campo) => {
+      const vocabulario = VOCABULARIOS[campo as keyof typeof VOCABULARIOS] ?? [];
+      expect(vocabulario.length, `${campo} está en VOCABULARIOS sin lista: el bucle no ancla nada`)
+        .toBeGreaterThan(0);
+      const valido = vocabulario[0];
+      const columna = columnaDe(campo);
+      await sembrarCelda(campo, valido);
+      expect(await celdaCruda(IG_TEST, columna), "la siembra no tomó; «no cambió» sería vacío").toBe(valido);
+      const antes = await filasDeHistoria(IG_TEST);
+      for (const valor of [42, true, [valido], { v: 1 }]) {
+        const { status, json } = await parchar(IG_TEST, { patch: { [campo]: valor } });
+        expect(status, `${campo}=${JSON.stringify(valor)} se coló`).toBe(400);
+        expect(json.errores?.[campo], `el 400 no nombra el campo: ${JSON.stringify(json)}`).toBeDefined();
+        // El mensaje dice «vocabulario», no «No puede quedar vacío»: con `42` el curador no mandó un vacío,
+        // y mentirle con ese mensaje era parte del defecto (los tres obligatorios lo devolvían).
+        expect(json.errores[campo]).toContain("vocabulario");
+        expect(await celdaCruda(IG_TEST, columna), `${campo} escribió a pesar del 400`).toBe(valido);
+        expect(await filasDeHistoria(IG_TEST), `${campo} dejó historia a pesar del 400`).toBe(antes);
+      }
+    });
+
+  /**
+   * Ronda de arreglo 4 / ancla 2: el rechazo nuevo no puede cerrarle al curador la puerta de «sin curar», que
+   * es un estado legítimo del alta (la ronda 3 ya ancló `defaultCategory: ""`; acá se extiende a los cuatro
+   * nullable, derivados de las mismas listas). `null` y `""` **sí limpian**; la clave ausente no manda nada,
+   * así que no toca la columna. `""` y un tipo equivocado no son el mismo caso: el primero es la orden que
+   * produce el modal al vaciar, el segundo es un envío que el guard no puede interpretar.
+   */
+  it.each(Object.keys(VOCABULARIOS).filter((c) => !OBLIGATORIAS.has(c)))(
+    "los tres modos legítimos de dejar %s sin curar siguen siendo 200", async (campo) => {
+      const columna = columnaDe(campo);
+      const valido = (VOCABULARIOS[campo as keyof typeof VOCABULARIOS] ?? [])[0];
+
+      for (const [modo, valor] of [["null", null], ["cadena vacía", ""]] as const) {
+        await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
+        await sembrarCelda(campo, valido);
+        const { status, json } = await parchar(IG_TEST, { patch: { [campo]: valor } });
+        expect(status, `limpiar ${campo} por ${modo} no puede ser 400: ${JSON.stringify(json)}`).toBe(200);
+        expect(json.cambiadas, `${campo} vaciado por ${modo} debe reportarse como cambio`).toContain(campo);
+        expect(await celdaCruda(IG_TEST, columna), `${campo} no se vació por ${modo}`).toBeNull();
+        // Y «no estaba curado» no es un cambio: el segundo envío del mismo vacío es no-op.
+        const repetido = await parchar(IG_TEST, { patch: { [campo]: valor } });
+        expect(repetido.status).toBe(200);
+        expect(repetido.json.cambiadas, `${campo} ya estaba vacío: no puede contar cambio`).not.toContain(campo);
+      }
+
+      // Clave ausente: `JSON.stringify` se come un `undefined` explícito, así que mandar la clave sin valor y
+      // no mandarla son el mismo envío. Es el modo que NO limpia, y por eso la celda curada sobrevive.
+      await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
+      await sembrarCelda(campo, valido);
+      const { status, json } = await parchar(IG_TEST, { patch: { name: "Sin tocar el vocabulario" } });
+      expect(status).toBe(200);
+      expect(json.cambiadas, `${campo} no se envió: no puede aparecer como cambio`).not.toContain(campo);
+      expect(await celdaCruda(IG_TEST, columna), `${campo} se borró sin que nadie lo mandara`).toBe(valido);
+      expect((await historialDe(IG_TEST)).map((h) => h.column_name), "la historia solo puede ser la de `name`")
+        .toEqual(["name"]);
+    });
+
+  /**
+   * Ronda de arreglo 4 / ancla 3: la aserción que discrimina el arreglo, porque el 200 que se corregía
+   * también «dejaba» historia. Se cuenta contra la tabla (y contra el total de `feed_master_edits`), no
+   * contra el `cambiadas` que la propia respuesta inventa: lo que se corrompió fue el historial firmado por
+   * el curador.
+   */
+  it("un `PATCH { defaultCategory: 42 }` no deja ni una fila de historia", async () => {
+    await sembrarCelda("defaultCategory", "Concentrado");
+    await sembrarCelda("defaultFeedType", "Maiz en Grano");
+    await sembrarCelda("fraction", "grano");
+    await sembrarCelda("state", "seco");
+    const antesIg = await filasDeHistoria(IG_TEST);
+    const antesTotal = await conteoEdits();
+    const { status, json } = await parchar(IG_TEST, { patch: { defaultCategory: 42 } });
+    expect(status).toBe(400);
+    expect(json.cambiadas, "un 400 no reporta celdas cambiadas").toBeUndefined();
+    expect(await celdaCruda(IG_TEST, "default_category")).toBe("Concentrado");
+    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await filasDeHistoria(IG_TEST), "la IG no ganó ni una fila de historia").toBe(antesIg);
+    expect(await conteoEdits(), "la tabla entera no ganó ni una fila de historia").toBe(antesTotal);
   });
 
   it("reenviar la clasificación propia de una fila sembrada es 200 y no escribe nada", async () => {

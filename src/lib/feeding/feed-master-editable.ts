@@ -107,7 +107,9 @@ const TEXTILES = new Set<string>(CAMPOS_EDITABLES.filter((c) => !NUMERICOS_PERCE
 // Siete columnas `varchar` acotadas. `defaultCategory` y `defaultFeedType` siguen listadas como copia del
 // `varchar(40)`, aunque la puerta viva de esas dos es ahora `VOCABULARIOS`: la lista las frena antes de
 // llegar acá y la prueba de catálogo salta los campos vocabulares, así que el número ya no decide nada — se
-// conserva porque es el ancho real de la columna. Las texto libres del maestro (`description`, `preparation`,
+// conserva porque es el ancho real de la columna. Regla general: para todo campo de `VOCABULARIOS` el techo
+// efectivo es la lista, no este número, y la entrada queda solo como referencia del ancho de la columna.
+// Las texto libres del maestro (`description`, `preparation`,
 // `risks`, `compositionNotes`, `stateNote`, `publishedRange`, `fieldVerdict`, `evidenceQuality`) son `text`
 // en la BD: no admiten un 500 por longitud, así que quedan sin techo declarado a propósito — una cita larga
 // o una advertencia de uso no se recortan. El costo es que un envío abusivo se almacena y se propaga a todas
@@ -162,6 +164,12 @@ function validarCelda(campo: string, valor: unknown): { value: unknown } | { err
   }
   const vocabulario = VOCABULARIOS[campo as CampoEditable];
   if (vocabulario) {
+    // El envío de tipo equivocado no es «celda vacía»: tratarlo como vacío borra dato curado con historia
+    // firmada. `null`, `undefined` y `""` siguen siendo «limpiar» porque ese es el contrato del modal
+    // (ronda 3, ancla 3).
+    if (valor !== null && valor !== undefined && typeof valor !== "string") {
+      return { error: `Debe ser un valor del vocabulario o quedar vacío.` };
+    }
     const texto = typeof valor === "string" ? valor.trim() : "";
     if (texto === "") {
       if (OBLIGATORIAS.has(campo)) return { error: "No puede quedar vacío: la columna es obligatoria." };

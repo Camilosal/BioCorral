@@ -64,7 +64,6 @@ interface ResultadoEdicion {
   fila: FilaMaestroBD;
   errores?: Record<string, string>;
   columnas?: string[];
-  antes?: FilaMaestroBD;
 }
 
 export const PATCH = withApiHandler(async (
@@ -115,7 +114,7 @@ export const PATCH = withApiHandler(async (
       const columnas = Object.keys(diff);
       // Nada cambió: no hay UPDATE ni historia, y tampoco se mueve `updated_at`, que es lo que hace que este
       // envío sea reenviable. El candado ya se cobró arriba, así que un token viejo sigue siendo 409 aquí.
-      if (columnas.length === 0) return { fila, columnas, antes: fila };
+      if (columnas.length === 0) return { fila, columnas };
 
       const actualizados = await tx.update(feedMasterItems)
         .set({ ...patch, updatedAt: new Date() })
@@ -154,7 +153,7 @@ export const PATCH = withApiHandler(async (
         // en cada fila de historia la URL que el curador acaba de eliminar.
         sourceCited: String(("sourceUrl" in patch ? patch.sourceUrl : fila.sourceUrl) ?? "").trim() || null,
       })));
-      return { fila: actualizados[0], columnas, antes: fila };
+      return { fila: actualizados[0], columnas };
     });
   } catch (e) {
     if (e instanceof ConflictoMaestro) {
