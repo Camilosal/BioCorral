@@ -56,9 +56,15 @@ type Celdas = Record<string, string>;
 type FormaCelda = "numero" | "objeto" | "especies" | "lista" | "texto";
 
 /**
- * Cómo se pinta y qué viaja por cada columna. `formaDe` y `textoDeCelda` son el par que mantiene el
- * round-trip: serializar con `textoDeCelda` y devolver con `valorDeEnvio` no puede inventar ni perder celdas,
- * porque si el texto inicial y el actual coinciden la clave **no viaja** (ruling D-20).
+ * Cómo se pinta y qué viaja por cada columna. `textoDeCelda` y `valorDeEnvio` son un **par**: serializar con la
+ * una y devolver con la otra tiene que dar la misma celda, porque si el texto inicial y el actual coinciden la
+ * clave **no viaja** (ruling D-20) y si difieren lo que llega a la ruta tiene que ser lo que el guard acepta.
+ * Ese par es lo que `tests/feed-master-curation-screen.test.ts` fija campo por campo contra `FORMA_JSON`: una
+ * forma nueva (o un re-export convertido en copia) cae ahí y no en producción.
+ *
+ * Cada forma es responsable de sus dos mitades. `"lista"` se pinta legible (`a, b`) y viaja como el arreglo
+ * JSON que el guard parsea: si viajara el texto legible, `regional_names_json` —69 filas curadas del maestro—
+ * sería legible e **ineditable**, porque el guard lo rechazaría con «No es JSON válido.».
  */
 function formaDe(campo: CampoEditable): FormaCelda {
   if ((CELDA_NUTRICIONAL as readonly string[]).includes(campo)) return "numero";
@@ -678,19 +684,6 @@ export function bodyDePatch(patch: Record<string, unknown>, esperadoToken: strin
 }
 
 /**
- * Anclas de fuente de la recuperación del 409. No son literales sueltos buscados en todo el archivo — un
- * ancla que solo busca la cadena pasa con la línea enterrada en un IIFE o re-asignada a una constante local
- * (`const tokenActual = item.updatedAt`) y eso es exactamente el defecto de I1. Cada ancla se extrae de la
- * ventana real del `fetch` (desde su `method: "PATCH"` hasta el cierre del objeto de opciones) y se ejecuta
- * contra la semántica por la misma ruta: `bodyDeReintento` es lo que la prueba conductual
- * calcula y manda, y el reintento sale del estado propio re-basado, no de la prop.
- */
-export const ANCLAS_RECUPERACION_409 = [
-  "body: bodyDeReintento(iniciales, celdas, tokenActual)",
-  "if (vigente) setTokenActual(vigente.updatedAt);",
-] as const;
-
-/**
  * Ficha de alta/edición de una fila del maestro. Diez celdas nutricionales con su cita al lado, más la URL y
  * la fecha de consulta, porque la regla del guard es por columna: `Sin fuente no se guarda`.
  */
@@ -815,7 +808,8 @@ function FilaMaestroForm({
       });
       const json = await res.json().catch(() => null);
       if (res.status === 400 && json?.errores) {
-        // Un 400 en una celda que el curador no tocó (clasificación legacy) se pinta, no se traga.
+        // El guard nombra la celda rechazada y se pinta al lado de esa celda: la pantalla manda solo lo
+        // tocado (ruling D-21), así que un 400 siempre señala algo que el curador escribió.
         setErrores(json.errores);
         return;
       }
@@ -829,8 +823,7 @@ function FilaMaestroForm({
           // segundo clic sería 409 otra vez). Se guarda en estado propio y NO en `editando`: cambiar
           // `editando` remonta la ficha —la `key` incluye el token— y barrería las `celdas` escritas. La
           // alternativa descartada, key = solo `item.id`, dejaría dos fichas abiertas sobre filas distintas
-          // compartiendo baseline; el costo de esta es que tras un guardado exitoso el panel mostraría el
-          // token viejo, y por eso el camino de éxito (`onSaved`) lo recalcula con la fila devuelta.
+          // compartiendo baseline.
           // El reintento arma su body con `bodyDeReintento(..., tokenActual)` —la misma función que ejecuta la
           // prueba conductual—; mover o borrar esta línea cambia el token que manda y tumba la prueba por nombre.
           if (vigente) setTokenActual(vigente.updatedAt);
@@ -846,9 +839,6 @@ function FilaMaestroForm({
         return;
       }
       const cambiadas: string[] = Array.isArray(json?.cambiadas) ? json.cambiadas : [];
-      // Guardado exitoso: el token vivo pasa a ser el de la fila devuelta por la ruta, para que un choque
-      // posterior compare contra el estado real y no contra la foto con la que partió la edición.
-      setTokenActual((json.item as MaestroItem).updatedAt);
       await onSaved(
         json.item as MaestroItem,
         cambiadas.length === 0

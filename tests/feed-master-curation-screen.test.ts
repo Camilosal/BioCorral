@@ -20,7 +20,7 @@ import { PATCH as maestroPatch } from "@/app/api/superadmin/maestro-alimentos/[i
 import { GET as catalogoGet } from "@/app/api/produccion/alimentacion/catalogo-estandar/route";
 import {
   celdasIniciales, construirPatch, valorDeEnvio, textoDeCelda, arregloDe, filasDelGrupo, normalizarCambio,
-  bodyDePatch, bodyDeReintento, ANCLAS_RECUPERACION_409, type MaestroItem, type Grupo,
+  bodyDePatch, bodyDeReintento, type MaestroItem, type Grupo,
 } from "@/app/(app)/configuracion/maestro-alimentos/_components/MaestroAlimentosTable";
 import { searchEntries, searchNavigation } from "@/lib/navigation";
 
@@ -366,8 +366,16 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     // es identidad de objeto, no igualdad estructural.
     expect(camposDeEditable.CAMPOS_EDITABLES).toBe(camposDeFields.CAMPOS_EDITABLES);
     expect(camposDeEditable.VOCABULARIOS).toBe(camposDeFields.VOCABULARIOS);
-    // Y la pantalla consume literalmente ese objeto compartido.
-    expect(CAMPOS_EDITABLES).toBe(camposDeFields.CAMPOS_EDITABLES);
+    // La tercera pata es la pantalla. Comparar su import contra el mismo módulo era tautológico (residual R3
+    // de la reseña: el test importaba `CAMPOS_EDITABLES` de `feed-master-fields` y lo contrastaba contra el
+    // namespace de ese mismo módulo, así que no podía fallar ni con la pantalla tocándose). Se ancla lo que
+    // sí ata: que la pantalla RECIBE el nombre de uno de los dos módulos del guard y que no lo define.
+    const origen = /import\s*\{[^}]*\bCAMPOS_EDITABLES\b[^}]*\}\s*from\s*"([^"]+)"/.exec(pantalla)?.[1] ?? "";
+    expect(origen, "la pantalla no importa `CAMPOS_EDITABLES` del módulo del guard")
+      .toMatch(/^@\/lib\/feeding\/feed-master-(fields|editable)$/);
+    expect(pantalla).not.toMatch(/^(?:export )?const CAMPOS_EDITABLES/m);
+    // Y lo que la pantalla recorre es exactamente esa lista, no una copia literal en el bucle.
+    expect(pantalla).toMatch(/for \(const campo of CAMPOS_EDITABLES\)/);
   });
 
   /**
@@ -485,6 +493,12 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     expect(ids({ grupoFiltro: "maiz", cicloFiltro: "all", busqueda: "maíz" })).toEqual(["IG-901"]);
     expect(ids({ grupoFiltro: "maiz", cicloFiltro: "retirada", busqueda: "" })).toEqual(["IG-902"]);
     expect(ids({ grupoFiltro: "forraje", cicloFiltro: "retirada", busqueda: "" })).toEqual([]);
+    // Y el predicado puro no sirve de nada si la tabla no lo llama: revertir el sitio de llamada a
+    // `filas: grupo.filas` dejaba la suite verde con los tres controles muertos (residual R2 de la reseña).
+    const sinComentarios = pantalla.replace(/^[ \t]*\/\/.*$/gm, "");
+    const memo = sinComentarios.slice(sinComentarios.indexOf("const gruposVisibles = useMemo("));
+    expect(memo, "`gruposVisibles` deja de pasar las filas por el predicado")
+      .toMatch(/filas:\s*filasDelGrupo\(grupo,\s*\{\s*grupoFiltro,\s*cicloFiltro,\s*busqueda,?\s*\}\)/);
   });
 
   it("el historial fija la forma camel de la plataforma y descarta respuestas viejas (I3)", async () => {
@@ -714,8 +728,9 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
    * 409 de la ficha, que necesita un arnés de render que este proyecto no tiene (sin jsdom).
    */
   const componenteQueReBasa = (fuente: string): string => {
-    // Se busca DESPUÉS de la firma de la ficha: la lista exportada `ANCLAS_RECUPERACION_409` cita el mismo
-    // literal y su posición anterior hacía fallar el `lastIndexOf` con el archivo limpio.
+    // Se busca DESPUÉS de la firma de la ficha: una constante que cite el mismo literal arriba del componente
+    // (como hacía `ANCLAS_RECUPERACION_409`, borrada por la reseña) satisface un `toContain` global sin que la
+    // ficha ejecute nada. Ventana real, no cadena suelta.
     const firma = fuente.indexOf("function FilaMaestroForm(");
     expect(firma, "no existe `FilaMaestroForm`").toBeGreaterThan(-1);
     const i = fuente.indexOf("if (vigente) setTokenActual(vigente.updatedAt);", firma);
@@ -736,16 +751,11 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
   it("la rama de 409 re-basa el token que viaja en el reintento", () => {
     const sinComentarios = pantalla.replace(/^[ \t]*\/\/.*$/gm, "");
     const ventana = ventanaFetchFicha(pantalla);
-    for (const ancla of ANCLAS_RECUPERACION_409) {
-      if (ancla.startsWith("body:")) {
-        expect(ventana, `el fetch de la ficha no contiene «${ancla}»`).toContain(ancla);
-      } else {
-        // Igual que el body: la línea del re-baseo se exige DENTRO del cuerpo de `FilaMaestroForm` y pegada
-        // al `setConflicto`, no en cualquier punto del archivo (mutación I1b).
-        componenteQueReBasa(sinComentarios);
-        expect(sinComentarios, `falta la línea de recuperación «${ancla}»`).toContain(ancla);
-      }
-    }
+    // Las dos líneas se exigen en su ventana, no en el archivo: la lista exportada que antes las repetía
+    // literal por literal hacía que ambas pasaran aunque la ficha no las tuviera (hallazgo R1 de la reseña).
+    expect(ventana, "el fetch de la ficha no arma su body con el token vivo")
+      .toContain("body: bodyDeReintento(iniciales, celdas, tokenActual)");
+    componenteQueReBasa(sinComentarios);
     // El token del reintento sale de esa misma variable de estado y NO de una re-asignación local de la prop
     // (la mutación I1a-v2: `const tokenActual = item.updatedAt` dentro del body).
     expect(ventana).not.toMatch(/tokenActual\s*=\s*item\.updatedAt/);
