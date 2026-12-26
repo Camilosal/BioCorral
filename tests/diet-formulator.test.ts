@@ -210,12 +210,12 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
   it("las 126 filas del maestro tienen la cobertura que declara el plan", () => {
     expect(filas).toHaveLength(126);
     const con = (leer: (f: FilaMaestro) => number | null) => filas.filter((f) => leer(f) !== null).length;
-    // Números del spec B0 §1 re-medidos en `gallinero_ci`: el formulador no puede prometer más que esto.
-    expect(con((f) => f.ms)).toBe(61);
-    expect(con((f) => f.pc)).toBe(62);
-    expect(con((f) => f.em)).toBe(23);
-    expect(con((f) => f.p)).toBe(8);
-    expect(con((f) => f.lis)).toBe(8);
+    // Cobertura re-medida en `gallinero_ci` tras la tanda C4: el formulador no puede prometer más que esto.
+    expect(con((f) => f.ms)).toBe(65);
+    expect(con((f) => f.pc)).toBe(66);
+    expect(con((f) => f.em)).toBe(28);
+    expect(con((f) => f.p)).toBe(12);
+    expect(con((f) => f.lis)).toBe(10);
   });
 
   it("gallina en postura: cumple proteína, energía y calcio con datos reales", () => {

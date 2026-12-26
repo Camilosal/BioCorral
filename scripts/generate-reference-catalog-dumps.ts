@@ -6,6 +6,7 @@
  * modos seed_local de las rutas superadmin).
  *
  * Uso: DATABASE_URL=<url de BD con catálogos curados> npx tsx scripts/generate-reference-catalog-dumps.ts
+ *        [--tables=<tabla>[,<tabla>...]] para regenerar solo los dumps de esas tablas
  * Prerrequisito: tablas sembradas (npm run db:seed-reference-catalogs sobre esa BD).
  * `gallinero_ci` solo trae el maestro de alimentos y los ajustes de referencia: con los otros tres
  * catálogos vacíos el script aborta sin escribir, así que sus dumps se regeneran desde la BD curada.
@@ -41,12 +42,29 @@ const TABLE_SPECS: readonly DumpSpec[] = [
   },
 ];
 
-export async function generateReferenceDumps(pool: Pool): Promise<Record<string, number>> {
+/** `--tables=a,b` limita la regeneración a esas tablas; sin bandera, todas. */
+export function resolveTableSpecs(argv: readonly string[]): readonly DumpSpec[] {
+  const arg = argv.find((a) => a.startsWith("--tables="));
+  if (!arg) return TABLE_SPECS;
+  const pedidas = arg.slice("--tables=".length).split(",").map((t) => t.trim()).filter(Boolean);
+  const conocidas = TABLE_SPECS.map((spec) => spec.table);
+  const ajenas = pedidas.filter((t) => !conocidas.includes(t));
+  if (ajenas.length > 0) {
+    throw new Error(`Tablas desconocidas en --tables: ${ajenas.join(", ")}. Disponibles: ${conocidas.join(", ")}.`);
+  }
+  if (pedidas.length === 0) throw new Error("--tables necesita al menos un nombre de tabla.");
+  return TABLE_SPECS.filter((spec) => pedidas.includes(spec.table));
+}
+
+export async function generateReferenceDumps(
+  pool: Pool,
+  specs: readonly DumpSpec[] = resolveTableSpecs(process.argv.slice(2)),
+): Promise<Record<string, number>> {
   const statementsByFile = new Map<string, string[]>();
   const labelsByFile = new Map<string, string[]>();
   const counts: Record<string, number> = {};
 
-  for (const spec of TABLE_SPECS) {
+  for (const spec of specs) {
     const res = await pool.query(`SELECT * FROM ${spec.table} ORDER BY ${spec.orderBy}`);
     if (res.rowCount === 0) {
       throw new Error(
@@ -69,7 +87,8 @@ export async function generateReferenceDumps(pool: Pool): Promise<Record<string,
       `-- Datos de referencia canónicos generados desde la BD curada.`,
       "-- Fuente del seed: npm run db:seed-reference-catalogs y modos seed_local de",
       "-- /api/superadmin/{ica-vademecum,normativa,divipola}/sync. Regenerar tras curar:",
-      "-- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts",
+      "-- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts" +
+      (specs.length < TABLE_SPECS.length ? ` --tables=${specs.map((s) => s.table).join(",")}` : ""),
       `-- Contenido: ${(labelsByFile.get(relFile) ?? []).join(", ")}.`,
       "--",
     ].join("\n");

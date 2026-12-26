@@ -142,10 +142,11 @@ describe("la densidad de lo consumido se pesa en kilos, no en filas", () => {
 
 describe("la calculadora arma la ración con la BD real", () => {
   /**
-   * Embudo re-medido en `gallinero_ci` al escribir esta prueba: 126 filas del maestro → 22 candidatas
-   * (alimento, sanas, compatibles con gallina, con %MS/proteína/energía/calcio) → solo 2 con precio real de
-   * bodega. Ese último salto es el que hace infeasible la mezcla, y es el hallazgo que la pantalla tiene que
-   * mostrar: no falta algoritmo, falta curación.
+   * Embudo re-medido en `gallinero_ci` tras la tanda de curación C4 (maíz blanco, maíz molido, conchilla,
+   * cáscara de huevo y fosfato dicálcico, todos con ficha INRAE/CIRAD-AFZ publicada): 126 filas del maestro →
+   * 27 candidatas (alimento, no bloqueadas, compatibles con gallina, con %MS/proteína/energía/calcio) → solo 2
+   * con precio real de bodega. Ese último salto es el que hace infeasible la mezcla, y es el hallazgo que la
+   * pantalla tiene que mostrar: no falta algoritmo, falta curación.
    */
   let sinPrecio: Awaited<ReturnType<typeof calcularRacion>>;
   let noAlimento: string[] = [];
@@ -159,7 +160,7 @@ describe("la calculadora arma la ración con la BD real", () => {
   it("las 126 filas se reparten entre candidatas y descartes, sin que se pierda ninguna", () => {
     expect(sinPrecio.filasMaestro).toBe(126);
     expect(sinPrecio.descartes.length + sinPrecio.filasFormulables).toBe(126);
-    expect(sinPrecio.filasFormulables).toBe(22);
+    expect(sinPrecio.filasFormulables).toBe(27);
     expect(sinPrecio.filasConPrecioDeBodega).toBe(2);
     // Cada descarte tiene que ser legible: «no entra» sin razón no sirve para curar la fila.
     for (const d of sinPrecio.descartes) expect(d.motivo.trim().length).toBeGreaterThan(3);
@@ -189,8 +190,8 @@ describe("la calculadora arma la ración con la BD real", () => {
     for (const metrica of ["proteína", "energía", "calcio"]) {
       expect(sinPrecio.formulacion.motivo).toContain(metrica);
     }
-    // El faltante queda en cifras: 20 candidatas sin precio es la lista de quehacer de curación.
-    expect(sinPrecio.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(20);
+    // El faltante queda en cifras: 25 candidatas sin precio es la lista de quehacer de curación.
+    expect(sinPrecio.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(25);
   });
 
   it("con un precio de referencia declarado, la mezcla sale y el supuesto queda escrito", async () => {
@@ -206,8 +207,8 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(perfil.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
     expect(r.formulacion.lineas.length).toBeGreaterThan(1);
     expect((r.formulacion.gramosPorAnimal ?? []).reduce((sum, g) => sum + g.gramosTalCual, 0)).toBeCloseTo(125, 3);
-    // El costo no es de compra: 20 filas se valoraron con el número del usuario y eso tiene que decirse.
-    expect(r.filasConPrecioIndicado).toBe(20);
+    // El costo no es de compra: 25 filas se valoraron con el número del usuario y eso tiene que decirse.
+    expect(r.filasConPrecioIndicado).toBe(25);
     expect(r.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
     expect(r.formulacion.supuestos.join(" ")).toContain("2800");
     // Fósforo y fibra no se pueden afirmar con estas filas: se nombran, no se asumen cero.
