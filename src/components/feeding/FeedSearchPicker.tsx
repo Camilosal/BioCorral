@@ -14,7 +14,7 @@ import {
   normalizeRegionalNamesList,
   resolveEffectiveFeedProfile,
 } from "@/lib/feeding/standard-feed-catalog";
-import { groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
+import { filasNoOfrecidasSinGrupo, groupFeedsByBase } from "@/lib/feeding/feed-catalog-grouping";
 import {
   FeedBaseGroupSection,
   FeedNoOfrecidosBlock,
@@ -154,10 +154,13 @@ export function FeedSearchPicker({
   /** Alimento primero, estado después: el desplegable y la lista del modal leen de aquí. */
   const selectGroups = useMemo(() => groupFeedsByBase(feeds, feedCatalog), [feeds, feedCatalog]);
   const resultGroups = useMemo(() => groupFeedsByBase(results, feedCatalog), [results, feedCatalog]);
-  /** Coincidencias de la búsqueda que el módulo deja fuera: se nombran, no se esconden. */
+  /**
+   * Coincidencias de la búsqueda que el módulo deja fuera y que ningún grupo ya explica como nota
+   * de su padre: se nombran, no se esconden (spec §6).
+   */
   const noOfrecidos = useMemo(
-    () => results.filter((feed) => !resolveFeedBase(feed, feedCatalog).selectable),
-    [results, feedCatalog],
+    () => filasNoOfrecidasSinGrupo(resultGroups, results, feedCatalog),
+    [resultGroups, results, feedCatalog],
   );
   /** Sin maestro cargado no hay criterio de rol: se resuelve el value, pero no se afirma nada. */
   const catalogoResuelto = !loading && feedCatalog.length > 0;

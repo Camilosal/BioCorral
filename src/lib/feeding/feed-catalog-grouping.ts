@@ -98,6 +98,8 @@ export interface GroupableFeed {
   id: string;
   name: string;
   standardCatalogId?: string | null;
+  /** Estado sanitario de la fila: la tarjeta del grid ya lo pinta y el bloque de descarte lo necesita para que la fila se identifique. */
+  sanitaryStatus?: string | null;
 }
 
 export interface ResolvedFeedBase {
@@ -216,6 +218,31 @@ export function groupFeedsByBase<T extends GroupableFeed>(
   }
 
   return [...buckets.values()].sort((a, b) => a.baseLabel.localeCompare(b.baseLabel, "es"));
+}
+
+/**
+ * Lo que le queda al bloque «No se ofrecen como alimento» (spec §6, cierre de A): las filas del
+ * filtro que el maestro no ofrece **y** cuyo alimento padre no tiene cubo en la pantalla.
+ *
+ * Con cubo, la razón ya se dice en la nota del padre, que es la superficie canónica; volver a
+ * nombrar la misma fila abajo daba dos textos distintos para un mismo motivo. Sin cubo no hay
+ * nota posible, así que el bloque es lo único donde la fila se nombra: es el caso de las dos bases
+ * huérfanas (`Alimento alterado`, `Cacao y café`), que no se ofrecen precisamente porque nada
+ * seleccionable las comparte.
+ */
+export function filasNoOfrecidasSinGrupo<T extends GroupableFeed>(
+  grupos: ReadonlyArray<Pick<FeedBaseBucket<T>, "notas">>,
+  items: readonly T[],
+  catalog: readonly StandardFeedItem[],
+): T[] {
+  const yaEnNota = new Set(grupos.flatMap((grupo) => grupo.notas.map((nota) => nota.id)));
+  return items.filter((feed) => {
+    const base = resolveFeedBase(feed, catalog);
+    if (base.selectable) return false;
+    // La nota del padre se identifica con la fila del maestro: en bodega esa fila se llama por su IG.
+    const identidad = feed.standardCatalogId?.trim() || feed.id;
+    return !yaEnNota.has(identidad);
+  });
 }
 
 /**

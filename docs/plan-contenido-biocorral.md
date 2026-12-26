@@ -181,7 +181,7 @@ archivo, no de memoria, y la base de datos reproducida desde ese CSV da los mism
 |---|---|---|
 | MS % | 44 | 61 |
 | PB % MS | 44 | 62 |
-| EM kcal/kg MS | 7 | 23 |
+| EM kcal/kg MS (celdas no nulas) | 7 | 23 |
 | Ca % MS | 17 | 58 |
 | P disponible % MS | 4 | 8 |
 | P total % MS | 6 | 58 |
@@ -203,7 +203,12 @@ y 1 es referencia, y ningún alimento quedó sin `Base`.
 digestibles solo existen donde la fuente publica el valor aviar estandarizado ileal (cereal,
 ollaginea, subproducto y proteína animal tabulados); la misma restricción aplica a EM: la
 mayoría de hortalizas, frutas y forrajes frescos no tienen AMEn publicado, solo energía bruta y
-digestibilidad de rumiantes. Esos campos no se rellenan por interpolación. Cada valor curado
+digestibilidad de rumiantes. Esos campos no se rellenan por interpolación. **La cifra de energía
+lleva su base: son 23 celdas no nulas, pero 20 alimentos ofrecidos con energía metabolizable.**
+Las otras tres no sostienen una ración: `IG-115` (carbonato de calcio) y `IG-119` (sal) cargan 0
+porque la fuente publica «energía bruta 0 MJ/kg» en una columna cuyo contrato es AMEn sobre
+materia seca — es un cero declarado, no una medición de usable —, y `IG-037` (yuca, 3630 kcal/kg
+MS) es fila `referencia`, que el maestro no ofrece de comer. Cada valor curado
 lleva su fuente, su fecha de consulta y su veredicto por campo (`tabla`, `rango` o
 `no_generalizable`) en `docs/Catalogos/Catalogo Alimentos.csv`, columnas `Fecha consulta`,
 `Veredicto por campo` y `Fuente por campo`, y viajan igual en el dump canónico

@@ -209,15 +209,22 @@ export function FeedNoOfrecidosBlock<T extends GroupableFeed>({
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         No se ofrecen como alimento:
       </p>
-      {items.map((feed) => (
-        <p key={feed.id}>
-          <strong className="font-semibold text-[var(--iw-semantic-text-primary)]">
-            {feed.name}
-          </strong>
-          {" · "}
-          {explicarMotivo(resolveFeedBase(feed, catalogo).rowRole)}
-        </p>
-      ))}
+      <ul className="space-y-1">
+        {items.map((feed) => (
+          <li key={feed.id}>
+            <strong className="font-semibold text-[var(--iw-semantic-text-primary)]">
+              {feed.name}
+            </strong>
+            {" · "}
+            {/* La tarjeta del grid del catálogo ya dice código y estado; acá era el nombre a secas y
+                con nueve filas homónimas no había cómo saber cuál es la que se descartó (E-2). */}
+            {feed.id}
+            {feed.sanitaryStatus ? ` · ${feed.sanitaryStatus}` : ""}
+            {" · "}
+            {explicarMotivo(resolveFeedBase(feed, catalogo).rowRole)}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

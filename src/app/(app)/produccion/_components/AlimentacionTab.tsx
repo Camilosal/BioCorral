@@ -41,7 +41,7 @@ import {
   normalizeRegionalNamesList,
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
-import { allFoodRowsHaveBaseLabel, groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
+import { allFoodRowsHaveBaseLabel, filasNoOfrecidasSinGrupo, groupFeedsByBase, resolveFeedBase } from "@/lib/feeding/feed-catalog-grouping";
 import { useStandardFeedCatalog } from "@/lib/use-standard-feed-catalog";
 import {
   suggestSafeSubstitutesForStandardId,
@@ -608,10 +608,13 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   /** Sin maestro cargado no hay rol verificado: la página no afirma que una fila no se ofrece. */
   const catalogoResuelto = !catalogoCargando && feedCatalog.length > 0;
 
-  /** Coincidencias del filtro que el maestro marca como no elegibles: se nombran, no se esconden. */
+  /**
+   * No elegibles y sin nota de padre: lo que el bloque de descarte tiene que nombrar. Con cubo, la
+   * razón ya se lee en la nota del grupo y repetirla abajo era decir dos veces la misma fila.
+   */
   const noOfrecidos = useMemo(
-    () => filteredStandardCatalog.filter((feed) => !resolveFeedBase(feed, feedCatalog).selectable),
-    [filteredStandardCatalog, feedCatalog],
+    () => filasNoOfrecidasSinGrupo(catalogGroups, filteredStandardCatalog, feedCatalog),
+    [catalogGroups, filteredStandardCatalog, feedCatalog],
   );
 
   /** Sin el `Base` de todas las filas de alimento no hay alimento padre que contar: se cuentan presentaciones y punto. */
@@ -2324,6 +2327,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             {/* Catálogo agrupado: alimento padre, presentaciones debajo y las filas que no se
                 ofrecen nombradas al pie, con las mismas piezas compartidas del picker. */}
             <div
+              role="group"
               aria-label="Catálogo de alimentos agrupado por alimento"
               className="max-h-[22rem] space-y-6 overflow-y-auto rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-page)] p-3"
             >

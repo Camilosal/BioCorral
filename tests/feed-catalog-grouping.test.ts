@@ -5,6 +5,7 @@ import {
   FEED_STATE_LABELS,
   allFoodRowsHaveBaseLabel,
   describeValueProvenance,
+  filasNoOfrecidasSinGrupo,
   groupFeedsByBase,
   reasonForMissingValue,
   resolveFeedBase,
@@ -215,6 +216,46 @@ describe("Agrupación del catálogo por alimento y estado", () => {
     // FEED_STATE_VALUES tenga etiqueta, y esa lista es la misma que valida el cargador.
     expect(FEED_STATE_LABELS.sin_tratar).toBe("Sin tratar");
     expect(FEED_STATE_LABELS.hidropónico).toBe("Hidropónico");
+  });
+
+  /**
+   * E-1 (F-M-4): con cubo, la nota del padre es la superficie canónica del motivo (spec §6). El
+   * bloque de descarte queda solo para lo huérfano: nombrar dos veces la misma fila con textos
+   * distintos fue el defecto. Y si el cubo no está en pantalla, la fila no puede desaparecer.
+   */
+  it("el bloque de descarte no repite lo que un grupo ya cuenta como nota", () => {
+    const catalogo = [
+      entrada({ id: "IG-026", name: "Soya entera tostada", baseLabel: "Soya", state: "tratado" }),
+      entrada({
+        id: "IG-027",
+        name: "Soya cruda sin tratamiento",
+        baseLabel: "Soya",
+        rowRole: "condicion",
+        stateNote: "Cruda trae inhibidores de tripsina.",
+      }),
+      entrada({
+        id: "IG-110",
+        name: "Alimento con moho o en fermentación no controlada",
+        baseLabel: "Alimento alterado",
+        rowRole: "condicion",
+        stateNote: "No se ofrece de comer.",
+      }),
+    ];
+    const grupos = groupFeedsByBase(catalogo, catalogo);
+    expect(grupos.map((g) => g.notas.map((n) => n.id))).toEqual([["IG-027"]]);
+    expect(filasNoOfrecidasSinGrupo(grupos, catalogo, catalogo).map((f) => f.id)).toEqual(["IG-110"]);
+
+    // La búsqueda que solo casa con la fila descartada no tiene cubo ni nota: el bloque la nombra.
+    const soyaCruda = [catalogo[1]];
+    expect(
+      filasNoOfrecidasSinGrupo(groupFeedsByBase(soyaCruda, catalogo), soyaCruda, catalogo).map((f) => f.id),
+    ).toEqual(["IG-027"]);
+
+    // En bodega la fila se identifica por su vínculo al maestro, no por su id de inventario.
+    const guardada = [{ id: "41", name: "Soya de la granja", standardCatalogId: "IG-027" }];
+    expect(filasNoOfrecidasSinGrupo(grupos, guardada, catalogo)).toEqual([]);
+    const suelta = [{ id: "42", name: "Soya de la granja", standardCatalogId: "IG-110" }];
+    expect(filasNoOfrecidasSinGrupo(grupos, suelta, catalogo).map((f) => f.id)).toEqual(["42"]);
   });
 
   it("la puerta de la palabra «alimentos» se cierra mientras falte el padre en una fila de alimento", () => {
