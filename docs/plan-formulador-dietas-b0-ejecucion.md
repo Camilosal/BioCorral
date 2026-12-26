@@ -874,10 +874,6 @@ solo aplica cuando la celda estaba vacía, y sin fila actual toda celda con valo
 
 - [ ] **Step 4: Handler**
 
-```ts
-// src/app/api/superadmin/maestro-alimentos/route.ts
-export const dynamic = "force-dynamic";
-
 El guard vive en el módulo de la tarea 3, no dentro de `route.ts`, y lo consumen las tres rutas de escritura
 (`GET`, `POST`, `PATCH`). Dos razones, ambas verificables: `getSessionUser()` consulta la BD en cada llamada
 (`src/lib/auth.ts:116-130`, sin memoizar) y el `PATCH` necesita el `user.id` para firmar la historia; y
