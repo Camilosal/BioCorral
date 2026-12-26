@@ -1452,6 +1452,13 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
   `item.targetSpeciesJson`, no desde el alias de granja.
 - **`expectedUpdatedAt` siempre viaja**, incluido el `PATCH { patch: { status: "retirada" } }` de la baja lógica:
   una retirada sin token es last-writer-wins sobre una fila que otro curador pudo cambiar.
+- **El `PATCH` manda solo las celdas que el curador tocó**, nunca un `pick` del payload entero. Después del
+  arreglo de la ronda 2 el `pick` sí round-tripea sin inventar (`description`, `imageUrl`, `defaultCategory` y
+  `defaultFeedType` del payload de plataforma son el valor **almacenado**, no el derivado), pero mandar todo
+  sigue siendo un riesgo de contrato: cualquier clave que se sume a `CAMPOS_EDITABLES` entra sola al envío.
+  Consecuencia visible y correcta: una celda sin curar se pinta **vacía** en el modal aunque la granja vea un
+  valor derivado; eso es exactamente lo que la pantalla de curaduría debe decir («esto todavía no está curado,
+  el catálogo lo deriva»).
 
 
 **Ruling de orden (se consigna, no se esconde):** las rutas `avisos?medir=` e `historial` nacen en la tarea 8,
@@ -2030,6 +2037,11 @@ pinta los dos números separados. La tarea 4 fija que `dbRowToStandardFeedItem` 
 traducción de fila a ítem; la propagación no usa el catálogo cacheado porque
 `getFeedMasterSnapshot` filtra `status='published'` y una fila recién retirada es justamente la que hay que
 saber propagar.
+
+**Cuidado con `diffDeCeldas` si esta tarea lo llama directamente** (aparcados M-4 y M-5 de la revisión de la
+tarea 4): una clave **presente con valor `undefined`** cuenta como «celda vaciada», y `FilaMaestro` es `Partial`,
+así que difundir un objeto con claves opcionales en `undefined` le inventa historia a la fila. El patch de esta
+tarea se arma con las claves que realmente se van a escribir, no con spreads condicionales.
 
 - [ ] **Step 6: Romper el candado por mutación**
 
