@@ -2028,6 +2028,9 @@ export const feedMasterItems = pgTable("feed_master_items", {
   totalPhosphorusDmPct: numeric("total_phosphorus_dm_pct"),
   fatDmPct: numeric("fat_dm_pct"),
   crudeFiberDmPct: numeric("crude_fiber_dm_pct"),
+  // Tope de uso (% de la materia seca de la ración) que el LP respeta como restricción
+  // dura. `null` = sin tope curado, y el formulador lo declara en `supuestos`.
+  maxInclusionPct: numeric("max_inclusion_pct"),
   // Agrupación (sub-proyecto A): las 126 filas son presentaciones de un mismo
   // alimento padre, agrupadas por la columna `Base` (curada el 2026-12-25; el
   // recuento de bases lo mide la app en runtime, no lo fija este comentario).

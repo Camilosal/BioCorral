@@ -37,6 +37,8 @@ export interface RawStandardFeedEntry {
   totalPhosphorusDmPct: number | null;
   fatDmPct: number | null;
   crudeFiberDmPct: number | null;
+  /** Tope de uso en % de la MS de la ración; `null` = sin tope curado (se declara en `supuestos`). */
+  maxInclusionPct: number | null;
   evidenceQuality: string | null;
   risks: string | null;
   sourceUrl: string | null;

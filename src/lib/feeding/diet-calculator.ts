@@ -150,6 +150,7 @@ export function prepararCandidatos(args: {
       energiaKcalKgDm: item.energyKcalKgDm!, calcioDmPct: item.calciumDmPct!,
       fosforoDisponibleDmPct: item.availablePhosphorusDmPct, fibraDmPct: item.crudeFiberDmPct,
       lisinaDmPct: item.lysineDigDmPct, metCistinaDmPct: item.metCysDigDmPct,
+      maximoInclusionPct: item.maxInclusionPct ?? undefined,
       precioKgTalCual: args.precios[item.id] ?? args.precioReferenciaKg ?? 0,
     });
   }

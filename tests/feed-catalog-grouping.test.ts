@@ -37,6 +37,7 @@ const entrada = (overrides: Partial<RawStandardFeedEntry> = {}): StandardFeedIte
     totalPhosphorusDmPct: null,
     fatDmPct: null,
     crudeFiberDmPct: 2.6,
+    maxInclusionPct: null,
     evidenceQuality: "TABLA",
     risks: null,
     sourceUrl: "https://www.feedtables.com/content/maize",

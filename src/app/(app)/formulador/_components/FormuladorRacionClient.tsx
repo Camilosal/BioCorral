@@ -332,15 +332,6 @@ export default function FormuladorRacionClient() {
                     <span>{s}</span>
                   </li>
                 ))}
-                {datos.formulacion.omitidas.map((o) => (
-                  <li key={o.metrica} className="flex gap-2">
-                    <AlertTriangle className="mt-0.5 w-4 h-4 shrink-0 text-[var(--iw-semantic-status-warning)]" />
-                    <span>
-                      No se restringió «{o.metrica}»: {o.filasSinDato.length} fila(s) del maestro no traen el dato
-                      ({o.filasSinDato.slice(0, 4).join(", ")}{o.filasSinDato.length > 4 ? "…" : ""}).
-                    </span>
-                  </li>
-                ))}
               </ul>
               <Faltantes
                 titulo={`Filas del maestro que no entraron (${datos.descartes.length})`}
@@ -351,7 +342,7 @@ export default function FormuladorRacionClient() {
                 <Faltantes
                   titulo={`Candidatas excluidas por el optimizador (${datos.formulacion.excluidas.length})`}
                   filas={datos.formulacion.excluidas}
-                  pie="Estas filas sí tienen nutrientes, pero el LP no las pudo usar."
+                  pie="Traen %MS, nutrientes base y precio, pero el LP las dejó fuera: o no tienen el nutriente que la etapa topa, o no tienen precio valorable."
                 />
               )}
             </Card>

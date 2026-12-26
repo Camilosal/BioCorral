@@ -55,6 +55,8 @@ export const FINANCE_QUICK_CAPTURE_FAMILY_MIGRATION_FILE = "drizzle/0059_finance
 export const FEED_MASTER_GROUPING_PROVENANCE_MIGRATION_FILE = "drizzle/0060_feed_master_grouping_and_provenance.sql";
 export const FEED_MASTER_LIFECYCLE_HISTORY_MIGRATION_FILE =
   "drizzle/0061_feed_master_lifecycle_and_history.sql";
+export const FEED_MASTER_MAX_INCLUSION_MIGRATION_FILE =
+  "drizzle/0062_feed_master_max_inclusion.sql";
 
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
@@ -129,6 +131,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FINANCE_QUICK_CAPTURE_FAMILY_MIGRATION_FILE,
   FEED_MASTER_GROUPING_PROVENANCE_MIGRATION_FILE,
   FEED_MASTER_LIFECYCLE_HISTORY_MIGRATION_FILE,
+  FEED_MASTER_MAX_INCLUSION_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

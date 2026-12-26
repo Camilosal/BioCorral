@@ -12,10 +12,15 @@
  * campo en `src/lib/feeding/nutrition-validator.ts:28-37`), y los nutrientes de `feed_master_items`. Este
  * módulo no inventa ni un rango ni un límite de inclusión.
  *
- * Qué NO hace: no afirma lo que el maestro no tiene. Una métrica solo se restringe si **todos** los
- * ingredientes candidatos la traen registrada; si a alguno le falta, la métrica cae a `omitidas` con las filas
- * culpadas en vez de tratarse el hueco como cero — tratar null como cero es exactamente cómo una ración se
- * vende como «cumple fósforo» sin haberlo calculado nunca.
+ * Qué NO hace: no afirma lo que el maestro no tiene. El perfil de la ración se suma solo sobre las filas que
+ * entraron al plato, y si a alguna de ellas le falta un nutriente, esa cifra del perfil queda en `null` —
+ * tratar null como cero es exactamente cómo una ración se vende como «cumple fósforo» sin haberlo calculado
+ * nunca. Lo que sí se restringe siempre es lo que la etapa exige, con dos reglas distintas según el sentido:
+ * un **mínimo** se certifica contando los huecos en cero (cota pesimista: ningún nutriente es negativo), y una
+ * fila a la le falta un nutriente que la etapa **topa** queda fuera del LP y se nombra en `excluidas`, porque
+ * no se puede acotar por arriba lo que no se conoce. Omitir la restricción entera —como hacía este módulo—
+ * era peor: medido en `gallinero_ci` con la etapa gallina_postura, una sola fila sin fibra bastaba para
+ * devolver una ración de postura al 18,9 % de fibra contra el tope de 7,5 % que declara la propia etapa.
  */
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 
@@ -28,7 +33,7 @@ export interface IngredienteFormulable {
   proteinaDmPct: number;
   energiaKcalKgDm: number;
   calcioDmPct: number;
-  /** `null` = sin dato curado. No es cero: ver `restricciones` / `omitidas`. */
+  /** `null` = sin dato curado. No es cero: ver `restricciones` y el bloque «Qué NO hace» del módulo. */
   fosforoDisponibleDmPct: number | null;
   fibraDmPct: number | null;
   lisinaDmPct: number | null;
@@ -90,10 +95,10 @@ export type ResultadoFormulacion = {
   estado: "optimada" | "infeasible" | "sin_candidatos";
   lineas: LineaRacion[];
   perfil: PerfilRacion | null;
-  /** Métricas que sí se restringieron, con su valor alcanzado: la auditoría de «cumple» se lee acá. */
+  /** Métricas que sí se restringieron, con su valor alcanzado: la auditoría de «cumple» se lee acá. Cuando la
+   *  etapa solo exige mínimo y alguna fila del plato no tiene el dato, `obtenido` es la **cota pesimista**
+   *  (huecos contados en 0), no el valor de la ración — ese vive en `perfil` y puede ser `null`. */
   restricciones: Array<{ metrica: string; min: number | null; max: number | null; obtenido: number | null }>;
-  /** Métricas declaradas por la etapa pero NO restringidas porque faltaba el dato en alguna fila. */
-  omitidas: Array<{ metrica: string; filasSinDato: string[] }>;
   /** Filas que el maestro tiene pero no entraron al LP, con motivo legible. */
   excluidas: Array<{ ig: string; nombre: string; motivo: string }>;
   motivo: string | null;
@@ -102,6 +107,16 @@ export type ResultadoFormulacion = {
 };
 
 const EPS = 1e-9;
+
+/**
+ * Inclusión mínima (fracción de la MS) para que una fila cuente como parte de la mezcla: es el 0,01 % con el
+ * que `lineas` se lista, y el mismo corte decide qué filas aportan al perfil. Una fila por debajo puede tener
+ * un nutriente sin registrar sin que eso borre el perfil de una ración donde no entró.
+ */
+const UMBRAL_FILA = 1e-4;
+
+/** Hueco del maestro: `null` o un valor no finito. No es cero — ver el bloque «Qué NO hace» del módulo. */
+const esHueco = (v: number | null): boolean => v === null || !Number.isFinite(v);
 
 type Sentido = "le" | "ge" | "eq";
 interface Fila { coefs: number[]; sentido: Sentido; limite: number }
@@ -217,19 +232,45 @@ function simplex(objetivo: number[], filas: Fila[], maximoPivotes = 5000): numbe
   return x;
 }
 
-/** `Σ a_i x_i` con los coeficientes de una métrica; `null` si alguna fila no tiene el dato. */
-const coeficientes = (
-  filas: IngredienteFormulable[],
-  leer: (f: IngredienteFormulable) => number | null,
-): number[] | null => {
-  const out: number[] = [];
-  for (const f of filas) {
-    const v = leer(f);
-    if (v === null || !Number.isFinite(v)) return null;
-    out.push(v);
+/**
+ * Por qué no hubo mezcla. Un `infeasible` que solo enumera las exigencias no dice qué curar, así que se
+ * responde primero lo que no necesita resolver nada: una combinación convexa jamás puede quedar por encima
+ * del mejor candidato en un mínimo, ni por debajo del peor en un máximo. Si una exigencia falla aislada, ese
+ * es el cuello de botella y se nombra con la fila que manda (medido en `gallinero_ci`: la etapa de cuy
+ * exigía 0,8 % de calcio y ninguna de sus 16 filas candidatas pasaba de 0,44 % — IG-029).
+ */
+function motivoDeInviabilidad(
+  n: number,
+  metricas: Array<{
+    metrica: string; unidad: string;
+    leer: (f: IngredienteFormulable) => number | null;
+    min: number | undefined; max: number | undefined;
+  }>,
+  candidatos: IngredienteFormulable[],
+): string {
+  const exigidas = metricas.filter((m) => m.min !== undefined || m.max !== undefined);
+  const base = `No existe combinación de las ${n} filas candidatas que cumpla a la vez: ` +
+    `${exigidas.map((m) => m.metrica).join(", ")}.`;
+  const cuellos: string[] = [];
+  for (const m of exigidas) {
+    const leer = (f: IngredienteFormulable) => (esHueco(m.leer(f)) ? 0 : (m.leer(f) as number));
+    const dona = (v: number) => candidatos.find((f) => leer(f) === v)?.ig ?? "—";
+    const mejor = Math.max(...candidatos.map(leer));
+    const peor = Math.min(...candidatos.map(leer));
+    if (m.min !== undefined && mejor < m.min) {
+      cuellos.push(`${m.metrica}: la fila que más aporta llega a ${Number(mejor.toFixed(3))} ${m.unidad} ` +
+        `(${dona(mejor)}) y la etapa exige ${m.min}`);
+    }
+    if (m.max !== undefined && peor > m.max) {
+      cuellos.push(`${m.metrica}: la fila que menos aporta está en ${Number(peor.toFixed(3))} ${m.unidad} ` +
+        `(${dona(peor)}) y la etapa lo topa a ${m.max}`);
+    }
   }
-  return out;
-};
+  if (cuellos.length === 0) {
+    return `${base} Cada exigencia se cumple por separado; el conflicto es entre varias a la vez.`;
+  }
+  return `${base} Cuello de botella verificable fila por fila: ${cuellos.join("; ")}.`;
+}
 
 /**
  * Formulación de mínimo costo. `consumoDiarioGTalCual` (opcional) convierte el resultado a gramos por animal y
@@ -244,7 +285,7 @@ export function formularDieta(args: {
   const supuestos: string[] = [];
   const excluidas: Array<{ ig: string; nombre: string; motivo: string }> = [];
 
-  const candidatos = ingredientes.filter((f) => {
+  const candidatosBase = ingredientes.filter((f) => {
     if (!(f.materiaSecaPct > 0) || !Number.isFinite(f.precioKgTalCual) || f.precioKgTalCual <= 0) {
       excluidas.push({ ig: f.ig, nombre: f.nombre, motivo: "sin %MS o sin precio de bodega" });
       return false;
@@ -255,10 +296,50 @@ export function formularDieta(args: {
     }
     return true;
   });
+  if (candidatosBase.length === 0) {
+    return {
+      estado: "sin_candidatos", lineas: [], perfil: null, restricciones: [], excluidas,
+      motivo: "Ningún ingrediente del maestro tiene a la vez %MS, proteína, energía, calcio y precio.",
+      supuestos,
+    };
+  }
+
+  /** Las métricas que la etapa declara, con su sentido y su unidad. Un `max` convierte un hueco en exclusión
+   *  de la fila; un `min` lo convierte en cero declarado en `supuestos`. Ver «Qué NO hace» del módulo. */
+  const metricas: Array<{
+    metrica: string;
+    unidad: string;
+    leer: (f: IngredienteFormulable) => number | null;
+    min: number | undefined;
+    max: number | undefined;
+  }> = [
+    { metrica: "proteína", unidad: "% MS", leer: (f) => f.proteinaDmPct, min: rangos.proteinaDmPctMin, max: rangos.proteinaDmPctMax },
+    { metrica: "energía", unidad: "kcal/kg MS", leer: (f) => f.energiaKcalKgDm, min: rangos.energiaKcalKgDmMin, max: rangos.energiaKcalKgDmMax },
+    { metrica: "calcio", unidad: "% MS", leer: (f) => f.calcioDmPct, min: rangos.calcioDmPctMin, max: rangos.calcioDmPctMax },
+    { metrica: "fósforo disponible", unidad: "% MS", leer: (f) => f.fosforoDisponibleDmPct, min: rangos.fosforoDisponibleDmPctMin, max: undefined },
+    { metrica: "fibra", unidad: "% MS", leer: (f) => f.fibraDmPct, min: rangos.fibraDmPctMin, max: rangos.fibraDmPctMax },
+  ];
+
+  // Una fila puede carecer de varias métricas topadas a la vez; se nombran todas en el motivo.
+  const topesSinDato = new Map<string, string[]>();
+  for (const f of candidatosBase) {
+    const faltan = metricas.filter((m) => m.max !== undefined && esHueco(m.leer(f))).map((m) => m.metrica);
+    if (faltan.length > 0) topesSinDato.set(f.ig, faltan);
+  }
+  candidatosBase.forEach((f) => {
+    const faltan = topesSinDato.get(f.ig);
+    if (!faltan) return;
+    excluidas.push({
+      ig: f.ig, nombre: f.nombre,
+      motivo: `sin ${faltan.join(" y ")} registrado, y la etapa le impone tope: no se puede acotar lo que no se conoce`,
+    });
+  });
+  const candidatos = candidatosBase.filter((f) => !topesSinDato.has(f.ig));
   if (candidatos.length === 0) {
     return {
-      estado: "sin_candidatos", lineas: [], perfil: null, restricciones: [], omitidas: [], excluidas,
-      motivo: "Ningún ingrediente del maestro tiene a la vez %MS, proteína, energía, calcio y precio.",
+      estado: "sin_candidatos", lineas: [], perfil: null, restricciones: [], excluidas, motivo:
+        `Las ${candidatosBase.length} filas candidatas carecen de algún nutriente que la etapa topa ` +
+        `${[...new Set([...topesSinDato.values()].flat())].join(", ")}. Curar ese dato las devuelve a la mezcla.`,
       supuestos,
     };
   }
@@ -266,7 +347,6 @@ export function formularDieta(args: {
   const n = candidatos.length;
   const precioKgMateriaSeca = candidatos.map((f) => (f.precioKgTalCual * 100) / f.materiaSecaPct);
   const filasLP: Fila[] = [];
-  const omitidas: ResultadoFormulacion["omitidas"] = [];
   /** Lo que el LP realmente impuso, con su lectura ya resuelta. Se declara antes de resolver: un `infeasible`
    *  sin esta lista no dice qué restricción fue la que no se pudo cumplir. */
   const exigidas: Array<{ metrica: string; min: number | null; max: number | null; obtenido: () => number | null }> = [];
@@ -281,25 +361,24 @@ export function formularDieta(args: {
     max: number | undefined,
   ) => {
     if (min === undefined && max === undefined) return;
-    const coefs = coeficientes(candidatos, leer);
-    if (!coefs) {
-      const culpadas = candidatos.filter((f) => {
-        const v = leer(f);
-        return v === null || !Number.isFinite(v);
-      }).map((f) => f.ig);
-      omitidas.push({ metrica, filasSinDato: culpadas });
-      return;
-    }
-    if (min !== undefined) filasLP.push({ coefs: [...coefs], sentido: "ge", limite: min });
+    const coefs = candidatos.map((f) => (esHueco(leer(f)) ? 0 : (leer(f) as number)));
+    if (min !== undefined) filasLP.push({ coefs, sentido: "ge", limite: min });
     if (max !== undefined) filasLP.push({ coefs: [...coefs], sentido: "le", limite: max });
-    exigidas.push({ metrica, min: min ?? null, max: max ?? null, obtenido: () => sumaMetrica(leer) });
+    if (min !== undefined && max === undefined) {
+      const sinDato = candidatos.filter((f) => esHueco(leer(f)));
+      if (sinDato.length > 0) {
+        const cortos = sinDato.slice(0, 4).map((f) => f.ig).join(", ") + (sinDato.length > 4 ? "…" : "");
+        supuestos.push(
+          `${metrica}: ${sinDato.length} fila(s) sin el dato siguieron en la lista y se contaron en 0 para el ` +
+          `mínimo (${cortos}). El «cumple» es cota pesimista —la ración real aporta igual o más—, pero el valor ` +
+          `del perfil queda sin afirmar mientras esa fila entre al plato.`,
+        );
+      }
+    }
+    exigidas.push({ metrica, min: min ?? null, max: max ?? null, obtenido: () => sumaCertificada(leer) });
   };
 
-  agregar("proteína", (f) => f.proteinaDmPct, rangos.proteinaDmPctMin, rangos.proteinaDmPctMax);
-  agregar("energía", (f) => f.energiaKcalKgDm, rangos.energiaKcalKgDmMin, rangos.energiaKcalKgDmMax);
-  agregar("calcio", (f) => f.calcioDmPct, rangos.calcioDmPctMin, rangos.calcioDmPctMax);
-  agregar("fósforo disponible", (f) => f.fosforoDisponibleDmPct, rangos.fosforoDisponibleDmPctMin, undefined);
-  agregar("fibra", (f) => f.fibraDmPct, rangos.fibraDmPctMin, rangos.fibraDmPctMax);
+  for (const m of metricas) agregar(m.metrica, m.leer, m.min, m.max);
 
   if (rangos.frescoMaxPct !== undefined) {
     // En tal cual: kg fresco de cada fila por kg de MS de dieta es 100/%MS, así que la proporción fresca se
@@ -323,9 +402,8 @@ export function formularDieta(args: {
   const x = simplex(precioKgMateriaSeca, filasLP);
   if (x === null) {
     return {
-      estado: "infeasible", lineas: [], perfil: null, restricciones: [], omitidas, excluidas, motivo:
-        `No existe combinación de las ${n} filas candidatas que cumpla a la vez: ` +
-        `${exigidas.map((e) => e.metrica).join(", ") || "ninguna métrica"}.`,
+      estado: "infeasible", lineas: [], perfil: null, restricciones: [], excluidas,
+      motivo: motivoDeInviabilidad(n, metricas, candidatos),
       supuestos,
     };
   }
@@ -338,13 +416,32 @@ export function formularDieta(args: {
     (s, f, i) => s + (isFreshFeedCategory(f.categoria) ? (x[i] ?? 0) * (100 / f.materiaSecaPct) : 0), 0);
   const frescoPctTalCual = totalKgTalCual > 0 ? (kgFrescos / totalKgTalCual) * 100 : 0;
 
-  /** Σ x·valor, o `null` si a alguna fila usada le falta el dato: la suma no se puede afirmar sobre un hueco. */
+  /**
+   * Σ x·valor sobre las filas que de verdad entran en el plato, o `null` si a alguna de ellas le falta el
+   * dato: la suma no se puede afirmar sobre un hueco. Se omite lo que el LP no usó —el mismo corte con que se
+   * lista la ración— porque su aporte es cero: pedirle un número a una fila que no está en la mezcla borraba
+   * el perfil entero (medido en `gallinero_ci`: 3 de las 27 candidatas no tenían lisina y ninguna de las tres
+   * entró en la solución).
+   */
   const sumaMetrica = (leer: (f: IngredienteFormulable) => number | null): number | null => {
     let suma = 0;
     for (let i = 0; i < n; i += 1) {
+      if ((x[i] ?? 0) <= UMBRAL_FILA) continue;
       const v = leer(candidatos[i]!);
-      if (v === null || !Number.isFinite(v)) return null;
-      suma += (x[i] ?? 0) * v;
+      if (esHueco(v)) return null;
+      suma += (x[i] ?? 0) * (v as number);
+    }
+    return suma;
+  };
+
+  /** La misma suma del perfil, pero con los huecos en 0: es lo que el LP certificó en el mínimo, y por eso
+   *  `restricciones.obtenido` puede ser un número mientras `perfil` declara el dato como no afirmable. */
+  const sumaCertificada = (leer: (f: IngredienteFormulable) => number | null): number => {
+    let suma = 0;
+    for (let i = 0; i < n; i += 1) {
+      if ((x[i] ?? 0) <= UMBRAL_FILA) continue;
+      const v = leer(candidatos[i]!);
+      suma += (x[i] ?? 0) * (esHueco(v) ? 0 : (v as number));
     }
     return suma;
   };
@@ -381,7 +478,7 @@ export function formularDieta(args: {
       calcioDmPct: f.calcioDmPct,
       fosforoDisponibleDmPct: f.fosforoDisponibleDmPct,
     }))
-    .filter((l) => l.fraccionMateriaSecaPct > 0.01)
+    .filter((l) => l.fraccionMateriaSecaPct > UMBRAL_FILA * 100)
     .sort((a, b) => b.fraccionMateriaSecaPct - a.fraccionMateriaSecaPct);
 
   // Gramos por animal: la participación en peso tal cual reparte el consumo declarado. No se multiplica por el
@@ -390,5 +487,5 @@ export function formularDieta(args: {
     ? undefined
     : lineas.map((l) => ({ ig: l.ig, gramosTalCual: (l.participacionTalCualPct / 100) * args.consumoDiarioGTalCual! }));
 
-  return { estado: "optimada", lineas, perfil, restricciones, omitidas, excluidas, motivo: null, supuestos, gramosPorAnimal };
+  return { estado: "optimada", lineas, perfil, restricciones, excluidas, motivo: null, supuestos, gramosPorAnimal };
 }

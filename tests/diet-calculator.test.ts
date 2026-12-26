@@ -211,9 +211,18 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(r.filasConPrecioIndicado).toBe(25);
     expect(r.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
     expect(r.formulacion.supuestos.join(" ")).toContain("2800");
-    // Fósforo y fibra no se pueden afirmar con estas filas: se nombran, no se asumen cero.
-    expect(r.formulacion.omitidas.map((o) => o.metrica)).toContain("fósforo disponible");
+    // Fósforo: la etapa exige mínimo y hay filas candidatas sin el dato, así que la restricción se certifica
+    // por abajo (cota pesimista) mientras el perfil se queda sin afirmar. Omitirla no era una opción.
+    const fosforo = r.formulacion.restricciones.find((x) => x.metrica === "fósforo disponible");
+    expect(fosforo?.min).toBe(0.4);
+    expect(fosforo?.max).toBeNull();
+    expect(fosforo!.obtenido!).toBeGreaterThanOrEqual(0.4 - 1e-6);
     expect(perfil.fosforoDisponibleDmPct).toBeNull();
+    // Fibra: gallina_postura la topa en 7,5 % de la MS y las filas sin fibra quedan fuera del LP, no dentro.
+    const fibra = r.formulacion.restricciones.find((x) => x.metrica === "fibra");
+    expect(fibra?.max).toBe(7.5);
+    expect(perfil.fibraDmPct).not.toBeNull();
+    expect(perfil.fibraDmPct!).toBeLessThanOrEqual(7.5 + 1e-6);
   });
 
   it("una cantidad fuera de la ventana de la etapa se señala, aunque el LP sea factible", async () => {

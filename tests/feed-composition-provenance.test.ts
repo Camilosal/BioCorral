@@ -265,6 +265,20 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
       }
     }
   });
+
+  it("la procedencia de un tope de uso vive en el veredicto, no en una clave nueva", async () => {
+    // El vocabulario cerrado no admite `max_inclusion`: la tanda C6 lo intentó y ese fue el defecto que rompió la
+    // prueba anterior. La cita de la práctica de inclusión tiene que viajar en la cláusula `Uso:` de `field_verdict`,
+    // que es la prosa que la ficha sí sabe pintar, hasta que `max_inclusion_pct` entre en `CAMPOS_EDITABLES`.
+    const { rows } = await pool.query(
+      "SELECT id, field_verdict FROM public.feed_master_items WHERE max_inclusion_pct IS NOT NULL ORDER BY id",
+    );
+    expect(rows).toHaveLength(5); // conchilla, carbonato, cáscara, fosfato dicálcico y sal
+    for (const fila of rows) {
+      expect(fila.field_verdict, `${fila.id} fija un tope sin citar su práctica`)
+        .toContain("práctica citada en");
+    }
+  });
 });
 
 describe("Pin de honestidad de los concentrados comerciales (spec §7.4)", () => {

@@ -100,6 +100,9 @@ interface CsvFeedEntry {
   totalPhosphorusDmPct: number | null;
   fatDmPct: number | null;
   crudeFiberDmPct: number | null;
+  /** El CSV congelado (2026-12-25) no trae columna de tope de uso: los topes se curaron
+   *  después directo en la tabla por drizzle/0062, así que el loader siempre escribe null. */
+  maxInclusionPct: null;
   evidenceQuality: string | null;
   risks: string | null;
   sourceUrl: string | null;
@@ -236,6 +239,7 @@ function buildEntries(): CsvFeedEntry[] {
     totalPhosphorusDmPct: index("P total % MS"),
     fatDmPct: index("Grasa % MS"),
     crudeFiberDmPct: index("Fibra bruta % MS"),
+    maxInclusionPct: null,
     evidenceQuality: index("Calidad de evidencia"),
     risks: index("Riesgos / condiciones"),
     sourceUrl: index("URL fuente"),
@@ -284,6 +288,7 @@ function buildEntries(): CsvFeedEntry[] {
       totalPhosphorusDmPct: numberOrNull(row[col.totalPhosphorusDmPct]),
       fatDmPct: numberOrNull(row[col.fatDmPct]),
       crudeFiberDmPct: numberOrNull(row[col.crudeFiberDmPct]),
+    maxInclusionPct: null,
       evidenceQuality: textOrNull(row[col.evidenceQuality]),
       risks: textOrNull(row[col.risks]),
       sourceUrl: textOrNull(row[col.sourceUrl]),

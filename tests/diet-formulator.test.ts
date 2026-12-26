@@ -92,18 +92,110 @@ describe("el LP resuelve lo que se puede resolver a mano", () => {
     expect(r.motivo).toContain("No existe combinación");
   });
 
-  it("un faltante de dato no se disfraza de cero: la métrica se omite y se nombra la fila", () => {
+  it("un mínimo con hueco sigue restringido: se certifica en cota pesimista y se nombra la fila", () => {
     const sinFosforo = { ...soya(3000), fosforoDisponibleDmPct: null };
     const r = formularDieta({
       ingredientes: [maiz(1200), sinFosforo],
-      rangos: { ...soloProteina, fosforoDisponibleDmPctMin: 0.4 },
+      rangos: { ...soloProteina, fosforoDisponibleDmPctMin: 0.05 },
     });
-    expect(r.estado).toBe("optimada");
-    expect(r.omitidas.map((o) => o.metrica)).toContain("fósforo disponible");
-    expect(r.omitidas.find((o) => o.metrica === "fósforo disponible")?.filasSinDato).toEqual(["IG-T1-soya"]);
-    // Y el perfil se declara sin valor, no en cero: `0.00 %` sería una afirmación falsa.
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    // El maíz es la fila barata y la que aporta fósforo, así que el mínimo no mueve el vértice de proteína.
+    expect(r.lineas.find((l) => l.ig === "IG-T1-soya")?.fraccionMateriaSecaPct).toBeCloseTo(21.00456621, 6);
+    // No se omitió la restricción: está en la auditoría, con su mínimo y su valor certificado.
+    const fosforo = r.restricciones.find((x) => x.metrica === "fósforo disponible");
+    expect(fosforo?.min).toBe(0.05);
+    expect(fosforo?.max).toBeNull();
+    // Cota pesimista medida a mano: 0,7899543379 de maíz al 0,07 % y la soya contada en 0 = 0,05529680.
+    expect(fosforo?.obtenido).toBeCloseTo(0.7899543379 * 0.07, 8);
+    // Y el perfil no afirma la cifra: 0,0553 es el piso certificado, no el fósforo de la ración.
     expect(r.perfil?.fosforoDisponibleDmPct).toBeNull();
-    expect(r.restricciones.map((x) => x.metrica)).not.toContain("fósforo disponible");
+    expect(r.supuestos.join(" ")).toContain("cota pesimista");
+    expect(r.supuestos.join(" ")).toContain("IG-T1-soya");
+  });
+
+  it("un mínimo que solo se cumple contando huecos en cero reporta infeasible, no una ración falsa", () => {
+    const sinFosforo = { ...soya(3000), fosforoDisponibleDmPct: null };
+    // Exigible por separado (el maíz llega a 0,07) pero no junto con el 18 % de proteína, que obliga a dejar
+    // solo 0,78995 de maíz: 0,0553 < 0,06. Antes este caso devolvía una ración «optimada» sin mirar el fósforo.
+    const r = formularDieta({
+      ingredientes: [maiz(1200), sinFosforo],
+      rangos: { ...soloProteina, fosforoDisponibleDmPctMin: 0.06 },
+    });
+    expect(r.estado).toBe("infeasible");
+    expect(r.perfil).toBeNull();
+    expect(r.motivo).toContain("el conflicto es entre varias a la vez");
+  });
+
+  it("una fila sin el nutriente que la etapa topa sale del LP y se nombra con su motivo", () => {
+    const sinFibra = { ...soya(3000), fibraDmPct: null };
+    // Misma composición que la soya salvo la fibra y más cara: sin el tope el LP la descarta, con el tope es la
+    // única proteína que queda — así se ve el precio que cuesta excluir la fila.
+    const harina = { ...soya(3400), ig: "IG-T1-harina", nombre: "Harina con fibra", fibraDmPct: 4 };
+    const r = formularDieta({
+      ingredientes: [maiz(1200), sinFibra, harina],
+      rangos: { ...soloProteina, fibraDmPctMax: 8 },
+    });
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    const ex = r.excluidas.find((e) => e.ig === "IG-T1-soya");
+    expect(ex?.motivo).toContain("fibra");
+    expect(ex?.motivo).toContain("no se puede acotar lo que no se conoce");
+    expect(r.lineas.map((l) => l.ig)).not.toContain("IG-T1-soya");
+    expect(r.lineas.find((l) => l.ig === "IG-T1-harina")?.fraccionMateriaSecaPct).toBeCloseTo(21.00456621, 6);
+    // El tope solo se pudo imponer porque la fila sin dato salió: ahora la fibra de la ración SÍ es afirmable, y
+    // vale lo que suma el plato (no 18,9 % como cuando la restricción se omitía).
+    expect(r.perfil!.fibraDmPct).toBeCloseTo(0.7899543379 * 2.6 + 0.2100456621 * 4, 6);
+
+    const libre = formularDieta({ ingredientes: [maiz(1200), sinFibra, harina], rangos: soloProteina });
+    expect(libre.excluidas).toEqual([]);
+    expect(libre.perfil!.fibraDmPct).toBeNull();
+    // Excluir cuesta: la soya barata estaba fuera de la lista y el LP tuvo que pagar la harina.
+    expect(r.perfil!.costoKgMateriaSeca).toBeGreaterThan(libre.perfil!.costoKgMateriaSeca);
+  });
+
+  it("el tope de inclusión recorta la fila, no la exigencia de la etapa", () => {
+    const maizTopado = { ...maiz(1200), maximoInclusionPct: 50 };
+    const r = formularDieta({ ingredientes: [maizTopado, soya(3000)], rangos: soloProteina });
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    // El maíz es la fila barata y sin tope se queda con el 78,99 %; con tope de 50 % empata el techo.
+    const tope = r.restricciones.find((x) => x.metrica === "tope de IG-T1-maiz");
+    expect(tope?.max).toBe(50);
+    expect(tope?.obtenido).toBeCloseTo(50, 6);
+    expect(r.lineas.find((l) => l.ig === "IG-T1-maiz")?.fraccionMateriaSecaPct).toBeCloseTo(50, 6);
+    expect(r.lineas.find((l) => l.ig === "IG-T1-soya")?.fraccionMateriaSecaPct).toBeCloseTo(50, 6);
+    // 0,5·8,8 + 0,5·52,6 = 30,7 % de proteína: el tope no rompe la exigencia, solo quita la salida barata.
+    expect(r.perfil!.proteinaDmPct).toBeCloseTo(30.7, 6);
+  });
+
+  it("el hueco de una fila que no entró al plato no borra el perfil", () => {
+    const caraSinDatos = { ...soya(9000), fibraDmPct: null, lisinaDmPct: null };
+    const r = formularDieta({
+      ingredientes: [maiz(1200), caraSinDatos],
+      rangos: { proteinaDmPctMin: 5, energiaKcalKgDmMin: 0, calcioDmPctMin: 0 },
+    });
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    // Con 5 % de proteína bastando el maíz, la soya cara queda al 0 % y su hueco es irrelevante para la ración.
+    expect(r.lineas.map((l) => l.ig)).toEqual(["IG-T1-maiz"]);
+    expect(r.perfil!.fibraDmPct).toBeCloseTo(2.6, 6);
+    expect(r.perfil!.lisinaDmPct).toBeCloseTo(0.22, 6);
+  });
+
+  it("el motivo de un infeasible nombra la fila que es el cuello de botella", () => {
+    // Mínimo inalcanzable: la fila que más calcio aporta es la soya con 0,38 % MS.
+    const sinCalcio = formularDieta({
+      ingredientes: [maiz(1200), soya(3000)],
+      rangos: { ...soloProteina, calcioDmPctMin: 5 },
+    });
+    expect(sinCalcio.estado).toBe("infeasible");
+    expect(sinCalcio.motivo)
+      .toContain("calcio: la fila que más aporta llega a 0.38 % MS (IG-T1-soya) y la etapa exige 5");
+    // Máximo insalvable: aun la fila más fibrosa (maíz, 2,6 %) pasa del tope de 0,5 %.
+    const fibraForzada = formularDieta({
+      ingredientes: [maiz(1200), soya(3000)],
+      rangos: { ...soloProteina, fibraDmPctMax: 0.5 },
+    });
+    expect(fibraForzada.estado).toBe("infeasible");
+    expect(fibraForzada.motivo)
+      .toContain("fibra: la fila que menos aporta está en 2.6 % MS (IG-T1-maiz) y la etapa lo topa a 0.5");
   });
 
   it("el fresco se limita en tal cual, no en seco", () => {
@@ -162,7 +254,7 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
   interface FilaMaestro {
     ig: string; nombre: string; ms: number | null; pc: number | null; em: number | null;
     ca: number | null; p: number | null; fib: number | null; lis: number | null; mc: number | null;
-    categoria: string | null;
+    tope: number | null; categoria: string | null;
   }
   let filas: FilaMaestro[] = [];
   let preciosReal: Record<string, number> = {};
@@ -174,7 +266,8 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
         pc: feedMasterItems.crudeProteinDmPct, em: feedMasterItems.energyKcalKgDm,
         ca: feedMasterItems.calciumDmPct, p: feedMasterItems.availablePhosphorusDmPct,
         fib: feedMasterItems.crudeFiberDmPct, lis: feedMasterItems.lysineDigDmPct,
-        mc: feedMasterItems.metCysDigDmPct, categoria: feedMasterItems.defaultCategory,
+        mc: feedMasterItems.metCysDigDmPct, tope: feedMasterItems.maxInclusionPct,
+        categoria: feedMasterItems.defaultCategory,
       })
       .from(feedMasterItems);
     filas = crudas.map((f) => ({
@@ -183,7 +276,7 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
       em: f.em === null ? null : Number(f.em), ca: f.ca === null ? null : Number(f.ca),
       p: f.p === null ? null : Number(f.p), fib: f.fib === null ? null : Number(f.fib),
       lis: f.lis === null ? null : Number(f.lis), mc: f.mc === null ? null : Number(f.mc),
-      categoria: f.categoria,
+      tope: f.tope === null ? null : Number(f.tope), categoria: f.categoria,
     }));
     const conPrecio = await db
       .select({ ig: feedInventory.standardCatalogId, costo: feedInventory.costPerUnit, unidad: feedInventory.unit })
@@ -204,21 +297,32 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
       ig: f.ig, nombre: f.nombre, categoria: f.categoria,
       materiaSecaPct: f.ms!, proteinaDmPct: f.pc!, energiaKcalKgDm: f.em!, calcioDmPct: f.ca!,
       fosforoDisponibleDmPct: f.p, fibraDmPct: f.fib, lisinaDmPct: f.lis, metCistinaDmPct: f.mc,
-      precioKgTalCual: precioPorIg(f),
+      maximoInclusionPct: f.tope ?? undefined, precioKgTalCual: precioPorIg(f),
     }));
+
+  const topeDe = (ig: string): number | null => filas.find((f) => f.ig === ig)?.tope ?? null;
 
   it("las 126 filas del maestro tienen la cobertura que declara el plan", () => {
     expect(filas).toHaveLength(126);
     const con = (leer: (f: FilaMaestro) => number | null) => filas.filter((f) => leer(f) !== null).length;
-    // Cobertura re-medida en `gallinero_ci` tras la tanda C4: el formulador no puede prometer más que esto.
+    // Cobertura re-medida en `gallinero_ci` tras las tandas C4 a C7: el formulador no puede prometer más que esto.
     expect(con((f) => f.ms)).toBe(65);
     expect(con((f) => f.pc)).toBe(66);
     expect(con((f) => f.em)).toBe(28);
-    expect(con((f) => f.p)).toBe(12);
-    expect(con((f) => f.lis)).toBe(10);
+    expect(con((f) => f.ca)).toBe(60);
+    expect(con((f) => f.fib)).toBe(59);
+    // Fósforo disponible: 12 tras C4 y 22 tras C5. La C7 lo dejó donde está: declarar en cero el fósforo
+    // disponible de la sal o del carbonato sería afirmar una medición que ninguna ficha publica.
+    expect(con((f) => f.p)).toBe(22);
+    // Lisina: 10 antes de C5, 20 tras C5 y 24 tras C7, que declaró en cero los cuatro portadores minerales puros.
+    // Met+Cys es una fila menos: IG-011 tiene proteína publicada y el aminoácido sin curar.
+    expect(con((f) => f.lis)).toBe(24);
+    expect(con((f) => f.mc)).toBe(23);
+    // Topes de uso: cinco filas curadas en 0062 (conchilla, carbonato, cáscara, fosfato y sal).
+    expect(con((f) => f.tope)).toBe(5);
   });
 
-  it("gallina en postura: cumple proteína, energía y calcio con datos reales", () => {
+  it("gallina en postura: cumple proteína, energía, calcio y fibra con datos reales", () => {
     // Rangos de `stage-nutrition-references.json`, etapa `gallina_postura` (Fuente: Hy-Line / FEDNA).
     const r = formularDieta({
       ingredientes: aIngres((f) => preciosReal[f.ig] ?? 3000),
@@ -238,9 +342,40 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
     expect(r.perfil!.calcioDmPct).toBeGreaterThanOrEqual(3.6 - 1e-6);
     expect(r.perfil!.calcioDmPct).toBeLessThanOrEqual(4.8 + 1e-6);
     expect(r.perfil!.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
-    // Fósforo: 8 de 126 filas lo tienen, así que la restricción NO se puede afirmar y debe quedar nombrada.
-    expect(r.omitidas.map((o) => o.metrica)).toContain("fósforo disponible");
+    // Fibra: el tope de la etapa era el defecto. Con una sola candidata sin fibra el LP borraba la restricción
+    // y devolvía una ración de postura al 18,9 % contra los 7,5 % declarados. Hoy la fila sale y el tope manda.
+    expect(r.excluidas.map((e) => e.ig)).toEqual(["IG-010"]);
+    expect(r.excluidas[0]!.motivo).toContain("no se puede acotar lo que no se conoce");
+    const fibra = r.restricciones.find((x) => x.metrica === "fibra");
+    expect(fibra?.min).toBeNull();
+    expect(fibra?.max).toBe(7.5);
+    expect(fibra?.obtenido).toBeCloseTo(7.5, 6);
+    expect(r.perfil!.fibraDmPct).not.toBeNull();
+    expect(r.perfil!.fibraDmPct!).toBeLessThanOrEqual(7.5 + 1e-6);
+    // Fósforo: 22 de 126 filas lo traen y cinco candidatas no, así que la exigencia se certifica por abajo
+    // (cota pesimista) mientras el perfil se declara sin afirmar — `0,78 %` sería una medición inventada.
+    const fosforo = r.restricciones.find((x) => x.metrica === "fósforo disponible");
+    expect(fosforo?.min).toBe(0.4);
+    expect(fosforo?.max).toBeNull();
+    expect(fosforo!.obtenido!).toBeGreaterThanOrEqual(0.4 - 1e-6);
     expect(r.perfil!.fosforoDisponibleDmPct).toBeNull();
+    expect(r.supuestos.join(" ")).toContain("cota pesimista");
+    // Lisina afirmable: la tanda C7 declaró en cero los portadores minerales puros, que son justamente las
+    // filas que siempre entran en postura. Medido en `gallinero_ci`; se prueba la banda, no la cuarta decimal.
+    expect(r.perfil!.lisinaDmPct).not.toBeNull();
+    expect(r.perfil!.lisinaDmPct!).toBeGreaterThan(0.6);
+    expect(r.perfil!.lisinaDmPct!).toBeLessThan(1.5);
+    // Ninguna fila pasa de su tope curado; los tres minerales que la mezcla necesita lo empatan (el LP usaba
+    // la sal como relleno barato al 29,59 % antes de que existiera la columna).
+    for (const l of r.lineas) {
+      const tope = topeDe(l.ig);
+      if (tope === null) continue;
+      expect(l.fraccionMateriaSecaPct, `${l.ig} al ${l.fraccionMateriaSecaPct} % con tope ${tope}`)
+        .toBeLessThanOrEqual(tope + 1e-6);
+    }
+    expect(r.lineas.find((l) => l.ig === "IG-114")?.fraccionMateriaSecaPct).toBeCloseTo(10, 6);
+    expect(r.lineas.find((l) => l.ig === "IG-117")?.fraccionMateriaSecaPct).toBeCloseTo(3, 6);
+    expect(r.lineas.find((l) => l.ig === "IG-119")?.fraccionMateriaSecaPct).toBeCloseTo(0.5, 6);
     // La mezcla es auditable: las líneas suman 100 % de la materia seca y el costo de la línea es su parte.
     expect(r.lineas.reduce((s, l) => s + l.fraccionMateriaSecaPct, 0)).toBeCloseTo(100, 4);
     expect(r.lineas.reduce((s, l) => s + l.costoPorKilogramoMateriaSeca, 0))
@@ -264,20 +399,25 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
     expect(r.perfil!.energiaKcalKgDm).toBeGreaterThanOrEqual(3200 - 1e-6);
     expect(r.perfil!.proteinaDmPct).toBeGreaterThanOrEqual(19 - 1e-6);
     expect(r.perfil!.calcioDmPct).toBeGreaterThanOrEqual(0.8 - 1e-6);
-    // El maíz amarillo seco tiene precio real registrado en la BD de pruebas: si entra, su costo es ése.
-    const granos = r.lineas.find((l) => l.ig === "IG-015");
-    if (granos) {
-      const fila = filas.find((f) => f.ig === "IG-015")!;
-      expect(preciosReal["IG-015"]).toBeCloseTo(4500, 2);
-      expect(granos.costoPorKilogramoMateriaSeca)
-        .toBeCloseTo((granos.fraccionMateriaSecaPct / 100) * (preciosReal["IG-015"] * 100 / fila.ms!), 3);
-    } else {
-      expect(r.omitidas.length).toBeGreaterThanOrEqual(0);
+    // El maíz IG-015 es de las pocas filas con precio real registrado en bodega ($4.500/kg medido en
+    // `gallinero_ci`). No entra en esta solución: la auditoría del costo por línea, con precio de entrada, vive
+    // en el bloque sintético; acá queda el hecho de que el maestro y la bodega sí están vinculados.
+    expect(preciosReal["IG-015"]).toBeCloseTo(4500, 2);
+    // El motor no inventa exclusiones: la única fila que sale es IG-010, sin fibra registrada frente a un tope
+    // de fibra. Sale por el nutriente que la etapa topa, no por precio ni por %MS (eso lo prueba "sin precio").
+    expect(r.excluidas.map((e) => e.ig)).toEqual(["IG-010"]);
+    const fibraPollo = r.restricciones.find((x) => x.metrica === "fibra");
+    expect(fibraPollo?.max).toBe(6.5);
+    expect(fibraPollo?.obtenido).toBeCloseTo(6.5, 6);
+    expect(r.perfil!.fibraDmPct!).toBeLessThanOrEqual(6.5 + 1e-6);
+    for (const l of r.lineas) {
+      const tope = topeDe(l.ig);
+      if (tope === null) continue;
+      expect(l.fraccionMateriaSecaPct, `${l.ig} al ${l.fraccionMateriaSecaPct} % con tope ${tope}`)
+        .toBeLessThanOrEqual(tope + 1e-6);
     }
-    // El motor no inventa exclusiones: acá toda fila ya tenía %MS, proteína, energía, calcio y precio, así que
-    // `excluidas` debe venir vacía. Las exclusiones reales las reporta la prueba de "sin precio".
-    expect(r.excluidas).toEqual([]);
-    expect(r.supuestos.join(" ")).toContain("tope de uso");
+    // Cinco filas traen tope curado; las demás se pueden usar hasta el 100 % y eso el usuario tiene derecho a leerlo.
+    expect(r.supuestos.join(" ")).toContain("cota pesimista");
     // Dato que el plan necesita en claro: de las filas que el LP puede usar, sólo unas pocas tienen precio
     // registrado en bodega; el resto se formula con precio de relleno y por eso el costo no es cifra de venta.
     const candidatas = aIngres(() => 3000);
@@ -286,7 +426,7 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
     expect(conPrecio).toBeLessThan(candidatas.length);
   });
 
-  it("etapa de cuy: la fibra mínima sí se puede restringir porque las filas la traen", () => {
+  it("etapa de cuy: la fibra mínima y máxima se restringen porque las filas la traen", () => {
     const r = formularDieta({
       ingredientes: aIngres(() => 2500),
       rangos: {
@@ -296,11 +436,50 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
         fosforoDisponibleDmPctMin: 0.4, fibraDmPctMin: 11, fibraDmPctMax: 23,
       },
     });
-    // La fibra la traen 55 de 126 filas y varias candidatas no: el motor debe omitirla, no asumirla cero.
-    expect(r.omitidas.map((o) => o.metrica)).toContain("fibra");
-    expect(r.perfil!.fibraDmPct).toBeNull();
-    if (r.estado === "optimada") {
-      expect(r.perfil!.proteinaDmPct).toBeGreaterThanOrEqual(16.5 - 1e-6);
-    }
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    // La fibra la traen 59 de 126 filas y solo una candidata (IG-010) no: esa sale del LP y el rango, afirmable.
+    const fibra = r.restricciones.find((x) => x.metrica === "fibra");
+    expect(fibra?.min).toBe(11);
+    expect(fibra?.max).toBe(23);
+    expect(r.perfil!.fibraDmPct).not.toBeNull();
+    expect(r.perfil!.fibraDmPct!).toBeGreaterThanOrEqual(11 - 1e-6);
+    expect(r.perfil!.fibraDmPct!).toBeLessThanOrEqual(23 + 1e-6);
+    // El mínimo dejó de ser decorativo: la forrajera barata es fibrosa y el LP la lleva justo al techo declarado.
+    expect(fibra?.obtenido).toBeCloseTo(23, 6);
+    expect(r.perfil!.proteinaDmPct).toBeGreaterThanOrEqual(16.5 - 1e-6);
+    expect(r.perfil!.calcioDmPct).toBeLessThanOrEqual(1.5 + 1e-6);
+    expect(r.perfil!.lisinaDmPct).not.toBeNull();
+  });
+
+  it("unas filas sin el calcio mínimo reportan infeasible nombrando la métrica y la fila", () => {
+    // Reproducción sintética del cuello medido en `gallinero_ci` para cuy y conejo: las forrajeras ricas en
+    // calcio de esas especies (IG-054 moringa 2,65 %, IG-069 nacedero 3,22 %, IG-070 ramio 3,18 %, IG-083
+    // subproducto de calabaza 4,64 %) nunca llegan a ser candidatas porque `energy_kcal_kg_dm` está en null, así
+    // que la fila más cálcica usable se queda en 0,44 % MS frente a un mínimo de 0,8.
+    const candidatas = [
+      { ig: "IG-T1-grano", nombre: "Grano de ejemplo", categoria: "Grano", materiaSecaPct: 88, proteinaDmPct: 12,
+        energiaKcalKgDm: 3300, calcioDmPct: 0.44, fosforoDisponibleDmPct: 0.27, fibraDmPct: 2.3,
+        lisinaDmPct: 0.45, metCistinaDmPct: 0.22, precioKgTalCual: 2500 },
+      { ig: "IG-T1-concentrado", nombre: "Concentrado de ejemplo", categoria: "Concentrado", materiaSecaPct: 90,
+        proteinaDmPct: 17, energiaKcalKgDm: 2900, calcioDmPct: 0.3, fosforoDisponibleDmPct: 0.8, fibraDmPct: 12,
+        lisinaDmPct: 0.8, metCistinaDmPct: 0.4, precioKgTalCual: 2500 },
+    ];
+    const r = formularDieta({
+      ingredientes: candidatas,
+      rangos: {
+        proteinaDmPctMin: 16.5, proteinaDmPctMax: 21,
+        energiaKcalKgDmMin: 2600, energiaKcalKgDmMax: 3100,
+        calcioDmPctMin: 0.8, calcioDmPctMax: 1.5,
+        fosforoDisponibleDmPctMin: 0.4, fibraDmPctMin: 11, fibraDmPctMax: 23,
+      },
+    });
+    expect(r.estado).toBe("infeasible");
+    expect(r.perfil).toBeNull();
+    expect(r.restricciones).toEqual([]);
+    // El motivo nombra la métrica, el valor alcanzable y la fila que lo manda: «no hay solución» no cura nada.
+    expect(r.motivo).toContain("calcio: la fila que más aporta llega a 0.44 % MS (IG-T1-grano) y la etapa exige 0.8");
+    // Y no nombra las otras: proteína, energía, fósforo y fibra sí se cumplen aisladamente con estas dos filas.
+    expect(r.motivo).not.toContain("proteína: la fila que más aporta");
+    expect(r.motivo).not.toContain("fibra: la fila que");
   });
 });
