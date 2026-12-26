@@ -984,7 +984,10 @@ describe("la ruta nueva es descubrible", () => {
 });
 
 function fragmentoDeEtiquetas(): string {
-  const i = pantalla.indexOf("const ETIQUETAS: Record<CampoEditable, string> = {");
+  // `ETIQUETAS` bajó de la pantalla a `feed-master-fields.ts` cuando el bloque de `/inicio` pasó a
+  // necesitarlas: 36 nombres acordados dos veces se rompen aparte.
+  const campos = leerFuente("src/lib/feeding/feed-master-fields.ts");
+  const i = campos.indexOf("export const ETIQUETAS: Record<CampoEditable, string> = {");
   expect(i).toBeGreaterThan(-1);
-  return pantalla.slice(i, pantalla.indexOf("};", i));
+  return campos.slice(i, campos.indexOf("};", i));
 }
