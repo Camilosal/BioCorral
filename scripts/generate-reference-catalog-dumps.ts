@@ -64,7 +64,7 @@ export async function generateReferenceDumps(pool: Pool): Promise<Record<string,
   for (const [relFile, statements] of statementsByFile) {
     const header = [
       `-- ${relFile}`,
-      `-- Datos de referencia canónicos generados desde la BD curada el ${new Date().toISOString()}.`,
+      `-- Datos de referencia canónicos generados desde la BD curada.`,
       "-- Fuente del seed: npm run db:seed-reference-catalogs y modos seed_local de",
       "-- /api/superadmin/{ica-vademecum,normativa,divipola}/sync. Regenerar tras curar:",
       "-- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts",

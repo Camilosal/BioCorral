@@ -1,11 +1,11 @@
 -- db/seed/ica-vademecum-canonical.sql
--- Datos de referencia canónicos generados desde la BD curada el 2026-12-22T00:12:34.065Z.
+-- Datos de referencia canónicos generados desde la BD curada.
 -- Fuente del seed: npm run db:seed-reference-catalogs y modos seed_local de
 -- /api/superadmin/{ica-vademecum,normativa,divipola}/sync. Regenerar tras curar:
 -- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts
 -- Contenido: 17 ICA vademécum, 6 boletines epidemiológicos.
 --
-INSERT INTO ica_vademecum_items (id, commercial_name, active_ingredient, ica_registration, laboratory, category, species_json, route, withdrawal_days_meat, withdrawal_days_eggs, contraindicated_in_laying_hens, notes, status, synced_at, updated_at) VALUES
+INSERT INTO ica_vademecum_items ("id", "commercial_name", "active_ingredient", "ica_registration", "laboratory", "category", "species_json", "route", "withdrawal_days_meat", "withdrawal_days_eggs", "contraindicated_in_laying_hens", "notes", "status", "synced_at", "updated_at") VALUES
   ('ica-amoxicilina', 'Amoxicilina 50% Polvo Soluble', 'Amoxicilina trihidrato', 'Reg. ICA 6814-MV', 'Zoetis / Livisto', 'antibiotico', '["pollo","gallina","pato","codorniz"]', 'agua_bebida', 3, 3, false, 'Enteritis necrótica y colibacilosis; 3 días de retiro.', 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z'),
   ('ica-doxiciclina', 'Doxiciclina 20% Hiclato Oral', 'Doxiciclina hiclato', 'Reg. ICA 8190-MV', 'Ceva / Calier', 'antibiotico', '["pollo","pato"]', 'agua_bebida', 7, 14, true, 'Complejo respiratorio crónico en pollos de engorde.', 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z'),
   ('ica-enro-10', 'Enrofloxacina 10% Oral (Enrovet / Baytril)', 'Enrofloxacina 100 mg/mL', 'Reg. ICA 5120-MV', 'Vecol / Bayer', 'antibiotico', '["pollo","pato","codorniz","conejo"]', 'agua_bebida', 7, 10, true, 'No usar en aves ponedoras cuyos huevos se destinen a consumo humano.', 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z'),
@@ -25,7 +25,7 @@ INSERT INTO ica_vademecum_items (id, commercial_name, active_ingredient, ica_reg
   ('ica-vac-viruela', 'Vacuna Viruela Aviar Punción Alar', 'Virus vivo viruela aviar', 'Reg. ICA 1995-DB', 'Vecol', 'biologico', '["gallina","codorniz"]', 'punzon_alar', 0, 0, false, 'Verificar formación de nódulo alar a los 7 días post-vacunación.', 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z')
 ON CONFLICT (id) DO NOTHING;
 --> statement-breakpoint
-INSERT INTO epidemiological_alerts (id, department, disease, species_affected_json, risk_level, authority, resolution_ref, recommendation, active, status, synced_at, updated_at) VALUES
+INSERT INTO epidemiological_alerts ("id", "department", "disease", "species_affected_json", "risk_level", "authority", "resolution_ref", "recommendation", "active", "status", "synced_at", "updated_at") VALUES
   ('epi-ehc-conejos-andina', 'Boyacá', 'Prevención Enfermedad Hemorrágica del Conejo y Pasteurelosis', '["conejo","cuy"]', 'medio', 'ICA Sanidad Animal / OMSA', 'Cuarentena de reproductores >= 21 días', 'Evitar ingreso de conejos o forraje de predios sin historial sanitario verificado; aislar jaulas nuevas por 3 semanas.', true, 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z'),
   ('epi-influenza-aves-migratorias', 'Antioquia', 'Vigilancia Influenza Aviar de Alta Patogenicidad (H5N1)', '["gallina","pollo","pato","codorniz"]', 'alto', 'ICA + OMSA / WAHIS', 'Alerta sanitaria preventiva humedales y rutas migratorias', 'Aislar cuerpos de agua de aves silvestres, reforzar malla antipájaro en galpones de patos y notificar mortalidad súbita > 2% en 24h al ICA.', true, 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z'),
   ('epi-nacional-bioseguridad', 'Nacional', 'Vigilancia preventiva Influenza Aviar y Bienestar Animal', '["gallina","pollo","codorniz","pato","conejo","cuy"]', 'vigilancia', 'ICA / MADR / OMSA', 'Res. ICA 3651/3652 + Res. 16409/2024 + Res. 8452/2025', 'Mantener bitácora POE GAB al día, registro de visitantes, control de plagas y bloqueo automático por tiempo de retiro farmacológico.', true, 'published', '2026-12-22T00:10:06.803Z', '2026-12-22T00:10:06.803Z'),

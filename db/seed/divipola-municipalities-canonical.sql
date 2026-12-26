@@ -1,11 +1,11 @@
 -- db/seed/divipola-municipalities-canonical.sql
--- Datos de referencia canónicos generados desde la BD curada el 2026-12-22T00:12:34.072Z.
+-- Datos de referencia canónicos generados desde la BD curada.
 -- Fuente del seed: npm run db:seed-reference-catalogs y modos seed_local de
 -- /api/superadmin/{ica-vademecum,normativa,divipola}/sync. Regenerar tras curar:
 -- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts
 -- Contenido: 95 municipios DIVIPOLA.
 --
-INSERT INTO divipola_municipalities (dane_code, department_code, department, municipality, region, latitude, longitude, altitude_meters, thermal_floor, avg_temp_c, avg_humidity_pct, nearest_market_hub, status, synced_at, updated_at) VALUES
+INSERT INTO divipola_municipalities ("dane_code", "department_code", "department", "municipality", "region", "latitude", "longitude", "altitude_meters", "thermal_floor", "avg_temp_c", "avg_humidity_pct", "nearest_market_hub", "status", "synced_at", "updated_at") VALUES
   ('05001', '05', 'Antioquia', 'Medellín', 'Andina', '6.2442', '-75.5812', 1495, 'Templado', '22.0', 69, 'Central Mayorista Medellín', 'published', '2026-12-22T00:10:06.817Z', '2026-12-22T00:10:06.817Z'),
   ('05042', '05', 'Antioquia', 'Santa Fe de Antioquia', 'Andina', '6.5569', '-75.8281', 550, 'Calido', '27.2', 70, 'Central Mayorista Medellín', 'published', '2026-12-22T00:10:06.817Z', '2026-12-22T00:10:06.817Z'),
   ('05045', '05', 'Antioquia', 'Apartadó', 'Caribe', '7.8830', '-76.6259', 30, 'Calido', '28.8', 84, 'Central Mayorista Medellín', 'published', '2026-12-22T00:10:06.817Z', '2026-12-22T00:10:06.817Z'),

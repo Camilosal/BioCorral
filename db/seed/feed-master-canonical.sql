@@ -1,5 +1,5 @@
 -- db/seed/feed-master-canonical.sql
--- Datos de referencia canónicos generados desde la BD curada el 2026-12-25T22:55:57.070Z.
+-- Datos de referencia canónicos generados desde la BD curada.
 -- Fuente del seed: npm run db:seed-reference-catalogs y modos seed_local de
 -- /api/superadmin/{ica-vademecum,normativa,divipola}/sync. Regenerar tras curar:
 -- DATABASE_URL=<url> npx tsx scripts/generate-reference-catalog-dumps.ts
