@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS "public"."feed_master_edits" (
   "column_name" varchar(60) NOT NULL,
   "value_before" text,
   "value_after" text,
-  -- Sin FK hacia "users": users.farm_id es NOT NULL en las 304 filas de la base de pruebas, así que una
+  -- Sin FK hacia "users": users.farm_id es NOT NULL y ninguna fila de users está sin granja, así que una
   -- clave foránea dejaría en cada edición un hijo sin farm_id apuntando a una tabla de granja, y el
   -- primer bucle de prepare_farm_lifecycle_purge (drizzle/0036:293-300) rechazaría por siempre la baja
   -- de esa granja con FARM_LIFECYCLE_CROSS_TENANT_REFERENCE — medido: una sola fila la bloqueaba.
@@ -70,7 +70,7 @@ GRANT SELECT, UPDATE ON "public"."feed_master_notices" TO "gallinero_tenant_role
 -- El aviso es una tabla de granja y entra en el inventario dinámico del purgador:
 -- preview/prepare_farm_lifecycle_purge (0036) recorren pg_attribute buscando `farm_id` y ejecutan
 -- `SELECT count(*) FROM <tabla> WHERE farm_id = $1` como gallinero_farm_purger (SECURITY DEFINER). El
--- tratamiento por tabla de 0036:407-... corrió una sola vez, sobre las tablas que ya existían, así que
+-- tratamiento por tabla de 0036:162-181 corrió una sola vez, sobre las tablas que ya existían, así que
 -- toda tabla de granja posterior perdió el acceso si no se lo concede aquí — medido: 83 de 84 tablas con
 -- farm_id tenían DELETE del purgador, y sin estas líneas la 84ª era esta tabla, con
 -- `ERROR: permission denied for table feed_master_notices` en la baja de cualquier granja.

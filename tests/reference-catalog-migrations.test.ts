@@ -200,11 +200,20 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     expect(def).not.toContain("'borrador'");
 
     const tablas = await controlDb.execute(sql.raw(
-      `SELECT relname, relrowsecurity FROM pg_class
+      `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
         WHERE relname IN ('feed_master_edits', 'feed_master_notices') ORDER BY relname`,
     ));
-    expect((tablas.rows as unknown as Array<{ relname: string }>).map((r) => r.relname))
-      .toEqual(["feed_master_edits", "feed_master_notices"]);
+    const aislamiento = (tablas.rows as unknown as Array<{
+      relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean;
+    }>).map((r) => [r.relname, r.relrowsecurity, r.relforcerowsecurity] as const);
+    // La asimetría es deliberada y así se fija: avisos es tabla de granja (RLS forzado, como las otras
+    // ~78 del repo) e historia es registro de plataforma sin `farm_id`, cuyo control es el REVOKE — el
+    // mismo criterio de 0057 para las globales. Si alguien le pone RLS a la historia, el pool de control
+    // deja de verla y el PATCH falla sin decir por qué.
+    expect(aislamiento).toEqual([
+      ["feed_master_edits", false, false],
+      ["feed_master_notices", true, true],
+    ]);
 
     const privilegios = await controlDb.execute(sql.raw(
       `SELECT c.relname, r.rolname, has_table_privilege(r.rolname, c.oid, 'INSERT') AS i,

@@ -13,40 +13,39 @@ const REFERENCE_TABLES = [
   "divipola_municipalities",
 ] as const;
 
-async function clearReferenceTables(): Promise<void> {
+type Ejecutor = Pick<typeof controlDb, "execute">;
+
+async function clearReferenceTables(ejecutor: Ejecutor = controlDb): Promise<void> {
   for (const t of REFERENCE_TABLES) {
-    await controlDb.execute(sql.raw(`DELETE FROM ${t}`));
+    await ejecutor.execute(sql.raw(`DELETE FROM ${t}`));
   }
 }
 
 describe("dumps canónicos de referencia", () => {
   it("round-trip: carga los 3 dumps y aserta los conteos canónicos", async () => {
     await clearReferenceTables();
-    // El maestro se vacía antes de cargar y se restaura después: el INSERT del dump es
-    // `ON CONFLICT DO NOTHING`, así que sobre las 126 filas ya presentes no inserta ninguna y el conteo
-    // sería 0 sin decir nada. Contar sobre la tabla vacía es justo lo que faltaba para que M-1 pasara:
-    // el dump del maestro se cargaba pero nadie verificaba que cargara algo.
-    await controlDb.execute(sql.raw("DELETE FROM feed_master_items"));
-    try {
+    // El maestro se vacía antes de cargar: el INSERT del dump es `ON CONFLICT DO NOTHING`, así que sobre
+    // las 126 filas ya presentes no inserta ninguna y el conteo sería 0 sin decir nada. Contar sobre la
+    // tabla vacía es justo lo que faltaba para que M-1 pasara: el dump del maestro se cargaba pero nadie
+    // verificaba que cargara algo. Todo va en una transacción porque vaciar el catálogo sin FK entrante
+    // y no restaurarlo deja vacíos los archivos que lo esperan (feed-composition-provenance); con el
+    // `finally` bastaba que el proceso muriera entre el DELETE y la restauración.
+    await controlDb.transaction(async (tx) => {
+      await clearReferenceTables(tx);
+      await tx.execute(sql.raw("DELETE FROM feed_master_items"));
       const counts: Record<string, number> = {};
       for (const file of Object.values(REFERENCE_DUMP_FILES)) {
-        Object.assign(counts, await executeDumpStatementsGrouped(readDumpStatements(file), controlDb));
+        Object.assign(counts, await executeDumpStatementsGrouped(readDumpStatements(file), tx));
       }
       expect(counts["ica_vademecum_items"]).toBe(17);
       expect(counts["epidemiological_alerts"]).toBe(6);
       expect(counts["normative_catalog_items"]).toBe(12);
       expect(counts["divipola_municipalities"]).toBe(95);
       expect(counts["feed_master_items"], "el dump del maestro carga las 126 filas curadas").toBe(126);
-    } finally {
-      await clearReferenceTables();
-      // Restaurar el maestro desde el dump (no dejarlo vacío): `feed_inventory.standard_catalog_id` no
-      // tiene FK, pero los archivos que siguen en la corrida (feed-composition-provenance) esperan las
-      // 126 filas curadas, y un fixture que se lleva un catálogo puesto contamina a los posteriores.
-      await executeDumpStatementsGrouped(
-        readDumpStatements(REFERENCE_DUMP_FILES.feedMaster),
-        controlDb,
-      );
-    }
+      // Estado final esperado por el resto de la corrida: maestro cargado, las cuatro tablas de
+      // referencia vacías (así estaban al entrar este test).
+      await clearReferenceTables(tx);
+    });
   });
 
   it("idempotencia: re-cargar el dump ICA no inserta duplicados", async () => {
