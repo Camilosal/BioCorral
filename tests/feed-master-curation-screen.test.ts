@@ -332,7 +332,7 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
     expect(sinComentarios).not.toContain("expectedUpdatedAt: undefined");
     // El panel de 409 imprime el token con el que partió la edición, no el `updatedAt` vivo de la prop: tras
     // un re-base del padre (guardar con éxito y volver a chocar) las dos fechas ya no son la misma.
-    expect(sinComentarios).toContain("setConflicto({ esperado: item.updatedAt,");
+    expect(sinComentarios).toMatch(/setConflicto\(\{[\s\S]{0,200}esperado: item\.updatedAt,/);
     expect(sinComentarios).toContain("{conflicto.esperado}");
   });
 
@@ -425,6 +425,19 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
     // Los únicos envíos de `status` salen de los dos diálogos dedicados.
     expect(pantalla).toContain('patch: { status: "retirada" }');
     expect(pantalla).toContain('patch: { status: "published" }');
+  });
+
+  it("el 409 pinta el valor vigente al lado del intentado, re-leyendo la fila", () => {
+    // El body del 409 de la ruta es `{ error, actualizadoEn }` (medido en `feed-master-editable.ts`): el
+    // valor vigente NO viene en la respuesta, así que la pantalla tiene que pedirlo. Sin esta lectura el
+    // panel diría «algo cambió» sin decir qué celda.
+    expect(pantalla).toContain("const vigente = await onConflicto(item.id);");
+    expect(pantalla).toContain("tocadas: Object.keys(patch) as CampoEditable[]");
+    expect(pantalla).toContain("usted puso");
+    expect(pantalla).toContain("textoDeCelda(campo, vigenteCurada[campo])");
+    // Y la re-lectura pasa por la MISMA llamada que alimenta la tabla, no por una segunda implementación.
+    expect(pantalla).toContain("const listado = await leerLista();");
+    expect((pantalla.match(/apiFetch\(MAESTRO_API, \{ cache: "no-store" \}\)/g) ?? [])).toHaveLength(1);
   });
 
   it("la ficha lee especies desde la columna curada y re-carga la fila tras guardar", () => {

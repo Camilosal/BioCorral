@@ -274,31 +274,55 @@ export default function MaestroAlimentosTable() {
   // Secuencia de listados: solo la última carga puede escribir estado (misma disciplina que conceptos-maestros).
   const requestSeq = useRef(0);
 
+  /**
+   * El `GET` de plataforma, en una sola implementación: lo consumen el listado y el choque de 409. Escribió
+   * `null` cuando la llamada no se completó (conexión), para que el llamador distinga «no hay datos» de
+   * «no se pudo preguntar».
+   */
+  const leerLista = useCallback(async (): Promise<{
+    items: MaestroItem[]; estado: "ok" | "error" | "denegado"; error?: string;
+  } | null> => {
+    try {
+      const res = await apiFetch(MAESTRO_API, { cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (res.status === 401 || res.status === 403) {
+        return { items: [], estado: "denegado", error: json?.error };
+      }
+      if (!res.ok) return { items: [], estado: "error", error: json?.error };
+      return { items: Array.isArray(json?.items) ? (json.items as MaestroItem[]) : [], estado: "ok" };
+    } catch {
+      return null;
+    }
+  }, []);
+
   const cargar = useCallback(async () => {
     const seq = ++requestSeq.current;
     setLoading(true);
     setForbiddenMessage(null);
-    try {
-      const res = await apiFetch(MAESTRO_API, { cache: "no-store" });
-      const json = await res.json().catch(() => null);
-      if (seq !== requestSeq.current) return;
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          setForbiddenMessage(json?.error || "No autorizado para curar el maestro de alimentos.");
-        } else {
-          setActionError(json?.error || "Error cargando el maestro de alimentos");
-        }
-        return;
-      }
-      setItems(Array.isArray(json?.items) ? (json.items as MaestroItem[]) : []);
-    } catch {
-      if (seq === requestSeq.current) {
-        setActionError("Error de conexión al consultar el maestro de alimentos");
-      }
-    } finally {
-      if (seq === requestSeq.current) setLoading(false);
+    const listado = await leerLista();
+    if (seq !== requestSeq.current) return;
+    if (listado === null) {
+      setActionError("Error de conexión al consultar el maestro de alimentos");
+    } else if (listado.estado === "denegado") {
+      setForbiddenMessage(listado.error || "No autorizado para curar el maestro de alimentos.");
+    } else if (listado.estado === "error") {
+      setActionError(listado.error || "Error cargando el maestro de alimentos");
+    } else {
+      setItems(listado.items);
     }
-  }, []);
+    if (seq === requestSeq.current) setLoading(false);
+  }, [leerLista]);
+
+  /**
+   * Choque de 409: el body de la ruta trae solo `actualizadoEn`, así que el valor vigente hay que pedirlo.
+   * Se re-carga la lista —la tabla también queda al día— y se devuelve la fila nueva a la ficha, que pinta
+   * «intentado vs vigente» con ella. Sin esta lectura el panel diría «algo cambió» sin decir qué.
+   */
+  const refrescarFila = useCallback(async (ig: string): Promise<MaestroItem | null> => {
+    const listado = await leerLista();
+    if (listado?.estado === "ok") setItems(listado.items);
+    return listado?.items.find((i) => i.id === ig) ?? null;
+  }, [leerLista]);
 
   // Microtarea y no un `setState` síncrono en el efecto: `react-hooks/set-state-in-effect` lo rechaza.
   useEffect(() => {
@@ -536,6 +560,7 @@ export default function MaestroAlimentosTable() {
             setAltaAbierta(false);
           }}
           onSaved={alGuardar}
+          onConflicto={refrescarFila}
           onCreada={(item) => {
             setAltaAbierta(false);
             setNotice(`Fila creada como ${item.id} en el maestro.`);
@@ -595,12 +620,15 @@ function FilaMaestroForm({
   item,
   onClose,
   onSaved,
+  onConflicto,
   onCreada,
   onError,
 }: {
   item: MaestroItem | null;
   onClose: () => void;
   onSaved: (item: MaestroItem, mensaje: string) => void | Promise<void>;
+  /** El 409 no trae los valores vigentes: hay que volver a preguntar al `GET` de plataforma. */
+  onConflicto: (ig: string) => Promise<MaestroItem | null>;
   onCreada: (item: MaestroItem) => void;
   onError: (mensaje: string) => void;
 }) {
@@ -611,7 +639,9 @@ function FilaMaestroForm({
     celdasIniciales(item as Partial<Record<CampoEditable, unknown>> | null));
   const [celdas, setCeldas] = useState<Celdas>(() => ({ ...iniciales }));
   const [errores, setErrores] = useState<Record<string, string>>({});
-  const [conflicto, setConflicto] = useState<{ esperado: string; actualizadoEn: string | null } | null>(null);
+  const [conflicto, setConflicto] = useState<{
+    esperado: string; actualizadoEn: string | null; vigente: MaestroItem | null; tocadas: CampoEditable[];
+  } | null>(null);
   const [guardando, setGuardando] = useState(false);
   // Un input `type="number"` con texto inválido (coma en un navegador que no la acepta) devuelve `value ===
   // ""`, y el guard lee `""` como «vaciar la celda»: mientras el campo esté inválido no se guarda.
@@ -662,6 +692,10 @@ function FilaMaestroForm({
   };
 
   const tocadas = useMemo(() => Object.keys(construirPatch(iniciales, celdas)), [iniciales, celdas]);
+  // La fila como la ve la BD ahora mismo, lista para serializar celda por celda en el panel de 409.
+  const vigenteCurada = conflicto?.vigente
+    ? (conflicto.vigente as Partial<Record<CampoEditable, unknown>>)
+    : null;
   const hayInvalido = Object.values(invalidos).some(Boolean);
 
   const guardar = async () => {
@@ -702,8 +736,19 @@ function FilaMaestroForm({
         return;
       }
       if (!res.ok) {
-        if (res.status === 409) setConflicto({ esperado: item.updatedAt, actualizadoEn: json?.actualizadoEn ?? null });
-        else onError(mensajeDeError(res.status, json));
+        if (res.status === 409) {
+          // El body del 409 es `{ error, actualizadoEn }`: el valor vigente no viene, se pide. Se hace antes
+          // de escribir estado para que el panel pueda decir «intentado X · vigente Y» y no solo «cambió».
+          const vigente = await onConflicto(item.id);
+          setConflicto({
+            esperado: item.updatedAt,
+            actualizadoEn: typeof json?.actualizadoEn === "string" ? json.actualizadoEn : null,
+            vigente,
+            tocadas: Object.keys(patch) as CampoEditable[],
+          });
+        } else {
+          onError(mensajeDeError(res.status, json));
+        }
         return;
       }
       const cambiadas: string[] = Array.isArray(json?.cambiadas) ? json.cambiadas : [];
@@ -748,8 +793,29 @@ function FilaMaestroForm({
             <p className="mt-1 text-xs">
               Su edición partía del estado guardado el <strong>{conflicto.esperado}</strong>
               {conflicto.actualizadoEn ? <>; el valor vigente es del <strong>{conflicto.actualizadoEn}</strong></> : null}.
-              {" "}Cierre y vuelva a abrir la fila para curar sobre el dato actual.
+              {" "}No se escribió nada. Cierre y vuelva a abrir la fila para curar sobre el dato actual.
             </p>
+            {conflicto.vigente === null && (
+              <p className="mt-1 text-xs">
+                No se pudo releer la fila vigente: compare contra la tabla antes de repetir la edición.
+              </p>
+            )}
+            {vigenteCurada && (
+              <ul className="mt-2 space-y-1 text-xs">
+                {conflicto.tocadas.map((campo) => (
+                  <li key={campo}>
+                    <strong>{ETIQUETAS[campo]}</strong>: usted puso{" "}
+                    <span className="font-mono">{celdas[campo] === "" ? "vacío" : celdas[campo]}</span>; vigente{" "}
+                    <span className="font-mono">
+                      {(() => {
+                        const texto = textoDeCelda(campo, vigenteCurada[campo]);
+                        return texto === "" ? "vacío" : texto;
+                      })()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         {hayInvalido && (
