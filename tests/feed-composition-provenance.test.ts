@@ -376,9 +376,11 @@ describe("Piso de cobertura por campo (spec §7.3)", () => {
 });
 
 /**
- * El vocabulario de `row_role` es cerrado pero la columna es `varchar(24)` con cast ciego en
- * `feed-master-repository.ts:86`, y solo `id` y `sanitary_status` tienen CHECK. Un typo curado
- * en el CSV (`Alimento`, `condición`) se tragaría sin error y dejaría la fila fuera del picker.
+ * El vocabulario de `row_role` tiene que ser el mismo en cuatro sitios: `FEED_ROW_ROLE_VALUES` (lo exige
+ * el cargador), el CHECK `feed_master_items_row_role_chk` (lo defiende la BD), el cast ciego de
+ * `feed-master-repository.ts:86` y la UI que decide qué se ofrece. Acá se fija que las 126 filas cargadas
+ * usan exactamente esa lista y que ninguna queda sin rol: un cuarto valor curado sin actualizar el CHECK,
+ * o un rol que cambie de nombre, se ve en esta prueba y no en el picker de una granja.
  */
 describe("Vocabulario de row_role en el maestro (dictamen R-8 de la Tarea 5)", () => {
   it("las 126 filas usan exactamente los tres roles conocidos", async () => {

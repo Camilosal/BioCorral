@@ -92,12 +92,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 });
 
 /**
- * `row_role` es vocabulario cerrado sin CHECK en la base (dictamen R-8 de la Tarea 5) y solo se
- * filtra en el picker, así que se valida también en el borde: una bodega ligada por API a una fila
- * `condicion` o `referencia` queda sin `<option>` que la muestre y ya no hay pantalla desde donde
- * deshacer el vínculo. El bloqueo sanitario va antes —es la razón que el catálogo declara hoy para
- * las nueve filas no `alimento`— y este guard cierra el caso restante: advertencia curada con estado
- * `CONDICIONAL`, que no está bloqueada pero tampoco es de comer.
+ * El CHECK de la BD cierra los valores de `row_role`, pero no hay nada que impida ligar una bodega a
+ * una fila `condicion` o `referencia`: el filtro solo vive en el picker, así que se valida también en el
+ * borde. Una bodega ligada por API a una fila así queda sin `<option>` que la muestre y ya no hay
+ * pantalla desde donde deshacer el vínculo. El bloqueo sanitario va antes —es la razón que el catálogo
+ * declara hoy para las nueve filas no `alimento`— y este guard cierra el caso restante: advertencia
+ * curada con estado `CONDICIONAL`, que no está bloqueada pero tampoco es de comer.
  */
 /** La razón por la que el maestro no ofrece esta fila, o `null` si se puede usar. */
 function motivoPorRol(item: StandardFeedItem | null): string | null {
