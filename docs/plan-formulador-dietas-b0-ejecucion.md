@@ -1559,10 +1559,12 @@ estén, prohíbe literales y veda que un `"use client"` importe datos del maestr
 - Delete: `scripts/apply-feed-master-curation.ts`
 - Modify: `src/lib/feeding/feed-master-csv.ts` (fuera `CurationPatchRow`, `VOCABULARIOS_DE_PATCH`,
   `assertPatchVocabularios`, `applyCurationPatch`)
-- Modify: `tests/feed-master-csv.test.ts` (fuera los ~10 `it`/`expect` que ejercían esa maquinaria)
-- Modify: `scripts/load-feed-master-csv.ts` (aborta sobre tabla no vacía)
-- Modify: `docs/Catalogos/Catalogo Alimentos.csv` (encabezado declarándolo congelado) y
-  `src/db/schema.ts:2031-2036` (el comentario que hoy dice «derivadas del CSV»)
+- Modify: `tests/feed-master-csv.test.ts` (fuera **7** `it`: cinco en 45-93, uno en 217-241 y el `describe` del CLI
+  en 290-331, que arranca el script con `execFileSync` y no nombra ningún símbolo; 19 `it` → 12)
+- Modify: `scripts/load-feed-master-csv.ts` (aborta sobre tabla no vacía, declarándose semilla congelada)
+- Modify: `src/db/schema.ts:2031-2036` (el comentario que hoy dice «derivadas del CSV» pasa a «congelado»)
+- **No** se toca `docs/Catalogos/Catalogo Alimentos.csv` (ruling D-28: banner dentro del dato rompe
+  `assertCsvShape` y tres pruebas que lo leen línea por línea)
 - Modify: `src/lib/prensa.ts` (contador)
 
 **Interfaces:**
@@ -1594,24 +1596,43 @@ describe("el maestro de alimentos vive en la base de datos, no en el repo", () =
     expect(fs.existsSync(path.join(raiz, "scripts/apply-feed-master-curation.ts"))).toBe(false);
   });
 
-  it("ningún archivo de src lee el CSV ni la maquinaria de parche", () => {
+  it("ningún archivo de src abre el CSV: lo nombra en comentarios, no lo lee", () => {
+    // Ruling D-29: exigir que la cadena no aparezca era falso sobre código verde (siete menciones legítimas de
+    // origen en src/: feed-master-csv.ts:3, standard-feed-catalog.ts:162, catalog-alignment.ts:154,
+    // agent/tools.ts:3524, schema.ts:385/386/2035). Lo que se prohíbe es abrirlo: solo el cargador resuelve la ruta.
     for (const archivo of codigo.filter((a) => a.startsWith("src/"))) {
       const texto = fs.readFileSync(path.join(raiz, archivo), "utf-8");
-      expect(texto, `${archivo} lee el CSV congelado`).not.toMatch(/Catalogo Alimentos\.csv/);
-      expect(texto, `${archivo} sigue parcheando el CSV`).not.toMatch(/applyCurationPatch|CurationPatchRow/);
+      if (!texto.includes("Catalogo Alimentos.csv")) continue;
+      expect(texto, `${archivo} abre el CSV congelado`).not.toMatch(/readFileSync|createReadStream|fs\/promises/);
+      expect(texto, `${archivo} resuelve la ruta del CSV`).not.toMatch(/path\.(resolve|join)\([^)]*Catalogo Alimentos\.csv/);
+      expect(texto, `${archivo} sigue parcheando el CSV`).not.toMatch(
+        /applyCurationPatch|CurationPatchRow|assertPatchVocabularios|VOCABULARIOS_DE_PATCH/,
+      );
     }
+    const lectores = codigo.filter((a) =>
+      /path\.(resolve|join)\([^)]*Catalogo Alimentos\.csv/.test(fs.readFileSync(path.join(raiz, a), "utf-8")));
+    expect(lectores).toEqual(["scripts/load-feed-master-csv.ts"]);
   });
 
   it("el cargador aborta si la tabla ya tiene filas", () => {
     const cargador = fs.readFileSync(path.join(raiz, "scripts/load-feed-master-csv.ts"), "utf-8");
-    expect(cargador).toMatch(/ya tiene \d+ filas|no está vacía/);
-    expect(cargador).toMatch(/SELECT count\(\*\)::int AS n FROM feed_master_items/);
+    // Ruling D-31.1: el mensaje es plantilla (`${filas}`), así que `\d+` nunca casa con el fuente; y el script ya
+    // habla drizzle, contar con `sql.raw` dejaría dos maneras de hacer lo mismo en el mismo archivo.
+    expect(cargador).toMatch(/ya tiene \$\{filas\} filas/);
+    expect(cargador).toMatch(/select\(\{ n: count\(\) \}\)\.from\(feedMasterItems\)/);
   });
 
-  it("el CSV está declarado congelado en su propio encabezado", () => {
-    const cabecera = fs.readFileSync(path.join(raiz, "docs/Catalogos/Catalogo Alimentos.csv"), "utf-8")
-      .split(/\r?\n/)[0];
-    expect(cabecera).toMatch(/^# (CONGELADO|congelado)/);
+  it("el congelamiento se declara fuera del dato, y el dato sigue sin comentarios", () => {
+    // Ruling D-28: un banner `# CONGELADO` como primera línea del CSV rompe `assertCsvShape`
+    // (src/lib/feeding/feed-master-csv.ts:174-186 exige `ID` en la columna 0) y las tres pruebas que leen el
+    // archivo real línea por línea. La declaración vive en el schema y en el cargador; esta aserción impide que
+    // mañana alguien la meta dentro del archivo de datos.
+    const lineas = fs.readFileSync(path.join(raiz, "docs/Catalogos/Catalogo Alimentos.csv"), "utf-8")
+      .split(/\r?\n/);
+    expect(lineas[0]).toMatch(/^"ID"/);
+    expect(lineas.filter((l) => l.startsWith("#")).length).toBe(0);
+    expect(fs.readFileSync(path.join(raiz, "src/db/schema.ts"), "utf-8")).toMatch(/[Cc]ongelado/);
+    expect(fs.readFileSync(path.join(raiz, "scripts/load-feed-master-csv.ts"), "utf-8")).toMatch(/[Cc]ongelado/);
   });
 
   it("el dump se genera desde la tabla, no desde el CSV", () => {
@@ -1626,7 +1647,9 @@ describe("el maestro de alimentos vive en la base de datos, no en el repo", () =
   it("una pantalla no importa datos del maestro: importan la ruta de API", () => {
     for (const archivo of codigo.filter((a) => a.startsWith("src/"))) {
       const texto = fs.readFileSync(path.join(raiz, archivo), "utf-8");
-      if (!/"use client"/.test(texto)) continue;
+      // Ruling D-30: la directiva se detecta al inicio del archivo. `src/lib/feeding/feed-master-editable.ts:16`
+      // menciona `"use client"` en un comentario y no es cliente (189 archivos sí llevan la directiva en línea 1).
+      if (!/^\s*['"]use client['"];?\s*$/m.test(texto)) continue;
       expect(texto, `${archivo} trae datos embebidos a un cliente`).not.toMatch(
         /import[^;]*from "@\/lib\/feeding\/feed-(master-csv|master-repository)"/,
       );
@@ -1668,19 +1691,21 @@ Al principio de `main()` en `scripts/load-feed-master-csv.ts`:
   }
 ```
 
-- [ ] **Step 5: Declarar congelado**
+- [ ] **Step 5: Declarar congelado — fuera del CSV (ruling D-28)**
 
-Primera línea de `docs/Catalogos/Catalogo Alimentos.csv`:
+**No** se escribe un banner dentro de `docs/Catalogos/Catalogo Alimentos.csv`: medido sobre `436fee4`, el archivo
+tiene 0 líneas que empiecen por `#`, `assertCsvShape` (`src/lib/feeding/feed-master-csv.ts:174-186`) exige `ID` en
+la columna 0 de la línea 0, y tres pruebas lo leen línea por línea (`tests/feed-master-csv.test.ts:23`,
+`tests/feed-composition-provenance.test.ts:92` y `:116`, `tests/standard-feed-catalog-validation.test.ts:61`). Un
+comentario adentro rompería el cargador y esas tres suites. La declaración va en los dos lugares que se leen antes
+de tocar el dato:
 
-```
-# CONGELADO 2026-12-26: semilla del primer arranque del maestro. Ya no es el instrumento de curación; la curaduría vive en la base de datos y se edita en /configuracion/maestro-alimentos (docs/plan-formulador-dietas-b0-maestro-bd.md §7).
-```
+1. `src/db/schema.ts:2031-2036` — cambiar «derivadas del dato curado en docs/Catalogos/Catalogo Alimentos.csv» por
+   «sembradas desde el CSV **congelado**; hoy se curan en la tabla».
+2. `scripts/load-feed-master-csv.ts` — una línea de comentario sobre `main()` y el mensaje del `throw` del paso 4.
 
-y en `src/db/schema.ts:2031-2036`, cambiar la frase «derivadas del dato curado en
-docs/Catalogos/Catalogo Alimentos.csv» por «sembradas desde el CSV congelado; hoy se curan en la tabla».
-Si `assertCsvShape` rechaza la línea de comentario, el encabezado se declara en `docs/Catalogos/README.md` y
-en el comentario del schema en su lugar, y la ancla del step 1 se reubica a ese archivo — mover el ancla, no
-aflojar el guard.
+El CSV queda byte a byte igual. `docs/plan-formulador-dietas-b0-maestro-bd.md` §7 recibe la nota de por qué la
+declaración no vive dentro del archivo de datos.
 
 - [ ] **Step 5.5: Contrastar los vocabularios contra el catálogo real (dos huecos cerrados, no un invento nuevo)**
 
