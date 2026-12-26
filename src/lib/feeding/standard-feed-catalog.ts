@@ -86,7 +86,12 @@ export interface StandardFeedItem extends RawStandardFeedEntry {
   imageUrl: string;
 }
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/**
+ * Redondeo canónico del catálogo. Exportado desde la tarea 4 porque el diff de historia del `PATCH` y la
+ * propagación de la tarea 7 tienen que comparar con la MISMA regla con la que se fijó la procedencia en A:
+ * cinco variantes de `round2` viven en `src/lib/analytics/*` y no todas hacen lo mismo.
+ */
+export const round2 = (value: number) => Math.round(value * 100) / 100;
 
 // Exportadas para el loader CSV → BD del maestro de alimentos
 // (scripts/load-feed-master-csv.ts): el enriquecimiento persistido en

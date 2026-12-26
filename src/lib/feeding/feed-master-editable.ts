@@ -10,14 +10,24 @@ import { controlDb } from "@/db/control";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
-import { normalizeFeedImageUrl } from "@/lib/feeding/standard-feed-catalog";
+import { normalizeFeedImageUrl, round2 } from "@/lib/feeding/standard-feed-catalog";
 import {
   FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_SANITARY_VALUES, FEED_STATE_VALUES, FEED_STATUS_VALUES,
   esVocabulario,
 } from "@/lib/feeding/feed-master-vocab";
 import type { feedMasterItems } from "@/db/schema";
 
-type FilaMaestro = typeof feedMasterItems.$inferSelect;
+/**
+ * Fila completa del maestro. Exportado porque la pantalla (tarea 5) y los tests arman un `filaActual` con las
+ * columnas que les interesan: `diffDeCeldas` solo lee claves presentes, así que una fila parcial es válida por
+ * contrato y no hay que fingir el registro entero con un cast.
+ */
+export type FilaMaestro = Omit<Partial<typeof feedMasterItems.$inferSelect>, "fieldSources"> & {
+  // `jsonb` llega del driver como objeto **o** como la cadena cruda que se sembró (`'{}'::jsonb` escrito por
+  // SQL directo). Ninguna llamada a `diffDeCeldas` puede prometer una sola de las dos formas, así que el
+  // contrato acepta ambas y `valorComparable` las colapsa con `normalizarFuentesPorCampo`.
+  fieldSources?: unknown;
+};
 
 /** Clave de `field_sources` que documenta cada columna nutricional del maestro. */
 export const CELDA_NUTRICIONAL = [
@@ -330,6 +340,58 @@ export async function siguienteIdMaestro(
   ));
   const max = Number((res as unknown as { rows: Array<{ n: number | string }> }).rows[0]?.n ?? 0) || 0;
   return max >= 999 ? null : `IG-${String(max + 1).padStart(3, "0")}`;
+}
+
+/**
+ * Las diez columnas `numeric` del maestro: las que se comparan por valor y no por texto. La decisión se toma
+ * por el NOMBRE del campo, no por el tipo del valor, porque `numeric` llega como string de node-postgres y
+ * crudo a crudo «86.3» contra «86.30» diría que cambió.
+ */
+const CAMPOS_NUMERICOS = new Set<string>(CELDA_NUTRICIONAL);
+
+/**
+ * Comparación estable para el diff, en la forma canónica con la que cada celda se escribe y se pinta: número
+ * con dos decimales, jsonb con claves ordenadas, texto recortado, ausencia como `null`. Es la misma regla con
+ * la que se fijó la procedencia en A, de ahí que redondee con el `round2` del catálogo y no con una copia.
+ */
+function valorComparable(campo: string, valor: unknown): string | null {
+  // `fieldSources` no se compara en crudo: su forma canónica vive en `normalizarFuentesPorCampo` y hay que
+  // aplicarla a los **dos** lados. Medido: 37 filas del maestro guardan `'{}'::jsonb` y 38 NULL, así que sin
+  // esto cada `PATCH` sobre esas 37 contaría un diff `{} → NULL` que nadie escribió — historia falsa y aviso
+  // a bodegas (tarea 7), el daño que la normalización entrante quería evitar, cambiado de dirección. El
+  // `JSON.stringify` con claves ordenadas se conserva para las fuentes reales: jsonb no garantiza el orden.
+  if (campo === "fieldSources") {
+    const fuentes = normalizarFuentesPorCampo(valor);
+    return fuentes === null ? null : JSON.stringify(fuentes, Object.keys(fuentes).sort());
+  }
+  if (valor === null || valor === undefined || String(valor).trim() === "") return null;
+  if (valor instanceof Date) return valor.toISOString();
+  if (typeof valor === "object") return JSON.stringify(valor, Object.keys(valor as object).sort());
+  if (CAMPOS_NUMERICOS.has(campo) || typeof valor === "number") {
+    const n = Number(valor);
+    return Number.isFinite(n) ? round2(n).toFixed(2) : null;
+  }
+  return String(valor).trim();
+}
+
+/**
+ * `Record<campo, [antes, después]>` de lo que realmente cambia, en valores comparables (y almacenable como
+ * `text` en `feed_master_edits`). Es pura y es el contrato que consume la tarea 7 para decidir qué columnas
+ * propagar a las bodegas: si aquí entra una celda que no cambió, allá se avisa por nada.
+ */
+export function diffDeCeldas(
+  filaActual: FilaMaestro,
+  patch: Record<string, unknown>,
+): Record<string, [string | null, string | null]> {
+  const diff: Record<string, [string | null, string | null]> = {};
+  for (const [campo, nuevo] of Object.entries(patch)) {
+    const previo = (filaActual as unknown as Record<string, unknown>)[campo];
+    const antes = valorComparable(campo, previo);
+    const despues = valorComparable(campo, nuevo);
+    if (antes === despues) continue;
+    diff[campo] = [antes, despues];
+  }
+  return diff;
 }
 
 type Sesión = Awaited<ReturnType<typeof getSessionUser>>;

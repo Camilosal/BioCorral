@@ -2,25 +2,41 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
-import { feedMasterItems } from "@/db/schema";
+import { feedMasterItems, users } from "@/db/schema";
 import { runPendingMigrations } from "@/db/migrate-prod";
-import { pool } from "@/db";
+import { db, pool } from "@/db";
+import { controlPool } from "@/db/control";
 import { getSessionUser } from "@/lib/auth";
 import { DEFAULT_FARM_ID } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
-import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, guardarMaestro,
-  normalizarFuentesPorCampo, validarEnvioMaestro } from "@/lib/feeding/feed-master-editable";
-import { invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
+import { CAMPOS_EDITABLES, LIMITE_TEXTO, OBLIGATORIAS, VOCABULARIOS, diffDeCeldas, guardarMaestro,
+  normalizarFuentesPorCampo, validarEnvioMaestro, type FilaMaestro } from "@/lib/feeding/feed-master-editable";
+import { getFeedMasterSnapshot, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
+import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/maestro-alimentos/route";
+import { PATCH as maestroPatch } from "@/app/api/superadmin/maestro-alimentos/[ig]/route";
 
 const IG_TEST = "IG-950";
+/** Fila sembrada con `now()` del servidor: `updated_at` quedó en `.172349+00`, microsegundos reales. Sirve de
+ * centinela al candado, que compara en milisegundos porque el token que expone el `GET` es `toISOString()`. */
+const IG_CENTINELA = "IG-951";
 const igNumeros = async () =>
   (await controlDb.execute(sql.raw(
     `SELECT max(substr(id, 4)::int) AS n FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$'`,
   ))) as unknown as { rows: Array<{ n: number }> };
+
+/**
+ * La sesión de prueba global (`tests/setup.ts`) trae `id: "test-user"`, y `feed_master_edits.edited_by` es
+ * `uuid`: firmar el historial con esa sesión devuelve `invalid input syntax for type uuid` (22P02) y la ruta
+ * entera cae en 500. Medido aquí, no en producción — el login real genera uuid (`users.id` es
+ * `defaultRandom()`), así que el defecto es del arreglo de pruebas, no del guard ni de la ruta. Este describe
+ * reemplaza la sesión por un curador de plataforma con id uuid y siembra su fila en `users` para poder
+ * aseverar también el `LEFT JOIN users` que pone el nombre (restricción 5).
+ */
+const USUARIO_CURADOR = "00000000-0000-0000-0000-0000000000f1";
 
 async function post(body: unknown) {
   const res = await maestroPost(new NextRequest("http://localhost:3000/api/superadmin/maestro-alimentos", {
@@ -29,6 +45,47 @@ async function post(body: unknown) {
     body: JSON.stringify(body),
   }));
   return { status: res.status, json: await res.json() };
+}
+
+/**
+ * Fila cruda del maestro con los nombres que usa la ruta (camelCase), no snake_case: `SELECT *` devolvería
+ * `dry_matter_pct` y cualquier comparación con el patch del test sería `undefined`. Se lee por drizzle para
+ * conservar los tipos reales (`updatedAt` es `Date`, no texto) — el candado se prueba precisamente sobre eso.
+ */
+async function leer(ig: string): Promise<Record<string, unknown>> {
+  const [fila] = await controlDb.select().from(feedMasterItems).where(eq(feedMasterItems.id, ig));
+  return fila as unknown as Record<string, unknown>;
+}
+
+async function parchar(ig: string, body: unknown) {
+  const res = await maestroPatch(
+    new NextRequest(`http://localhost:3000/api/superadmin/maestro-alimentos/${ig}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ ig }) },
+  );
+  return { status: res.status, json: await res.json() };
+}
+
+/** Estado de una celda de la fila cruda, para aseverar sin depender del orden de `created_at` del historial. */
+async function celdaCruda(ig: string, columna: string): Promise<string | null> {
+  const res = await controlDb.execute(sql.raw(
+    `SELECT ${columna}::text AS v FROM feed_master_items WHERE id = '${ig}'`,
+  ));
+  const [fila] = (res as unknown as { rows: Array<{ v: string | null }> }).rows;
+  return fila?.v ?? null;
+}
+
+async function historialDe(ig: string) {
+  const res = await controlDb.execute(sql`
+    SELECT column_name, value_before, value_after, edited_by, source_cited
+      FROM feed_master_edits WHERE master_id = ${ig} ORDER BY created_at, column_name`);
+  return (res as unknown as {
+    rows: Array<{ column_name: string; value_before: string | null; value_after: string | null;
+      edited_by: string | null; source_cited: string | null }>;
+  }).rows;
 }
 
 // La alta escribe filas reales en el maestro y `tests/feed-composition-provenance.test.ts` cuenta 126:
@@ -49,12 +106,25 @@ beforeAll(async () => {
   await runPendingMigrations(pool);
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
+  await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_CENTINELA}'`));
+  await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_CENTINELA}'`));
+  // Fija `updated_at` en crudo con `now()`: el default de la tabla hace lo mismo al sembrar, así que la
+  // centinela reproduce la única forma real de que la columna tenga dígitos sub-milisegundos. Insertarla por
+  // la ruta no servía — el `PATCH` escribe `new Date()` y eso siempre casa con `toISOString()`.
+  await controlDb.execute(sql.raw(
+    `INSERT INTO feed_master_items (id, "group", name, sanitary_status, dry_matter_pct, source_url,
+        composition_reviewed_at, field_verdict, row_role, status, updated_at)
+     VALUES ('${IG_CENTINELA}', 'Pruebas', 'Centinela de microsegundos', 'CONDICIONAL', 86.30,
+        'https://www.fao.org/es/', '2026-12-25', 'no_generalizable', 'alimento', 'published', now())`,
+  ));
   invalidateFeedMasterCache();
 });
 
 afterAll(async () => {
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
+  await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_CENTINELA}'`));
+  await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_CENTINELA}'`));
   for (const id of idsCreados) {
     await controlDb.execute(sql`DELETE FROM feed_master_edits WHERE master_id = ${id}`);
     await controlDb.execute(sql`DELETE FROM feed_master_items WHERE id = ${id}`);
@@ -470,5 +540,478 @@ describe("guardarMaestro: cura la plataforma, no la granja", () => {
       expect(denied).toBeNull();
       expect(user?.id).toBe("test-user");
     });
+  });
+});
+
+/**
+ * El diff es lógica pura y es el contrato que consume la tarea 7 para decidir qué columnas propagar a las
+ * bodegas, así que se prueba importándolo, sin `NextRequest`. Dos defectos caen aquí y no en la ruta: un
+ * `numeric` de node-postgres llega como texto (`"86.3"` contra `"86.30"` diría que cambió) y `field_sources`
+ * convive en dos representaciones del mismo vacío (medido: 37 filas `'{}'::jsonb`, 38 NULL). Sin la forma
+ * canónica en **los dos lados**, cada `PATCH` sobre esas 37 escribiría una fila de historia `{} → NULL` que
+ * nadie provocó, y la tarea 7 avisaría a las bodegas por nada.
+ */
+describe("diffDeCeldas: solo lo que realmente cambió", () => {
+  // Fila parcial deliberada: `diffDeCeldas` solo mira las claves que le llegan, y esa es la razón de que
+  // `FilaMaestro` sea `Partial` — la pantalla tampoco tiene el registro entero en memoria campo a campo.
+  const fila: FilaMaestro = {
+    id: IG_TEST, group: "Pruebas", name: "Ingrediente de prueba", sanitaryStatus: "CONDICIONAL",
+    rowRole: "alimento", status: "published", dryMatterPct: "86.30", crudeProteinDmPct: null,
+    energyKcalKgDm: "2500.00", sourceUrl: "https://www.feedipedia.org/node/1",
+    compositionReviewedAt: "2026-12-25", targetSpeciesJson: ["Gallina"], regionalNamesJson: [],
+    fieldSources: null, imageUrl: "/images/alimentos/maiz.svg",
+  };
+
+  it("un numeric igual en otra notación no es un cambio", () => {
+    expect(diffDeCeldas(fila, { dryMatterPct: "86.3" })).toEqual({});
+    expect(diffDeCeldas(fila, { dryMatterPct: "86.30" })).toEqual({});
+    // Y sí lo es cuando el número cambia: el diff no puede ser sordo.
+    expect(diffDeCeldas(fila, { dryMatterPct: "88.5" })).toEqual({ dryMatterPct: ["86.30", "88.50"] });
+  });
+
+  it("`{}` sembrado y NULL son el mismo estado en los dos lados", () => {
+    // Las 37 filas con `'{}'::jsonb`: reenviarlas sin tocarlas no debe producir diff.
+    expect(diffDeCeldas({ ...fila, fieldSources: {} }, { fieldSources: "{}" })).toEqual({});
+    expect(diffDeCeldas({ ...fila, fieldSources: null }, { fieldSources: {} })).toEqual({});
+    expect(diffDeCeldas({ ...fila, fieldSources: "{}" }, { fieldSources: "" })).toEqual({});
+    // Con contenido real sí se ve el cambio, y se ve entero.
+    expect(diffDeCeldas({ ...fila, fieldSources: {} }, { fieldSources: { lysine: "ICB" } }))
+      .toEqual({ fieldSources: [null, JSON.stringify({ lysine: "ICB" })] });
+  });
+
+  it("el orden de claves de un jsonb no inventa un cambio", () => {
+    const antes = { crude_protein: "FAO", lysine: "ICB" };
+    const despues = { lysine: "ICB", crude_protein: "FAO" };
+    expect(diffDeCeldas({ ...fila, fieldSources: antes }, { fieldSources: despues })).toEqual({});
+    // El arreglo vacío NO es NULL en la columna (es NOT NULL con default `[]`), pero el diff lo representa
+    // como `null` porque `valorComparable` colapsa todo vacío a ausencia: lo que fija la escritura correcta
+    // es el patch (`validarEnvioMaestro` manda `[]`, no `null`), no la forma legible de la historia.
+    expect(diffDeCeldas(fila, { targetSpeciesJson: ["Gallina"] })).toEqual({});
+    expect(diffDeCeldas(fila, { targetSpeciesJson: [] })).toEqual({ targetSpeciesJson: ['["Gallina"]', null] });
+  });
+
+  it("una celda que pasa de valor a vacía sale como `x → null`, no como `x → \"\"`", () => {
+    // Restricción 7 de la tarea 3: «sin dato» y cero no son lo mismo. Un `0.00` en `ration.ts` se lee como
+    // «analizado, sin proteína»; vaciar debe grabarse como ausencia.
+    expect(diffDeCeldas(fila, { dryMatterPct: "" })).toEqual({ dryMatterPct: ["86.30", null] });
+    expect(diffDeCeldas(fila, { dryMatterPct: "0" })).toEqual({ dryMatterPct: ["86.30", "0.00"] });
+    expect(diffDeCeldas({ ...fila, dryMatterPct: null }, { dryMatterPct: null })).toEqual({});
+  });
+
+  it("los textos se comparan recortados y la fecha viaja como texto ISO", () => {
+    expect(diffDeCeldas(fila, { name: "  Ingrediente de prueba  " })).toEqual({});
+    expect(diffDeCeldas(fila, { compositionReviewedAt: "2026-12-24" }))
+      .toEqual({ compositionReviewedAt: ["2026-12-25", "2026-12-24"] });
+  });
+
+  it("lo que no está en el patch no entra al diff", () => {
+    // El formulario manda campo por campo. Un `undefined` EXPLÍCITO sí es una clave presente en
+    // `Object.entries`, y `validarEnvioMaestro` lo normaliza a `null` (vaciar): el diff lo reporta como
+    // celda vaciada, no la ignora. Se ancla porque confundir los dos casos es escribir historia de más.
+    expect(diffDeCeldas(fila, {})).toEqual({});
+    expect(diffDeCeldas(fila, { name: undefined })).toEqual({ name: ["Ingrediente de prueba", null] });
+    expect(Object.keys(diffDeCeldas(fila, { name: "Otro", status: "retirada" })).sort())
+      .toEqual(["name", "status"]);
+  });
+});
+
+/**
+ * El `PATCH` es la única puerta que escribe el maestro compartido, así que sus tres contratos van anclados:
+ * la historia por celda (quién curó qué número), el candado optimista (dos curadores no se pisan en silencio)
+ * y la regla de fuente sobre la fila existente (un número nuevo necesita su cita igual que en el alta).
+ */
+describe("edición con historia y candado", () => {
+  /** Copia en memoria del maestro sembrado: el round-trip no escribe, así que no contamina nada. */
+  const filasSembradas: Array<Record<string, unknown>> = [];
+  let idsSemilla: { rows: Array<{ id: string }> } = { rows: [] };
+
+  /**
+   * La fixture se crea con `INSERT ... ON CONFLICT DO NOTHING` y su id fijo. Crearla por `post()` no
+   * servía: la ruta numera por máximo de la tabla, así que el id dependía del orden de los `describe` y el
+   * renombrado posterior dejaría historia huérfana. El `updated_at` se fija explícito para que el candado
+   * arranque conocido. Se borra la historia antes de aseverar porque el `beforeEach` no es la única puerta:
+   * si un caso previo dejó cambios, este conteo sería mentira.
+   */
+  beforeAll(async () => {
+    // Ids del dump canónico: la definición de «sembrado», no un conteo. Medido: `feed-master-canonical.sql`
+    // trae exactamente IG-001…IG-126. Filtrar por este conjunto hace la prueba independiente del orden de los
+    // describes — el alta de este mismo archivo deja vivas hasta 8 filas IG-### hasta su `afterAll`, y contar
+    // «todo lo que hay» daría 134 contra un piso real de 126.
+    idsSemilla = (await controlDb.execute(sql.raw(
+      `SELECT id FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$' AND substr(id, 4)::int <= 126`,
+    ))) as unknown as { rows: Array<{ id: string }> };
+    filasSembradas.push(...(await controlDb.select().from(feedMasterItems)).filter(
+      (f) => idsSemilla.rows.some((r) => r.id === f.id),
+    ) as unknown as Array<Record<string, unknown>>);
+    // Sesión con id uuid y usuario sembrado: ver la nota de `USUARIO_CURADOR`. Se restaura al salir del
+    // describe para no cambiarle la sesión al resto del archivo (las anclas de `guardarMaestro` abajo
+    // sustituyen la suya propia y dependen de la global mientras no estén corriendo).
+    await db.insert(users).values({
+      id: USUARIO_CURADOR, username: "curador_maestro_t4", passwordHash: "hash-not-used",
+      name: "Curador del Maestro", role: "admin", farmId: DEFAULT_FARM_ID,
+    }).onConflictDoNothing();
+    vi.mocked(getSessionUser).mockResolvedValue({
+      id: USUARIO_CURADOR, username: "curador_maestro_t4", name: "Curador del Maestro",
+      role: "admin", farmId: DEFAULT_FARM_ID, homeFarmId: DEFAULT_FARM_ID,
+    });
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
+    await controlDb.execute(sql.raw(
+      `INSERT INTO feed_master_items (id, "group", name, sanitary_status, row_role, status, dry_matter_pct,
+          source_url, composition_reviewed_at, field_verdict, base_label, image_url, updated_at)
+       VALUES ('${IG_TEST}', 'Pruebas', 'Ingrediente de edición', 'CONDICIONAL', 'alimento', 'published',
+          86.30, 'https://www.feedipedia.org/node/1', '2026-12-25', 'generalizable', 'Pruebas',
+          '/images/alimentos/maiz.svg', '2026-12-25 12:00:00.000+00')
+       ON CONFLICT (id) DO NOTHING`,
+    ));
+    idsCreados.push(IG_TEST);
+    invalidateFeedMasterCache();
+  });
+
+  beforeEach(async () => {
+    // Cada caso empieza con la fila y su historia intactas: los `PATCH` de un test mueven `updated_at` y
+    // dejarían al siguiente con un token viejo, o con historia acumulada que falsea sus conteos.
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
+    await controlDb.execute(sql.raw(`
+      UPDATE feed_master_items SET dry_matter_pct = 86.30, crude_protein_dm_pct = NULL,
+        available_phosphorus_dm_pct = NULL, status = 'published', name = 'Ingrediente de edición',
+        image_url = '/images/alimentos/maiz.svg', source_url = 'https://www.feedipedia.org/node/1',
+        composition_reviewed_at = '2026-12-25', field_verdict = 'generalizable', field_sources = NULL,
+        updated_at = '2026-12-25 12:00:00.000+00'
+       WHERE id = '${IG_TEST}'`));
+    invalidateFeedMasterCache();
+  });
+
+  it("deja una fila de historial por celda cambiada, con antes y después", async () => {
+    const fila = await leer(IG_TEST);
+    const res = await parchar(IG_TEST, { patch: { dryMatterPct: "88.5" }, expectedUpdatedAt: fila.updatedAt });
+    expect(res.status).toBe(200);
+    expect(res.json.cambiadas).toEqual(["dryMatterPct"]);
+    expect(res.json.historial).toBe(1);
+    const hist = await controlDb.execute(sql.raw(
+      `SELECT column_name, value_before, value_after FROM feed_master_edits
+        WHERE master_id = '${IG_TEST}' ORDER BY created_at DESC LIMIT 1`,
+    ));
+    const [ultimo] = (hist as unknown as { rows: Array<Record<string, string>> }).rows;
+    expect(ultimo.column_name).toBe("dryMatterPct");
+    expect(Number(ultimo.value_before)).toBeCloseTo(86.3, 2);
+    expect(Number(ultimo.value_after)).toBeCloseTo(88.5, 2);
+  });
+
+  it("el historial firma al curador y cita la fuente con la que se escribió", async () => {
+    // `edited_by` no tiene FK (decisión D-5 del ledger: con FK, el guard de `drizzle/0036:293-317` bloquearía
+    // para siempre la baja de la granja del curador). La firma sale de la misma sesión del guard, sin segunda
+    // consulta y sin `!`: si `denied` es `null`, `user` existe.
+    const { status } = await parchar(IG_TEST, { patch: { dryMatterPct: "88.50" } });
+    expect(status).toBe(200);
+    const [cambio] = await historialDe(IG_TEST);
+    expect(cambio.edited_by).toBe(USUARIO_CURADOR);
+    expect(cambio.source_cited).toBe("https://www.feedipedia.org/node/1");
+    // El nombre del curador se resuelve al leer, con `LEFT JOIN`: sin FK, una baja de usuario deja la
+    // historia viva y la lista tiene que decir quién era sin tener a quién preguntar.
+    const conNombre = await controlDb.execute(sql`
+      SELECT COALESCE(u.name, 'usuario eliminado') AS curator
+        FROM feed_master_edits e LEFT JOIN users u ON u.id = e.edited_by
+       WHERE e.master_id = ${IG_TEST} LIMIT 1`);
+    expect((conNombre as unknown as { rows: Array<{ curator: string }> }).rows[0].curator)
+      .toBe("Curador del Maestro");
+  });
+
+  it("la coma decimal se rechaza nombrando el campo, no se guarda como cero", async () => {
+    // El brief escribía `"88,5"` y `"0,35"`. Medido: `parseOptionalPercent` (`ration.ts:137`) delega en
+    // `Number()`, que devuelve `NaN` para la coma, así que el envío vuelve 400 con el campo marcado — nunca
+    // un `0.00` silencioso, que sería lo grave (una proteína de 0 % leída como «analizado»). Se ancla la
+    // forma que la casa acepta: punto decimal, y el mensaje dice cuál.
+    const res = await parchar(IG_TEST, { patch: { dryMatterPct: "88,5" } });
+    expect(res.status).toBe(400);
+    expect(res.json.errores.dryMatterPct).toContain("mayor que 0 y hasta 100");
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("86.30");
+    expect(await historialDe(IG_TEST)).toEqual([]);
+  });
+
+  it("varias celdas cambiadas dejan una fila por celda, no una por envío", async () => {
+    const { status, json } = await parchar(IG_TEST, { patch: { dryMatterPct: "90.00", name: "Otro nombre" } });
+    expect(status).toBe(200);
+    expect(json.cambiadas.sort()).toEqual(["dryMatterPct", "name"]);
+    expect(json.historial).toBe(2);
+    const hist = await historialDe(IG_TEST);
+    expect(hist.map((h) => h.column_name).sort()).toEqual(["dryMatterPct", "name"]);
+    expect(hist.find((h) => h.column_name === "name")?.value_before).toBe("Ingrediente de edición");
+  });
+
+  /**
+   * La invalidación va DESPUÉS del commit. Medido: moverla dentro de la transacción deja verde las 46 anclas
+   * — el repositorio vuelve a leer la tabla y, en esta BD (mismo rol dueño), su lectura ve los datos sin
+   * commitear, así que el snapshot sale igual de nuevo. El daño real es de producción, donde `CONTROL_DATABASE_URL`
+   * usa `gallinero_control_role` (`src/db/control.ts:3`) sobre una tabla sin RLS (`relrowsecurity = false`,
+   * medido): ese rol lee la fila vieja mientras la transacción sigue abierta y el catálogo cacheado 60 s se
+   * queda desalineado con lo que la ruta ya reportó como guardado. Por eso el ancla es de fuente, no de
+   * comportamiento: es lo único que un test secuencial contra una sola BD puede fijar.
+   */
+  it("la caché se invalida después del commit, no dentro de la transacción", () => {
+    const src = fs.readFileSync(
+      path.join(process.cwd(), "src/app/api/superadmin/maestro-alimentos/[ig]/route.ts"), "utf-8",
+    );
+    const tx = src.slice(src.indexOf("controlDb.transaction"), src.indexOf("if (resultado.errores)"));
+    expect(tx, "invalidar dentro de la tx publica el snapshot sin commitear").not.toContain("invalidateFeedMasterCache");
+    const despues = src.slice(src.indexOf("if (resultado.conflicto)"));
+    expect(despues).toContain("invalidateFeedMasterCache();");
+    expect(despues.indexOf("invalidateFeedMasterCache();") < despues.indexOf("return NextResponse.json({\n    ok: true"))
+      .toBe(true);
+  });
+
+  it("un envío que no cambia ninguna celda no escribe historia ni mueve `updated_at`", async () => {
+    // Es la ancla real de la restricción 1: sin `normalizarFuentesPorCampo` en el lado previo, este envío
+    // sobre una fila con `field_sources = '{}'::jsonb` contaría un diff y dejaría historia falsa. Se siembra
+    // el `{}` explícito para que el caso no sea teórico.
+    await controlDb.execute(sql.raw(
+      `UPDATE feed_master_items SET field_sources = '{}'::jsonb WHERE id = '${IG_TEST}'`));
+    const antes = await leer(IG_TEST);
+    const { status, json } = await parchar(IG_TEST, {
+      patch: { dryMatterPct: "86.3", fieldSources: {}, name: "Ingrediente de edición" },
+    });
+    expect(status).toBe(200);
+    expect(json.cambiadas).toEqual([]);
+    expect(json.historial).toBe(0);
+    expect(await historialDe(IG_TEST)).toEqual([]);
+    const despues = await leer(IG_TEST);
+    expect(new Date(despues.updatedAt as unknown as Date).getTime()).toBe(
+      new Date(antes.updatedAt as unknown as Date).getTime());
+    // La columna no se tocó: sigue en su `{}` sembrado, la ruta no normaliza lo que no le pidieron cambiar.
+    expect(despues.fieldSources).toEqual({});
+  });
+
+  it("`expectedUpdatedAt` viejo es 409 y devuelve el valor actual", async () => {
+    const fila = await leer(IG_TEST);
+    await parchar(IG_TEST, { patch: { dryMatterPct: "89.00" } }); // cambio ajeno: mueve updatedAt
+    const res = await parchar(IG_TEST, {
+      // `crudeProteinDmPct` está NULL en la fixture, así que nacería un número sin cita → 400 por la regla de
+      // fuente ANTES de mirar el candado. Se edita `dryMatterPct`, que ya tiene valor (restricción 7): el 409
+      // solo se alcanza por la vía del candado, que es lo que este caso prueba.
+      patch: { dryMatterPct: "84.00" },
+      expectedUpdatedAt: new Date(fila.updatedAt as unknown as Date).toISOString(), // el token leído antes
+    });
+    expect(res.status).toBe(409);
+    expect(res.json.actualizadoEn).toBeDefined();
+    expect(new Date(res.json.actualizadoEn).getTime()).toBeGreaterThan(
+      new Date(fila.updatedAt as unknown as Date).getTime());
+    // Y el rechazo no escribe: la celda sigue en lo que puso el cambio AJENO y hay UNA fila de historia, no
+    // dos. Sin el `date_trunc` del WHERE esto sería 200 con la celda en 84.00 (la escritura fantasma pasa por
+    // encima del otro curador); sin el candado en el WHERE, la historia quedaría insertada y revocada a medias.
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("89.00");
+    expect(await historialDe(IG_TEST)).toHaveLength(1);
+  });
+
+  it("el candado aguanta los microsegundos que `toISOString()` trunca", async () => {
+    // Medido al sembrar: `now()` del servidor deja `updated_at` con dígitos sub-milisegundos y el token que
+    // expone el `GET` es `toISOString()`, que los corta. Un `WHERE updated_at = $1` pelado nunca casaría y
+    // toda edición legítima devolvería 409. Aquí el centinela lleva su token exacto: si el `WHERE` deja de
+    // truncar con `date_trunc('milliseconds', …)`, este `PATCH` vuelve 409.
+    // `updatedAt` llega como `Date` de drizzle, que ya truncó a milisegundos en JS: lo que hay que medir es
+    // lo que está almacenado, y eso se lee en crudo. Medido con `psql`: la fila sembrada con `now()` guarda
+    // seis dígitos (`08:35:32.131363+00`) y `toISOString()` del mismo instante devuelve `.131Z`.
+    const cruda = await controlDb.execute(sql.raw(
+      `SELECT updated_at::text AS t, date_trunc('milliseconds', updated_at) <> updated_at AS submili
+        FROM feed_master_items WHERE id = '${IG_CENTINELA}'`,
+    ));
+    const [medida] = (cruda as unknown as { rows: Array<{ t: string; submili: boolean }> }).rows;
+    expect(medida.t, "la centinela debe tener dígitos sub-milisegundo").toMatch(/\.\d{4,}\+00$/);
+    expect(medida.submili, "Postgres no puede truncar lo que se le pide").toBe(true);
+    const fila = await leer(IG_CENTINELA);
+    const token = new Date(fila.updatedAt as unknown as Date).toISOString();
+    const { status, json } = await parchar(IG_CENTINELA, {
+      patch: { dryMatterPct: "87.00" }, expectedUpdatedAt: token,
+    });
+    expect(status, `token ${token} contra ${medida.t}`).toBe(200);
+    expect(json.cambiadas).toEqual(["dryMatterPct"]);
+    // El mismo token ya servido: segunda edición con el token viejo debe ser 409, no 200 otra vez. Esta es la
+    // ancla que distingue `date_trunc(...)` de `eq` pelado — con `FOR UPDATE` la primera comprobación (en JS)
+    // siempre casa, así que si el WHERE dejara de truncar el daño solo se ve aquí, donde el valor almacenado
+    // tiene microsegundos y el token no.
+    const repetido = await parchar(IG_CENTINELA, {
+      patch: { dryMatterPct: "88.00" }, expectedUpdatedAt: token,
+    });
+    expect(repetido.status).toBe(409);
+  });
+
+  /**
+   * El candado de base de datos NO es observable desde un test secuencial, y hay que decirlo en vez de fingir
+   * que sí: con dos conexiones del mismo pool, `FOR UPDATE` hace que la escritura ajena ESPERE al commit (no
+   * que gane), y sin `FOR UPDATE` el `SELECT` inicial lee antes del cambio ajeno — el `getTime()` de la ruta
+   * casa contra su propia lectura y el envío vuelve 200 por la ventana estrecha, no por falta de candado. La
+   * prueba de fuente es lo que fija aquí ese contrato, porque la concurrencia real entre conexiones no es
+   * reproducible en una corrida secuencial (mismo criterio que la ancla del `LOCK` EXCLUSIVE de la tarea 3).
+   */
+  it("el UPDATE compara `updatedAt` truncado a milisegundos en el WHERE", () => {
+    const src = fs.readFileSync(
+      path.join(process.cwd(), "src/app/api/superadmin/maestro-alimentos/[ig]/route.ts"), "utf-8",
+    );
+    expect(src).toContain("date_trunc('milliseconds',");
+    // Y la comparación está dentro del WHERE del UPDATE, no solo en la comprobación en JS: si alguien la mueve
+    // fuera, el 409 depende de un `getTime()` que otra transacción puede invalidar entre lectura y escritura.
+    const where = src.slice(src.indexOf(".where(and("), src.indexOf(".returning()"));
+    expect(where, "el WHERE del UPDATE perdió su comparación de updatedAt").toContain("date_trunc");
+    expect(where).toContain("esperado");
+  });
+
+  it("otro curador que escribe después de la lectura deja el envío en 409", async () => {
+    // Este caso sí es observable: reproduce la ventana con un cambio ya cometido ANTES del `PATCH`, que es lo
+    // que la pantalla ve cuando dos personas tienen la misma fila abierta. Sin el candado (`esperado` fuera
+    // del `WHERE` o `getTime()` eliminado) esto escribiría encima del ajeno y devolvería 200.
+    const fila = await leer(IG_TEST);
+    const token = new Date(fila.updatedAt as unknown as Date).toISOString();
+    await controlDb.execute(sql.raw(
+      `UPDATE feed_master_items SET dry_matter_pct = 91.00, updated_at = now() WHERE id = '${IG_TEST}'`,
+    ));
+    const { status, json } = await parchar(IG_TEST, { patch: { dryMatterPct: "84.00" }, expectedUpdatedAt: token });
+    expect(status).toBe(409);
+    expect(new Date(json.actualizadoEn).getTime()).toBeGreaterThan(new Date(token).getTime());
+    // La escritura fantasma no ocurrió ni dejó historia: gana el ajeno.
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("91.00");
+    expect(await historialDe(IG_TEST)).toEqual([]);
+  });
+
+  it("omitir `expectedUpdatedAt` desactiva el candado, no la edición", async () => {
+    // La pantalla (tarea 5) siempre lo manda; quien no lo tenga a mano no puede quedar fuera de curatoría.
+    const { status, json } = await parchar(IG_TEST, { patch: { dryMatterPct: "85.00" } });
+    expect(status).toBe(200);
+    expect(json.item.dryMatterPct).toBe(85);
+  });
+
+  it("una celda que pasa de vacía a valor sin fuente es 400 con el campo marcado", async () => {
+    const res = await parchar(IG_TEST, { patch: { availablePhosphorusDmPct: "0.35" } });
+    expect(res.status).toBe(400);
+    expect(res.json.errores.availablePhosphorusDmPct).toContain("available_phosphorus");
+    expect(await celdaCruda(IG_TEST, "available_phosphorus_dm_pct")).toBeNull();
+    expect(await historialDe(IG_TEST)).toEqual([]);
+  });
+
+  it("vaciar una celda no exige fuente", async () => {
+    const res = await parchar(IG_TEST, { patch: { dryMatterPct: "" } });
+    expect(res.status).toBe(200);
+    expect(res.json.item.dryMatterPct).toBeNull();
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBeNull();
+  });
+
+  it("`status='retirada'` saca la fila del catálogo sin borrarla", async () => {
+    const res = await parchar(IG_TEST, { patch: { status: "retirada" } });
+    expect(res.status).toBe(200);
+    const viva = await controlDb.execute(sql.raw(
+      `SELECT count(*)::int AS n FROM feed_master_items WHERE id = '${IG_TEST}'`));
+    expect((viva as unknown as { rows: Array<{ n: number }> }).rows[0].n).toBe(1);
+    const catalogo = await getFeedMasterSnapshot({ bypassCache: true });
+    expect(catalogo.items.some((i) => i.id === IG_TEST)).toBe(false);
+    // Y el `GET` de plataforma sí la sigue mostrando: es la única forma de re-activarla.
+    const lista = await maestroGet(new NextRequest("http://localhost:3000/api/superadmin/maestro-alimentos"));
+    const { items } = await lista.json();
+    expect(items.find((i: { id: string }) => i.id === IG_TEST)?.status).toBe("retirada");
+  });
+
+  it("re-activar una retirada es curación, no hace falta un alta nueva", async () => {
+    await parchar(IG_TEST, { patch: { status: "retirada" } });
+    const { status, json } = await parchar(IG_TEST, { patch: { status: "published" } });
+    expect(status).toBe(200);
+    expect(json.item.status).toBe("published");
+    expect(findByIdInCatalog((await getFeedMasterSnapshot({ bypassCache: true })).items, IG_TEST)).not.toBeNull();
+  });
+
+  it("rechaza un vocabulario imposible sin tocar la fila", async () => {
+    // Mismo predicado del alta: `sanitaryStatus: "Bueno"` reventaba contra el CHECK con 23514 → 500.
+    const { status, json } = await parchar(IG_TEST, { patch: { sanitaryStatus: "Bueno" } });
+    expect(status).toBe(400);
+    expect(json.errores.sanitaryStatus).toContain("RESTRINGIDO");
+    expect(await celdaCruda(IG_TEST, "sanitary_status")).toBe("CONDICIONAL");
+    expect(await historialDe(IG_TEST)).toEqual([]);
+  });
+
+  it("no borra lo que no mandó: el patch parcial deja el resto de la fila intacto", async () => {
+    const antes = await leer(IG_TEST);
+    const { status } = await parchar(IG_TEST, { patch: { name: "Renombrado" } });
+    expect(status).toBe(200);
+    const despues = await leer(IG_TEST);
+    for (const campo of ["group", "sanitary_status", "row_role", "status", "source_url",
+      "composition_reviewed_at", "image_url", "dry_matter_pct"]) {
+      const clave = campo.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+      expect(despues[clave], `${campo} no estaba en el patch`).toEqual(antes[clave]);
+    }
+  });
+
+  it("`[ig]` queda cubierta por el RBAC existente, sin regla nueva", async () => {
+    // Verificación pedida por el plan: `api-rbac.ts` usa `startsWithPath`, que casa subrutadas, así que la
+    // ruta de edición ya exige `settings:manage`. Si alguien cambiara la entrada a igualdad exacta, el PATCH
+    // volvería `null` y `hasApiPermission` cerraría con 403 toda curatoría — esta ancla lo denuncia.
+    expect(getApiPermission("/api/superadmin/maestro-alimentos/IG-001", "PATCH")).toBe("settings:manage");
+    expect(hasApiPermission("granjero", getApiPermission("/api/superadmin/maestro-alimentos/IG-001", "PATCH")))
+      .toBe(false);
+    expect(hasApiPermission("propietario", getApiPermission("/api/superadmin/maestro-alimentos/IG-001", "PATCH")))
+      .toBe(true);
+    // Y el guard sigue siendo necesario: el propietario pasa el RBAC y lo frena `guardarMaestro`.
+    const previa = vi.mocked(getSessionUser).getMockImplementation();
+    vi.mocked(getSessionUser).mockResolvedValue({
+      id: USUARIO_CURADOR, username: "dueno", name: "Dueño", role: "propietario", farmId: DEFAULT_FARM_ID,
+    });
+    try {
+      const { status } = await parchar(IG_TEST, { patch: { dryMatterPct: "88.00" } });
+      expect(status).toBe(403);
+      expect(await historialDe(IG_TEST)).toEqual([]);
+    } finally {
+      if (previa) vi.mocked(getSessionUser).mockImplementation(previa);
+    }
+  });
+
+  it("una fila inexistente es 404 y un cuerpo inválido 400, sin escribir nada", async () => {
+    const antes = await conteoMaestro();
+    const noExiste = await parchar("IG-998", { patch: { dryMatterPct: "88.50" } });
+    expect(noExiste.status).toBe(404);
+    expect(noExiste.json.error).toContain("IG-998");
+    // Restricción 3: un arreglo pasaba el `typeof body === "object"` del alta. El PATCH revalida igual.
+    const arreglo = await parchar(IG_TEST, [{ dryMatterPct: "88.50" }]);
+    expect(arreglo.status).toBe(400);
+    expect(arreglo.json.error).toContain("Solicitud inválida");
+    expect(await conteoMaestro(), "ninguno de los dos rechazos puede crear fila").toBe(antes);
+  });
+
+  it("reenviar una fila sembrada con sus propios valores no produce diff ni errores", () => {
+    // Ancla de round-trip sobre dato real, que es lo que le faltaba al guard según I-2 de la re-revisión de
+    // la tarea 3. Va con `diffDeCeldas` + `validarEnvioMaestro` (lógica pura) y no por la ruta: abrir un
+    // `PATCH` sobre una fila del seed escribiría en la tabla compartida y dependería del orden de corrida de
+    // otros archivos — `feed-composition-provenance` exige 126 filas y pisos de cobertura por campo exactos.
+    // Sobre las 126: cualquier forma que el propio guard no deje re-guardar aparece aquí, no en producción.
+    let diffs: string[] = [];
+    let errores: string[] = [];
+    for (const fila of filasSembradas) {
+      const cuerpo: Record<string, unknown> = {};
+      for (const campo of CAMPOS_EDITABLES) {
+        if (campo in fila) cuerpo[campo] = fila[campo];
+      }
+      const validado = validarEnvioMaestro(cuerpo, fila as never);
+      if (Object.keys(validado.errores).length > 0) errores.push(`${fila.id}: ${JSON.stringify(validado.errores)}`);
+      const cambiadas = Object.keys(diffDeCeldas(fila as never, validado.patch));
+      if (cambiadas.length > 0) diffs.push(`${fila.id}: ${cambiadas.join(", ")}`);
+    }
+    expect(filasSembradas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBe(126);
+    expect(errores, `filas que el guard no deja re-guardar:\n${errores.join("\n")}`).toEqual([]);
+    expect(diffs, `filas cuyo reenvío inventa un cambio:\n${diffs.join("\n")}`).toEqual([]);
+  });
+
+  afterAll(async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({
+      id: "test-user", username: "test", name: "Test User", role: "admin", farmId: DEFAULT_FARM_ID,
+    });
+    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
+    await db.delete(users).where(eq(users.id, USUARIO_CURADOR));
+  });
+
+  it("el `PATCH` no reparte el maestro: las 126 del seed siguen siendo 126", async () => {
+    // No es redundante: `beforeEach` no borra, y un `PATCH` que insertara en vez de actualizar inflaría el
+    // maestro y rompería `tests/feed-composition-provenance.test.ts:393` para toda la suite. Se compara contra
+    // el conjunto de ids del dump capturado al entrar, no contra un número fijo: si otro describe dejara filas
+    // vivas, un `toBe(126)` absoluto culparía a esta tarea por algo que no hizo.
+    const despues = await controlDb.execute(sql.raw(
+      `SELECT id FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$' AND substr(id, 4)::int <= 126 ORDER BY id`,
+    ));
+    const idsAhora = (despues as unknown as { rows: Array<{ id: string }> }).rows.map((r) => r.id);
+    expect(idsAhora.length).toBe(126);
+    expect(idsAhora.sort()).toEqual(idsSemilla.rows.map((r) => r.id).sort());
   });
 });
