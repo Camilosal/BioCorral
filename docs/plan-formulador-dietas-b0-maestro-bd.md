@@ -210,11 +210,22 @@ Validación, reutilizando lo que ya existe en vez de crear un segundo estándar:
 Concurrencia optimista: el cliente devuelve el `updatedAt` que leyó; si difiere, 409 con el valor actual. El
 UPDATE lleva `updatedAt` en el `WHERE` (doble candado: la comprobación de la aplicación y la de la BD).
 
-Transacción, en este orden y en una sola: leer la fila → calcular el diff por columna → insertar un
-`feed_master_edits` por columna cambiada (con `valor_antes`, `valor_despues`, `edited_by`, `source_cited`) →
-UPDATE con `updatedAt` en el WHERE → commit. Después del commit: `invalidateFeedMasterCache()`. Nunca antes:
-un fallo en el UPDATE no debe dejar auditoría huérfana, y un cache invalidado antes del commit devuelve la
-fila vieja con cara de nueva.
+Transacción, en una sola y en este orden (C-4: el orden que se escribió acá se contradecía con su propia
+justificación): leer la fila con `FOR UPDATE` → validar y calcular el diff por columna → UPDATE con
+`updatedAt` truncado a milisegundos en el `WHERE` → **y solo si el UPDATE confirmó que tocó la fila**, insertar
+un `feed_master_edits` por columna cambiada (con `valor_antes`, `valor_despues`, `edited_by`, `source_cited`) →
+commit. Escribir la historia antes del UPDATE, como pedía esta línea, no era inocente: la rama de conflicto
+devolvía desde el callback de la transacción, **devolver commitea**, y quedaban persistidas filas de
+`feed_master_edits` describiendo un cambio que nunca ocurrió (`882a39c`, descubierto con prueba y no por
+lectura). Con la historia detrás del UPDATE confirmado, el orden hace verdad la frase que el párrafo original
+prometía: un fallo del UPDATE no deja auditoría huérfana. Después del commit: `invalidateFeedMasterCache()`.
+Nunca antes: un cache invalidado antes del commit devuelve la fila vieja con cara de nueva.
+
+El candado optimista son dos, no uno: la comparación en JS (`getTime()`, inmune a los microsegundos que
+`toISOString()` trunca) entre la lectura y el UPDATE, y la comparación en la base dentro del `WHERE`. La
+truncación a `date_trunc('milliseconds', …)` es obligatoria, no cosmética: la columna es `timestamptz` con
+microsegundos reales (medido: `07:54:22.172349+00`) y el token que devuelve el `GET` es `toISOString()`, que
+corta en tres decimales —un `eq` pelado nunca casaría y toda edición legítima devolvería 409—.
 
 Alta: `id = "IG-" + (max(numerico) + 1)` con tres dígitos, calculado dentro de la misma transacción; la ruta
 rechaza el `id` si viene en el cuerpo. Nace con `status='published'` y `row_role='alimento'`.
