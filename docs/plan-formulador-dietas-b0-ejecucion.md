@@ -1459,6 +1459,14 @@ Requerimientos verificables, cada uno con su literal (la tarea 8 los ancla en fu
   Consecuencia visible y correcta: una celda sin curar se pinta **vacía** en el modal aunque la granja vea un
   valor derivado; eso es exactamente lo que la pantalla de curaduría debe decir («esto todavía no está curado,
   el catálogo lo deriva»).
+- **Un 400 en un campo que el curador no tocó se muestra, no se traga** (ruling D-11, tras cerrar el
+  vocabulario de clasificación en la ronda 3 de la tarea 4). Una fila con `default_category`/`default_feed_type`
+  legacy —por escritura directa fuera de la ruta— devuelve 400 en `defaultCategory`/`defaultFeedType` en
+  cualquier edición, aunque el curador no los toque. Medido hoy: **0** filas de las 126 en ese estado. La
+  pantalla pinta ese 400 bajo el campo y permite corregir la clasificación en el mismo modal; un mensaje
+  genérico convertiría un dato malo visible en un bug invisible. La tarea 6 añade el contraste que mantiene
+  abiertos los dos riesgos restantes del guard (ancho del vocabulario contra
+  `information_schema.character_maximum_length` y lista del guard contra el `CHECK` real en `pg_constraint`).
 
 
 **Ruling de orden (se consigna, no se esconde):** las rutas `avisos?medir=` e `historial` nacen en la tarea 8,
@@ -1651,13 +1659,72 @@ Si `assertCsvShape` rechaza la línea de comentario, el encabezado se declara en
 en el comentario del schema en su lugar, y la ancla del step 1 se reubica a ese archivo — mover el ancla, no
 aflojar el guard.
 
+- [ ] **Step 5.5: Contrastar los vocabularios contra el catálogo real (dos huecos cerrados, no un invento nuevo)**
+
+El bloque `los límites del guard coinciden con el catálogo de la BD` de `tests/feed-master-write-route.test.ts`
+(:446-488) lee `information_schema` y salteó los campos vocabulares desde que la ronda 3 de la tarea 4 metió
+`defaultCategory`/`defaultFeedType` en `VOCABULARIOS` (`:461-468`, el `continue`). Dos consecuencias medidas y
+ninguna anclada: (a) `LIMITE_TEXTO` de esas dos claves (40) ya no se contrasta con la columna, así que un
+vocabulario que creciera por encima de 40 se rechazaría con `22001` → **500** en vez de 400; (b) el M-2 diferido
+de la revisión de la tarea 3: los tres vocabularios que sí tienen CHECK no se comparan con su CHECK, hoy casan
+por lectura del revisor, no por prueba. Se arreglan en la misma prueba, que ya tiene el `controlDb` y el
+`camel()`.
+
+Dentro del `if (VOCABULARIOS[campo …])`, antes del `continue`:
+
+```ts
+        const lista = VOCABULARIOS[campo as keyof typeof VOCABULARIOS] ?? [];
+        const masLargo = Math.max(0, ...lista.map((v) => v.length));
+        // Un `varchar(N)` rebasa con 22001 y eso sale como 500, no como 400. Para las columnas sin CHECK el
+        // vocabulario es la única puerta de longitud, así que su valor más ancho tiene que caber.
+        expect(masLargo, `${campo}: su valor más largo mide ${masLargo} y la columna es varchar(${col.largo})`)
+          .toBeLessThanOrEqual(col.largo ?? 0);
+        vocabularesVistos.set(campo, lista);
+```
+
+declarando `const vocabularesVistos = new Map<string, readonly string[]>();` antes del `for`. Y un `it` nuevo en
+el mismo `describe`:
+
+```ts
+  it("donde la tabla tiene un CHECK de lista, el vocabulario del guard es exactamente esa lista", async () => {
+    // El CHECK es la puerta de la base: si el guard admite un valor que el CHECK rechaza, el curador recibe
+    // 23514 convertido en 500. Si el guard rechaza uno que el CHECK admite, la pantalla pierde capacidad de
+    // curación. Las dos direcciones se miden aquí, y se miden contra la base, no contra otra copia.
+    const res = await controlDb.execute(sql`
+      SELECT conrelid::regclass AS tabla, conname, pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+       WHERE contype = 'c' AND conrelid = 'feed_master_items'::regclass AND
+             pg_get_constraintdef(oid) ~* '^\\("?[a-z_]+"? \\(IN \\('`);
+    const checks = (res as unknown as { rows: Array<{ tabla: string; conname: string; def: string }> }).rows;
+    expect(checks.length, "la tabla perdió sus CHECK de vocabulario").toBeGreaterThan(0);
+    for (const row of checks) {
+      const columna = /"?\w+"?\s*\(IN/.exec(row.def)?.[0]?.replace(/\s*\(IN/, "").replace(/"/g, "");
+      const campo = camel(String(columna));
+      const lista = vocabularesVistos.get(campo);
+      expect(lista, `${row.conname}: la columna ${columna} tiene CHECK y el guard no la lista como vocabulario`)
+        .toBeDefined();
+      const permitidos = [...row.def.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+      expect([...(lista ?? [])].sort(), `${row.conname} ≠ VOCABULARIOS.${campo}`).toEqual(permitidos.sort());
+    }
+  });
+```
+
+Las dos listas de clasificación (`default_category`, `default_feed_type`) **no** tienen CHECK (medido en la
+ronda 3: `pg_constraint` de la tabla devuelve cuatro CHECK, ninguno sobre esas dos), así que caen en la regla de
+longitud y no en esta. Si el regex de `pg_get_constraintdef` no casa con la forma real de los cuatro CHECK de
+`gallinero_ci`, **se ajusta el regex a la forma real y se pega el `def` literal en el reporte** — no se afloja la
+aserción a «contiene» ni se borra el caso. Si `vocabularesVistos` queda vacío porque los únicos CHECK son de
+rango (`id_check`), el `it` se queda igual: su valor es el contraste celda por celda, y el reporte dice cuántos
+contrastes hizo.
+
 - [ ] **Step 6: Suite focal, contador y commit**
 
-Run: `npx vitest run tests/feed-master-no-embedded.test.ts tests/feed-master-csv.test.ts tests/feed-catalog-grouping.test.ts --pool=forks --maxWorkers=3 --reporter=dot`
+Run: `DATABASE_URL="postgresql://gallinero_ci:ci_only_not_a_secret@127.0.0.1:5433/gallinero_ci" npx vitest run tests/feed-master-no-embedded.test.ts tests/feed-master-csv.test.ts tests/feed-catalog-grouping.test.ts tests/feed-master-write-route.test.ts --pool=forks --maxWorkers=3 --reporter=dot`
 Expected: PASS. `src/lib/prensa.ts:185` → `"177"`.
 
 ```bash
 git add tests/feed-master-no-embedded.test.ts src/lib/feeding/feed-master-csv.ts tests/feed-master-csv.test.ts \
+  tests/feed-master-write-route.test.ts \
   scripts/load-feed-master-csv.ts "docs/Catalogos/Catalogo Alimentos.csv" src/db/schema.ts src/lib/prensa.ts
 git commit -m "refactor(maestro): CSV declarado semilla congelada, guard antiempotrado y fuera el parche"
 ```
