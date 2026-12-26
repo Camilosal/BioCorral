@@ -868,8 +868,13 @@ describe("edición con historia y candado", () => {
     expect(tx, "invalidar dentro de la tx publica el snapshot sin commitear").not.toContain("invalidateFeedMasterCache");
     const despues = src.slice(cierre);
     expect(despues).toContain("invalidateFeedMasterCache();");
-    expect(despues.indexOf("invalidateFeedMasterCache();") < despues.indexOf("return NextResponse.json({\n    ok: true"))
-      .toBe(true);
+    // La tarea 7 convirtió el `return` de éxito de literal a objeto (`cuerpo`), porque ahora anida
+    // `propagacion` solo cuando hay diff. El ancla sigue probando lo mismo: invalidar antes de devolver. Se
+    // localiza el retorno por su forma nueva y se exige que exista, para que un cambio de forma no deje la
+    // comparación jugando contra un `-1`.
+    const retorno = despues.indexOf("return NextResponse.json(cuerpo)");
+    expect(retorno, "no se encontró el return de éxito de la ruta").toBeGreaterThan(-1);
+    expect(despues.indexOf("invalidateFeedMasterCache();") < retorno).toBe(true);
   });
 
   it("un envío que no cambia ninguna celda no escribe historia ni mueve `updated_at`", async () => {

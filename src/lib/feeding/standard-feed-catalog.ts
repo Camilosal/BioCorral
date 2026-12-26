@@ -370,6 +370,16 @@ const VALOR_DEL_MAESTRO_POR_COLUMNAS: Record<FeedDerivedColumn, (item: StandardF
   crudeFiberDmPct: (item) => item.crudeFiberDmPct,
 };
 
+/**
+ * El número que el maestro asigna a una columna de bodega. Misma regla que el alta, y no es identidad:
+ * `crudeProteinPct` de bodega recibe `crudeProteinAsFedPct` (base fresca), no el `%` en materia seca. La
+ * propagación (tarea 7) compara y escribe con este accessor; si leyera la columna cruda del maestro,
+ * escribiría otro número y su candado de valor jamás casaría.
+ */
+export function valorDelMaestroPara(columna: FeedDerivedColumn, item: StandardFeedItem): number | null {
+  return VALOR_DEL_MAESTRO_POR_COLUMNAS[columna](item);
+}
+
 const sinValor = (valor: unknown) => valor === undefined || valor === null || String(valor).trim() === "";
 
 /**

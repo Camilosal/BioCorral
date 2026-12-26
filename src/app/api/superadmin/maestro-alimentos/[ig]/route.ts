@@ -4,15 +4,17 @@
  * Los contratos, en este orden y no en otro (spec B0 §4): leer la fila bajo candado → validar el envío con el
  * guard compartido → comprobar el token del cliente → calcular el diff → `UPDATE` con ese token en el `WHERE`
  * → escribir la historia por celda **después** de que el UPDATE confirme que tocó la fila → invalidar la caché
- * luego del commit. Todo lo que sabe «qué cambió» vive en `feed-master-editable.ts` (`diffDeCeldas`), que es
- * puro y compartido con la tarea 7; aquí queda la transacción, la firma del curador y el candado.
+ * luego del commit → propagar a las bodegas solo si el diff no fue vacío. Todo lo que sabe «qué cambió» vive en
+ * `feed-master-editable.ts` (`diffDeCeldas`), que es puro y compartido con la tarea 7; aquí queda la
+ * transacción, la firma del curador y el candado.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
 import { feedMasterEdits, feedMasterItems } from "@/db/schema";
 import { ApiHttpError, safeParseJson, withApiHandler } from "@/lib/api-handler";
-import { filaPlataforma, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
+import { dbRowToStandardFeedItem, filaPlataforma, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
+import { propagarCambioAlMaestro } from "@/lib/feeding/feed-master-propagation";
 import {
   diffDeCeldas, guardarMaestro, validarEnvioMaestro, type GuardMaestro,
 } from "@/lib/feeding/feed-master-editable";
@@ -59,9 +61,15 @@ function esObjetoDeCeldas(valor: unknown): valor is Record<string, unknown> {
  * Salida de la transacción. `errores` solo viene del rechazo del guard — rama que aún no ha escrito nada, por
  * eso devolver ahí es seguro y conserva el 400 —; `columnas` solo viene de una edición o de un no-op. Ya no
  * existe camino de conflicto por `return`: los dos lanzan.
+ *
+ * `antes` es la fila tal como se leyó bajo `FOR UPDATE`, **antes** del `UPDATE`. La propagación (tarea 7) lo
+ * necesita: su candado 2 contrasta el número de bodega contra el valor que el maestro tenía antes del cambio,
+ * y sin la fila previa habría que leer el maestro una tercera vez — ya fuera de la transacción, con otra
+ * edición posible en medio.
  */
 interface ResultadoEdicion {
   fila: FilaMaestroBD;
+  antes: FilaMaestroBD;
   errores?: Record<string, string>;
   columnas?: string[];
 }
@@ -103,7 +111,7 @@ export const PATCH = withApiHandler(async (
       if (!fila) throw new ApiHttpError(404, `No existe la fila ${ig} del maestro.`);
 
       const { patch, errores } = validarEnvioMaestro(enviado, fila);
-      if (Object.keys(errores).length > 0) return { errores, fila };
+      if (Object.keys(errores).length > 0) return { errores, fila, antes: fila };
 
       // Comprobación en JS, inmune a los microsegundos que `toISOString()` trunca (ver el `WHERE` de abajo).
       if (esperado && new Date(esperado).getTime() !== new Date(fila.updatedAt).getTime()) {
@@ -114,7 +122,7 @@ export const PATCH = withApiHandler(async (
       const columnas = Object.keys(diff);
       // Nada cambió: no hay UPDATE ni historia, y tampoco se mueve `updated_at`, que es lo que hace que este
       // envío sea reenviable. El candado ya se cobró arriba, así que un token viejo sigue siendo 409 aquí.
-      if (columnas.length === 0) return { fila, columnas };
+      if (columnas.length === 0) return { fila, antes: fila, columnas };
 
       const actualizados = await tx.update(feedMasterItems)
         .set({ ...patch, updatedAt: new Date() })
@@ -153,7 +161,7 @@ export const PATCH = withApiHandler(async (
         // en cada fila de historia la URL que el curador acaba de eliminar.
         sourceCited: String(("sourceUrl" in patch ? patch.sourceUrl : fila.sourceUrl) ?? "").trim() || null,
       })));
-      return { fila: actualizados[0], columnas };
+      return { fila: actualizados[0], antes: fila, columnas };
     });
   } catch (e) {
     if (e instanceof ConflictoMaestro) {
@@ -176,10 +184,27 @@ export const PATCH = withApiHandler(async (
 
   // Después del commit: invalidar antes devolvería la fila vieja con cara de nueva.
   invalidateFeedMasterCache();
-  return NextResponse.json({
+  const cambiadas = resultado.columnas ?? [];
+  const cuerpo: Record<string, unknown> = {
     ok: true,
     item: filaPlataforma(resultado.fila),
-    cambiadas: resultado.columnas ?? [],
-    historial: (resultado.columnas ?? []).length,
-  });
+    cambiadas,
+    historial: cambiadas.length,
+  };
+  // Sin diff no hay nada que propagar: el reenvío de la pantalla (un no-op reintentable) no puede generar
+  // avisos ni tocar bodegas. Anidado y no en la raíz, porque `cambiadas` ya cuenta celdas del maestro y
+  // mezclar planos haría que `propagadas` se leyera como «celdas cambiadas».
+  if (cambiadas.length > 0) {
+    cuerpo.propagacion = await propagarCambioAlMaestro({
+      ig,
+      columnas: cambiadas,
+      // `dbRowToStandardFeedItem`, no el catálogo cacheado: `getFeedMasterSnapshot` filtra `status='published'`
+      // y una fila recién retirada es justamente la que hay que saber propagar.
+      itemAntes: dbRowToStandardFeedItem(resultado.antes),
+      itemDespues: dbRowToStandardFeedItem(resultado.fila),
+      retirado: cambiadas.includes("status") && resultado.fila.status === "retirada",
+      noUsar: cambiadas.includes("sanitaryStatus") && resultado.fila.sanitaryStatus === "NO USAR",
+    });
+  }
+  return NextResponse.json(cuerpo);
 });
