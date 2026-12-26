@@ -36,7 +36,7 @@ export type MaestroItem = Omit<
 };
 
 /** Un cambio de `feed_master_edits` ya normalizado para pintar (tarea 8 expone `GET .../[ig]/historial`). */
-interface Cambio {
+export interface Cambio {
   campo: string;
   antes: string | null;
   despues: string | null;
@@ -69,7 +69,7 @@ function formaDe(campo: CampoEditable): FormaCelda {
 }
 
 /** jsonb llega del driver como objeto **o** como la cadena cruda sembrada a mano: ambas son legibles. */
-function arregloDe(valor: unknown): string[] {
+export function arregloDe(valor: unknown): string[] {
   let dato = valor;
   if (typeof dato === "string") {
     try {
@@ -104,7 +104,7 @@ function objetoDe(valor: unknown): Record<string, string> {
  * devuelve `n.toFixed(2)`, así que pintar `86.3` cuando la columna dice `86.30` invitaría a creer que el
  * número se puede reescribir más fino.
  */
-function textoDeCelda(campo: CampoEditable, valor: unknown): string {
+export function textoDeCelda(campo: CampoEditable, valor: unknown): string {
   const forma = formaDe(campo);
   if (forma === "numero") {
     if (valor === null || valor === undefined || valor === "") return "";
@@ -129,15 +129,6 @@ function textoDeCelda(campo: CampoEditable, valor: unknown): string {
   return valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor);
 }
 
-/** Baseline del formulario. `item = null` es el alta: todo parte vacío y viaja lo que el curador escriba. */
-export function celdasIniciales(item: Partial<Record<CampoEditable, unknown>> | null): Celdas {
-  const celdas: Celdas = {};
-  for (const campo of CAMPOS_EDITABLES) {
-    celdas[campo] = item && campo in item ? textoDeCelda(campo, item[campo]) : "";
-  }
-  return celdas;
-}
-
 /**
  * El cuerpo del `PATCH`: SOLO las celdas tocadas, y con `null` explícito cuando el curador la vació.
  *
@@ -160,17 +151,73 @@ export function construirPatch(inicial: Celdas, actual: Celdas): Record<string, 
 }
 
 /** Cadena del input → valor almacenable. `""` es `null` EXPLÍCITO, no clave ausente. */
-function valorDeEnvio(campo: CampoEditable, texto: string): unknown {
+export function valorDeEnvio(campo: CampoEditable, texto: string): unknown {
   const recortado = texto.trim();
   if (recortado === "") return null;
   // Tolerancia a la coma solo acá, en la capa de pantalla: ampliar la gramática de `ration.ts` ampliaría la de
   // los cálculos de ración que otras pruebas fijan.
-  if (formaDe(campo) === "numero") return recortado.replace(/,/g, ".");
+  const forma = formaDe(campo);
+  if (forma === "numero") return recortado.replace(/,/g, ".");
+  if (forma === "lista") {
+    // El input pinta `lista.join(", ")`, así que el viaje de vuelta tiene que ser el ARREGLO JSON que exige
+    // `FORMA_JSON.regionalNamesJson = "arreglo"`. Mandar la cadena pelada hacía `JSON.parse("Maíz amarillo,
+    // Purina")` en el guard → «No es JSON válido.» → 400 en toda edición de una de las filas con nombres
+    // regionales curados, mientras vaciarla (`""` → `null`) sí pasaba: la pantalla ofrecía destruir y no
+    // ofrecer corregir. La tolerancia a la coma vive acá, en la capa de pantalla, nunca en el guard.
+    const nombres = recortado.split(",").map((s) => s.trim()).filter(Boolean);
+    // Solo-comas (`", ,"`) no es un arreglo vacío disfrazado: es un formato inválido, y mandarlo como `null`
+    // borraría los nombres curados por un tecleo a medias. El guard ya rechaza esa forma con nombre propio.
+    if (nombres.length === 0) return recortado;
+    return JSON.stringify(nombres);
+  }
   return recortado;
 }
 
+/**
+ * Token del candado que viaja en el envío N de la ficha. Una sola fuente para el componente (su `fetch`, con
+ * `tokenActual`) y para la prueba conductual (el reintento, con la fila re-leída): sin `vigente` no hay
+ * token nuevo — el reintento sale con el de la foto original y la ruta vuelve a responder 409, que es el
+ * defecto de origen de I1. El fetch de la ficha queda anclado a la expresión literal (`bodyDeReintento(...)`)
+ * y esta función es la que la conductual ejecuta; las dos líneas del re-baseo se cubren así por el mismo
+ * camino.
+ */
+export function tokenParaEnvio(vigente: MaestroItem | null, tokenVigente: string): string {
+  return vigente ? vigente.updatedAt : tokenVigente;
+}
+
+/** Envío N-ésimo de la ficha: la patch recalculada contra el baseline de apertura y el token vivo. */
+export function bodyDeReintento(
+  iniciales: Celdas,
+  celdas: Celdas,
+  vigente: MaestroItem | null,
+  tokenVigente: string,
+): string {
+  return bodyDePatch(construirPatch(iniciales, celdas), tokenParaEnvio(vigente, tokenVigente));
+}
+
+/**
+ * Baseline del formulario. `item = null` es el alta: todo parte vacío y viaja lo que el curador escriba.
+ *
+ * En el alta, los tres desplegables que la ruta fija por su cuenta arrancan pintando ese default EFECTIVO
+ * y no un hueco: `status` nace `published` y `rowRole` nace `alimento` porque el `POST` los pisa
+ * explícitamente, y `sanitaryStatus` nace `CONDICIONAL` por el default de la columna. Dejarlos vacíos hacía
+ * que la ficha anunciara «asignado por el sistema» solo para el `id` mientras la historia se firmaba con un
+ * valor que nadie eligió ni vio.
+ */
+const DEFAULTS_DE_ALTA: Partial<Record<CampoEditable, string>> = {
+  sanitaryStatus: "CONDICIONAL", rowRole: "alimento", status: "published",
+};
+
+export function celdasIniciales(item: Partial<Record<CampoEditable, unknown>> | null): Celdas {
+  const celdas: Celdas = {};
+  for (const campo of CAMPOS_EDITABLES) {
+    celdas[campo] = item && campo in item ? textoDeCelda(campo, item[campo]) : (DEFAULTS_DE_ALTA[campo] ?? "");
+  }
+  return celdas;
+}
+
 /** Agrupación por `base_label`, la misma clave con la que A unificó «Batata» y «Batata / camote». */
-interface Grupo {
+export interface Grupo {
   clave: string;
   etiqueta: string;
   filas: MaestroItem[];
@@ -202,6 +249,30 @@ function celdasCuradas(item: MaestroItem): number {
     const valor = (item as unknown as Record<string, unknown>)[c];
     return valor !== null && valor !== undefined && String(valor).trim() !== "";
   }).length;
+}
+
+/** Filtros de la tabla: los tres controles del `Card` de cabecera, como datos y no como closures. */
+export interface FiltrosMaestro {
+  grupoFiltro: string;
+  cicloFiltro: string;
+  busqueda: string;
+}
+
+/**
+ * Predicado de filtrado, puro y exportado: el revisor sustituyó el filtro por `() => true` y la suite quedó
+ * verde, así que el requisito estaba implementado sin ancla. Vivir acá —y no dentro del `useMemo`— es lo que
+ * permite fijar los tres controles conductualmente sin renderizar nada.
+ */
+export function pasaFiltro(item: MaestroItem, grupoClave: string, filtros: FiltrosMaestro): boolean {
+  const { grupoFiltro, cicloFiltro, busqueda } = filtros;
+  return (grupoFiltro === "all" || grupoClave === grupoFiltro)
+    && (cicloFiltro === "all" || item.status === cicloFiltro)
+    && matchesTextQuery(busqueda, [item.id, item.name, item.group, item.baseLabel ?? "", item.status]);
+}
+
+/** Filas de un grupo tras los tres controles. `gruposVisibles` solo llama acá; una quinta condición nace anclable. */
+export function filasDelGrupo(grupo: Grupo, filtros: FiltrosMaestro): MaestroItem[] {
+  return grupo.filas.filter((item) => pasaFiltro(item, grupo.clave, filtros));
 }
 
 /** Etiqueta humana de cada columna curable. Obligatoria por tipo: una columna nueva no se queda sin nombre. */
@@ -333,14 +404,7 @@ export default function MaestroAlimentosTable() {
 
   const gruposVisibles = useMemo(() => {
     return grupos
-      .map((grupo) => ({
-        ...grupo,
-        filas: grupo.filas.filter(
-          (item) => (grupoFiltro === "all" || grupo.clave === grupoFiltro)
-            && (cicloFiltro === "all" || item.status === cicloFiltro)
-            && matchesTextQuery(busqueda, [item.id, item.name, item.group, item.baseLabel ?? "", item.status]),
-        ),
-      }))
+      .map((grupo) => ({ ...grupo, filas: filasDelGrupo(grupo, { grupoFiltro, cicloFiltro, busqueda }) }))
       .filter((grupo) => grupo.filas.length > 0);
   }, [grupos, grupoFiltro, cicloFiltro, busqueda]);
 
@@ -594,23 +658,46 @@ function mensajeDeError(status: number, json: { error?: string; actualizadoEn?: 
   return json?.error || "No se pudo guardar la fila del maestro.";
 }
 
-/** Un cambio de `feed_master_edits`, aceptando los dos nombres que la tarea 8 puede exponer. */
-function normalizarCambio(bruto: Record<string, unknown>): Cambio {
-  const texto = (...claves: string[]) => {
-    for (const clave of claves) {
-      const valor = bruto[clave];
-      if (valor !== null && valor !== undefined && String(valor).trim() !== "") return String(valor);
-    }
-    return null;
+/**
+ * Un cambio de `feed_master_edits`, en la forma que produce la plataforma. Medido, no asumido: el `PATCH`
+ * inserta con los nombres drizzle (`columnName`, `valueBefore`, `valueAfter`, `editedBy`, `sourceCited`,
+ * `createdAt` — `[ig]/route.ts:146-155`) y así sale de la tabla; una lectura cruda por SQL daría
+ * snake_case. Se fija SOLO esa forma (el plan prohíbe la tolerancia sin ancla): si la tarea 8 expusiera
+ * `column_name`/`value_before`, la ficha pintaría `(campo): vacío → vacío` sin curator ni fecha y la prueba
+ * conductual lo denuncia en vez de tragarlo en silencio. Contrato para la tarea 8:
+ * `GET .../[ig]/historial` debe responder exactamente estos nombres camel.
+ */
+export function normalizarCambio(bruto: Record<string, unknown>): Cambio {
+  const texto = (clave: string) => {
+    const valor = bruto[clave];
+    return valor !== null && valor !== undefined && String(valor).trim() !== "" ? String(valor) : null;
   };
   return {
-    campo: texto("columnName", "column_name") ?? "(campo)",
-    antes: texto("valueBefore", "value_before"),
-    despues: texto("valueAfter", "value_after"),
-    fecha: texto("createdAt", "created_at", "editedAt", "edited_at"),
-    curator: texto("curator", "curatorName", "editedBy", "edited_by"),
+    campo: texto("columnName") ?? "(campo)",
+    antes: texto("valueBefore"),
+    despues: texto("valueAfter"),
+    fecha: texto("createdAt"),
+    curator: texto("curator") ?? texto("editedBy"),
   };
 }
+
+/** Punto único de construcción del body del `PATCH`, incluido el token del candado optimista. */
+export function bodyDePatch(patch: Record<string, unknown>, esperadoToken: string): string {
+  return JSON.stringify({ patch, expectedUpdatedAt: esperadoToken });
+}
+
+/**
+ * Anclas de fuente de la recuperación del 409. No son literales sueltos buscados en todo el archivo — un
+ * ancla que solo busca la cadena pasa con la línea enterrada en un IIFE o re-asignada a una constante local
+ * (`const tokenActual = item.updatedAt`) y eso es exactamente el defecto de I1. Cada ancla se extrae de la
+ * ventana real del `fetch` (desde su `method: "PATCH"` hasta el cierre del objeto de opciones) y se ejecuta
+ * contra la semántica por la misma ruta: `bodyDeReintento`/`tokenParaEnvio` son lo que la prueba conductual
+ * calcula y manda, y el reintento sale del estado propio re-basado, no de la prop.
+ */
+export const ANCLAS_RECUPERACION_409 = [
+  "body: bodyDeReintento(iniciales, celdas, null, tokenActual)",
+  "if (vigente) setTokenActual(vigente.updatedAt);",
+] as const;
 
 /**
  * Ficha de alta/edición de una fila del maestro. Diez celdas nutricionales con su cita al lado, más la URL y
@@ -638,6 +725,10 @@ function FilaMaestroForm({
   const [iniciales] = useState<Celdas>(() =>
     celdasIniciales(item as Partial<Record<CampoEditable, unknown>> | null));
   const [celdas, setCeldas] = useState<Celdas>(() => ({ ...iniciales }));
+  // El token del candado vive en estado PROPIO de la ficha y no se lee de la prop en cada envío (la decisión y
+  // su porqué, en el comentario del 409 abajo): tras un choque se re-basa con la fila re-leída sin tocar
+  // `editando`, o sea sin remontar el modal — la `key` incluye el token y una remount barrería lo escrito.
+  const [tokenActual, setTokenActual] = useState<string>(item?.updatedAt ?? "");
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [conflicto, setConflicto] = useState<{
     esperado: string; actualizadoEn: string | null; vigente: MaestroItem | null; tocadas: CampoEditable[];
@@ -727,7 +818,10 @@ function FilaMaestroForm({
       const res = await apiFetch(`${MAESTRO_API}/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patch, expectedUpdatedAt: item.updatedAt }),
+        // El token sale del estado propio (`tokenActual`), nunca de la prop: tras un 409 el re-baseo escribe
+        // la fila re-leída acá y el segundo clic no vuelve a chocar (I1). `null` como tercera posición fija
+        // que este primer envío NO está re-basado todavía — la función comparte camino con el reintento.
+        body: bodyDeReintento(iniciales, celdas, null, tokenActual),
       });
       const json = await res.json().catch(() => null);
       if (res.status === 400 && json?.errores) {
@@ -740,8 +834,18 @@ function FilaMaestroForm({
           // El body del 409 es `{ error, actualizadoEn }`: el valor vigente no viene, se pide. Se hace antes
           // de escribir estado para que el panel pueda decir «intentado X · vigente Y» y no solo «cambió».
           const vigente = await onConflicto(item.id);
+          // Recuperar el choque sin perder la edición: si la re-lectura trajo la fila, su `updatedAt` es el
+          // token del reintento (`route.ts` comprueba el token ANTES del UPDATE, así que sin este re-baseo el
+          // segundo clic sería 409 otra vez). Se guarda en estado propio y NO en `editando`: cambiar
+          // `editando` remonta la ficha —la `key` incluye el token— y barrería las `celdas` escritas. La
+          // alternativa descartada, key = solo `item.id`, dejaría dos fichas abiertas sobre filas distintas
+          // compartiendo baseline; el costo de esta es que tras un guardado exitoso el panel mostraría el
+          // token viejo, y por eso el camino de éxito (`onSaved`) lo recalcula con la fila devuelta.
+          // La función que consume ese token en el reintento es `tokenParaEnvio` —la misma que ejecuta la
+          // prueba conductual—; mover o borrar esta línea cambia su cálculo y tumba la prueba por nombre.
+          if (vigente) setTokenActual(vigente.updatedAt);
           setConflicto({
-            esperado: item.updatedAt,
+            esperado: tokenActual,
             actualizadoEn: typeof json?.actualizadoEn === "string" ? json.actualizadoEn : null,
             vigente,
             tocadas: Object.keys(patch) as CampoEditable[],
@@ -752,6 +856,9 @@ function FilaMaestroForm({
         return;
       }
       const cambiadas: string[] = Array.isArray(json?.cambiadas) ? json.cambiadas : [];
+      // Guardado exitoso: el token vivo pasa a ser el de la fila devuelta por la ruta, para que un choque
+      // posterior compare contra el estado real y no contra la foto con la que partió la edición.
+      setTokenActual((json.item as MaestroItem).updatedAt);
       await onSaved(
         json.item as MaestroItem,
         cambiadas.length === 0
@@ -833,7 +940,7 @@ function FilaMaestroForm({
         ) : (
           <p className="rounded-xl bg-[var(--iw-semantic-bg-subtle)] px-3 py-2 text-xs text-[var(--iw-semantic-text-secondary)]">
             Identificador: <strong>{item.id}</strong> (asignado por el sistema, no editable) · última
-            escritura {item.updatedAt} · ciclo {item.status === "published" ? "publicada" : "retirada"}.
+            escritura {tokenActual} · ciclo {item.status === "published" ? "publicada" : "retirada"}.
           </p>
         )}
 
