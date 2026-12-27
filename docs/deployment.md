@@ -34,6 +34,35 @@ Verificación en vivo tras `up -d --wait`: `/api/health` en 200; las dos rutas n
 
 Reversión disponible: `biocorral-app:4d68ec7` es el corte compatible y quedó intacto en el almacén local. Las únicas imágenes de la app que existen son `4c0f23f`, `4d68ec7` y `bb595f7`; la referencia anterior a `biocorral-app:bc5fd28-fix` ya no existe en esta máquina, por eso se reemplazó en el párrafo de arriba. El disco quedó al 95 % (11 G libres) tras compilar y borrar los árboles de compilación de `/tmp`.
 
+### Despliegue del 2026-12-27: `biocorral-app:64f6223`
+
+Reemplazó a `biocorral-app:4c0f23f`. El delta es B0 entero más las tandas de curación C1–C8: el maestro de alimentos curado desde la pantalla con candado optimista e historia por celda, la propagación a bodegas con sus avisos, el formulador y la apertura de conejo y cuy. Es el primer despliegue de esta línea que **sí cambia esquema**: `drizzle/0060`, `0061` y `0062` estaban pendientes en producción, cuyo libro marcaba `0059` como último.
+
+Respaldo antes de tocar esquema, y verificado antes de confiarse: `pg_dump -Fc` de `el_gallinero` → `~/negocio/backups/el_gallinero_predeploy_20261227T011505Z.dump` (3 161 181 B, `PGDMP` correcto, **95 tablas con datos** listadas por `pg_restore -l`, sha256 al lado).
+
+Una imagen, desde un árbol limpio del commit:
+
+```sh
+git worktree add --detach /tmp/build-64f6223 64f6223
+docker build --build-arg BUILD_REVISION=64f6223 -t biocorral-app:64f6223 /tmp/build-64f6223
+```
+
+La migración corrió con el rol `admin` sobre `el_gallinero` (5432 publicado en 127.0.0.1), no con el rol de control, y eso no es un detalle: `0061` hace `GRANT`/`REVOKE` sobre tablas nuevas y **`feed_master_items` es propiedad de `admin`**, así que con el rol de runtime los permisos habrían fallado. Antes de correrla se midieron tres cosas: que `schema_migrations` existe con 85 entradas y tope `drizzle/0059`, que los tres roles citados por los grants (`gallinero_control_role`, `gallinero_tenant_role`, `gallinero_farm_purger`) existen en esta instancia, y que `getOrderedMigrationScripts` descubre `drizzle/` por directorio —las tres nuevas entran sin tocar la lista explícita. Resultado: `Aplicadas: 3, Omitidas (sin cambios): 65`.
+
+**Ventana de incompatibilidad, y por qué el orden no era negociable:** `0061` hace `DROP COLUMN formulation_status`, y la imagen que estaba corriendo sí la consultaba (`src/db/schema.ts`, `src/lib/feeding/feed-master-repository.ts`, `src/lib/feeding/standard-feed-catalog.ts` y `src/app/api/produccion/alimentacion/route.ts` en `4c0f23f`). Migración y `up -d --wait` se corrieron en la misma secuencia, sin nada en medio. Consecuencia para quien revierta: **volver la imagen a `4c0f23f` ya no basta con `--no-deps --wait app`**, porque esa imagen espera una columna que el esquema actual no tiene; la reversión de imagen exige restaurar el respaldo o re-addir la columna.
+
+Estado del esquema tras la migración: 42 columnas en `feed_master_items`, `formulation_status` en 0, **las 126 filas intactas** (`ADD COLUMN` con default solo en `row_role`, ningún `NOT NULL` sin default), y `feed_master_edits` y `feed_master_notices` creadas con su RLS.
+
+**Lo que NO viajó: la cura del maestro.** El seeder del repositorio es `seedFeedMasterIfEmpty` con `ON CONFLICT (id) DO NOTHING` —y a propósito no existe un escritor masivo, porque desde B0 la curación se hace por la pantalla y queda auditada—, así que sobre las 126 filas existentes no escribe nada. Producción quedó en su snapshot del 2026-12-22 (`synced_at`), medido contra el maestro curado: `IG-117` sigue con `["gallina","gallo","pollo","codorniz","pato"]` sin `conejo`/`cuy`, `max_inclusion_pct` en NULL y `row_role='alimento'` por default. Las 15 columnas que difieren y cuántas filas en cada una: `composition_notes` 126, `description` 114, `fat_dm_pct` 57, `evidence_quality` 56, `total_phosphorus_dm_pct` 54, `crude_fiber_dm_pct` 53, `calcium_dm_pct` 46, `crude_protein_dm_pct` 24, `source_url` 23, `dry_matter_pct` 22, `energy_kcal_kg_dm` 22, `lysine_dig_dm_pct` 19, `met_cys_dig_dm_pct` 18, `available_phosphorus_dm_pct` 18, `target_species_json` 1.
+
+Lo que eso significa en la pantalla no se dedujo, se midió sobre una base desechable de la instancia de CI (`gallinero_prod_sim`, plantilla de `gallinero_ci` envejecida con el CSV exportado de producción y las diez columnas de B0 devueltas a su estado post-migración): las cuatro etapas `conejo_gazapo`, `conejo_engorde`, `cuy_cria` y `cuy_engorde` dan **`infeasible` con 4 filas formulables**; tras aplicar el carry, **`optimada` con 17**, que es exactamente lo que pinea `tests/diet-calculator.test.ts`. La copia se eliminó después de la medición. El carry existe como script probado (126 filas tocadas, 1 539 celdas con su fila de historia, y una segunda pasada que no cambia nada), pero **no se aplicó**: escribir 126 filas de referencia en producción no está en este runbook y la decisión es de la plataforma.
+
+Verificación en vivo tras `up -d --wait`: `/api/health` devuelve `{"ok":true}`; el HTML publicado lleva embebido `64f6223`; `RestartCount=0` en app y scheduler, ambos sobre la imagen nueva; el primer ciclo del programador cerró sin fallos (`[feed-program-catchup] granjas=2 fallos=0`, `[suscripciones-vencidas] vencidas=0 pendientes=0`, los dos purgos en `dry_run`); y los logs de la app no registraron errores desde el arranque (Next.js 16.4.6, *Ready in 710 ms*). Sin regresión en superficie pública: `/`, `/planes`, `/recursos`, `/bitacora`, `/guia`, `/login` y `/registro` en 200, `/api/export` sigue en 401. De las rutas nuevas, `/formulador` responde 200 **sin sesión** y eso es correcto pero conviene decir por qué: la página es `"use client"` y su cuerpo no trae datos (cero apariciones de `optimada`, `kcal` o `gramos` en los 71 KB; lo único propio son las etiquetas `author`/`creator`), mientras que su fuente de datos sí está cerrada —`POST` y `GET /api/formulador/dieta` devuelven 401 `{"error":"No autenticado"}`—, igual que `/configuracion/maestro-alimentos` y `/api/superadmin/maestro-alimentos`.
+
+**No verificado en producción:** ninguna pantalla autenticada se recorrió (no se hizo login como curador ni se calculó una ración real desde la interfaz), y las rutas de granja que leen el maestro no se ejercitaron con datos. Eso queda pendiente de una pasada con sesión.
+
+Disco tras compilar: **4.6 G libres (98 % usado)** —bajó de 9.6 G por la imagen nueva y la caché de compilación. No se podó nada: `4c0f23f`, `4d68ec7` y `bb595f7` siguen en el almacén local como cortes de reversión. Antes del próximo despliegue hay que liberar espacio o el `docker build` puede agotar el sistema de archivos donde vive PostgreSQL.
+
 ## Inicialización limpia en una instancia nueva
 
 Para levantar cualquier instancia nueva (local, VPS o Docker) desde una base de datos PostgreSQL vacía, usa un único comando idempotente:
