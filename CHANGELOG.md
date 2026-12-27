@@ -32,6 +32,18 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   necesita para acusar recibo.
 
 ### Cambiado
+- **Conejo y cuy pasan de «no existe combinación» a ración formulada (2026-12-27).** La barrera no era la
+  energía de los forrajes, era mineral: la mejor fila de calcio compatible con estas especies llegaba a 0,44 % de
+  la MS contra mínimos exigidos de 0,70-0,85 %, y la de fósforo disponible a 0,41 % contra 0,42 %. El fosfato
+  dicálcico (`IG-117`: Ca 24,5 %, fósforo disponible 13,7 %) sí cubre el hueco; lo que le faltaba era la
+  autorización de especie, que venía del nombre comercial («apto para aves») y no de una ficha. Curada por el
+  `PATCH` de edición del maestro —la misma ruta que usa la pantalla, con candado optimista e historia por celda:
+  tres celdas escritas, cero números de composición tocados, cero bodegas pisadas, cero avisos— y respaldada en
+  FEDIAF, *Nutritional Guidelines for Feeding Pet Rabbits* (nov 2024) §6.3.2 y en dos
+  tesis de producción de cuy (UNJBG 2018, UNamba 2022). Las cuatro etapas (`conejo_gazapo`, `conejo_engorde`,
+  `cuy_cria`, `cuy_engorde`) otimzan sobre el maestro sembrado, y eso queda pineado en la suite. La mezcla cierra
+  el mineral solo con concentrado: la energía de los forrajes sigue sin curar porque la columna es AMEn de gallo y
+  ninguna de esas filas la tiene publicada.
 - **Marca del producto:** se adopta **BioCorral** en documentación, recursos de agentes, interfaz, logotipos y metadatos (2026-12-03), manteniendo Iwagé como ecosistema matriz. El repositorio remoto se renombra a `Camilosal/BioCorral`. Identificadores técnicos heredados, rutas y dominios actuales se conservan por compatibilidad. El cambio visible en el sitio sigue pendiente de despliegue y verificación; las entradas históricas conservan sus fechas y nombres originales.
 - **Catálogo de alimentos agrupado y con procedencia.** Las 126 filas del maestro se
   agrupan en 84 alimentos que la interfaz ofrece —86 etiquetas de padre, dos de ellas solo

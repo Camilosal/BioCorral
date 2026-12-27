@@ -5,6 +5,7 @@ import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { controlDb } from "@/db/control";
 import { feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import type { StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import type { PerfilRacion } from "@/lib/feeding/diet-formulator";
 import {
@@ -268,6 +269,85 @@ describe("la calculadora arma la ración con la BD real", () => {
     // `pollo_engorde` en el JSON: 115–220 g/día → punto medio 168 g, dentro de la ventana por construcción.
     expect(pollo.consumoDiarioGTalCual).toBe(168);
     expect(pollo.ingesta?.texto).toContain("115–220");
+  });
+});
+
+describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato dicálcico", () => {
+  /**
+   * Medido en `gallinero_ci`: la barrera de estas cuatro etapas NO era la energía. Inyectar una EM simulada en
+   * las 23 filas de forraje sin energía las deja `infeasible` (y el resultado no cambia entre EM 1500 y 2500);
+   * abrir únicamente la lista de especies de IG-117 —sin tocar un solo número— las pasa a `optimada`. El hueco
+   * era mineral: la mejor fila de calcio llegaba a 0,44 % de la MS contra un mínimo exigido de 0,70-0,85 %, y la
+   * de fósforo disponible a 0,41 % contra 0,42 %. Curar la energía de los forrajes en esta columna está abierto
+   * pero no se hizo acá: la columna es AMEn de gallo por mandato (`docs/plan-formulador-dietas-a-rulings.md` A-9)
+   * y ninguna de esas 23 filas tiene AMEn aviar publicado. Con una EM simulada en esas filas entra el forraje
+   * (IG-055 al 31-34 % de la MS) y el fosfato baja a ~1,8 % —medido como proyección, no como mezcla aprobada—;
+   * mientras tanto la mezcla cierra el mineral solo con concentrado.
+   */
+  const ETAPAS = [
+    { stageKey: "conejo_gazapo", especie: "conejo" },
+    { stageKey: "conejo_engorde", especie: "conejo" },
+    { stageKey: "cuy_cria", especie: "cuy" },
+    { stageKey: "cuy_engorde", especie: "cuy" },
+  ] as const;
+  const raciones: Record<string, Awaited<ReturnType<typeof calcularRacion>>> = {};
+
+  beforeAll(async () => {
+    for (const e of ETAPAS) {
+      // Precio de referencia declarado: ninguna de estas filas tiene bodega, y sin precio el LP excluye todo.
+      raciones[e.stageKey] = await calcularRacion({
+        especie: e.especie, stageKey: e.stageKey, sinReferencia: true, precioReferenciaKg: 1000,
+      });
+    }
+  }, 180_000);
+
+  it("las cuatro etapas optiman y el fosfato dicálcico entra clavado en su tope", () => {
+    for (const e of ETAPAS) {
+      const r = raciones[e.stageKey];
+      // Sin etapa resuelta el LP se formula con mínimos de 0 y «optimada» no diría nada: se exige la etapa.
+      expect(r.etapa?.stageKey, `etapa no resuelta para ${e.stageKey}`).toBe(e.stageKey);
+      // Embudo medido tras C8: 126 filas del maestro → 17 candidatas para mamíferos menores (vs. 27 de gallina).
+      // La cifra no subió: esta tanda abrió especies, no curó nutrientes.
+      expect(r.filasFormulables).toBe(17);
+      expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
+      const dcp = r.formulacion.lineas.find((l) => l.ig === "IG-117");
+      expect(dcp, "IG-117 ausente de la mezcla").toBeDefined();
+      // La fila entra al techo de inclusión (3 % de la MS), que es su cota propia y aparece como restricción.
+      expect(dcp!.fraccionMateriaSecaPct).toBeCloseTo(3, 6);
+      expect(r.formulacion.restricciones.find((x) => x.metrica === "tope de IG-117")?.max).toBe(3);
+      for (const metrica of ["calcio", "fósforo disponible"]) {
+        const x = r.formulacion.restricciones.find((y) => y.metrica === metrica)!;
+        expect(x.obtenido, `${e.stageKey} · ${metrica} sin certificar`).not.toBeNull();
+        expect(x.obtenido!).toBeGreaterThanOrEqual(x.min! - 1e-6);
+        if (x.max !== null) expect(x.obtenido!).toBeLessThanOrEqual(x.max + 1e-6);
+      }
+      // Fósforo disponible: hay filas candidatas sin el dato, así que la cota se certifica por abajo y el
+      // perfil no se afirma. Es el mismo contrato que la gallina, no una concesión a las nuevas especies.
+      expect(r.formulacion.perfil!.fosforoDisponibleDmPct).toBeNull();
+    }
+  });
+
+  it("la autorización viene de la fila curada, no del respaldo de código", async () => {
+    const [fila] = await controlDb.select({ especies: feedMasterItems.targetSpeciesJson })
+      .from(feedMasterItems).where(eq(feedMasterItems.id, "IG-117"));
+    const aves = (fila.especies as StandardFeedItem["targetSpecies"]).filter(
+      (s) => s !== "conejo" && s !== "cuy");
+    expect(aves.length).toBeGreaterThan(0);
+
+    const maestro = (await getFeedMasterSnapshot()).items;
+    for (const especie of ["conejo", "cuy"] as const) {
+      // Con el maestro tal como está, la fila es candidata: no aparece en descartes.
+      const curado = prepararCandidatos({ items: maestro, precios: {}, especie });
+      expect(curado.descartes.some((d) => d.ig === "IG-117"), `IG-117 descartada para ${especie}`).toBe(false);
+
+      // Rollback simulado de la etiqueta: la misma fila, solo con las aves que traía el nombre comercial. Si
+      // este descarte desaparece, la factibilidad dejó de depender de la curación y hay que re-escribir la tanda.
+      const sinCurar = maestro.map((i) => (i.id === "IG-117" ? { ...i, targetSpecies: aves } : i));
+      const viejo = prepararCandidatos({ items: sinCurar, precios: {}, especie });
+      const descarte = viejo.descartes.find((d) => d.ig === "IG-117");
+      expect(descarte, `IG-117 coló sin la etiqueta de especies`).toBeDefined();
+      expect(descarte!.motivo).toContain("no aplica a");
+    }
   });
 });
 

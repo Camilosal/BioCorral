@@ -42,6 +42,13 @@ describe("dumps canónicos de referencia", () => {
       expect(counts["normative_catalog_items"]).toBe(12);
       expect(counts["divipola_municipalities"]).toBe(95);
       expect(counts["feed_master_items"], "el dump del maestro carga las 126 filas curadas").toBe(126);
+      // La curación viaja en el dump, no solo en la BD donde se trabajó: si «conejo» y «cuy» se pierden al
+      // regenerarlo, la tanda C8 no es reproducible en CI y las cuatro etapas vuelven a `infeasible`.
+      const dcp = await tx.execute(sql.raw(
+        `SELECT target_species_json::text AS especies FROM feed_master_items WHERE id = 'IG-117'`,
+      )) as unknown as { rows: Array<{ especies: string }> };
+      expect([...(JSON.parse(dcp.rows[0].especies) as string[])].sort())
+        .toEqual(["codorniz", "conejo", "cuy", "gallina", "gallo", "pato", "pollo"]);
       // Estado final esperado por el resto de la corrida: maestro cargado, las cuatro tablas de
       // referencia vacías (así estaban al entrar este test).
       await clearReferenceTables(tx);
