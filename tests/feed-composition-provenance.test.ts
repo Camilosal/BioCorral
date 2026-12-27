@@ -348,7 +348,11 @@ describe("Catálogo completo con veredicto (spec §8, cierre de A)", () => {
 const PISO_DE_COBERTURA: Record<string, number> = {
   dry_matter_pct: 61,
   crude_protein_dm_pct: 62,
-  energy_kcal_kg_dm: 23,
+  // 23 → 41 medido el 27-dic-2026: la tanda de energía por familia (`TANDAS.energia`) curó 13 filas con cita
+  // sobre las 28 que ya había. Subirlo es a sabiendas: si una curaduría futura vacía una de esas celdas, esta
+  // prueba obliga a decir por qué se retrocede. (Pasó por 43: IG-061 e IG-069 se revirtieron porque anclaban en
+  // energía de cerdo, prohibida por el ruling A-9, y su reversion quedó en `feed_master_edits`.)
+  energy_kcal_kg_dm: 41,
   calcium_dm_pct: 58,
   available_phosphorus_dm_pct: 8,
   total_phosphorus_dm_pct: 58,

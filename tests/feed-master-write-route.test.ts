@@ -960,8 +960,10 @@ describe("edición con historia y candado", () => {
    * reproducible en una corrida secuencial (mismo criterio que la ancla del `LOCK` EXCLUSIVE de la tarea 3).
    */
   it("el UPDATE compara `updatedAt` truncado a milisegundos en el WHERE", () => {
+    // Desde que la curación en masa llama al mismo `aplicarEdicionMaestro`, el candado vive en el módulo
+    // compartido y no en la ruta: fijar la ruta aquí habría pasado a probar una copia inexistente.
     const src = fs.readFileSync(
-      path.join(process.cwd(), "src/app/api/superadmin/maestro-alimentos/[ig]/route.ts"), "utf-8",
+      path.join(process.cwd(), "src/lib/feeding/feed-master-editable.ts"), "utf-8",
     );
     expect(src).toContain("date_trunc('milliseconds',");
     // Y la comparación está dentro del WHERE del UPDATE, no solo en la comprobación en JS: si alguien la mueve
@@ -969,6 +971,18 @@ describe("edición con historia y candado", () => {
     const where = src.slice(src.indexOf(".where(and("), src.indexOf(".returning()"));
     expect(where, "el WHERE del UPDATE perdió su comparación de updatedAt").toContain("date_trunc");
     expect(where).toContain("esperado");
+  });
+
+  it("la ruta no conserva una segunda copia del candado", () => {
+    // El motivo de mover la transacción al lib fue no duplicar el candado ni la historia. Si alguien vuelve a
+    // escribir el `UPDATE` dentro de la ruta, hay dos caminos de escritura y solo uno de ellos deja de estar
+    // fijado por las pruebas de arriba.
+    const ruta = fs.readFileSync(
+      path.join(process.cwd(), "src/app/api/superadmin/maestro-alimentos/[ig]/route.ts"), "utf-8",
+    );
+    expect(ruta).not.toContain("date_trunc");
+    expect(ruta).not.toContain("feedMasterEdits");
+    expect(ruta).toContain("aplicarEdicionMaestro");
   });
 
   it("otro curador que escribe después de la lectura deja el envío en 409", async () => {

@@ -305,10 +305,12 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
   it("las 126 filas del maestro tienen la cobertura que declara el plan", () => {
     expect(filas).toHaveLength(126);
     const con = (leer: (f: FilaMaestro) => number | null) => filas.filter((f) => leer(f) !== null).length;
-    // Cobertura re-medida en `gallinero_ci` tras las tandas C4 a C7: el formulador no puede prometer más que esto.
+    // Cobertura re-medida en `gallinero_ci` tras las tandas C4 a C7 y la tanda de energía (27-dic-2026): el
+    // formulador no puede prometer más que esto. La energía saltó de 28 a 41 —las 13 forrajeras de la tanda— y
+    // ningún otro campo se movió, que es exactamente el contrato de `fusionarVeredicto`.
     expect(con((f) => f.ms)).toBe(65);
     expect(con((f) => f.pc)).toBe(66);
-    expect(con((f) => f.em)).toBe(28);
+    expect(con((f) => f.em)).toBe(41);
     expect(con((f) => f.ca)).toBe(60);
     expect(con((f) => f.fib)).toBe(59);
     // Fósforo disponible: 12 tras C4 y 22 tras C5. La C7 lo dejó donde está: declarar en cero el fósforo
@@ -448,7 +450,12 @@ describe("el motor formula con las filas reales del maestro de la BD", () => {
     expect(fibra?.obtenido).toBeCloseTo(23, 6);
     expect(r.perfil!.proteinaDmPct).toBeGreaterThanOrEqual(16.5 - 1e-6);
     expect(r.perfil!.calcioDmPct).toBeLessThanOrEqual(1.5 + 1e-6);
-    expect(r.perfil!.lisinaDmPct).not.toBeNull();
+    // Lisina: dejó de ser afirmable y así se declara. La tanda de energía hizo candidata a la moringa
+    // deshidratada (IG-055), que entra en la mezcla de cuy y no publica lisina, y `sumaMetrica` se niega a
+    // sumar sobre un hueco. No es un retroceso del motor: la fila ya era real y barata, estaba fuera del plato
+    // solo por no tener energía. 16 de las 40 candidatas actuales no publican lisina.
+    expect(r.lineas.some((l) => l.ig === "IG-055")).toBe(true);
+    expect(r.perfil!.lisinaDmPct).toBeNull();
   });
 
   it("unas filas sin el calcio mínimo reportan infeasible nombrando la métrica y la fila", () => {

@@ -5,8 +5,10 @@
  * construir un `NextRequest`.
  */
 import { NextResponse } from "next/server";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
+import { feedMasterEdits, feedMasterItems } from "@/db/schema";
+import { ApiHttpError } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { parseOptionalNutrientDecimal, parseOptionalPercent } from "@/lib/feeding/ration";
@@ -24,7 +26,9 @@ export {
   CAMPOS_EDITABLES, CELDA_NUTRICIONAL, CLAVE_DE_FUENTE, CAMPOS_NUMERICOS, FORMA_JSON, LIMITE_TEXTO,
   OBLIGATORIAS, VOCABULARIOS, type CampoEditable,
 } from "@/lib/feeding/feed-master-fields";
-import type { feedMasterItems } from "@/db/schema";
+
+/** Fila completa, tal como la devuelve el driver: lo que lee y escribe `aplicarEdicionMaestro`. */
+export type FilaMaestroBD = typeof feedMasterItems.$inferSelect;
 
 /**
  * Fila completa del maestro. Exportado porque la pantalla (tarea 5) y los tests arman un `filaActual` con las
@@ -328,6 +332,115 @@ export function diffDeCeldas(
 
 type Sesión = Awaited<ReturnType<typeof getSessionUser>>;
 export type GuardMaestro = { denied: NextResponse; user: null } | { denied: null; user: Sesión };
+
+/**
+ * Conflicto de candado. Sale como excepción y no como valor devuelto porque **volver** (`return`) desde el
+ * callback de `controlDb.transaction` COMMITEA: medido en `gallinero_ci`, la rama que devolvía
+ * `{ conflicto: true }` dejaba persistida la fila de `feed_master_edits` describiendo un cambio que nunca
+ * ocurrió, y `/historial` mostraría cambios fantasma. Lo único que revoca acá es lanzar. Llevar la fila
+ * dentro del error evita una tercera lectura para armar el `actualizadoEn` del 409.
+ */
+export class ConflictoMaestro extends Error {
+  constructor(readonly fila: FilaMaestroBD) {
+    super("conflicto");
+  }
+}
+
+/**
+ * Salida de `aplicarEdicionMaestro`. `errores` solo viene del rechazo del guard — rama que aún no ha escrito
+ * nada, por eso devolver ahí es seguro y conserva el 400 —; `columnas` solo viene de una edición o de un
+ * no-op. Ya no existe camino de conflicto por `return`: los dos lanzan.
+ *
+ * `antes` es la fila tal como se leyó bajo `FOR UPDATE`, **antes** del `UPDATE`. La propagación lo necesita:
+ * su candado 2 contrasta el número de bodega contra el valor que el maestro tenía antes del cambio, y sin la
+ * fila previa habría que leer el maestro una tercera vez — ya fuera de la transacción, con otra edición
+ * posible en medio.
+ */
+export interface EdicionAplicada {
+  fila: FilaMaestroBD;
+  antes: FilaMaestroBD;
+  errores?: Record<string, string>;
+  columnas?: string[];
+}
+
+/**
+ * La escritura de una edición del maestro, completa: candado de fila, validación, candado optimista, `UPDATE`
+ * e historia en una sola transacción. La llaman los dos escribas legítimos — el `PATCH` de
+ * `/api/superadmin/maestro-alimentos/[ig]` y la curación en masa de `scripts/curar-maestro-alimentos.ts` —, y
+ * por eso vive acá y no dentro de la ruta: una tanda de 31 filas curadas por script con su propio `UPDATE`
+ * sería una segunda copia del candado, y la evidencia de que un cambio quedó historiado pasaría a depender de
+ * que las dos copias sigan parecidas. La ruta conserva lo suyo (guard de sesión, forma del cuerpo, 409 con
+ * `actualizadoEn`, invalidación de caché, propagación y JSON); acá no hay `NextResponse`.
+ *
+ * No propaga ni invalida la caché: quien llama sabe si va a seguir escribiendo filas.
+ */
+export async function aplicarEdicionMaestro(args: {
+  ig: string;
+  enviado: Record<string, unknown>;
+  esperado: string | null;
+  curadorId: string;
+}): Promise<EdicionAplicada> {
+  const { ig, enviado, esperado } = args;
+  return controlDb.transaction(async (tx) => {
+    // Candado de fila: `FOR UPDATE` serializa a dos curadores sobre la misma IG durante la transacción. No
+    // es el candado optimista — ese es el `WHERE` de abajo — y por eso quitarlo no rompe el test de 409.
+    const [fila] = await tx.select().from(feedMasterItems).where(eq(feedMasterItems.id, ig)).for("update");
+    if (!fila) throw new ApiHttpError(404, `No existe la fila ${ig} del maestro.`);
+
+    const { patch, errores } = validarEnvioMaestro(enviado, fila);
+    if (Object.keys(errores).length > 0) return { errores, fila, antes: fila };
+
+    // Comprobación en JS, inmune a los microsegundos que `toISOString()` trunca (ver el `WHERE` de abajo).
+    if (esperado && new Date(esperado).getTime() !== new Date(fila.updatedAt).getTime()) {
+      throw new ConflictoMaestro(fila);
+    }
+
+    const diff = diffDeCeldas(fila, patch);
+    const columnas = Object.keys(diff);
+    // Nada cambió: no hay UPDATE ni historia, y tampoco se mueve `updated_at`, que es lo que hace que este
+    // envío sea reenviable. El candado ya se cobró arriba, así que un token viejo sigue siendo 409 aquí.
+    if (columnas.length === 0) return { fila, antes: fila, columnas };
+
+    const actualizados = await tx.update(feedMasterItems)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(
+        eq(feedMasterItems.id, ig),
+        // Segundo candado (el primero es el `getTime()` de arriba): la comprobación en JS pasó entre la
+        // lectura y este `UPDATE`, así que la comparación se hace en la base sobre el valor que estaba
+        // cuando se leyó. Se trunca a milisegundos porque la columna es `timestamp with time zone` con
+        // microsegundos reales (medido: una fila sembrada con `now()` quedó en `07:54:22.172349+00`) y el
+        // token que expone el `GET` es `toISOString()`, que corta en tres decimales. Un `eq` pelado contra
+        // `new Date(esperado)` nunca casaría en esas filas y toda edición legítima devolvería 409.
+        esperado
+          ? sql`date_trunc('milliseconds', ${feedMasterItems.updatedAt}) = ${new Date(esperado)}`
+          : undefined,
+      ))
+      .returning();
+    if (actualizados.length === 0) {
+      // La base de datos no tocó filas: otro escribió entre la lectura y el UPDATE. Se relée para devolver
+      // el valor vigente, y si la fila ya no está (la borraron) es 404, no el `TypeError` de leer
+      // `updatedAt` de `undefined` más abajo.
+      const [actual] = await tx.select().from(feedMasterItems).where(eq(feedMasterItems.id, ig));
+      if (!actual) throw new ApiHttpError(404, `No existe la fila ${ig} del maestro.`);
+      throw new ConflictoMaestro(actual);
+    }
+    // Orden del spec §4 con la dependencia volteada: la historia se escribe cuando el UPDATE **confirmó**
+    // que tocó la fila, no antes. Sigue dentro de la misma transacción, así que o se commitean el cambio y
+    // su historia juntos, o no se commitea ninguno; lo que ya no puede pasar es quedar historia sin
+    // cambio, que era el efecto de insertarla antes y devolver en la rama de conflicto.
+    await tx.insert(feedMasterEdits).values(columnas.map((columna) => ({
+      masterId: ig,
+      columnName: columna,
+      valueBefore: diff[columna][0],
+      valueAfter: diff[columna][1],
+      editedBy: args.curadorId,
+      // Presencia de clave, no coalescencia: borrar la cita manda `null`, y un `?? fila.sourceUrl` escribiría
+      // en cada fila de historia la URL que el curador acaba de eliminar.
+      sourceCited: String(("sourceUrl" in patch ? patch.sourceUrl : fila.sourceUrl) ?? "").trim() || null,
+    })));
+    return { fila: actualizados[0], antes: fila, columnas };
+  });
+}
 
 /** 401/403 de plataforma, con la sesión a mano para quien tiene que firmar el historial. */
 export async function guardarMaestro(): Promise<GuardMaestro> {

@@ -420,8 +420,9 @@ export function formularDieta(args: {
    * Σ x·valor sobre las filas que de verdad entran en el plato, o `null` si a alguna de ellas le falta el
    * dato: la suma no se puede afirmar sobre un hueco. Se omite lo que el LP no usó —el mismo corte con que se
    * lista la ración— porque su aporte es cero: pedirle un número a una fila que no está en la mezcla borraba
-   * el perfil entero (medido en `gallinero_ci`: 3 de las 27 candidatas no tenían lisina y ninguna de las tres
-   * entró en la solución).
+   * el perfil entero. Medido en `gallinero_ci` tras la tanda de energía: de las 40 candidatas, 16 no publican
+   * lisina, y la mezcla de cuy lleva una de ellas (IG-055) → lisina no afirmable; la única sin fibra (IG-010)
+   * queda fuera del plato, así que la fibra sí se puede sumar.
    */
   const sumaMetrica = (leer: (f: IngredienteFormulable) => number | null): number | null => {
     let suma = 0;
