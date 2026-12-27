@@ -79,7 +79,7 @@ export const navigationGroups: MenuGroup[] = [
     keywords: ["almacen", "insumos", "materiales", "alimentos", "mantenimiento", "bodega", "compras"],
     items: [
       { href: "/produccion?tab=alimentacion", label: "Gestión de alimentación", icon: "feed" },
-      { href: "/formulador", label: "Formulador de raciones", icon: "calculator" },
+      { href: "/formulador", label: "Calculadora de raciones", icon: "calculator" },
       { href: "/inventarios/alimentacion", label: "Inventario de alimentos", icon: "bar-chart" },
       { href: "/inventarios/insumos", label: "Insumos", icon: "package-open" },
       { href: "/operaciones/activos", label: "Activos y equipos", icon: "equipment" },

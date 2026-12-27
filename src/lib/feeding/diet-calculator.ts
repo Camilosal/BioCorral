@@ -332,6 +332,15 @@ export function resolverEtapa(
 }
 
 /**
+ * Fuentes que `calcularRacion` leería de la granja. Inyectarlas evita la lectura: la calculadora pública no
+ * tiene sesión ni bodega detrás, y tomar el dato por omisión filtraría precios de compra a un visitante.
+ */
+export interface FuentesCalculadora {
+  precios?: Readonly<Record<string, number>>;
+  valoresConfirmados?: Readonly<Record<string, string>>;
+}
+
+/**
  * Formulación completa para una especie y etapa. `stageKey` fuerza una etapa concreta; sin ella se usa la
  * primera declarada para la especie, que es la que el maestro trae primero.
  */
@@ -349,11 +358,18 @@ export async function calcularRacion(args: {
   fecha?: string;
   /** Sin lectura de lotes: la ración se formula igual y los bloques de conversión quedan vacíos. */
   sinReferencia?: boolean;
+  fuentes?: FuentesCalculadora;
 }): Promise<ResultadoCalculadora> {
   const fecha = args.fecha ?? new Date().toISOString().slice(0, 10);
 
   const [{ items }, precios, valores] = await Promise.all([
-    getFeedMasterSnapshot(), cargarPreciosPorKilo(), getSettings(),
+    getFeedMasterSnapshot(),
+    args.fuentes?.precios !== undefined
+      ? Promise.resolve(args.fuentes.precios)
+      : cargarPreciosPorKilo(),
+    args.fuentes?.valoresConfirmados !== undefined
+      ? Promise.resolve(args.fuentes.valoresConfirmados)
+      : getSettings(),
   ]);
   const etapa = resolverEtapa(args.especie, args.stageKey, valores);
   const frescoMaxPct = args.frescoMaxPct ?? etapa?.freshShareMaxPct ?? null;

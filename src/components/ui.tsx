@@ -678,7 +678,12 @@ export function Modal({
   );
 }
 
-export function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
+/**
+ * `densa` baja el padding del encabezado a la medida de las celdas en pantallas angostas: una tabla numérica de
+ * tres columnas necesita 338 px con `px-4` y solo 252 px hay dentro de una tarjeta a 320 px, así que sin ella la
+ * última columna queda fuera de la pantalla sin señal de que existe.
+ */
+export function Table({ headers, children, densa = false }: { headers: string[]; children: ReactNode; densa?: boolean }) {
   return (
     <div className="overflow-x-auto rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]">
       <table className="w-full text-sm tabular-nums text-[var(--iw-semantic-text-primary)]">
@@ -687,7 +692,9 @@ export function Table({ headers, children }: { headers: string[]; children: Reac
             {headers.map((h) => (
               <th
                 key={h}
-                className="text-left px-4 py-3 font-semibold text-xs uppercase tracking-wider text-[var(--iw-semantic-text-secondary)]"
+                className={`py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--iw-semantic-text-secondary)] ${
+                  densa ? "px-2 sm:px-4" : "px-4"
+                }`}
               >
                 {h}
               </th>

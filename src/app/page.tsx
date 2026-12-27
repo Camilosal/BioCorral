@@ -112,9 +112,9 @@ export default function HomePage() {
             </div>
             <div>
               <h2 className={headingClass}>Dale forma a tu proyecto</h2>
-              <p className="mt-3 mb-4 text-[var(--iw-semantic-text-secondary)]">Define propósito, actividades e indicadores en el formulador.</p>
+              <p className="mt-3 mb-4 text-[var(--iw-semantic-text-secondary)]">Define propósito, actividades e indicadores en el formulador de proyectos.</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1">
-                <Link href="/recursos/herramientas/p1" className={buttonClass}>Abrir el formulador</Link>
+                <Link href="/recursos/herramientas/p1" className={buttonClass}>Abrir el formulador de proyectos</Link>
                 <Link href="/planes?restorePlan=1&segment=aggregator" className={linkClass}>Ver planes para organizaciones</Link>
               </div>
             </div>

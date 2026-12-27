@@ -32,7 +32,7 @@ const RESOURCE_GROUPS = [
     href: "/recursos/herramientas",
     category: "Costos de producción",
     title: "Calculadoras abiertas",
-    summary: "Presupuesto, costo por huevo y punto de equilibrio por unidad, sin cuenta y sin guardar datos.",
+    summary: "Calculadora de raciones, presupuesto, costo por huevo y punto de equilibrio: abiertas sin cuenta.",
     image: "/media/bitacora/costos.webp",
     imageAlt: "Ilustración de una productora con huevos y un cuaderno de cuentas",
     actionLabel: "Ver calculadoras",
@@ -44,7 +44,7 @@ const RESOURCE_GROUPS = [
     summary: "Siete modelos para integrar producción animal en intervenciones rurales, abierto sin cuenta.",
     image: "/media/recorridos/proyecto.webp",
     imageAlt: "Ilustración de una gestora conversando con una familia en la finca",
-    actionLabel: "Abrir el formulador",
+    actionLabel: "Abrir el formulador de proyectos",
   },
   {
     href: "/guia",
@@ -66,7 +66,7 @@ export default function RecursosPage() {
       description={DESCRIPTION}
       pageType="CollectionPage"
       breadcrumbs={[{ name: "Recursos", path: "/recursos" }]}
-      headerAction={{ href: "/recursos/herramientas/p1", label: "Abrir el formulador" }}
+      headerAction={{ href: "/recursos/herramientas/p1", label: "Abrir el formulador de proyectos" }}
     >
       <section aria-label="Categorías de recursos" className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         {RESOURCE_GROUPS.map((group) => (

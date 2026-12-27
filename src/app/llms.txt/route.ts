@@ -23,6 +23,7 @@ export function GET() {
     `- [Centro de recursos](${SITE_URL}/recursos): artículos, herramientas y novedades del proyecto`,
     `- [Descargables de campo](${SITE_URL}/recursos/descargables): planilla de registro diario (${PLANILLA_COLUMNAS.length} columnas) y checklist de bioseguridad con los Procedimientos Operativos Estandarizados (POE GAB) que exigen las Resoluciones ICA 3650, 3651 y 3652 (${CHECKLIST_BIOSEGURIDAD.length} controles) en Excel y CSV, gratis y sin registro`,
     `- [Diseño de Proyectos Rurales con Producción Animal](${SITE_URL}/recursos/herramientas/p1): herramienta interactiva con siete modelos por propósito para integrar producción de pequeña escala en intervenciones rurales`,
+    `- [Calculadora de raciones](${SITE_URL}/recursos/herramientas/calculadora-de-raciones): mezcla de mínimo costo por etapa calculada sobre el maestro de alimentos publicado (filas curadas con fuente FEDNA, NRC, Hy-Line o Aviagen); abierta sin cuenta, el precio del kilo lo declara quien la usa`,
     `- [Manual de uso completo (8 módulos y 2 secciones base)](${SITE_URL}/guia): guía ilustrada paso a paso con capturas reales`,
     `- [Ayuda y preguntas frecuentes](${SITE_URL}/ayuda): pagos por ciclo, modo offline, exportación y normativa`,
     `- [Contacto y soporte](${SITE_URL}/contacto): soporte técnico, implementación y canal PQR (respuesta en 1 día hábil)`,

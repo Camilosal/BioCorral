@@ -6,7 +6,7 @@ import { buildPageMetadata } from "@/lib/seo";
 
 const TITLE = "Herramientas y calculadoras para proyectos rurales · BioCorral";
 const DESCRIPTION =
-  "Cuatro herramientas abiertas sin cuenta: presupuesto de seguimiento, costo por huevo, punto de equilibrio por unidad y el formulador de proyectos P1–P7.";
+  "Cinco herramientas abiertas sin cuenta: calculadora de raciones, presupuesto de seguimiento, costo por huevo, punto de equilibrio y formulador de proyectos.";
 
 export const metadata: Metadata = buildPageMetadata({
   title: TITLE,
@@ -17,6 +17,16 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 const TOOLS = [
+  {
+    href: "/recursos/herramientas/calculadora-de-raciones",
+    category: "Alimentación por etapa",
+    title: "Calculadora de raciones",
+    summary:
+      "Mezcla de mínimo costo que cumple la etapa, con los gramos por animal y el precio que tú escribes.",
+    image: "/media/bitacora/normas.webp",
+    imageAlt: "Ilustración de una productora que anota en su cuaderno frente a un galpón con gallinas, conejos y patos",
+    actionLabel: "Calcular la ración",
+  },
   {
     href: "/recursos/herramientas/presupuesto-seguimiento",
     category: "Presupuesto de proyectos",
@@ -68,7 +78,7 @@ export default function HerramientasPage() {
         { name: "Recursos", path: "/recursos" },
         { name: "Herramientas y calculadoras", path: "/recursos/herramientas" },
       ]}
-      headerAction={{ href: "/recursos/herramientas/p1", label: "Abrir el formulador" }}
+      headerAction={{ href: "/recursos/herramientas/p1", label: "Abrir el formulador de proyectos" }}
     >
       <details className="mb-6 rounded-xl border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] p-4">
         <summary className="min-h-12 cursor-pointer py-3 font-semibold">Ver cómo se organiza una visita de acompañamiento</summary>
@@ -80,7 +90,7 @@ export default function HerramientasPage() {
           <p className="text-sm leading-relaxed">Ejemplo de autoconsumo. En la visita se practica cómo separar los huevos para el hogar. En el seguimiento se revisa cuántas familias los registraron durante el mes, usando sus registros como evidencia.</p>
         </div>
       </details>
-      <section aria-label="Herramientas disponibles" className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Herramientas disponibles" className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {TOOLS.map((tool) => (
           <ResourceVisualCard key={tool.href} {...tool} />
         ))}
@@ -94,8 +104,8 @@ export default function HerramientasPage() {
         >
           el manual de uso
         </Link>
-        . El formulador es una herramienta abierta para organizar una idea y preparar el diálogo con aliados; no
-        reemplaza la formulación técnica, financiera ni la validación en territorio.
+        . El formulador de proyectos es una herramienta abierta para organizar una idea y preparar el diálogo con
+        aliados; no reemplaza la formulación técnica, financiera ni la validación en territorio.
       </p>
     </PublicPageShell>
   );

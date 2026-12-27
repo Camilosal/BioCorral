@@ -138,7 +138,7 @@ export default function FormuladorRacionClient() {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Almacén · Alimentación"
-        title="Formulador de raciones"
+        title="Calculadora de raciones"
         description="Arma una mezcla con los ingredientes que tienes, contréstala contra el requerimiento de la etapa y estima cuánto costaría convertir en carne o en huevo."
         icon={<Calculator className="w-6 h-6" />}
         help="La mezcla sale de un programador lineal que minimize el costo sin salirse de los rangos de la etapa. La conversión se estima por densidad energética a partir de una conversión realmente medida en tu granja: si no la hay, se muestra «—» con su motivo."

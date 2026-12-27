@@ -30,8 +30,46 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   recorrido va por control porque `farms` tiene RLS forzado con `id = app.current_farm_id` y con el pool de
   granja reportaría una sola. Lleva guard de plataforma, a diferencia del GET sin `medir`, que la granja
   necesita para acusar recibo.
+- **La calculadora de raciones se abre al público (2026-12-27).** `/recursos/herramientas/calculadora-de-raciones`
+  es la quinta tarjeta del índice abierto y la primera que formula de verdad sin cuenta: `GET /api/public/racion`
+  corre el mismo `formularDieta` sobre el maestro publicado con las fuentes inyectadas vacías —sin sesión no hay
+  bodega que leer, y leer por omisión filtraría precios de compra de una granja a un visitante—. La respuesta no
+  es el objeto interno sino un DTO campo por campo en `src/lib/feeding/public-ration.ts`: la tabla nutricional, el
+  costo por kilo de materia seca y los descartes del maestro quedan fuera por construcción, y
+  `tests/public-racion-tool.test.ts` falla si alguna de esas claves reaparece en el JSON. El costo sale del precio
+  que escribe quien visita (`bulto40 = precio × 40 kg`, `animalDia = precio × gramos ÷ 1000`), presentado como
+  promedio de mercado declarado y no como cotización; lo que sí trae la cuenta —precios reales de bodega, perfil
+  nutricional contrastado contra la etapa y conversión medida en los lotes— está dicho en la página, junto al
+  enlace de registro. La ruta entra en `PUBLIC_EXACT` de `src/proxy.ts` y se limita por IP con
+  `rateLimitResponse`. Entra también al sitemap (`STATIC_ROUTE_LAST_MODIFIED`) y a `llms.txt`, con su ilustración
+  propia en `public/images/herramientas/calculadora-de-raciones.svg`.
 
 ### Cambiado
+- **Una sola lectura de consulta para las dos calculadoras.** `src/lib/feeding/diet-query.ts`
+  (`leerConsultaRacion`) es ahora lo que interpretan `/api/formulador/dieta` y `/api/public/racion`: dos
+  pantallas que formulan con el mismo motor no pueden aceptar ni rechazar cosas distintas. La versión abierta
+  exige el precio porque sin él no hay costo que mostrar; la de la app lo toma de la bodega y puede omitirlo.
+- **El nombre deja de cubrir dos cosas distintas.** La herramienta de alimento se llama «Calculadora de
+  raciones» y P1–P7 recupera «Formulador de proyectos» en landing, `/recursos`, `/recursos/herramientas` y el
+  botón del shell. La pantalla autenticada `/formulador` —título y etiqueta del menú de Almacén— toma el mismo nombre
+  que la herramienta abierta, porque la página pública es su puerta: decir «la calculadora de la app» y recibir a
+  quien se registra con «Formulador de raciones» cortaba el hilo. La ruta, su contrato de API y sus sinónimos de
+  búsqueda no se mueven, así que quien escriba «formulador» sigue llegando a la misma pantalla.
+- **`Table` admite encabezado denso (`densa`).** Medido en el navegador: a 320 px la tabla de la mezcla pedía
+  338 px dentro de 252 px de tarjeta, así que la columna de gramos —la que se pesa en el galpón— quedaba detrás
+  de un desplazamiento horizontal, sin señal de que existiera. Con encabezados cortos y `px-2 sm:px-4` en el
+  `<th>` el desborde es 0 a 320, 360, 768, 1024 y 1440 px. El prop es opcional y `false` por defecto: las otras
+  164 tablas del sitio no se mueven.
+- **Lo que de la calculadora abierta no se pudo tocar en el navegador local.** El entorno de desarrollo no
+  tiene Redis de rate-limit y `/api/public/racion` respondería 503, así que la pasada visual (320/360/768/1024
+  y 1440 px, foco visible por teclado, estados de carga y de error) se hizo interceptando la ruta con el payload
+  real capturado de `calcularRacionPublica` sobre `gallinero_ci`. En producción el límite sí puede resolver la
+  IP: el contenedor tiene `TRUSTED_PROXY_SHARED_SECRET` y las claves `RATE_LIMIT_*`, y el nginx del proxy estampa
+  `x-iwagranja-client-ip` junto con `x-iwagranja-proxy-auth`; queda pendiente confirmarlo con tráfico real.
+- **Las cifras de `/prensa` volvieron a cuadrar con el disco.** La página recalcula cada número contra el
+  repositorio (`tests/prensa-novedades.test.ts`), y la herramienta nueva los desfasó: 184 → **185** archivos de
+  prueba, 55 → **56** páginas públicas indexables y 4 → **5** calculadoras abiertas. No se redondeó el assert: se
+  corrigió la cifra afirmada.
 - **Conejo y cuy pasan de «no existe combinación» a ración formulada (2026-12-27).** La barrera no era la
   energía de los forrajes, era mineral: la mejor fila de calcio compatible con estas especies llegaba a 0,44 % de
   la MS contra mínimos exigidos de 0,70-0,85 %, y la de fósforo disponible a 0,41 % contra 0,42 %. El fosfato

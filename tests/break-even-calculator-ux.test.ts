@@ -41,6 +41,10 @@ const pageSource = read(`${ROUTE_DIR}/page.tsx`);
 const indexSource = read("src/app/recursos/herramientas/page.tsx");
 const resourcesSource = read("src/app/recursos/page.tsx");
 const cardSource = read("src/components/ResourceVisualCard.tsx");
+const racionSource = read("src/app/recursos/herramientas/calculadora-de-raciones/RacionCalculator.tsx");
+const uiSource = read("src/components/ui.tsx");
+const navSource = read("src/lib/navigation.ts");
+const appCalculadoraSource = read("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx");
 
 /** Los tres textos que se leen en una tarjeta, con el contador de artículos ya resuelto. */
 const cardsIn = (source: string) =>
@@ -690,11 +694,17 @@ describe("descubribilidad desde el índice de herramientas", () => {
     expect(indexSource).toContain('title: "Punto de equilibrio por unidad"');
   });
 
-  it("el índice muestra cuatro herramientas abiertas y un solo puntero al manual", () => {
+  it("la calculadora de raciones abierta también está listada", () => {
+    expect(indexSource).toContain('href: "/recursos/herramientas/calculadora-de-raciones"');
+    expect(indexSource).toContain('title: "Calculadora de raciones"');
+  });
+
+  it("el índice muestra cinco herramientas abiertas y un solo puntero al manual", () => {
     expect(indexSource, "las guías ya viven en /guia").not.toMatch(/href: "\/guia\//);
     expect(indexSource.match(/href="\/guia"/g) ?? []).toHaveLength(1);
-    expect(indexSource).toMatch(/xl:grid-cols-4/);
-    expect(cardsIn(indexSource)).toHaveLength(4);
+    // Cinco tarjetas no caben limpias en cuatro columnas: a tres columnas la categoría y el resumen siguen en su línea.
+    expect(indexSource).toMatch(/xl:grid-cols-3/);
+    expect(cardsIn(indexSource)).toHaveLength(5);
   });
 
   it("el acceso abierto se dice una vez en la fila, no repetido en cada tarjeta", () => {
@@ -704,12 +714,12 @@ describe("descubribilidad desde el índice de herramientas", () => {
   });
 
   it("la categoría cabe en una línea y la descripción en cuatro", () => {
-    for (const [file, source] of [
-      ["/recursos/herramientas", indexSource],
-      ["/recursos", resourcesSource],
+    for (const [file, source, tarjetas] of [
+      ["/recursos/herramientas", indexSource, 5],
+      ["/recursos", resourcesSource, 4],
     ] as const) {
       const cards = cardsIn(source);
-      expect(cards, file).toHaveLength(4);
+      expect(cards, file).toHaveLength(tarjetas);
       for (const card of cards) {
         expect(card.category.length, `«${card.category}» en ${file}`).toBeLessThanOrEqual(MAX_CATEGORY_CHARS);
         expect(card.category, `«${card.category}» en ${file}`).not.toMatch(/·/);
@@ -724,13 +734,13 @@ describe("descubribilidad desde el índice de herramientas", () => {
   });
 
   it("cada tarjeta de la fila lleva una ilustración distinta", () => {
-    for (const [file, source] of [
-      ["/recursos/herramientas", indexSource],
-      ["/recursos", resourcesSource],
+    for (const [file, source, tarjetas] of [
+      ["/recursos/herramientas", indexSource, 5],
+      ["/recursos", resourcesSource, 4],
     ] as const) {
       const images = imagesIn(source);
-      expect(images, file).toHaveLength(4);
-      expect(new Set(images).size, `ilustraciones repetidas en ${file}: ${images.join(", ")}`).toBe(4);
+      expect(images, file).toHaveLength(tarjetas);
+      expect(new Set(images).size, `ilustraciones repetidas en ${file}: ${images.join(", ")}`).toBe(tarjetas);
     }
   });
 
@@ -739,6 +749,34 @@ describe("descubribilidad desde el índice de herramientas", () => {
     expect(resourcesSource).toContain('title: "Formulador de proyectos rurales"');
     expect(resourcesSource).not.toMatch(/P1–P7/);
     expect(resourcesSource).toMatch(/xl:grid-cols-4/);
+  });
+});
+
+describe("la calculadora se llama igual dentro y fuera de la cuenta", () => {
+  it("la pantalla autenticada toma el nombre de la herramienta abierta", () => {
+    // La página pública promete «la calculadora de la app, junto con los precios reales de tu inventario»; con la
+    // etiqueta del menú en «Formulador de raciones», quien se registraba llegaba a una pantalla renombrada.
+    expect(navSource).toContain('{ href: "/formulador", label: "Calculadora de raciones"');
+    expect(appCalculadoraSource).toContain('title="Calculadora de raciones"');
+    expect(appCalculadoraSource).not.toContain("Formulador de raciones");
+  });
+
+  it("quien escriba la palabra vieja en el buscador sigue llegando a la pantalla", () => {
+    expect(navSource).toMatch(/"\/formulador": \["formulador", "calculadora"/);
+  });
+});
+
+describe("la tabla de la mezcla cabe en un teléfono", () => {
+  it("muestra los gramos sin desplazamiento horizontal a 320 px", () => {
+    // Medido en el navegador: con "g por animal/día" y px-4 la tabla pedía 338 px dentro de 252 px de tarjeta,
+    // así que la columna que se pesa en el galpón quedaba fuera de la pantalla sin señal de existir.
+    expect(racionSource).toContain('headers={["Ingrediente", "% mezcla", "g/día"]} densa');
+    expect(racionSource).toMatch(/<td className="px-2 py-2\.5 font-medium sm:px-4">/);
+  });
+
+  it("el encabezado denso es opcional y no mueve las otras tablas", () => {
+    expect(uiSource).toContain("densa = false");
+    expect(uiSource).toContain('densa ? "px-2 sm:px-4" : "px-4"');
   });
 });
 
