@@ -43,6 +43,45 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   enlace de registro. La ruta entra en `PUBLIC_EXACT` de `src/proxy.ts` y se limita por IP con
   `rateLimitResponse`. Entra también al sitemap (`STATIC_ROUTE_LAST_MODIFIED`) y a `llms.txt`, con su ilustración
   propia en `public/images/herramientas/calculadora-de-raciones.svg`.
+- **Tanda de energía: trece forrajes y frutas dejan de estar inutilizables (2026-12-27).** La columna
+  `energy_kcal_kg_dm` estaba en NULL para casi toda la hoja del productor, y el filtro de candidatas del LP
+  (`MS + proteína + energía + calcio`) las dejaba fuera del plato: sin energía no hay mezcla que los incluya,
+  aunque la ficha esté curada en lo demás. Se fijó el valor por **familia zootécnica** con la base declarada en
+  la propia cláusula del veredicto —`fusionarVeredicto` reemplaza solo `EM:` y conserva MS, PB, Ca y lisina de
+  las tandas anteriores—: *Musa* 3.129 kcal/kg MS (IG-052, IG-053, IG-098, IG-099), batata 3.463 (IG-039),
+  moringa 2.205 (IG-054, IG-055), morera 1.338 (IG-056, IG-057), alfalfa 908 (IG-058), follaje de yuca tratado
+  1.863 (IG-060) y azolla 1.051 (IG-064), leucaena 676 (IG-067). Doce de las trece quedan `PROXY` y una
+  `TABLA PARCIAL`, porque el ensayo publicado es de harina o de otra forma y la fila es fresca: el traslado es
+  legítimo **porque la columna guarda kcal por kilo de materia seca**, y eso está escrito en la cláusula, no
+  supuesto. El vehículo es `src/lib/feeding/feed-master-curation-batches.ts` (los datos, con su cita y su
+  fecha de sesión) más `scripts/curar-maestro-alimentos.ts --tanda=energia`, que escribe por la misma ruta
+  auditada de la pantalla —`aplicarEdicionMaestro` con su regla de fuente y su fila en `feed_master_edits`— y
+  propaga a bodega; DRY-RUN por omisión y `--apply` solo con `--curador=<uuid>`.
+  **Efecto medido en `gallinero_ci`:** filas con energía 28 → **41** (ningún otro campo se movió: MS 65,
+  proteína 66, calcio 60, fibra 59, fósforo disponible 22, lisina 24, Met+Cys 23), candidatas del formulador
+  27 → **40**. Con eso la calculadora abierta formula mezcla con forraje de la finca y ya no solo con lo que
+  se compra.
+  **Lo que la tanda deliberadamente no hizo.** El ruling A-9 declara la columna **AMEn de gallo** y el LP la
+  lee para todas las especies, así que la energía de mamífero no es proxy legítimo acá: en la única matriz con
+  ambas cifras del mismo alimento (plátano deshidratado) el DE de cerdo 15,1 excede al AMEn de ave 13,1 en un
+  **15 %**. Por eso **IG-061 (hojas de batata) e IG-069 (nacedero) salieron de la tanda** —su única cifra
+  publicada era MEn/DE de cerdo o DE de conejo— y siguen sin energía; las citas verificadas quedan en el
+  histórico del archivo para el día que aparezca un ensayo aviar. Sin dato publicado quedaron también papaya,
+  mango, calabaza y su subproducto, zanahoria, lenteja de agua, larva de BSF fresca, botón de oro, matarratón,
+  ramio, espinaca de agua y las hojas de remolacha y zanahoria. Dos licencias declaradas, no calladas: varias
+  fichas promiscúan AMEn de broiler con el de gallo que pide A-9, y cuando la ficha publicada es del género y
+  no de la especie (morera negra sobre *Morus alba*) la cláusula lo dice.
+  **Aplicada sobre `gallinero_ci`; `el_gallinero` no recibió esta tanda** —medido en solo-lectura, el forraje
+  fresco candidato allí es 2 filas contra 12 en CI— y sigue a la espera de la palabra para escribirse.
+- **La calculadora abierta distingue lo comprado de lo criado (2026-12-27).** `/api/public/racion` acepta
+  `finca` (COP/kg de lo que uno produce) y `fresco` (tope % de esa fuente en la mezcla). Antes la herramienta
+  valoraba el plato a un solo precio, que es la cuenta que no se puede creer: el forraje que se corta en el
+  predio no cuesta lo que cuesta el bulto. Con `finca` declarado, las filas de origen finca entran al LP a su
+  precio real —el tope `maxInclusionPct` y el semáforo sanitario siguen mandando—, la pantalla marca qué fila
+  es «de tu finca», la cuarta ficha dice cuánto % de la mezcla sale de lo propio, y los supuestos escriben los
+  dos precios. Sin `finca` la mezcla se valora a precio único y la página **explica** por qué lee 0 % en vez de
+  mostrar un cero mudo. `finca` se rechaza en 0 con `min=1` en el control y piso en el motor: declarar lo
+  propio gratis convierte el forraje en ingrediente ilimitado y regala energía al LP.
 
 ### Cambiado
 - **Una sola lectura de consulta para las dos calculadoras.** `src/lib/feeding/diet-query.ts`
@@ -63,13 +102,27 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
 - **Lo que de la calculadora abierta no se pudo tocar en el navegador local.** El entorno de desarrollo no
   tiene Redis de rate-limit y `/api/public/racion` respondería 503, así que la pasada visual (320/360/768/1024
   y 1440 px, foco visible por teclado, estados de carga y de error) se hizo interceptando la ruta con el payload
-  real capturado de `calcularRacionPublica` sobre `gallinero_ci`. En producción el límite sí puede resolver la
+  real capturado de `calcularRacionPublica` sobre `gallinero_ci`. La pasada quedó en 24 comprobaciones sobre los
+  dos controles nuevos: nombre accesible y `type=number` con `min=1`, recálculo al cambiar de etapa sin recargar,
+  la fila marcada «de tu finca» solo cuando hay precio declarado, los supuestos con los dos precios, «Volver al
+  ejemplo» limpiando el campo, cero errores de consola y cero desborde horizontal a 320 px. En producción el
+  límite sí puede resolver la
   IP: el contenedor tiene `TRUSTED_PROXY_SHARED_SECRET` y las claves `RATE_LIMIT_*`, y el nginx del proxy estampa
   `x-iwagranja-client-ip` junto con `x-iwagranja-proxy-auth`; queda pendiente confirmarlo con tráfico real.
+- **La pantalla de la calculadora habla en un solo idioma numérico.** `toFixed` escribía «62.5 %» al lado de un
+  costo en «$112.000»: una pantalla no puede cambiar de separador a mitad de línea. Las dos mitades del producto
+  —`RacionCalculator.tsx` y los supuestos que arman `public-ration.ts` y `diet-calculator.ts`— formatean ahora
+  con `Intl.NumberFormat("es-CO")`, incluidos los precios de los supuestos, que los lee una persona y no un log.
+  Los asserts de las pruebas se movieron a la forma con separador de miles (`2.800`), que es lo que se pinea.
+- **Los controles de la calculadora cumplen el piso táctil del galpón.** Medido en navegador: los ocho campos y
+  botones de la herramienta medían 40 px de alto, por debajo de los 48 px que pide el flujo de captura rápida.
+  Se corrigió con la variante `touchSize="field"` que ya existe en el kit (`Button`, `Input`, `Select` en
+  `src/components/ui.tsx`), no con CSS local: la herramienta usa la misma forma de campo que el resto del sitio,
+  así que la corrección no funda una segunda manera de dibujar un input.
 - **Las cifras de `/prensa` volvieron a cuadrar con el disco.** La página recalcula cada número contra el
-  repositorio (`tests/prensa-novedades.test.ts`), y la herramienta nueva los desfasó: 184 → **185** archivos de
-  prueba, 55 → **56** páginas públicas indexables y 4 → **5** calculadoras abiertas. No se redondeó el assert: se
-  corrigió la cifra afirmada.
+  repositorio (`tests/prensa-novedades.test.ts`), y las herramientas nuevas las desfasaron: 184 → 185 → **186**
+  archivos de prueba (la calculadora abierta primero, la tanda de energía después), 55 → **56** páginas públicas
+  indexables y 4 → **5** calculadoras abiertas. No se redondeó el assert: se corrigió la cifra afirmada.
 - **Conejo y cuy pasan de «no existe combinación» a ración formulada (2026-12-27).** La barrera no era la
   energía de los forrajes, era mineral: la mejor fila de calcio compatible con estas especies llegaba a 0,44 % de
   la MS contra mínimos exigidos de 0,70-0,85 %, y la de fósforo disponible a 0,41 % contra 0,42 %. El fosfato
@@ -79,9 +132,12 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   tres celdas escritas, cero números de composición tocados, cero bodegas pisadas, cero avisos— y respaldada en
   FEDIAF, *Nutritional Guidelines for Feeding Pet Rabbits* (nov 2024) §6.3.2 y en dos
   tesis de producción de cuy (UNJBG 2018, UNamba 2022). Las cuatro etapas (`conejo_gazapo`, `conejo_engorde`,
-  `cuy_cria`, `cuy_engorde`) otimzan sobre el maestro sembrado, y eso queda pineado en la suite. La mezcla cierra
-  el mineral solo con concentrado: la energía de los forrajes sigue sin curar porque la columna es AMEn de gallo y
-  ninguna de esas filas la tiene publicada.
+  `cuy_cria`, `cuy_engorde`) otimzan sobre el maestro sembrado, y eso queda pineado en la suite. La mezcla cerraba
+  el mineral solo con concentrado porque la energía de los forrajes no estaba curada —la columna es AMEn de gallo
+  y ninguna de esas filas la tenía publicada—; la tanda de energía del mismo 2026-12-27 (arriba) les puso número,
+  y hoy la etapa de cuy formula con hoja de moringa dentro del plato. Dos filas de esas forrajeras siguen sin
+  energía a propósito: IG-061 (hojas de batata) e IG-069 (nacedero), cuya única cifra publicada es de cerdo o
+  conejo y A-9 no la admite como proxy.
 - **Marca del producto:** se adopta **BioCorral** en documentación, recursos de agentes, interfaz, logotipos y metadatos (2026-12-03), manteniendo Iwagé como ecosistema matriz. El repositorio remoto se renombra a `Camilosal/BioCorral`. Identificadores técnicos heredados, rutas y dominios actuales se conservan por compatibilidad. El cambio visible en el sitio sigue pendiente de despliegue y verificación; las entradas históricas conservan sus fechas y nombres originales.
 - **Catálogo de alimentos agrupado y con procedencia.** Las 126 filas del maestro se
   agrupan en 84 alimentos que la interfaz ofrece —86 etiquetas de padre, dos de ellas solo
@@ -119,6 +175,36 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   `tests/feed-master-curation-screen.test.ts` y `tests/feed-master-notices-ui.test.ts`—, no recorridos a mano
   en un navegador: el contrato, la historia, el candado y el acuse están medidos; la apariencia y la ergonomía
   del clic quedan pendientes de una pasada visual.
+
+### Corregido
+- **`fusionarVeredicto` rompía la prosa de auditoría que juraba proteger (2026-12-27).** El veredicto es una
+  lista de cláusulas separadas por `;`, y cada cláusula larga explica su base **dentro del paréntesis**, donde
+  ese mismo carácter vuelve a aparecer («EM: no_generalizable (feedipedia.org/node/683; solo DE de cerdo)»).
+  La función cortaba por `;` sin mirar el paréntesis —aunque su propio docstring afirmaba que ninguna cláusula
+  lo contenía—, así que al aplicar la tanda de energía la segunda mitad de la cláusula vieja quedaba convertida
+  en cláusula huérfana: paréntesis colgando y una salvedad leyéndose como afirmación independiente. Medido en
+  `gallinero_ci`: **7 de las 13 filas** desbalanceadas (IG-039, IG-052, IG-053, IG-060, IG-067, IG-098, IG-099)
+  y las **13** sin ser idempotentes, porque re-aplicar la tanda volvía a cambiar el texto. Los números guardados
+  no estaban dañados; lo dañado es la frase que explica de dónde salió el número, que es justamente lo que la
+  regla de procedencia existe para cuidar.
+  Arreglo en la función, no en los datos: `dividirClausulas` lleva profundidad de paréntesis y corta solo fuera
+  de él. Tres pruebas nuevas cierran el contrato (reemplazar entera una cláusula con `;` interno, idempotencia
+  cuando la cláusula nueva también lo lleva, y balance de paréntesis en la cláusula y en el rango de las 13
+  filas). La cláusula de IG-067 perdía además su `)` de cierre en el propio dato curado: cerrado, y ahora es el
+  tercer pin el que no deja volver a escribirlo.
+  Las 7 filas se repararon **desde `feed_master_edits.value_before`** —el veredicto íntegro de antes de la
+  tanda— y no editando a ciegas sobre el texto corrupto, escritas por `aplicarEdicionMaestro` +
+  `propagarCambioAlMaestro` para que la corrección tenga su propia fila de historia con su curador: 7 celdas,
+  **0 bodegas pisadas y 0 avisos**, porque CI no tiene existencias de ninguno de estos forrajes. Evidencia
+  medida después de reparar: DRY-RUN de la tanda = `filas 0 · celdas 0` con 13 «sin cambio»; 0 filas de
+  `field_verdict` con paréntesis desbalanceado; y el control que un dry-run no puede dar —que la reparación no
+  perdió ninguna cláusula— se cerró comparando la BD contra `fusionarVeredicto(veredicto de la foto previa del
+  dump canónico, cláusula EM)`: **13 de 13 idénticos byte a byte**, o sea que lo único que cambió en cada fila
+  fue su cláusula de energía. `db/seed/feed-master-canonical.sql` regenerado desde CI (15 filas movidas: las 13
+  de la tanda más IG-061 e IG-069, donde el retiro de energía quedó reflejado; siguen siendo 126). La
+  herramienta puntual de reparación **no queda en el repositorio**: no es idempotente por construcción —su ancla
+  es la última edición de la celda, que tras reparar ya es la reparación misma— y su guard lo hace ruido en vez
+  de silencio, que es lo que se buscaba; el rastro de quién y cuándo queda en `feed_master_edits`.
 
 ## [1.2.0] - 2026-11-17
 
