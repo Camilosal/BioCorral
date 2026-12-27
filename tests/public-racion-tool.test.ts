@@ -52,7 +52,7 @@ describe("el núcleo público formula sin tocar la granja", () => {
     const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
     const supuestos = r.supuestos.join(" ");
     expect(supuestos).toContain("precio único");
-    expect(supuestos).toContain("2800");
+    expect(supuestos).toContain("2.800");
     expect(supuestos).toContain("no una cifra de compra");
   });
 
@@ -72,7 +72,9 @@ describe("el núcleo público formula sin tocar la granja", () => {
 describe("qué viaja en el resultado público", () => {
   it("cada fila de la mezcla tiene nombre, porcentaje y gramos: ni ig ni nutrientes", async () => {
     const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
-    expect(Object.keys(r.mezcla[0]).sort()).toEqual(["gramosPorAnimalDia", "nombre", "participacionTalCualPct"]);
+    expect(Object.keys(r.mezcla[0]).sort()).toEqual(
+      ["deLaFinca", "gramosPorAnimalDia", "nombre", "participacionTalCualPct"],
+    );
     const payload = JSON.stringify(r);
     // La tabla nutricional es lo que se queda del lado de la cuenta: ninguna de estas claves puede aparecer.
     for (const prohibida of [
@@ -90,6 +92,90 @@ describe("qué viaja en el resultado público", () => {
     // Invariante del mapeo: `costo` se deriva de `perfil`, así que ausencia de mezcla nunca puede dejar un precio.
     expect(r.costo === null).toBe(r.estado !== "optimada");
     expect(["optimada", "infeasible", "sin_candidatos"]).toContain(r.estado);
+  });
+
+  /**
+   * Lo que el gancho público necesita poder decir: cuánto de la mezcla sale de la finca. No es un nutriente, es
+   * una decisión de manejo, y es la razón por la que un productor deja de leer una calculadora de sacos. Se fija
+   * contra las mismas filas que viaja en la mezcla —no contra un número paralelo— para que no pueda desalinearse.
+   */
+  it("dice cuánta participación de la mezcla es de la finca, sumando lo que marca por fila", async () => {
+    const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
+    expect(r.estado).toBe("optimada");
+    expect(typeof r.frescoPctTalCual).toBe("number");
+    const porFilas = r.mezcla.reduce((s, l) => s + (l.deLaFinca ? l.participacionTalCualPct : 0), 0);
+    expect(Math.abs(r.frescoPctTalCual! - porFilas), "el total no cuadra con las filas marcadas").toBeLessThan(0.05);
+    // Al menos una fila marcada si el total afirma algo, y ninguna marcada si el total es 0.
+    expect(r.mezcla.some((l) => l.deLaFinca)).toBe((r.frescoPctTalCual ?? 0) > 0);
+  });
+
+  it("obedece el tope de fresco que pidió el visitante y lo devuelve en la respuesta", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 5,
+    });
+    expect(r.frescoMaxPct).toBe(5);
+    // El tope es una restricción del LP: si se cumple, se puede afirmar; si no hay mezcla, no se finge un 0 %.
+    expect(r.frescoPctTalCual === null ? r.estado !== "optimada" : r.frescoPctTalCual <= 5 + 1e-6).toBe(true);
+  });
+
+  it("sin tope declarado no inventa uno: la participación libre sigue siendo un número", async () => {
+    const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
+    expect(r.frescoMaxPct).toBeNull();
+    expect(r.frescoPctTalCual).not.toBeNull();
+    expect(r.frescoPctTalCual!).toBeGreaterThanOrEqual(0);
+    expect(r.frescoPctTalCual!).toBeLessThanOrEqual(100);
+  });
+});
+
+/**
+ * Lo que la tanda de energía compró para el gancho público: que el forraje curado pueda entrar en la mezcla.
+ *
+ * Con un solo precio por kilo la participación de la finca sale 0 % y es matemáticamente correcto —un kilo de
+ * hoja al 20 % de MS cuesta cinco veces más por kilo de materia seca que un concentrado, y el LP minimiza por
+ * MS—, pero un visitante que lee «0 % de tu finca» cierra la pestaña. El input `finca` es lo que falta para que
+ * la herramienta sirva: declara cuánto vale producir lo que uno cría, y ahí las filas curadas se usan.
+ */
+describe("declarar lo que uno cría cambia la mezcla", () => {
+  it("con precio de finca el forraje entra y se marca fila por fila", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
+    });
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    expect(r.precioFincaKg).toBe(400);
+    expect(r.mezcla.some((l) => l.deLaFinca)).toBe(true);
+    // El tope pedido se cumple y se alcanza: con forraje más barato que el saco, el LP lo usa hasta el techo.
+    expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
+    expect(r.frescoPctTalCual!).toBeLessThanOrEqual(20 + 1e-6);
+    const porFilas = r.mezcla.reduce((s, l) => s + (l.deLaFinca ? l.participacionTalCualPct : 0), 0);
+    expect(Math.abs(r.frescoPctTalCual! - porFilas)).toBeLessThan(0.05);
+  });
+
+  it("sin precio de finca la participación sigue siendo honesta, no inflada", async () => {
+    const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
+    expect(r.precioFincaKg).toBeNull();
+    // El DTO no puede afirmar deLaFinca en una fila y 0 % en el total: las dos lecturas salen del mismo criterio.
+    const marcadas = r.mezcla.filter((l) => l.deLaFinca).length;
+    expect(marcadas === 0).toBe((r.frescoPctTalCual ?? 0) === 0);
+  });
+
+  it("valorar barato lo propio no puede encarecer la mezcla: es un mínimo, no un capricho", async () => {
+    const unico = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
+    const finca = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400,
+    });
+    // Agregué una opción más barata al espacio factible: el óptimo nuevo no puede costar más que el viejo.
+    expect(finca.costo!.bulto40).toBeLessThan(unico.costo!.bulto40);
+  });
+
+  it("el supuesto dice los dos precios y por qué el forraje entra o sale", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400,
+    });
+    const supuestos = r.supuestos.join(" ");
+    expect(supuestos).toContain("2.800");
+    expect(supuestos).toContain("400");
+    expect(supuestos).toContain("materia seca");
+    expect(supuestos).toContain("no una cifra de compra");
   });
 });
 
@@ -113,6 +199,22 @@ describe("GET /api/public/racion", () => {
     const res = await consultar("especie=gallina&etapa=pollo_engorde&precio=2800");
     expect(res.status).toBe(400);
     expect((await res.json()).error).toContain("gallina_postura");
+  });
+
+  it("rechaza un precio de finca en cero y explica que cero significa «sin dato»", async () => {
+    const res = await consultar(`${Q_BASE}&precio=2800&finca=0`);
+    expect(res.status).toBe(400);
+    const cuerpo = await res.json();
+    expect(cuerpo.error).toContain("sin precio registrado");
+  });
+
+  it("acepta el precio de finca por query y lo devuelve en la respuesta", async () => {
+    const res = await consultar(`${Q_BASE}&gramos=125&precio=2800&finca=400&fresco=20`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const cuerpo = await res.json();
+    expect(cuerpo.precioFincaKg).toBe(400);
+    expect(cuerpo.frescoMaxPct).toBe(20);
+    expect(cuerpo.frescoPctTalCual).toBeGreaterThan(19.9);
   });
 
   it("exige el precio declarado: sin él no hay costo que afirmar", async () => {

@@ -6,6 +6,7 @@ import { runPendingMigrations } from "@/db/migrate-prod";
 import { controlDb } from "@/db/control";
 import { feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
+import { TANDAS } from "@/lib/feeding/feed-master-curation-batches";
 import type { StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import type { PerfilRacion } from "@/lib/feeding/diet-formulator";
 import {
@@ -80,6 +81,65 @@ describe("qué filas deja entrar la calculadora", () => {
     expect(ingredientes[0].fibraDmPct).toBeNull();
     expect(ingredientes[0].fosforoDisponibleDmPct).toBeNull();
   });
+
+  /**
+   * El efecto que la oleada de energía 27-dic vino a buscar, probado sobre el dato curado y no sobre un
+   * número inventado: la misma fila, con los mismos demás campos, pasa de «descartada por falta de energía»
+   * a ingrediente del LP solo porque la tanda le puso la celda. Si la tanda se cura mal (cero, texto, valor
+   * vacío), este test lo ve. Aquí se prueba el camino del código sobre una fila sintética con calcio; cuántas
+   * filas reales del maestro desbloquea cada tanda se mide en la base, no en esta prueba.
+   */
+  it("la energía curada por familia convierte el descarte en ingrediente, sin tocar lo demás", () => {
+    for (const entrada of TANDAS.energia) {
+      const antes = fila({
+        id: entrada.ig, name: entrada.nombre, energyKcalKgDm: null,
+        dryMatterPct: 25,
+      });
+      const sinEnergia = prepararCandidatos({ items: [antes], precios: { [entrada.ig]: 900 }, especie: "gallina" });
+      expect(sinEnergia.descartes.map((d) => d.ig), `${entrada.ig} ya entraba sin energía`).toEqual([entrada.ig]);
+      expect(sinEnergia.descartes[0].motivo).toContain("energía");
+
+      const despues = prepararCandidatos({
+        items: [{ ...antes, energyKcalKgDm: entrada.kcalKgDm }],
+        precios: { [entrada.ig]: 900 },
+        especie: "gallina",
+      });
+      expect(despues.descartes, `${entrada.ig} sigue fuera con energía curada`).toEqual([]);
+      expect(despues.ingredientes[0].energiaKcalKgDm).toBe(entrada.kcalKgDm);
+      // El %MS de la fila sigue siendo lo que convierte la ración a tal cual: la tanda no lo tocó.
+      expect(despues.ingredientes[0].materiaSecaPct).toBe(25);
+    }
+  });
+  /**
+   * El precio de finca es la única entrada nueva del motor que puede tocar dinero de una granja real, así que se
+   * prueba su límite y no su efecto: solo llena huecos y solo en filas «En Fresco». Un `precioFincaKg` que
+   * pisara un precio de bodega reescribiría el costo de una compra registrada; uno que se aplicara a un
+   * concentrado comprado regalaría energía a la mezcla.
+   */
+  it("el precio de finca cubre el hueco, nunca un precio de bodega ni un concentrado", () => {
+    const fresco = fila({ id: "IG-FRESCO", name: "Morera fresca", defaultCategory: "En Fresco", dryMatterPct: 25 });
+    const conc = fila({ id: "IG-CONC", name: "Maíz", defaultCategory: "Concentrado", dryMatterPct: 88 });
+    const items = [fresco, conc];
+
+    const soloReferencia = prepararCandidatos({ items, precios: {}, especie: "gallina", precioReferenciaKg: 2800 });
+    expect(soloReferencia.ingredientes.map((f) => f.precioKgTalCual)).toEqual([2800, 2800]);
+
+    const conFinca = prepararCandidatos({
+      items, precios: {}, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+    });
+    expect(conFinca.ingredientes.map((f) => f.precioKgTalCual)).toEqual([400, 2800]);
+
+    // La bodega manda: el precio declarado es el último recurso, no una corrección de lo registrado.
+    const conBodega = prepararCandidatos({
+      items, precios: { "IG-FRESCO": 1900 }, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+    });
+    expect(conBodega.ingredientes.map((f) => f.precioKgTalCual)).toEqual([1900, 2800]);
+
+    // Sin precio de referencia, el de finca no compra concentrado: la fila comprada queda sin precio y el LP la
+    // excluye con su propio motivo, que es el comportamiento viejo.
+    const sinReferencia = prepararCandidatos({ items, precios: {}, especie: "gallina", precioFincaKg: 400 });
+    expect(sinReferencia.ingredientes.map((f) => f.precioKgTalCual)).toEqual([400, 0]);
+  });
 });
 
 describe("la densidad de lo consumido se pesa en kilos, no en filas", () => {
@@ -143,11 +203,13 @@ describe("la densidad de lo consumido se pesa en kilos, no en filas", () => {
 
 describe("la calculadora arma la ración con la BD real", () => {
   /**
-   * Embudo re-medido en `gallinero_ci` tras la tanda de curación C4 (maíz blanco, maíz molido, conchilla,
-   * cáscara de huevo y fosfato dicálcico, todos con ficha INRAE/CIRAD-AFZ publicada): 126 filas del maestro →
-   * 27 candidatas (alimento, no bloqueadas, compatibles con gallina, con %MS/proteína/energía/calcio) → solo 2
-   * con precio real de bodega. Ese último salto es el que hace infeasible la mezcla, y es el hallazgo que la
-   * pantalla tiene que mostrar: no falta algoritmo, falta curación.
+   * Embudo re-medido en `gallinero_ci` tras la tanda de energía por familia del 27-dic-2026
+   * (`TANDAS.energia`, 13 filas con cita): 126 filas del maestro → 39 candidatas (alimento, no bloqueadas,
+   * compatibles con gallina, con %MS/proteína/energía/calcio) → solo 2 con precio real de bodega. Eran 27
+   * candidatas: +12 son exactamente las filas curadas que ya tenían los otros tres nutrientes y les faltaba
+   * energía (IG-099 no subió porque sigue sin calcio, tal como lo avisaba su propia cláusula). El salto que
+   * sigue haciendo infeasible la mezcla sin precio declarado no es el nutricional, es el de 39 → 2: no falta
+   * algoritmo, falta precio de bodega.
    */
   let sinPrecio: Awaited<ReturnType<typeof calcularRacion>>;
   let noAlimento: string[] = [];
@@ -161,7 +223,7 @@ describe("la calculadora arma la ración con la BD real", () => {
   it("las 126 filas se reparten entre candidatas y descartes, sin que se pierda ninguna", () => {
     expect(sinPrecio.filasMaestro).toBe(126);
     expect(sinPrecio.descartes.length + sinPrecio.filasFormulables).toBe(126);
-    expect(sinPrecio.filasFormulables).toBe(27);
+    expect(sinPrecio.filasFormulables).toBe(39);
     expect(sinPrecio.filasConPrecioDeBodega).toBe(2);
     // Cada descarte tiene que ser legible: «no entra» sin razón no sirve para curar la fila.
     for (const d of sinPrecio.descartes) expect(d.motivo.trim().length).toBeGreaterThan(3);
@@ -191,8 +253,9 @@ describe("la calculadora arma la ración con la BD real", () => {
     for (const metrica of ["proteína", "energía", "calcio"]) {
       expect(sinPrecio.formulacion.motivo).toContain(metrica);
     }
-    // El faltante queda en cifras: 25 candidatas sin precio es la lista de quehacer de curación.
-    expect(sinPrecio.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(25);
+    // El faltante queda en cifras: 37 de las 39 candidatas no tienen precio (39 − 2 de bodega). Esa lista es la
+    // de quehacer comercial, no nutricional, y subió con la tanda porque las filas nuevas ya son candidatas.
+    expect(sinPrecio.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(37);
   });
 
   it("con un precio de referencia declarado, la mezcla sale y el supuesto queda escrito", async () => {
@@ -208,10 +271,10 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(perfil.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
     expect(r.formulacion.lineas.length).toBeGreaterThan(1);
     expect((r.formulacion.gramosPorAnimal ?? []).reduce((sum, g) => sum + g.gramosTalCual, 0)).toBeCloseTo(125, 3);
-    // El costo no es de compra: 25 filas se valoraron con el número del usuario y eso tiene que decirse.
-    expect(r.filasConPrecioIndicado).toBe(25);
+    // El costo no es de compra: 37 filas se valoraron con el número del usuario y eso tiene que decirse.
+    expect(r.filasConPrecioIndicado).toBe(37);
     expect(r.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
-    expect(r.formulacion.supuestos.join(" ")).toContain("2800");
+    expect(r.formulacion.supuestos.join(" ")).toContain("2.800");
     // Fósforo: la etapa exige mínimo y hay filas candidatas sin el dato, así que la restricción se certifica
     // por abajo (cota pesimista) mientras el perfil se queda sin afirmar. Omitirla no era una opción.
     const fosforo = r.formulacion.restricciones.find((x) => x.metrica === "fósforo disponible");
@@ -274,15 +337,22 @@ describe("la calculadora arma la ración con la BD real", () => {
 
 describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato dicálcico", () => {
   /**
-   * Medido en `gallinero_ci`: la barrera de estas cuatro etapas NO era la energía. Inyectar una EM simulada en
-   * las 23 filas de forraje sin energía las deja `infeasible` (y el resultado no cambia entre EM 1500 y 2500);
-   * abrir únicamente la lista de especies de IG-117 —sin tocar un solo número— las pasa a `optimada`. El hueco
-   * era mineral: la mejor fila de calcio llegaba a 0,44 % de la MS contra un mínimo exigido de 0,70-0,85 %, y la
-   * de fósforo disponible a 0,41 % contra 0,42 %. Curar la energía de los forrajes en esta columna está abierto
-   * pero no se hizo acá: la columna es AMEn de gallo por mandato (`docs/plan-formulador-dietas-a-rulings.md` A-9)
-   * y ninguna de esas 23 filas tiene AMEn aviar publicado. Con una EM simulada en esas filas entra el forraje
-   * (IG-055 al 31-34 % de la MS) y el fosfato baja a ~1,8 % —medido como proyección, no como mezcla aprobada—;
-   * mientras tanto la mezcla cierra el mineral solo con concentrado.
+   * Medido en `gallinero_ci`: la barrera de estas cuatro etapas NO es la energía. Antes de la tanda, inyectar
+   * una EM simulada en las filas de forraje sin energía las dejaba `infeasible` (el resultado no cambiaba entre
+   * EM 1500 y 2500); abrir únicamente la lista de especies de IG-117 —sin tocar un solo número— las pasaba a
+   * `optimada`. El hueco era mineral: antes de ese cambio la mejor fila de calcio llegaba a 0,44 % de la MS
+   * contra un mínimo exigido de 0,70-0,85 %, y la de fósforo disponible a 0,41 % contra 0,42 %.
+   *
+   * La tanda de energía por familia del 27-dic lo confirma con dato real en vez de simulación: nueve filas
+   * compatibles con mamíferos pequeños ganaron energía aviar publicada y el embudo pasó de 17 a 26 candidatas; las
+   * cuatro etapas siguen `optimada` y el fosfato dicálcico compró menos (bajó del tope exacto de 3 % a 1,81-2,28 %)
+   * porque el forraje curado ya aporta parte del mineral. O sea que la energía dejó de ser falta en esas familias
+   * sin que eso moviera la estructura de la mezcla.
+   *
+   * Queda abierto curar más filas de esta columna, no se hizo más acá: el ruling A-9
+   * (`docs/plan-formulador-dietas-a-rulings.md`) la declara AMEn de gallo, y por eso salieron de la tanda
+   * IG-061 y IG-069, cuya única cifra publicada era DE/MEn de cerdo. Siguen 48 filas compatibles con
+   * conejo/cuy sin energía.
    */
   const ETAPAS = [
     { stageKey: "conejo_gazapo", especie: "conejo" },
@@ -301,19 +371,25 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
     }
   }, 180_000);
 
-  it("las cuatro etapas optiman y el fosfato dicálcico entra clavado en su tope", () => {
+  it("las cuatro etapas optiman y el fosfato dicálcico sigue entrando, ahora por debajo de su tope", () => {
     for (const e of ETAPAS) {
       const r = raciones[e.stageKey];
       // Sin etapa resuelta el LP se formula con mínimos de 0 y «optimada» no diría nada: se exige la etapa.
       expect(r.etapa?.stageKey, `etapa no resuelta para ${e.stageKey}`).toBe(e.stageKey);
-      // Embudo medido tras C8: 126 filas del maestro → 17 candidatas para mamíferos menores (vs. 27 de gallina).
-      // La cifra no subió: esta tanda abrió especies, no curó nutrientes.
-      expect(r.filasFormulables).toBe(17);
+      // Embudo medido tras la tanda de energía: 126 filas del maestro → 26 candidatas para mamíferos menores
+      // (vs. 27 antes de la tanda y 39 de gallina). La diferencia entre ambas columnas es de especie declarada
+      // en la fila, no de nutrientes: 9 de las 13 filas curadas son compatibles con conejo o cuy.
+      expect(r.filasFormulables).toBe(26);
       expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
       const dcp = r.formulacion.lineas.find((l) => l.ig === "IG-117");
       expect(dcp, "IG-117 ausente de la mezcla").toBeDefined();
-      // La fila entra al techo de inclusión (3 % de la MS), que es su cota propia y aparece como restricción.
-      expect(dcp!.fraccionMateriaSecaPct).toBeCloseTo(3, 6);
+      // Medido 27-dic: 1,81 % (conejo_gazapo), 2,02 % (conejo_engorde), 2,28 % (cuy_cria), 1,93 % (cuy_engorde).
+      // Antes de la tanda clavaba los 3 % exactos en las cuatro etapas: el forraje curado ya trae calcio y
+      // fósforo, así que el fosfato comprado dejó de ser la única salida mineral. Que siga por debajo del tope y
+      // no en cero es el punto —si una curaduría futura lo sacara de la mezcla, esta prueba lo ve.
+      expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} fuera de la ventana medida`).toBeGreaterThan(1.5);
+      expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} volvió a clavar el tope`).toBeLessThan(3);
+      // El techo sigue declarado como restricción del LP aunque ya no esté activo: es la cota de la fila.
       expect(r.formulacion.restricciones.find((x) => x.metrica === "tope de IG-117")?.max).toBe(3);
       for (const metrica of ["calcio", "fósforo disponible"]) {
         const x = r.formulacion.restricciones.find((y) => y.metrica === metrica)!;

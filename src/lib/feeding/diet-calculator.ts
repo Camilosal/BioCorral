@@ -16,6 +16,7 @@ import { broilerBatches, feedInventory, feedMovements } from "@/db/schema";
 import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { isFeedCompatibleWithSpecies, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
+import { isFreshFeedCategory } from "@/lib/feed-classification";
 import { formularDieta, type IngredienteFormulable, type ResultadoFormulacion } from "@/lib/feeding/diet-formulator";
 import {
   costoPorKiloDeProducto, escalarConversion, gramosDiaParaLaMismaEnergia, revisarIngesta,
@@ -33,6 +34,10 @@ import { FEEDING_SPECIES, SPECIES_LABELS, type FeedingSpecies } from "@/lib/spec
  * lista mantenida a mano.
  */
 type EspecieDeLote = (typeof broilerBatches.$inferSelect)["species"];
+
+/** Los precios de los supuestos los lee una persona en la pantalla, no un log: separador de miles colombiano. */
+const MONEDA = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+
 const CONVERSIONES_DE_CARNE: readonly EspecieDeLote[] = ["pollo", "codorniz", "pato", "conejo", "cuy"];
 const CONVERSIONES_DE_HUEVO: readonly EspecieDeLote[] = ["gallina", "codorniz", "pato"];
 const tieneCarneMedible = (especie: FeedingSpecies): especie is EspecieDeLote =>
@@ -112,6 +117,17 @@ export function prepararCandidatos(args: {
   especie: FeedingSpecies;
   /** Precio por kilo que el usuario declara para lo que no tiene bodega. Sin él, la fila queda sin precio y el LP la excluye. */
   precioReferenciaKg?: number;
+  /**
+   * Precio por kilo que el usuario declara para LO QUE ÉL PRODUCE (filas que el maestro clasifica «En Fresco»).
+   * Solo cubre donde no hay precio de bodega, así que nunca pisa un dato registrado.
+   *
+   * Por qué hace falta un segundo precio y no uno solo: el LP minimiza costo por kilo de materia seca. Un forraje
+   * al 20 % de MS valorado al mismo precio que un concentrado cuesta cinco veces más por kilo de MS, entonces el
+   * optimador lo deja fuera y la mezcla sale 0 % de finca —no porque el forraje no sirva, sino porque el modelo
+   * asumió que había que comprarlo. Declarar lo propio más barato es el cambio económico real del productor, y
+   * por eso es un dato de entrada y no un truco del motor.
+   */
+  precioFincaKg?: number;
 }): { ingredientes: IngredienteFormulable[]; descartes: CandidaturaRechazada[] } {
   const ingredientes: IngredienteFormulable[] = [];
   const descartes: CandidaturaRechazada[] = [];
@@ -144,6 +160,9 @@ export function prepararCandidatos(args: {
       descartes.push({ ig: item.id, nombre: item.name, motivo: `sin ${faltan.join(", ")} en el maestro` });
       continue;
     }
+    const sinBodega = isFreshFeedCategory(item.defaultCategory)
+      ? args.precioFincaKg ?? args.precioReferenciaKg
+      : args.precioReferenciaKg;
     ingredientes.push({
       ig: item.id, nombre: item.name, categoria: item.defaultCategory,
       materiaSecaPct: item.dryMatterPct!, proteinaDmPct: item.crudeProteinDmPct!,
@@ -151,7 +170,7 @@ export function prepararCandidatos(args: {
       fosforoDisponibleDmPct: item.availablePhosphorusDmPct, fibraDmPct: item.crudeFiberDmPct,
       lisinaDmPct: item.lysineDigDmPct, metCistinaDmPct: item.metCysDigDmPct,
       maximoInclusionPct: item.maxInclusionPct ?? undefined,
-      precioKgTalCual: args.precios[item.id] ?? args.precioReferenciaKg ?? 0,
+      precioKgTalCual: args.precios[item.id] ?? sinBodega ?? 0,
     });
   }
   return { ingredientes, descartes };
@@ -354,6 +373,13 @@ export async function calcularRacion(args: {
    * en `supuestos` y se cuenta en `filasConPrecioIndicado` para que el costo nunca se lea como cifra de compra.
    */
   precioReferenciaKg?: number;
+  /**
+   * Precio por kilo de lo que el productor cría en su finca, aplicado solo a las filas «En Fresco» que no tienen
+   * precio de bodega. Sin él, esas filas se valoran al precio de referencia general y el optimador las deja
+   * fuera por costo de materia seca: la mezcla sale comprada aunque el forraje esté curado y disponible. Ver el
+   * docstring de `prepararCandidatos`.
+   */
+  precioFincaKg?: number;
   /** Corte para los datos de conversión; por defecto hoy. Formato `YYYY-MM-DD`. */
   fecha?: string;
   /** Sin lectura de lotes: la ración se formula igual y los bloques de conversión quedan vacíos. */
@@ -376,6 +402,7 @@ export async function calcularRacion(args: {
 
   const { ingredientes, descartes } = prepararCandidatos({
     items, precios, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
+    precioFincaKg: args.precioFincaKg,
   });
   const consumo = args.consumoDiarioGTalCual
     ?? (etapa ? Math.round((etapa.dailyIntakeMinG + etapa.dailyIntakeMaxG) / 2) : 120);
@@ -394,11 +421,24 @@ export async function calcularRacion(args: {
   });
 
   if (args.precioReferenciaKg && args.precioReferenciaKg > 0) {
-    const valoradas = ingredientes.filter((f) => f.precioKgTalCual > 0 && precios[f.ig] === undefined).length;
-    if (valoradas > 0) {
+    const sinPrecioBodega = ingredientes.filter((f) => f.precioKgTalCual > 0 && precios[f.ig] === undefined);
+    // Con dos precios declarados, un solo supuesto diría una cifra que no es la que usó el LP: se separan.
+    const conPrecioFinca = args.precioFincaKg && args.precioFincaKg > 0
+      ? sinPrecioBodega.filter((f) => isFreshFeedCategory(f.categoria))
+      : [];
+    const conPrecioReferencia = sinPrecioBodega.length - conPrecioFinca.length;
+    if (conPrecioReferencia > 0) {
       formulacion.supuestos.push(
-        `${valoradas} fila(s) sin precio de bodega se valoraron con el precio de referencia indicado ` +
-        `($${Math.round(args.precioReferenciaKg)}/kg): el costo de la mezcla es una simulación, no una cifra de compra.`,
+        `${conPrecioReferencia} fila(s) sin precio de bodega se valoraron con el precio de referencia indicado ` +
+        `($${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg): el costo de la mezcla es una simulación, no una cifra de compra.`,
+      );
+    }
+    if (conPrecioFinca.length > 0) {
+      formulacion.supuestos.push(
+        `${conPrecioFinca.length} fila(s) de alimento de finca (categoría «En Fresco») se valoraron a $`
+        + `${MONEDA.format(Math.round(args.precioFincaKg!))}/kg, el número que tú diste para lo que produces, no al precio del `
+        + `saco. Si eso es más caro de lo que te cuesta criarlo, la mezcla cambia: el forraje entra cuando sale `
+        + `más barato por kilo de materia seca que el concentrado.`,
       );
     }
   }

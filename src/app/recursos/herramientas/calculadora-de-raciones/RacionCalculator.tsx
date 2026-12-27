@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CircleDollarSign, Layers, Scale, TriangleAlert, Wheat } from "lucide-react";
+import { CircleDollarSign, Layers, Leaf, Scale, TriangleAlert, Wheat } from "lucide-react";
 import { Badge, Button, Input, Select, Table } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
@@ -18,8 +18,10 @@ import { FEEDING_SPECIES, SPECIES_LABELS, type FeedingSpecies } from "@/lib/spec
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 
 const NUM = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
-const dec = (v: number | null | undefined, d = 1): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d);
+const UNO = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// `toFixed` escribiría «62.5 %» al lado de un costo en «$112.000»: la pantalla no puede cambiar de idioma a mitad.
+const dec = (v: number | null | undefined): string =>
+  v === null || v === undefined || !Number.isFinite(v) ? "—" : UNO.format(v);
 const cop = (v: number | null | undefined): string =>
   v === null || v === undefined || !Number.isFinite(v) ? "—" : `$${NUM.format(v)}`;
 
@@ -36,6 +38,10 @@ interface Formulario {
   etapa: string;
   gramos: string;
   precio: string;
+  /** Lo que al visitante le cuesta criar un kilo de su propio alimento. Vacío = se valora como comprado. */
+  finca: string;
+  /** Tope de alimento de finca en la mezcla. Vacío = el que declara la etapa. */
+  fresco: string;
 }
 
 const ETAPAS_DE = (especie: FeedingSpecies) => NUTRITION_STAGES.filter((s) => s.species === especie);
@@ -45,11 +51,15 @@ const INICIAL: Formulario = {
   etapa: ETAPAS_DE("gallina")[0]?.stageKey ?? "",
   gramos: "",
   precio: PRECIO_EJEMPLO,
+  finca: "",
+  fresco: "",
 };
 
 function aQuery(f: Formulario): string {
   const q = new URLSearchParams({ especie: f.especie, etapa: f.etapa, precio: f.precio.trim() });
   if (f.gramos.trim()) q.set("gramos", f.gramos.trim());
+  if (f.finca.trim()) q.set("finca", f.finca.trim());
+  if (f.fresco.trim()) q.set("fresco", f.fresco.trim());
   return q.toString();
 }
 
@@ -145,17 +155,18 @@ export function RacionCalculator() {
 
       <div className={BLOCK}>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Select label="Especie" value={form.especie} onChange={(e) => cambiar({ especie: e.target.value as FeedingSpecies })}>
+          <Select touchSize="field" label="Especie" value={form.especie} onChange={(e) => cambiar({ especie: e.target.value as FeedingSpecies })}>
             {FEEDING_SPECIES.map((s) => (
               <option key={s} value={s}>{SPECIES_LABELS[s].plural}</option>
             ))}
           </Select>
-          <Select label="Etapa" value={form.etapa} onChange={(e) => cambiar({ etapa: e.target.value })}>
+          <Select touchSize="field" label="Etapa" value={form.etapa} onChange={(e) => cambiar({ etapa: e.target.value })}>
             {ETAPAS_DE(form.especie).map((s) => (
               <option key={s.stageKey} value={s.stageKey}>{s.stageLabel}</option>
             ))}
           </Select>
           <Input
+            touchSize="field"
             label="Ración por animal (g/día)"
             type="number"
             min={1}
@@ -167,6 +178,7 @@ export function RacionCalculator() {
             onChange={(e) => cambiar({ gramos: e.target.value })}
           />
           <Input
+            touchSize="field"
             label="Precio del kilo (COP)"
             type="number"
             min={1}
@@ -177,9 +189,37 @@ export function RacionCalculator() {
             value={form.precio}
             onChange={(e) => cambiar({ precio: e.target.value })}
           />
+          <Input
+            touchSize="field"
+            label="Precio de lo que tú crías (COP/kg)"
+            type="number"
+            min={1}
+            max={100000}
+            suffix="$"
+            placeholder="400"
+            help="Cuánto te sale un kilo de tu forraje, tu raíz o tu subproducto. Si lo dejas vacío se valorá como si hubiera que comprarlo, y la mezcla sale sin nada de tu finca."
+            value={form.finca}
+            onChange={(e) => cambiar({ finca: e.target.value })}
+          />
+          <Input
+            touchSize="field"
+            label="Máximo de tu finca en la mezcla (%)"
+            type="number"
+            min={0}
+            max={100}
+            suffix="%"
+            placeholder={etapaElegida?.freshShareMaxPct !== undefined ? String(etapaElegida.freshShareMaxPct) : "20"}
+            help={
+              etapaElegida?.freshShareMaxPct !== undefined
+                ? `La etapa sugiere hasta ${etapaElegida.freshShareMaxPct} % de alimento fresco o de un paso.`
+                : "Cuánto de la mezcla puede salir de lo que produces."
+            }
+            value={form.fresco}
+            onChange={(e) => cambiar({ fresco: e.target.value })}
+          />
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button onClick={enviar} disabled={cargando || !form.etapa || !form.precio.trim()}>
+          <Button touchSize="field" onClick={enviar} disabled={cargando || !form.etapa || !form.precio.trim()}>
             <Wheat className="w-4 h-4" />
             {cargando ? "Calculando…" : "Calcular ración"}
           </Button>
@@ -211,7 +251,7 @@ export function RacionCalculator() {
 
       {datos && (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Ficha
               icon={<Scale className="w-5 h-5" />}
               label={`ración por ${SPECIES_LABELS[datos.especie].singular.toLowerCase()} al día`}
@@ -226,6 +266,11 @@ export function RacionCalculator() {
               icon={<Layers className="w-5 h-5" />}
               label="lo que cuesta mezclar un bulto de 40 kg"
               value={cop(datos.costo?.bulto40)}
+            />
+            <Ficha
+              icon={<Leaf className="w-5 h-5" />}
+              label="de la mezcla sale de lo que tú crías"
+              value={datos.frescoPctTalCual === null ? "—" : `${dec(datos.frescoPctTalCual)} %`}
             />
           </div>
 
@@ -252,7 +297,17 @@ export function RacionCalculator() {
                   <Table headers={["Ingrediente", "% mezcla", "g/día"]} densa>
                     {datos.mezcla.map((l, i) => (
                       <tr key={`${l.nombre}-${i}`}>
-                        <td className="px-2 py-2.5 font-medium sm:px-4">{l.nombre}</td>
+                        <td className="px-2 py-2.5 font-medium sm:px-4">
+                          {l.nombre}
+                          {/* Marcado en texto, no solo con color ni solo con el icono: es la fila que dice si hay
+                              que comprarla o si sale de lo que uno cría. */}
+                          {l.deLaFinca && (
+                            <span className="mt-0.5 flex items-center gap-1 text-xs font-normal text-[var(--iw-semantic-action-primary)]">
+                              <Leaf aria-hidden="true" className="h-3.5 w-3.5" />
+                              de tu finca
+                            </span>
+                          )}
+                        </td>
                         <td className="px-2 py-2.5 sm:px-4">{dec(l.participacionTalCualPct)} %</td>
                         <td className="px-2 py-2.5 sm:px-4">{dec(l.gramosPorAnimalDia)} g</td>
                       </tr>
@@ -264,6 +319,13 @@ export function RacionCalculator() {
                     </tr>
                   </Table>
                 </div>
+                {datos.frescoPctTalCual === 0 && !form.finca.trim() && (
+                  <p className="mt-3 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                    Salió 0 % de tu finca porque no dijiste cuánto te cuesta producir tu alimento: valorado al mismo
+                    precio del saco, un kilo de hoja rinde menos materia seca y el calculador prefiere comprar. Escribe
+                    «Precio de lo que tú crías» y verás qué parte de esta mezcla puedes cubrir criándola.
+                  </p>
+                )}
               </>
             )}
             <ul className="mt-4 space-y-2 text-sm text-[var(--iw-semantic-text-secondary)]">

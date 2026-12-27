@@ -32,6 +32,8 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     consumoDiarioGTalCual: consulta.gramos,
     frescoMaxPct: consulta.fresco,
     precioReferenciaKg: consulta.precio,
+    // Lo que la granja cría y no tiene registro en bodega: sin este precio se valoraría como si hubiera que comprarlo.
+    precioFincaKg: consulta.finca,
     fecha: consulta.fecha,
     sinReferencia: consulta.sinReferencia,
   });

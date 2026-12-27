@@ -18,6 +18,8 @@ export interface ConsultaRacion {
   gramos?: number;
   fresco?: number;
   precio?: number;
+  /** Valor que el visitante asigna al kilo de lo que él produce. Opcional: sin él, lo propio se paga al precio de referencia. */
+  finca?: number;
   fecha?: string;
   sinReferencia: boolean;
 }
@@ -61,6 +63,17 @@ export function leerConsultaRacion(params: URLSearchParams, args: { precioObliga
     return { ok: false, mensaje: "Escribe el precio de referencia por kilo: sin él no hay costo que calcular." };
   }
 
+  const finca = leerNumero(params, "finca", 1, 100000);
+  if (finca === null) {
+    // El piso es 1 y no 0 por una razón del motor: una fila con precio $0 se descarta como «sin precio», así que
+    // decir «gratis» quitaría el forraje de la mezcla en vez de darle todo el peso. Se dice, no se calla.
+    return {
+      ok: false,
+      mensaje: "El precio de tu propio alimento debe ser un valor entre $1 y $100.000 por kilo. Si te sale gratis, "
+        + "escribe 1: el motor toma $0 como «sin precio registrado» y saca la fila de la mezcla.",
+    };
+  }
+
   const fecha = params.get("fecha");
   if (fecha !== null && fecha !== "" && !FECHA.test(fecha)) {
     return { ok: false, mensaje: "La fecha debe tener el formato AAAA-MM-DD." };
@@ -74,6 +87,7 @@ export function leerConsultaRacion(params: URLSearchParams, args: { precioObliga
       gramos,
       fresco,
       precio,
+      finca,
       fecha: fecha || undefined,
       sinReferencia: params.get("sinReferencia") === "1",
     },

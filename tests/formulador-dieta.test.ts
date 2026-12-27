@@ -101,7 +101,7 @@ describe("GET /api/formulador/dieta", () => {
   it("el precio declarado como supuesto queda escrito en la respuesta", async () => {
     const body = await calcular(`${QUERY_BASE}&precio=2800`);
     expect(body.filasConPrecioIndicado).toBeGreaterThan(0);
-    expect(body.formulacion.supuestos.join(" ")).toContain("2800");
+    expect(body.formulacion.supuestos.join(" ")).toContain("2.800");
     expect(body.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
   });
 

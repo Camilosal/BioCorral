@@ -35,6 +35,8 @@ export async function GET(req: NextRequest) {
       frescoMaxPct: leida.consulta.fresco,
       // Obligatorio en esta ruta: sin él no hay costo que calcular, y el validador ya lo rechazó.
       precioReferenciaKg: leida.consulta.precio!,
+      // Opcional: lo que el visitante cría. Sin él, el forraje se valora al precio del saco y no entra.
+      precioFincaKg: leida.consulta.finca,
     });
     return NextResponse.json(resultado, { headers: { "Cache-Control": "no-store" } });
   } catch {
