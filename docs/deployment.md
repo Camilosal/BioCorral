@@ -65,6 +65,31 @@ Verificación en vivo tras `up -d --wait`: `/api/health` devuelve `{"ok":true}`;
 
 Disco tras compilar: **4.6 G libres (98 % usado)** —bajó de 9.6 G por la imagen nueva y la caché de compilación. Se podó el 27-dic tras publicar: borradas `biocorral-app:bb595f7`, `biocorral-app:4d68ec7`, `biocorral-app:4c0f23f`, `negocio-gallinero_app:latest` y `alpine:latest` (ninguna con contenedor encima ni referencia en el compose activo; el único vínculo era los dos compose de archivo `negocio-compose.validacion.yml` y `negocio-compose.pre-consolidacion.yml`, sin contenedores de esos proyectos). `docker image prune -f` no encontró dangling. Como el almacén es containerd (`io.containerd.snapshotter.v1`), lo que de verdad liberó espacio fue el GC: `ctr -n moby content prune references` y la poda de los 436 blobs fantasma de `moby_history`. Resultado medido: **7.3 G → 17 G libres (97 % → 92 %)**, los 41 contenedores siguen `Up` con su ventana de uptime intacta, ninguno quedó en `exited`/`created`, y `biocorral`, `espaciosplus.com` e `iwage.co` responden 200. Consecuencia para la reversión: las tres imágenes de `biocorral-app` que se citaban como cortes de retroceso ya no existen en esta máquina; la única imagen de la app es `64f6223`. Eso no estrecha el retroceso real, porque el párrafo de arriba ya estableció que la reversión sólo de imagen no es suficiente desde que 0061 eliminó `formulation_status`.
 
+### Despliegue del 2026-12-28: `biocorral-app:1a5f825`
+
+Reemplazó a `biocorral-app:a194865`. El delta son los trece commits de la calculadora «lo que tengo» —despensa y estacionalidad en las dos pantallas, capa de sugerencias y «ver opciones», picker del maestro con alias regionales, dinero de rebaño y precarga de bodega en el formulador— más dos correcciones que solo aparecieron al desplegar (abajo). Sin cambios bajo `drizzle/`, `db/`, `src/db/` ni `package.json`, así que **no corrió migración ni hubo cambio de esquema** y no hizo falta respaldo de PostgreSQL.
+
+Fueron tres builds y dos correcciones en el camino, y se dicen completas porque son la lección del corte:
+
+1. El build de `b25b5f0` falló con 6 «Module not found» (`dns`/`fs`/`net`/`tls`): `FormuladorRacionClient.tsx` importaba con valor `PALABRA_NUTRIENTE` desde `diet-calculator.ts`, que toca la BD, y Turbopack metía `pg` entero en el bundle del navegador. `42fccc9` muda el mapa de palabras junto a su tipo `MetricaNutriente` en `nutrition-validator.ts` (ya cliente-seguro) y deja el resto como `import type`, que se borra al compilar; el contrato de fuente de `tests/lo-que-tengo-ui.test.ts` bloquea la regresión en las dos pantallas.
+2. El build de `42fccc9` sí se publicó, y la verificación posterior encontró `{"error":"No autenticado"}` en `/api/public/alimentos`: la ruta nueva no estaba en `PUBLIC_EXACT` del proxy, que protege `/api/*` completo y solo abre las exactas listadas. El contrato de la ruta llama al handler directo y nunca veía el proxy. `1a5f825` agrega la ruta a la lista y `tests/public-alimentos.test.ts` ahora exige las dos rutas públicas del picker presentes en el proxy.
+3. El build de `1a5f825` es el corte publicado y verificado.
+
+```sh
+docker build --build-arg BUILD_REVISION=1a5f825 -t biocorral-app:1a5f825 /tmp/build-1a5f825
+docker compose --env-file /home/ubuntu/negocio/secrets/biocorral-compose/compose.env -f deploy/biocorral.production.yml up -d --wait
+```
+
+Verificación medida en producción, no esperada: `/api/health` responde `{"ok":true}`; `printenv NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION` dentro del contenedor da `1a5f825`; `GET /api/public/alimentos?especie=gallina&q=maiz` devuelve las filas del maestro con alias regionales y sus sellos (`IG-032` FVH de maíz `pendiente`, `IG-015` y `IG-016` maíces); `GET /api/public/racion?especie=gallina&etapa=gallina_postura&precio=2800&disponibles=IG-013,IG-045&opciones=1` devuelve `estado: infeasible` con su motivo, `noEntraron` nombrando la fila que el optimador dejó fuera, 3 sugerencias (`IG-011`, `IG-010`, `IG-028`) y 1 variante (`sin_restriccion`), con el paywall intacto —ningún nombre de columna nutricional en el cuerpo—. El primer ciclo del programador corrió entero y sin fallos: `suscripciones-vencidas` (vencidas=0, pendientes=0), `feed-program-catchup` (granjas=2, fallos=0), `farm-lifecycle-purge` (dry_run, processed=0) e `integration-feed-retention` (dry-run, farmsProcessed=2, rowsWouldPrune=0). Cero líneas de error en los logs de la app.
+
+**No verificado en producción:** ninguna pantalla autenticada se recorrió (no hay sesión de curador en la máquina): el `/formulador` con bodegas reales, el picker dentro de la cuenta y el «Agregar y recalcular» no se ejercitaron. La ruta del formulador autenticado (`/api/formulador/dieta`) quedó probada solo por la suite.
+
+Reversión: `biocorral-app:a194865` sigue en el almacén y, como este delta no cambió esquema, revertir solo la imagen basta (apuntar `BIOCORRAL_IMAGE` y `up -d --no-deps --wait app` según el párrafo de arriba). `biocorral-app:42fccc9` es un corte intermedio con el picker público rojo (401) y no sirve como retroceso.
+
+Disco tras publicar: **11 G libres (95 % usado)**. Quedan las imágenes `1a5f825`, `42fccc9`, `a194865` y `64f6223`; no se podó nada sin autorización.
+
+Nota para quien reconstruya la historia: el despliegue de `a194865` (el corte que corrió hasta hoy) no tiene registro en este archivo.
+
 ## Inicialización limpia en una instancia nueva
 
 Para levantar cualquier instancia nueva (local, VPS o Docker) desde una base de datos PostgreSQL vacía, usa un único comando idempotente:
