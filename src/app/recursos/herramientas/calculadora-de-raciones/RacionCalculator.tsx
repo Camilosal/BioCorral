@@ -151,6 +151,23 @@ export function RacionCalculator() {
 
   const enviar = () => lanzar(aQuery(form, verOpciones));
 
+  /** El remedio de un toque: el motor ya probó que con este cambio la mezcla cierra, así que se aplica y se
+   *  recalcula solo, sin pulsar otra vez el botón de calcular. */
+  const aplicarRemedio = (id: string, accion: "a_veces" | "quitar") => {
+    const marcados = accion === "quitar" ? form.marcados.filter((x) => x !== id) : form.marcados;
+    const estacionales =
+      accion === "a_veces"
+        ? form.estacionales.includes(id)
+          ? form.estacionales
+          : [...form.estacionales, id]
+        : form.estacionales.filter((x) => x !== id);
+    const siguiente = { ...form, marcados, estacionales };
+    if (accion === "quitar") setFilasDeFinca((prev) => prev.filter((x) => x !== id));
+    setEsEjemplo(false);
+    setForm(siguiente);
+    lanzar(aQuery(siguiente, verOpciones));
+  };
+
   const etapaElegida = ETAPAS_DE(form.especie).find((s) => s.stageKey === form.etapa) ?? null;
   /** Sin mezcla no hay peso que afirmar: la ficha mostraría los gramos de la ventana sobre una ración inexistente. */
   const hayMezcla = datos?.estado === "optimada";
@@ -206,7 +223,7 @@ export function RacionCalculator() {
       </div>
 
       <div className={BLOCK}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Select touchSize="field" label="¿Qué crías?" value={form.especie} onChange={(e) => cambiar({ especie: e.target.value as FeedingSpecies })}>
             {FEEDING_SPECIES.map((s) => (
               <option key={s} value={s}>{SPECIES_LABELS[s].plural}</option>
@@ -217,18 +234,6 @@ export function RacionCalculator() {
               <option key={s.stageKey} value={s.stageKey}>{s.stageLabel}</option>
             ))}
           </Select>
-          <Input
-            touchSize="field"
-            label="¿Cuántos tienes?"
-            type="number"
-            min={1}
-            max={100000}
-            suffix="aves"
-            placeholder="30"
-            help="Solo se usa para calcular el dinero de tu rebaño: el número nunca sale de este navegador."
-            value={form.aves}
-            onChange={(e) => cambiar({ aves: e.target.value })}
-          />
         </div>
         <div className="mt-4">
           <label className="block text-sm font-semibold" htmlFor="picker-buscar">
@@ -254,26 +259,38 @@ export function RacionCalculator() {
             value={form.precioKilo}
             onChange={(e) => cambiar({ precioKilo: e.target.value })}
           />
-          {filasDeFinca.length > 0 && (
-            <Input
-              touchSize="field"
-              label="¿A cuánto te sale el kilo de lo que crías?"
-              type="number"
-              min={1}
-              max={100000}
-              suffix="$"
-              placeholder="400"
-              help="Cuánto te sale un kilo de tu forraje, tu raíz o tu subproducto. Si lo dejas vacío se valorá como si hubiera que comprarlo, y la mezcla sale sin nada de tu finca."
-              value={form.finca}
-              onChange={(e) => cambiar({ finca: e.target.value })}
-            />
-          )}
         </div>
         <details className="mt-4">
           <summary className="cursor-pointer text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
             Ajustes
           </summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Input
+              touchSize="field"
+              label="¿Cuántos tienes?"
+              type="number"
+              min={1}
+              max={100000}
+              suffix="aves"
+              placeholder="30"
+              help="Solo se usa para calcular el dinero de tu rebaño: el número nunca sale de este navegador."
+              value={form.aves}
+              onChange={(e) => cambiar({ aves: e.target.value })}
+            />
+            {filasDeFinca.length > 0 && (
+              <Input
+                touchSize="field"
+                label="¿A cuánto te sale el kilo de lo que crías?"
+                type="number"
+                min={1}
+                max={100000}
+                suffix="$"
+                placeholder="400"
+                help="Cuánto te sale un kilo de tu forraje, tu raíz o tu subproducto. Si lo dejas vacío se valorá como si hubiera que comprarlo, y la mezcla sale sin nada de tu finca."
+                value={form.finca}
+                onChange={(e) => cambiar({ finca: e.target.value })}
+              />
+            )}
             <Input
               touchSize="field"
               label="Ración por animal (g/día)"
@@ -481,6 +498,7 @@ export function RacionCalculator() {
           <SugerenciasPanel
             noEntraron={datos.noEntraron}
             sugerencias={datos.sugerencias}
+            onRemedio={aplicarRemedio}
           />
           <OpcionesPanel opciones={datos.opciones} onPedir={pedirOpciones} />
 

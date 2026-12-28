@@ -19,6 +19,7 @@ import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
 import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
 import type { RespuestaFormulador } from "@/lib/feeding/diet-options";
+import { remediosProbados } from "@/lib/feeding/remedios";
 import { FeedPicker } from "@/components/FeedPicker";
 
 const NUM = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
@@ -147,6 +148,21 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     setForm((f) => ({ ...f, marcados, estacionales }));
   };
 
+  /** El remedio de un toque: el motor ya probó que con este cambio la mezcla cierra, así que se aplica y se
+   *  recalcula solo, sin pulsar otra vez el botón de calcular. */
+  const aplicarRemedio = (id: string, accion: "a_veces" | "quitar") => {
+    const marcados = accion === "quitar" ? form.marcados.filter((x) => x !== id) : form.marcados;
+    const estacionales =
+      accion === "a_veces"
+        ? form.estacionales.includes(id)
+          ? form.estacionales
+          : [...form.estacionales, id]
+        : form.estacionales.filter((x) => x !== id);
+    const siguiente = { ...form, marcados, estacionales };
+    setForm(siguiente);
+    lanzar(aQuery(siguiente, verOpciones));
+  };
+
   /** La capa de opciones es perezosa: se calcula solo cuando el productor la pide. */
   const pedirOpciones = () => {
     setVerOpciones(true);
@@ -186,7 +202,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
       />
 
       <Card>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Select label="Especie" value={form.especie} onChange={(e) => cambiarEspecie(e.target.value as FeedingSpecies)}>
             {FEEDING_SPECIES.map((s) => (
               <option key={s} value={s}>{SPECIES_LABELS[s].plural}</option>
@@ -197,47 +213,65 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               <option key={s.stageKey} value={s.stageKey}>{s.stageLabel}</option>
             ))}
           </Select>
-          <Input
-            label="Ración por ave (g/día)"
-            type="number"
-            min={1}
-            max={5000}
-            suffix="g"
-            placeholder={etapaElegida ? `${Math.round((etapaElegida.dailyIntakeMinG + etapaElegida.dailyIntakeMaxG) / 2)}` : "125"}
-            help={etapaElegida ? `Ventana de la etapa: ${etapaElegida.dailyIntakeMinG}–${etapaElegida.dailyIntakeMaxG} g.` : undefined}
-            value={form.gramos}
-            onChange={(e) => setForm((f) => ({ ...f, gramos: e.target.value }))}
-          />
-          <Input
-            label="Tope de fresco (% tal cual)"
-            type="number"
-            min={0}
-            max={100}
-            suffix="%"
-            placeholder={etapaElegida ? String(etapaElegida.freshShareMaxPct ?? 20) : "20"}
-            value={form.fresco}
-            onChange={(e) => setForm((f) => ({ ...f, fresco: e.target.value }))}
-          />
-          <Input
-            label="Precio de referencia (kg)"
-            type="number"
-            min={1}
-            suffix="$"
-            placeholder="Solo si no hay precio en bodega"
-            help="Se usa únicamente para las filas sin precio de bodega y queda declarado como supuesto, no como cifra de compra."
-            value={form.precio}
-            onChange={(e) => setForm((f) => ({ ...f, precio: e.target.value }))}
-          />
-          <label className="flex items-end gap-2 pb-3 text-sm font-medium text-[var(--iw-semantic-text-primary)]">
-            <input
-              type="checkbox"
-              className="h-5 w-5 rounded border-[var(--iw-semantic-border-input)]"
-              checked={form.sinReferencia}
-              onChange={(e) => setForm((f) => ({ ...f, sinReferencia: e.target.checked }))}
-            />
-            Sin lecturas de lote (solo la mezcla)
-          </label>
         </div>
+        <div className="mt-4">
+          <label htmlFor="picker-buscar" className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">
+            ¿Qué les das?
+          </label>
+          <FeedPicker
+            especie={form.especie}
+            marcados={form.marcados}
+            estacionales={form.estacionales}
+            onCambiar={cambiarDespensa}
+          />
+        </div>
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
+            Ajustes
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Ración por ave (g/día)"
+              type="number"
+              min={1}
+              max={5000}
+              suffix="g"
+              placeholder={etapaElegida ? `${Math.round((etapaElegida.dailyIntakeMinG + etapaElegida.dailyIntakeMaxG) / 2)}` : "125"}
+              help={etapaElegida ? `Ventana de la etapa: ${etapaElegida.dailyIntakeMinG}–${etapaElegida.dailyIntakeMaxG} g.` : undefined}
+              value={form.gramos}
+              onChange={(e) => setForm((f) => ({ ...f, gramos: e.target.value }))}
+            />
+            <Input
+              label="Tope de fresco (% tal cual)"
+              type="number"
+              min={0}
+              max={100}
+              suffix="%"
+              placeholder={etapaElegida ? String(etapaElegida.freshShareMaxPct ?? 20) : "20"}
+              value={form.fresco}
+              onChange={(e) => setForm((f) => ({ ...f, fresco: e.target.value }))}
+            />
+            <Input
+              label="Precio de referencia (kg)"
+              type="number"
+              min={1}
+              suffix="$"
+              placeholder="Solo si no hay precio en bodega"
+              help="Se usa únicamente para las filas sin precio de bodega y queda declarado como supuesto, no como cifra de compra."
+              value={form.precio}
+              onChange={(e) => setForm((f) => ({ ...f, precio: e.target.value }))}
+            />
+            <label className="flex items-end gap-2 pb-3 text-sm font-medium text-[var(--iw-semantic-text-primary)]">
+              <input
+                type="checkbox"
+                className="h-5 w-5 rounded border-[var(--iw-semantic-border-input)]"
+                checked={form.sinReferencia}
+                onChange={(e) => setForm((f) => ({ ...f, sinReferencia: e.target.checked }))}
+              />
+              Sin lecturas de lote (solo la mezcla)
+            </label>
+          </div>
+        </details>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button onClick={calcular} disabled={cargando || !form.etapa}>
             <Wheat className="w-4 h-4" />
@@ -354,17 +388,6 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               Lo que marcas se fuerza dentro de la mezcla; lo que no marcas puede entrar como completado del
               catálogo al mínimo costo. Al cambiar las marcas, vuelve a pulsar «Calcular ración».
             </p>
-            <div className="mt-3">
-              <label htmlFor="picker-buscar" className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">
-                ¿Qué les das?
-              </label>
-              <FeedPicker
-                especie={form.especie}
-                marcados={form.marcados}
-                estacionales={form.estacionales}
-                onCambiar={cambiarDespensa}
-              />
-            </div>
             <Faltantes
               titulo={`Marcadas que no entraron a la mezcla (${datos.noEntraron.length})`}
               filas={datos.noEntraron.map((n) => ({ ig: n.ig, nombre: n.nombre, motivo: n.motivo }))}
@@ -377,12 +400,23 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                   {datos.sugerencias.map((s) => (
                     <div
                       key={s.ig}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
+                      className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
                     >
                       <p className="text-sm text-[var(--iw-semantic-text-secondary)]">
                         <span className="font-medium text-[var(--iw-semantic-text-primary)]">{s.nombre}</span>
                         {" "}<span className="font-mono">{s.ig}</span> — {s.motivo}
                       </p>
+                      {/* Solo el botón que el motor ya probó: la promesa vive en el motivo, el atajo acá. */}
+                      {remediosProbados(s.motivo).map((accion) => (
+                        <button
+                          key={accion}
+                          type="button"
+                          onClick={() => aplicarRemedio(s.ig, accion)}
+                          className="mt-2 min-h-[48px] rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] px-3 text-sm"
+                        >
+                          {accion === "a_veces" ? "Marcar como «a veces»" : "Quitar de mi lista"}
+                        </button>
+                      ))}
                     </div>
                   ))}
                 </div>

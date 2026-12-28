@@ -12,11 +12,17 @@ const opcionesSource = readFileSync("src/app/recursos/herramientas/calculadora-d
 const pickerSource = readFileSync("src/components/FeedPicker.tsx", "utf8");
 
 describe("pantalla pública: los 5 campos y su copia", () => {
-  it("los cinco campos primarios, con su copia literal", () => {
-    for (const campo of ["¿Qué crías?", "¿Para qué las tienes o qué edad tienen?", "¿Cuántos tienes?",
-      "¿Qué les das?", "¿Cuánto te cuesta el kilo?"]) {
+  it("el camino feliz: especie, etapa, tu lista y el precio del kilo; lo fino vive en «Ajustes»", () => {
+    for (const campo of ["¿Qué crías?", "¿Para qué las tienes o qué edad tienen?", "¿Qué les das?", "¿Cuánto te cuesta el kilo?"]) {
       expect(racionSource, campo).toContain(campo);
     }
+    // La captura mínima no pregunta por las aves ni por el precio de finca en el camino feliz.
+    const posAjustes = racionSource.indexOf("Ajustes");
+    expect(posAjustes).toBeGreaterThan(-1);
+    expect(racionSource.indexOf("¿Qué les das?")).toBeLessThan(posAjustes);
+    expect(racionSource.indexOf("¿Cuánto te cuesta el kilo?")).toBeLessThan(posAjustes);
+    expect(racionSource.indexOf("¿Cuántos tienes?")).toBeGreaterThan(posAjustes);
+    expect(racionSource.indexOf("¿A cuánto te sale el kilo de lo que crías?")).toBeGreaterThan(posAjustes);
   });
 
   it("el precio se captura por kilo sin aritmética de bulto, y el dinero del rebaño usa el helper", () => {
@@ -44,6 +50,8 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     expect(posLectura).toBeGreaterThan(posHerramienta);
     expect(pageSource).toContain("Cómo se calcula (versión técnica)");
     expect(pageSource).not.toContain("Cuatro datos y una mezcla");
+    // La lectura acompaña la semántica nueva: lo que agregas entra y el catálogo completa.
+    expect(pageSource).not.toContain("lo que no marcas no entra");
   });
 
   it("las capas nuevas existen: ver opciones y el sello a veces; el remedio no se fuerza con «agregar»", () => {
@@ -52,6 +60,25 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     expect(opcionesSource).not.toContain("Agregar y recalcular");
     expect(opcionesSource).toContain("Ver opciones");
     expect(pickerSource).toContain("a veces");
+  });
+
+  it("el buscador agrega uno por uno y «Tu lista» siempre está a la vista, sin listado gigante", () => {
+    expect(pickerSource).toContain("Tu lista");
+    expect(pickerSource).toContain("Escribe");
+    // Máximo ocho resultados a la vez: el buscador no vuelve a ser el listado gigante de siempre.
+    expect(pickerSource).toContain("slice(0, 8)");
+    // Quitar y el sello viven por producto, sobre la lista que no se va al buscar otra palabra.
+    expect(pickerSource).toContain("Quitar");
+    // La copia vieja mentía: con el pool abierto el catálogo también entra a la mezcla.
+    expect(pickerSource).not.toContain("Lo demás no entra a la mezcla");
+  });
+
+  it("las sugerencias ofrecen el remedio probado como botón de un toque, por igualdad con el motor", () => {
+    expect(opcionesSource).toContain("Marcar como «a veces»");
+    expect(opcionesSource).toContain("Quitar de mi lista");
+    // Los textos del remedio viven en un módulo puro y se comparan por igualdad, nunca por olfato.
+    expect(opcionesSource).toContain('from "@/lib/feeding/remedios"');
+    expect(racionSource).toContain("aplicarRemedio");
   });
 
   it("lo del equipo no se cae: la tabla de la mezcla conserva sus literales", () => {
@@ -74,6 +101,18 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     expect(appSource).not.toContain("no la marcaste");
     // «Agregar y recalcular» era la acción equivocada también acá: agregar un remedio lo vuelve a obligar dentro.
     expect(appSource).not.toContain("Agregar y recalcular");
+  });
+
+  it("la captura mínima también acá: el buscador va en el formulario y lo fino en «Ajustes»", () => {
+    // La despensa se capta antes de calcular: el usuario agrega lo que tiene y luego pide la mezcla.
+    expect(appSource.indexOf("¿Qué les das?")).toBeLessThan(appSource.indexOf("Calcular ración"));
+    const posAjustes = appSource.indexOf("Ajustes");
+    expect(posAjustes).toBeGreaterThan(-1);
+    expect(appSource.indexOf("Ración por ave (g/día)")).toBeGreaterThan(posAjustes);
+    expect(appSource.indexOf("Precio de referencia (kg)")).toBeGreaterThan(posAjustes);
+    // El remedio de un toque también vive en esta pantalla.
+    expect(appSource).toContain("aplicarRemedio");
+    expect(appSource).toContain("Marcar como «a veces»");
   });
 
   it("la página es servidor y precarga lo de la bodega, y el título no se renombra", () => {

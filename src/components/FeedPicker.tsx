@@ -1,15 +1,19 @@
 "use client";
 // src/components/FeedPicker.tsx
 /**
- * «¿Qué les das?» — los chips de la despensa, compartidos por la calculadora pública y el formulador. Trae del
- * picker público solo identidad y sellos; el sello «a veces» vive en `estacionales ⊆ marcados`. Máximo 40
- * marcadas, el mismo tope que valida la frontera de entrada. La pregunta del campo la renderiza el formulario
- * sobre `picker-buscar` (los cinco textos viven juntos en quien arma el formulario).
+ * «¿Qué les das?» — el buscador-agrega de la despensa, compartido por la calculadora pública y el formulador. El
+ * productor escribe, agrega uno por uno y ve «Tu lista» siempre a la vista: lo agregado se fuerza dentro de la
+ * mezcla y el catálogo la completa. Trae del picker público solo identidad y sellos; el sello «a veces» vive en
+ * `estacionales ⊆ marcados`. Máximo 40 marcadas, el mismo tope que valida la frontera de entrada. La pregunta del
+ * campo la renderiza el formulario sobre `picker-buscar`.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FeedingSpecies } from "@/lib/species";
 
 export type FilaAlimento = { id: string; nombre: string; alias: string[]; deLaFinca: boolean; pendiente: boolean };
+
+const sinAcentos = (v: string) =>
+  v.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
 
 export function FeedPicker(props: {
   especie: FeedingSpecies;
@@ -19,48 +23,51 @@ export function FeedPicker(props: {
 }) {
   const { especie, marcados, estacionales, onCambiar } = props;
   const [q, setQ] = useState("");
-  const [filas, setFilas] = useState<FilaAlimento[]>([]);
-  const [cargando, setCargando] = useState(false);
+  /** Catálogo de la especie ya traído: mientras no coincida con la especie de arriba, está cargando. */
+  const [catalogo, setCatalogo] = useState<{ especie: FeedingSpecies; filas: FilaAlimento[] } | null>(null);
   const [aviso, setAviso] = useState("");
-  // Lo que ya se mostró, por si acaso: el sello «de la finca» de una fila marcada no puede depender de que la
-  // búsqueda actual la tenga a la vista, o el campo de precio de finca desaparece al buscar otra palabra.
-  const conocidas = useRef(new Map<string, FilaAlimento>());
+  const filas = useMemo(() => (catalogo?.especie === especie ? catalogo.filas : []), [catalogo, especie]);
+  const cargando = catalogo?.especie !== especie;
+  // El sello «de la finca» de una fila marcada no puede depender de la búsqueda actual, o el campo de precio de
+  // finca desaparece al buscar otra palabra.
+  const porId = useMemo(() => new Map(filas.map((f) => [f.id, f])), [filas]);
 
+  // El catálogo se trae UNA vez por especie y se busca sobre la copia local: respuesta instantánea al escribir y
+  // nombre garantizado para «Tu lista», aunque el producto se haya precargado sin buscarlo nunca.
   useEffect(() => {
     const controlador = new AbortController();
-    const tramo = setTimeout(async () => {
-      setCargando(true);
-      const params = new URLSearchParams({ especie });
-      if (q.trim() !== "") params.set("q", q.trim());
-      try {
-        const res = await fetch(`/api/public/alimentos?${params}`, { signal: controlador.signal });
-        if (!res.ok) return;
+    fetch(`/api/public/alimentos?especie=${encodeURIComponent(especie)}`, { signal: controlador.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`El catálogo no respondió (HTTP ${res.status}).`);
         const cuerpo = (await res.json()) as { alimentos: FilaAlimento[] };
-        for (const fila of cuerpo.alimentos) conocidas.current.set(fila.id, fila);
-        setFilas(cuerpo.alimentos);
-      } catch {
-        // Sin red no hay chips nuevos; los marcados siguen visibles abajo.
-      } finally {
-        setCargando(false);
-      }
-    }, 250);
-    return () => { clearTimeout(tramo); controlador.abort(); };
-  }, [especie, q]);
+        setCatalogo({ especie, filas: cuerpo.alimentos });
+      })
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return; // el abort es el cambio de especie, no un fallo.
+        // Sin red no hay catálogo nuevo; lo que ya está en tu lista sigue a la vista.
+        setCatalogo({ especie, filas: [] });
+      });
+    return () => controlador.abort();
+  }, [especie]);
 
   const informar = useCallback((siguientes: string[], estacionalesSiguientes: string[]) => {
-    const deFinca = siguientes.filter((id) => conocidas.current.get(id)?.deLaFinca);
+    const deFinca = siguientes.filter((id) => porId.get(id)?.deLaFinca);
     onCambiar(siguientes, estacionalesSiguientes, deFinca);
-  }, [onCambiar]);
+  }, [onCambiar, porId]);
 
-  const alternar = (id: string) => {
-    const marcado = marcados.includes(id);
-    const siguientes = marcado ? marcados.filter((x) => x !== id) : [...marcados, id];
-    if (!marcado && siguientes.length > 40) {
+  const agregar = (id: string) => {
+    if (marcados.includes(id)) return;
+    if (marcados.length >= 40) {
       setAviso("Puedes marcar hasta 40 alimentos.");
       return; // el validador lo rechazaría con 400
     }
     setAviso("");
-    informar(siguientes, estacionales.filter((x) => siguientes.includes(x)));
+    informar([...marcados, id], estacionales);
+  };
+
+  const quitar = (id: string) => {
+    setAviso("");
+    informar(marcados.filter((x) => x !== id), estacionales.filter((x) => x !== id));
   };
 
   const alternarEstacional = (id: string) => {
@@ -70,55 +77,103 @@ export function FeedPicker(props: {
     informar(marcados, estacionalesSiguientes);
   };
 
+  const busqueda = q.trim();
+  const coincidentes = filas.filter(
+    (f) => sinAcentos(f.nombre).includes(sinAcentos(busqueda)) || f.alias.some((n) => sinAcentos(n).includes(sinAcentos(busqueda))),
+  );
+  // Ocho a la vez: suficiente para escoger, corto para que el buscador nunca vuelva a ser el listado gigante.
+  const resultados = busqueda === "" ? [] : coincidentes.slice(0, 8);
+
   return (
     <div>
-      <p className="mt-1 text-xs">Marca lo que tienes, produces o quieres usar. Lo demás no entra a la mezcla.</p>
+      <p className="mt-1 text-xs">
+        Escribe y agrega lo que les das. Todo lo que agregues entra en la mezcla; el catálogo la completa al menor
+        costo.
+      </p>
       <input
         id="picker-buscar"
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Buscar: maíz, ahuyama, hoja…"
+        placeholder="Escribe: maíz, ahuyama, hoja…"
         className="mt-2 min-h-[48px] w-full rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] px-3"
       />
-      <ul className="mt-2 flex flex-wrap gap-2">
-        {filas.map((fila) => {
-          const marcado = marcados.includes(fila.id);
-          return (
-            <li key={fila.id} className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-pressed={marcado}
-                onClick={() => alternar(fila.id)}
-                className={`min-h-[48px] rounded-full border px-3 text-sm ${
-                  marcado
-                    ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-                    : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
-                }`}
+      {busqueda !== "" ? (
+        resultados.length === 0 ? (
+          <p className="mt-1 text-xs">Nada con ese nombre. Prueba con otra palabra.</p>
+        ) : (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {resultados.map((fila) => {
+              const yaEsta = marcados.includes(fila.id);
+              return (
+                <li key={fila.id} className="flex items-center gap-1">
+                  <span className="text-sm">
+                    {fila.nombre}
+                    {fila.pendiente ? " · pendiente" : ""}
+                    {fila.deLaFinca ? " · de la finca" : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => agregar(fila.id)}
+                    disabled={yaEsta}
+                    className={`min-h-[48px] rounded-full border px-3 text-sm ${
+                      yaEsta
+                        ? "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] text-[var(--iw-semantic-text-secondary)]"
+                        : "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
+                    }`}
+                  >
+                    {yaEsta ? "Agregado" : "Agregar"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      ) : null}
+      <h3 className="mt-4 text-sm font-semibold text-[var(--iw-semantic-text-primary)]">Tu lista</h3>
+      {marcados.length === 0 ? (
+        <p className="mt-1 text-xs">Todavía no agregas nada.</p>
+      ) : (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {marcados.map((id) => {
+            const fila = porId.get(id);
+            return (
+              <li
+                key={id}
+                className="flex items-center gap-1 rounded-full border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-3"
               >
-                {fila.nombre}
-                {fila.pendiente ? " · pendiente" : ""}
-                {fila.deLaFinca ? " · de la finca" : ""}
-              </button>
-              {marcado ? (
+                <span className="text-sm">
+                  {fila?.nombre ?? id}
+                  {fila?.pendiente ? " · pendiente" : ""}
+                  {fila?.deLaFinca ? " · de la finca" : ""}
+                </span>
                 <button
                   type="button"
-                  aria-pressed={estacionales.includes(fila.id)}
-                  onClick={() => alternarEstacional(fila.id)}
-                  className="min-h-[48px] rounded-full border border-[var(--iw-semantic-border-default)] px-2 text-xs"
+                  aria-pressed={estacionales.includes(id)}
+                  onClick={() => alternarEstacional(id)}
+                  className={`min-h-[48px] rounded-full border px-2 text-xs ${
+                    estacionales.includes(id)
+                      ? "border-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary)]"
+                      : "border-[var(--iw-semantic-border-default)]"
+                  }`}
                 >
                   a veces
                 </button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+                <button
+                  type="button"
+                  onClick={() => quitar(id)}
+                  aria-label={`Quitar ${fila?.nombre ?? id}`}
+                  className="min-h-[48px] rounded-full px-2 text-xs text-[var(--iw-semantic-text-secondary)]"
+                >
+                  Quitar
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {cargando ? <p className="mt-1 text-xs">Buscando…</p> : null}
       {aviso ? <p className="mt-1 text-xs text-[var(--iw-semantic-status-warning)]" role="status">{aviso}</p> : null}
-      {filas.length === 0 && !cargando ? (
-        <p className="mt-1 text-xs">Nada con ese nombre. Prueba con otra palabra.</p>
-      ) : null}
     </div>
   );
 }

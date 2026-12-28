@@ -74,8 +74,8 @@ export interface ResultadoRacionPublica {
   /** Lo que marcaste y no entró a la mezcla, con el motivo en texto llano (sin códigos ni cifras). */
   noEntraron: Array<{ nombre: string; motivo: string }>;
   /**
-   * Única identidad del maestro que viaja en el payload de ración (spec §7.5): la pulsación «Agregar y
-   * recalcular» necesita la id y el picker público ya publica ids por diseño.
+   * Única identidad del maestro que viaja en el payload de ración (spec §7.5): los remedios de un toque
+   * («quítalo de tu lista» / «ponlo como a veces») necesitan la id y el picker público ya publica ids por diseño.
    */
   sugerencias: Array<{ id: string; nombre: string; motivo: string }>;
   /** Variantes «ver opciones», pedidas con `opciones=1`. `mezcla`/`costo` son la misma forma recortada. */

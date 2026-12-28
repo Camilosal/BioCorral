@@ -7,9 +7,10 @@ const path = "/recursos/herramientas/calculadora-de-raciones";
 const heading = "Calculadora de raciones por etapa, abierta y sin cuenta";
 const title = `${heading} · ${SITE_NAME}`;
 const description =
-  "Elige la especie y la etapa, marca los alimentos que tienes o produces y escribe cuánto te cuesta el kilo. " +
-  "La calculadora arma la mezcla de menor costo que cumple los rangos de esa etapa con lo que marcaste, dice qué le " +
-  "falta a tu lista y —si dices cuántas aves tienes— cuánto cuesta alimentarlas al día y al mes. Sin registro y sin guardar nada.";
+  "Elige la especie y la etapa, agrega uno por uno los alimentos que tienes o produces y escribe cuánto te cuesta el kilo. " +
+  "La calculadora arma la mezcla de menor costo que incluye todo lo que agregaste —el catálogo la completa— y, si algo " +
+  "no cupo, lo dice con su remedio en un botón. Con las aves que digas, también cuánto cuesta alimentarlas al día y al mes. " +
+  "Sin registro y sin guardar nada.";
 
 export const metadata = buildPageMetadata({ title, description, path });
 
@@ -25,9 +26,9 @@ const STEPS = [
       "el costo del kilo que compras, sin importar la presentación. Con ese precio se valora la mezcla y tu rebaño. Tú lo escribes: BioCorral no publica precios de alimento.",
   },
   {
-    name: "Marca lo que tienes y te decimos qué le falta a la mezcla",
+    name: "Agrega lo que tienes y el catálogo completa la mezcla",
     detail:
-      "lo que produces o compras entra como candidato; lo que no marcas no entra. Si una fila quedó fuera se dice con su motivo, y si falta un nutriente se sugiere qué podrías agregar.",
+      "todo lo que agregues se fuerza dentro de la mezcla y el catálogo la completa al menor costo. Si algo no cupo se dice con su motivo y con el remedio que el motor probó, en un botón.",
   },
   {
     name: "Lee la mezcla",
@@ -127,7 +128,7 @@ export default function CalculadoraDeRacionesPage() {
             calculadora corrige el peso hacia arriba para que la ración alimente lo mismo que la tabla de la etapa.
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            Marca lo que tienes y la mezcla se arma con eso: lo que no marcas no entra, y lo que la mezcla no pudo
+            Agrega lo que tienes y la mezcla lo incluye: el catálogo la completa al menor costo, y lo que no pudo
             usar se explica con su motivo.
           </p>
         </div>
