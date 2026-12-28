@@ -359,3 +359,39 @@ describe("la despensa viaja recortada al público", () => {
     expect(texto).not.toContain("alcanzable");
   });
 });
+
+describe("la ruta pública lee la despensa desde la query", () => {
+  /**
+   * Una despensa que cierra de verdad: las filas de la mezcla que el motor arma sin restricción, con las MISMAS
+   * fuentes vacías que usa el visitante. Los ids fijos no sirven —IG-045 es papa cocida, sin calcio— y este
+   * fixture sobrevive a la curación del maestro.
+   */
+  async function despensaQueCierra(): Promise<string> {
+    const libre = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true,
+      fuentes: { precios: {}, valoresConfirmados: {} },
+    });
+    expect(libre.formulacion.estado, `motivo: ${libre.formulacion.motivo ?? "—"}`).toBe("optimada");
+    return libre.formulacion.lineas.map((l) => l.ig).join(",");
+  }
+
+  it("400 con un id que no es del maestro y 200 con una lista válida", async () => {
+    const res = await consultar("especie=gallina&etapa=gallina_postura&precio=2800&disponibles=IG-999");
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("IG-999");
+
+    const ok = await consultar("especie=gallina&etapa=gallina_postura&precio=2800&disponibles=IG-013,IG-045");
+    expect(ok.status).toBe(200);
+    const cuerpo = await ok.json();
+    expect(Array.isArray(cuerpo.noEntraron)).toBe(true);
+    expect(Array.isArray(cuerpo.sugerencias)).toBe(true);
+  });
+
+  it("opciones=1 trae las variantes y sin el flag no se calculan", async () => {
+    const ids = await despensaQueCierra();
+    const con = await consultar(`especie=gallina&etapa=gallina_postura&precio=2800&disponibles=${ids}&opciones=1`);
+    expect(((await con.json()).opciones ?? []).length).toBeGreaterThanOrEqual(2);
+    const sin = await consultar(`especie=gallina&etapa=gallina_postura&precio=2800&disponibles=${ids}`);
+    expect((await sin.json()).opciones).toEqual([]);
+  });
+});

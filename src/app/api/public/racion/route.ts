@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimitResponse } from "@/lib/rate-limit";
 import { leerConsultaRacion } from "@/lib/feeding/diet-query";
+import { idsDelMaestro } from "@/lib/feeding/feed-master-repository";
 import { calcularRacionPublica } from "@/lib/feeding/public-ration";
 
 export const dynamic = "force-dynamic";
@@ -22,12 +23,17 @@ export async function GET(req: NextRequest) {
   });
   if (rateLimited) return rateLimited;
 
-  const leida = leerConsultaRacion(new URL(req.url).searchParams, { precioObligatorio: true });
-  if (!leida.ok) {
-    return NextResponse.json({ error: leida.mensaje }, { status: 400, headers: { "Cache-Control": "no-store" } });
-  }
-
   try {
+    // Con `idsDelMaestro` el validador rechaza los códigos que no existen en el maestro; sin la lista, IG-999
+    // pasaría por formato válido y la despensa prometería filas que nadie puede marcar.
+    const leida = leerConsultaRacion(new URL(req.url).searchParams, {
+      precioObligatorio: true,
+      idsDelMaestro: await idsDelMaestro(),
+    });
+    if (!leida.ok) {
+      return NextResponse.json({ error: leida.mensaje }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+
     const resultado = await calcularRacionPublica({
       especie: leida.consulta.especie,
       stageKey: leida.consulta.stageKey,
@@ -37,6 +43,9 @@ export async function GET(req: NextRequest) {
       precioReferenciaKg: leida.consulta.precio!,
       // Opcional: lo que el visitante cría. Sin él, el forraje se valora al precio del saco y no entra.
       precioFincaKg: leida.consulta.finca,
+      disponibles: leida.consulta.disponibles,
+      estacionales: leida.consulta.estacionales,
+      opciones: leida.consulta.opciones,
     });
     return NextResponse.json(resultado, { headers: { "Cache-Control": "no-store" } });
   } catch {
