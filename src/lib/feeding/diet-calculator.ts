@@ -26,7 +26,7 @@ import {
 } from "@/lib/feeding/diet-conversion";
 import { applyConfirmedNutrition, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { getSettings } from "@/lib/settings";
-import type { StageNutritionRequirement } from "@/lib/feeding/nutrition-validator";
+import { scoreNutrientContribution, type MetricaNutriente, type StageNutritionRequirement } from "@/lib/feeding/nutrition-validator";
 import { loadEggFeedConversion, loadMeasuredGrowth } from "@/lib/analytics/measured-feed-conversion";
 import { FEEDING_SPECIES, SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 
@@ -48,6 +48,119 @@ const tieneHuevoMedible = (especie: FeedingSpecies): especie is EspecieDeLote =>
   CONVERSIONES_DE_HUEVO.includes(especie as EspecieDeLote);
 
 export interface CandidaturaRechazada { ig: string; nombre: string; motivo: string }
+
+export type MetricaBrecha = MetricaNutriente;
+
+export interface BrechaDespensa {
+  nutriente: MetricaBrecha;
+  /** Rango de la etapa. `null` = sin techo (fósforo disponible solo tiene piso). */
+  rangoEtapa: [number, number | null];
+  /** Intervalo que alcanza la despensa: [mín, máx] de densidad de sus filas con precio (combinación convexa). */
+  alcanzable: [number, number];
+}
+
+export interface SugerenciaDespensa {
+  ig: string;
+  nombre: string;
+  /** Texto sin cifras de nutrientes: viaja tal cual al público (spec §3.4). */
+  motivo: string;
+  /** Verdadero solo si se verificó re-resolviendo con la fila agregada (spec §3.3). */
+  cierraLaMezcla: boolean;
+}
+
+/** «En palabras» para el motor y para el motivo público: nunca números (spec §7.5). */
+export const PALABRA_NUTRIENTE: Record<MetricaBrecha, string> = {
+  protein_dm: "la proteína",
+  energy_dm: "la energía",
+  calcium_dm: "el calcio",
+  phosphorus_dm: "el fósforo disponible",
+  fiber_dm: "la fibra",
+};
+
+const METRICAS_NUTRIENTE: readonly MetricaBrecha[] = [
+  "protein_dm", "energy_dm", "calcium_dm", "phosphorus_dm", "fiber_dm",
+];
+
+type MetricaRango = {
+  nutriente: MetricaBrecha;
+  min: number | undefined;
+  max: number | undefined;
+  valor: (f: IngredienteFormulable) => number | null;
+};
+
+function brechasDe(ingredientes: IngredienteFormulable[], rangos: RangoEtapa): BrechaDespensa[] {
+  const metricas: MetricaRango[] = [
+    { nutriente: "protein_dm", min: rangos.proteinaDmPctMin, max: rangos.proteinaDmPctMax, valor: (f) => f.proteinaDmPct },
+    { nutriente: "energy_dm", min: rangos.energiaKcalKgDmMin, max: rangos.energiaKcalKgDmMax, valor: (f) => f.energiaKcalKgDm },
+    { nutriente: "calcium_dm", min: rangos.calcioDmPctMin, max: rangos.calcioDmPctMax, valor: (f) => f.calcioDmPct },
+    { nutriente: "phosphorus_dm", min: rangos.fosforoDisponibleDmPctMin, max: undefined, valor: (f) => f.fosforoDisponibleDmPct },
+    { nutriente: "fiber_dm", min: rangos.fibraDmPctMin, max: rangos.fibraDmPctMax, valor: (f) => f.fibraDmPct },
+  ];
+  // Solo filas que pueden entrar de verdad: candidatas con precio (el LP excluye el resto por «sin precio»).
+  const activas = ingredientes.filter((f) => f.precioKgTalCual > 0 && f.materiaSecaPct > 0);
+  const brechas: BrechaDespensa[] = [];
+  for (const m of metricas) {
+    const valores = activas.map(m.valor).filter((v): v is number => v !== null && Number.isFinite(v));
+    if (valores.length === 0) continue;
+    const alcanzable: [number, number] = [Math.min(...valores), Math.max(...valores)];
+    // Certificado de un solo sentido (spec §3.1): sin intersección es imposible; con intersección y LP roto, la
+    // culpa es de topes o fresco y no se nombra un nutriente que no está en falta.
+    const porDebajo = m.min !== undefined && alcanzable[1] < m.min;
+    const porEncima = m.max !== undefined && alcanzable[0] > m.max;
+    if (porDebajo || porEncima) {
+      brechas.push({ nutriente: m.nutriente, rangoEtapa: [m.min ?? alcanzable[0], m.max ?? null], alcanzable });
+    }
+  }
+  return brechas;
+}
+
+function sugerenciasDe(args: {
+  pool: IngredienteFormulable[];
+  fuera: IngredienteFormulable[];
+  itemsPorId: ReadonlyMap<string, StandardFeedItem>;
+  rangos: RangoEtapa;
+  brechas: BrechaDespensa[];
+}): SugerenciaDespensa[] {
+  const puntaje = (f: IngredienteFormulable): number => {
+    const item = args.itemsPorId.get(f.ig);
+    if (!item) return 0;
+    return Math.max(0, ...METRICAS_NUTRIENTE.map((m) => scoreNutrientContribution(m, item)?.score ?? 0));
+  };
+  // Orden: puntaje del anotador descendente, empate por id ascendente (spec §3.3).
+  const orden = [...args.fuera].sort((a, b) => (puntaje(b) - puntaje(a)) || a.ig.localeCompare(b.ig));
+  const brechaDe = (f: IngredienteFormulable): MetricaBrecha | null => {
+    if (args.brechas.length === 0) return null;
+    let mejor: { nutriente: MetricaBrecha; score: number } | null = null;
+    for (const b of args.brechas) {
+      const hit = scoreNutrientContribution(b.nutriente, args.itemsPorId.get(f.ig)!);
+      if (hit && (!mejor || hit.score > mejor.score)) mejor = { nutriente: b.nutriente, score: hit.score };
+    }
+    return mejor?.nutriente ?? args.brechas[0].nutriente;
+  };
+
+  const sugerencias: SugerenciaDespensa[] = [];
+  for (const candidato of orden) {
+    if (sugerencias.filter((s) => s.cierraLaMezcla).length >= 2) break;
+    if (sugerencias.length >= 10) break;
+    const prueba = formularDieta({ ingredientes: [...args.pool, candidato], rangos: args.rangos });
+    const cierra = prueba.estado === "optimada";
+    const nutriente = brechaDe(candidato);
+    sugerencias.push({
+      ig: candidato.ig,
+      nombre: candidato.nombre,
+      motivo: cierra
+        ? "Si la agregas, la mezcla sí cierra."
+        : nutriente
+          ? `Podría ayudar con ${PALABRA_NUTRIENTE[nutriente]}.`
+          : "Podría ayudar a cerrar la mezcla con lo que tienes.",
+      cierraLaMezcla: cierra,
+    });
+  }
+  // Se publican como máximo tres, las que cierran primero (spec §3.3).
+  const cierran = sugerencias.filter((s) => s.cierraLaMezcla);
+  const otras = sugerencias.filter((s) => !s.cierraLaMezcla);
+  return [...cierran, ...otras].slice(0, 3);
+}
 
 export interface ReferenciaRap {
   /** kg de alimento por kg de producto, medido en la granja. */
@@ -86,6 +199,10 @@ export interface ResultadoCalculadora {
   fueraDeTuLista: Array<{ ig: string; nombre: string }>;
   /** Marcadas en la despensa y formulables, pero sin participación en la mezcla (0 %). Nunca se fuerza su entrada. */
   noEntraron: Array<{ ig: string; nombre: string }>;
+  /** Huecos probados de la despensa contra el rango de la etapa (spec §3.1-3.2). [] sin `disponibles`. */
+  brechas: BrechaDespensa[];
+  /** Máximo 3, verificadas re-resolviendo (spec §3.3). [] sin `disponibles` o si la mezcla es `optimada`. */
+  sugerencias: SugerenciaDespensa[];
   filasMaestro: number;
   filasFormulables: number;
   filasConPrecioDeBodega: number;
@@ -554,6 +671,23 @@ export async function calcularRacion(args: {
       : null,
   };
 
+  /**
+   * Diagnóstico solo cuando la despensa no cierra (spec §3): con mezcla optimada, sugerir sería ruido.
+   * `fuera` = candidatas válidas NO marcadas, con precio: solo ellas pueden entrar sin tocar tu despensa.
+   */
+  let brechas: BrechaDespensa[] = [];
+  let sugerencias: SugerenciaDespensa[] = [];
+  if (marcadas && (formulacion.estado === "infeasible" || formulacion.estado === "sin_candidatos")) {
+    const itemsPorId = new Map(items.map((i) => [i.id, i]));
+    const { ingredientes: todos } = prepararCandidatos({
+      items, precios, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
+      precioFincaKg: args.precioFincaKg,
+    });
+    const fuera = todos.filter((f) => !marcadas.has(f.ig) && f.precioKgTalCual > 0);
+    brechas = brechasDe(ingredientes, rangos);
+    sugerencias = sugerenciasDe({ pool: ingredientes, fuera, itemsPorId, rangos, brechas });
+  }
+
   return {
     especie: args.especie,
     etapa: etapa ? { stageKey: etapa.stageKey, stageLabel: etapa.stageLabel, source: etapa.source } : null,
@@ -565,6 +699,8 @@ export async function calcularRacion(args: {
     descartes,
     fueraDeTuLista,
     noEntraron,
+    brechas,
+    sugerencias,
     filasMaestro: items.length,
     filasFormulables: ingredientes.length,
     filasConPrecioDeBodega: ingredientes.filter((f) => precios[f.ig] !== undefined).length,

@@ -570,8 +570,58 @@ export function validateFeedingProgram(params: {
   };
 }
 
+/** Métricas de densidad que el anotador puntúa (mismas claves que usa el diagnóstico de la despensa). */
+export type MetricaNutriente = "protein_dm" | "energy_dm" | "calcium_dm" | "phosphorus_dm" | "fiber_dm";
+
+/** Lo mínimo que el anotador necesita del perfil: acepta el perfil efectivo o una fila del maestro. */
+export type PerfilAnotado = {
+  sanitaryStatus?: string | null;
+  crudeProteinDmPct?: number | null;
+  energyKcalKgDm?: number | null;
+  calciumDmPct?: number | null;
+  availablePhosphorusDmPct?: number | null;
+  crudeFiberDmPct?: number | null;
+  lysineDigDmPct?: number | null;
+};
+
+/**
+ * Puntaje de riqueza por nutriente y su razón en texto (con cifras: es para el panel de validación). El
+ * diagnóstico de la despensa solo toma el puntaje para ordenar y escribe su propio texto sin cifras (spec §3.4).
+ */
+export function scoreNutrientContribution(
+  metric: MetricaNutriente,
+  profile: PerfilAnotado,
+): { score: number; reason: string } | null {
+  if (profile.sanitaryStatus === "NO USAR") return null;
+  if (metric === "protein_dm" && (profile.crudeProteinDmPct ?? 0) >= 20) {
+    return {
+      score: profile.crudeProteinDmPct ?? 0,
+      reason: `Aporta ${profile.crudeProteinDmPct}% PB en MS${profile.lysineDigDmPct ? ` y ${profile.lysineDigDmPct}% Lis dig` : ""}.`,
+    };
+  }
+  if (metric === "energy_dm" && (profile.energyKcalKgDm ?? 0) >= 3000) {
+    return {
+      score: profile.energyKcalKgDm ?? 0,
+      reason: `Alta densidad energética: ${profile.energyKcalKgDm} kcal/kg MS.`,
+    };
+  }
+  if (metric === "calcium_dm" && (profile.calciumDmPct ?? 0) >= 1.5) {
+    return { score: profile.calciumDmPct ?? 0, reason: `Rico en calcio (${profile.calciumDmPct}% MS).` };
+  }
+  if (metric === "phosphorus_dm" && (profile.availablePhosphorusDmPct ?? 0) >= 0.25) {
+    return {
+      score: profile.availablePhosphorusDmPct ?? 0,
+      reason: `Aporta ${profile.availablePhosphorusDmPct}% P disponible en MS.`,
+    };
+  }
+  if (metric === "fiber_dm" && (profile.crudeFiberDmPct ?? 0) >= 12) {
+    return { score: profile.crudeFiberDmPct ?? 0, reason: `Aporta ${profile.crudeFiberDmPct}% fibra bruta en MS.` };
+  }
+  return null;
+}
+
 function buildNutrientCandidates(params: {
-  metric: "protein_dm" | "energy_dm" | "calcium_dm" | "phosphorus_dm" | "fiber_dm";
+  metric: MetricaNutriente;
   availableFeeds: AvailableInventoryFeed[];
   existingStandardIds: Set<string>;
   existingFeedIds: Set<string>;
@@ -581,40 +631,8 @@ function buildNutrientCandidates(params: {
   const { metric, availableFeeds, existingStandardIds, existingFeedIds, defaultGrams, catalog } = params;
   const candidates: DietSubstituteCandidate[] = [];
 
-  const scoreAndReason = (profile: ReturnType<typeof resolveEffectiveFeedProfile>): { score: number; reason: string } | null => {
-    if (profile.sanitaryStatus === "NO USAR") return null;
-    if (metric === "protein_dm" && (profile.crudeProteinDmPct ?? 0) >= 20) {
-      return {
-        score: profile.crudeProteinDmPct ?? 0,
-        reason: `Aporta ${profile.crudeProteinDmPct}% PB en MS${profile.lysineDigDmPct ? ` y ${profile.lysineDigDmPct}% Lis dig` : ""}.`,
-      };
-    }
-    if (metric === "energy_dm" && (profile.energyKcalKgDm ?? 0) >= 3000) {
-      return {
-        score: profile.energyKcalKgDm ?? 0,
-        reason: `Alta densidad energética: ${profile.energyKcalKgDm} kcal/kg MS.`,
-      };
-    }
-    if (metric === "calcium_dm" && (profile.calciumDmPct ?? 0) >= 1.5) {
-      return {
-        score: profile.calciumDmPct ?? 0,
-        reason: `Rico en calcio (${profile.calciumDmPct}% MS).`,
-      };
-    }
-    if (metric === "phosphorus_dm" && (profile.availablePhosphorusDmPct ?? 0) >= 0.25) {
-      return {
-        score: profile.availablePhosphorusDmPct ?? 0,
-        reason: `Aporta ${profile.availablePhosphorusDmPct}% P disponible en MS.`,
-      };
-    }
-    if (metric === "fiber_dm" && (profile.crudeFiberDmPct ?? 0) >= 12) {
-      return {
-        score: profile.crudeFiberDmPct ?? 0,
-        reason: `Aporta ${profile.crudeFiberDmPct}% fibra bruta en MS.`,
-      };
-    }
-    return null;
-  };
+  const scoreAndReason = (profile: PerfilAnotado): { score: number; reason: string } | null =>
+    scoreNutrientContribution(metric, profile);
 
   // 1. Primero sugerir alimentos ya disponibles en la bodega de la granja
   const inventoryScored = availableFeeds
