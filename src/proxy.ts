@@ -45,6 +45,8 @@ const PUBLIC_EXACT = [
   "/api/pricing/quote",
   // Calculadora de raciones abierta: no tiene sesión que validar, se limita por IP dentro de la ruta.
   "/api/public/racion",
+  // Picker del maestro de la calculadora abierta: identidad y sellos sin sesión, se limita por IP dentro de la ruta.
+  "/api/public/alimentos",
   // These endpoints validate their own Bearer CRON_SECRET.
   "/api/cron/fuentes-externas",
   "/api/cron/integration-feed-retention",

@@ -4,6 +4,7 @@
  * %MS, proteína, energía, calcio, precios ni fuentes— porque es la lista que ve un visitante sin cuenta.
  */
 import { NextRequest } from "next/server";
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
@@ -69,5 +70,13 @@ describe("GET /api/public/alimentos", () => {
     }));
     // Sin Redis el rate limiter falla cerrado (503): el punto es que la ruta lo invoca con su namespace.
     expect([200, 503]).toContain(res.status);
+  });
+
+  it("el proxy la deja pasar sin sesión, junto a su hermana public-racion", () => {
+    // Sin esta línea en PUBLIC_EXACT el proxy responde 401 antes de llegar al handler: el picker sin cuenta
+    // no puede ni buscar. El contrato llama al handler directo y no ve el proxy, así que se afirma aquí.
+    const proxySource = readFileSync("src/proxy.ts", "utf8");
+    expect(proxySource).toContain('"/api/public/alimentos",');
+    expect(proxySource).toContain('"/api/public/racion",');
   });
 });
