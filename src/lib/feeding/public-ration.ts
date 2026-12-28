@@ -50,7 +50,14 @@ export interface ResultadoRacionPublica {
   motivo: string | null;
   especie: FeedingSpecies;
   etapa: string | null;
+  /** Lo que hay que echar: los gramos de la etapa ya compensados por el agua que trajo el alimento de finca. */
   consumoDiarioGTalCual: number;
+  /** Los gramos que la etapa declara (o el visitante escribió) antes de compensar. Iguales si la mezcla es seca. */
+  consumoDeclaradoGTalCual: number;
+  /** De los gramos servidos, cuántos son materia seca. El resto es agua: no alimenta, solo llena el buche. */
+  materiaSecaDiaG: number | null;
+  /** La ración compensada confrontada con la ventana de la etapa. Viaja el texto, no las concentraciones. */
+  ingesta: { dentro: boolean; texto: string } | null;
   precioReferenciaKg: number;
   /** Lo que el visitante declaró por kilo de su propio alimento. `null` si no declaró: entonces valió igual que el saco. */
   precioFincaKg: number | null;
@@ -120,6 +127,9 @@ export async function calcularRacionPublica(args: {
     especie: r.especie,
     etapa: r.etapa?.stageLabel ?? null,
     consumoDiarioGTalCual: r.consumoDiarioGTalCual,
+    consumoDeclaradoGTalCual: r.consumoDeclaradoGTalCual,
+    materiaSecaDiaG: r.materiaSecaDiaG,
+    ingesta: r.ingesta,
     precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg ?? null,
     filasDelMaestro: r.filasMaestro,

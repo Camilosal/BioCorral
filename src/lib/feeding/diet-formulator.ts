@@ -80,8 +80,10 @@ export interface LineaRacion {
   categoria: string | null;
   /** kg de MS del ingrediente por kg de MS de dieta (×100 = % de la mezcla en seco). */
   fraccionMateriaSecaPct: number;
-  /** kg tal cual necesarios para 1 kg de MS de dieta — lo que hay que echar almezclador. */
+  /** kg tal cual necesarios para 1 kg de MS de dieta — lo que hay que echar al mezclador. */
   kilosTalCualPorKgMateriaSeca: number;
+  /** %MS de la fila: la única forma de decir cuántos de los gramos pesados son agua. */
+  materiaSecaPct: number;
   /** % de la mezcla en peso tal cual, el número que ve el granjero al pesar. */
   participacionTalCualPct: number;
   costoPorKilogramoMateriaSeca: number;
@@ -472,6 +474,7 @@ export function formularDieta(args: {
       categoria: f.categoria,
       fraccionMateriaSecaPct: (x[i] ?? 0) * 100,
       kilosTalCualPorKgMateriaSeca: (x[i] ?? 0) * (100 / f.materiaSecaPct),
+      materiaSecaPct: f.materiaSecaPct,
       participacionTalCualPct: totalKgTalCual > 0 ? ((x[i] ?? 0) * (100 / f.materiaSecaPct)) / totalKgTalCual * 100 : 0,
       costoPorKilogramoMateriaSeca: (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0),
       proteinaDmPct: f.proteinaDmPct,

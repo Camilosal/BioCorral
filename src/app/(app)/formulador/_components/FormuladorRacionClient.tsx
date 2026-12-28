@@ -123,16 +123,25 @@ export default function FormuladorRacionClient() {
 
   const etapa = datos?.etapa ?? null;
   const etapaElegida = ETAPAS_DE(form.especie).find((s) => s.stageKey === form.etapa) ?? null;
-  const gramos = datos?.consumoDiarioGTalCual ?? 0;
+  const gramos = Math.round(datos?.consumoDiarioGTalCual ?? 0);
+  const declarados = Math.round(datos?.consumoDeclaradoGTalCual ?? 0);
+  const secos = datos?.materiaSecaDiaG == null ? null : Math.round(datos.materiaSecaDiaG);
+  const agua = secos === null ? 0 : gramos - secos;
+  /** Solo cuando la mezcla trajo forraje: el peso servido ya no es el peso de la tabla de la etapa. */
+  const compensada = gramos > declarados;
   const gramosPorAve = useMemo(() => {
     const mapa = new Map<string, number>();
     for (const g of datos?.formulacion.gramosPorAnimal ?? []) mapa.set(g.ig, g.gramosTalCual);
     return mapa;
   }, [datos]);
 
+  /**
+   * `g por ave/día` es lo que se pesa en el balde; `g secos` es lo que el animal aprovecha. Con forraje en la
+   * mezcla las dos columnas se separan y esa diferencia ES el costo de cambiar concentrado por lo de la finca.
+   */
   const encabezados = puedeVerCostos
-    ? ["Ingrediente", "% de la mezcla", "g por ave/día", "Proteína", "Energía", "Calcio", "Costo/kg MS"]
-    : ["Ingrediente", "% de la mezcla", "g por ave/día", "Proteína", "Energía", "Calcio"];
+    ? ["Ingrediente", "% de la mezcla", "g por ave/día", "g secos", "Proteína", "Energía", "Calcio", "Costo/kg MS"]
+    : ["Ingrediente", "% de la mezcla", "g por ave/día", "g secos", "Proteína", "Energía", "Calcio"];
 
   return (
     <div className="space-y-5">
@@ -253,7 +262,9 @@ export default function FormuladorRacionClient() {
               color={datos.filasConPrecioDeBodega >= 12 ? "green" : "red"}
             />
             <StatCard
-              label={`ración diaria por ave · ${datos.ingesta?.dentro ? "dentro de la ventana" : "ventana no confirmada"}`}
+              label={compensada
+                ? `ración diaria por ave · ${declarados} g de la etapa, más el agua del forraje`
+                : `ración diaria por ave · ${datos.ingesta?.dentro ? "dentro de la ventana" : "ventana no confirmada"}`}
               value={`${gramos} g`}
               icon={<Scale className="w-6 h-6" />}
               color={datos.ingesta && !datos.ingesta.dentro ? "yellow" : "green"}
@@ -275,6 +286,8 @@ export default function FormuladorRacionClient() {
               <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">La mezcla</h2>
               <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
                 {gramos} g por ave al día pesan así los ingredientes, en el orden en que hay que echarlos.
+                {compensada && secos !== null && ` Son ${gramos} g en vez de ${declarados} para llevar la misma energía`
+                  + ` que la mezcla sin forraje: ${secos} g son materia seca y ${agua} g agua.`}
               </p>
               <div className="mt-3">
                 <Table headers={encabezados}>
@@ -286,6 +299,9 @@ export default function FormuladorRacionClient() {
                       </td>
                       <td className="px-4 py-2.5">{dec(l.participacionTalCualPct, 1)} %</td>
                       <td className="px-4 py-2.5">{dec(gramosPorAve.get(l.ig), 1)} g</td>
+                      <td className="px-4 py-2.5 text-[var(--iw-semantic-text-secondary)]">
+                        {dec(((gramosPorAve.get(l.ig) ?? 0) * l.materiaSecaPct) / 100, 1)} g
+                      </td>
                       <td className="px-4 py-2.5">{dec(l.proteinaDmPct, 1)} %</td>
                       <td className="px-4 py-2.5">{dec(l.energiaKcalKgDm, 0)}</td>
                       <td className="px-4 py-2.5">{dec(l.calcioDmPct, 2)} %</td>
@@ -418,7 +434,8 @@ function PerfilRacion({ datos, puedeVerCostos }: { datos: ResultadoCalculadora; 
   const perfil = datos.formulacion.perfil;
   if (!perfil) return null;
   const celdas: Array<[string, string]> = [
-    ["Materia seca", `${dec(perfil.materiaSecaPct, 1)} %`],
+    ["Materia seca", `${dec(perfil.materiaSecaPct, 1)} %`
+      + (datos.materiaSecaDiaG === null ? "" : ` · ${Math.round(datos.materiaSecaDiaG)} g/ave/día`)],
     ["Proteína", `${dec(perfil.proteinaDmPct, 2)} %`],
     ["Energía", `${dec(perfil.energiaKcalKgDm, 0)} kcal/kg MS`],
     ["Calcio", `${dec(perfil.calcioDmPct, 2)} %`],

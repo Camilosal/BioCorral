@@ -67,6 +67,47 @@ afterAll(async () => {
 });
 
 describe("GET /api/formulador/dieta", () => {
+  /**
+   * El ancla también corre del lado de la cuenta: si la pantalla autenticada siguiera repartiendo los gramos
+   * de la tabla sobre una mezcla con forraje, el formulador y el gancho público darían raciones distintas de un
+   * mismo motor. Aquí no hay `sinReferencia` que valga: se compara la ración contra su propia referencia seca.
+   */
+  it("con alimento de finca, la app reporta el peso corregido y su materia seca", async () => {
+    const seca = await calcular(`${QUERY_BASE}&gramos=130&precio=2800&fresco=0`);
+    const conFinca = await calcular(`${QUERY_BASE}&gramos=130&precio=2800&fresco=20&finca=400`);
+
+    expect(seca.formulacion.perfil!.frescoPctTalCual).toBe(0);
+    expect(seca.consumoDiarioGTalCual).toBe(130);
+    expect(seca.consumoDeclaradoGTalCual).toBe(130);
+    expect(seca.materiaSecaDiaG).toBeCloseTo(130 * seca.formulacion.perfil!.materiaSecaPct / 100, 3);
+
+    expect(conFinca.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(19.9);
+    expect(conFinca.consumoDeclaradoGTalCual).toBe(130);
+    // Medido en CI: 148 g para igualar la energía de los 130 g secos.
+    expect(conFinca.consumoDiarioGTalCual).toBeGreaterThan(135);
+    expect(conFinca.consumoDiarioGTalCual).toBeLessThan(175);
+
+    const gramos = (conFinca.formulacion.gramosPorAnimal ?? []).reduce((s, g) => s + g.gramosTalCual, 0);
+    expect(gramos).toBeCloseTo(conFinca.consumoDiarioGTalCual, 3);
+    expect(conFinca.materiaSecaDiaG).toBeCloseTo(
+      conFinca.consumoDiarioGTalCual * conFinca.formulacion.perfil!.materiaSecaPct / 100, 3);
+    // El agua es lo que crece: la materia seca del día es la misma, no más comida.
+    expect(conFinca.materiaSecaDiaG! / seca.materiaSecaDiaG!).toBeGreaterThan(0.98);
+    expect(conFinca.materiaSecaDiaG! / seca.materiaSecaDiaG!).toBeLessThan(1.02);
+
+    expect(conFinca.ingesta!.texto).toContain(`${conFinca.consumoDiarioGTalCual} g/día`);
+    const supuestos = conFinca.formulacion.supuestos.join(" ");
+    expect(supuestos).toContain(`${conFinca.consumoDiarioGTalCual} g`);
+    // Las dos lecturas del peso tienen que coincidir: la ventana y el texto no pueden calcularse aparte.
+    expect(conFinca.ingesta!.dentro).toBe(conFinca.consumoDiarioGTalCual <= ETAPA.dailyIntakeMaxG);
+    if (!conFinca.ingesta!.dentro) {
+      // Con `finca=400` en CI la mezcla pide 148 g contra una ventana de 105–145: la salida honesta es nombrar el
+      // comedero y mandar a bajar el porcentaje. Es condicional porque la cifra exacta se mueve con la curación.
+      expect(supuestos).toContain("comedero");
+      expect(supuestos).toContain(String(ETAPA.dailyIntakeMaxG));
+    }
+  });
+
   it("formula con los datos de la granja y dice de dónde salió cada número", async () => {
     const body = await calcular(`${QUERY_BASE}&gramos=130&precio=2800`);
 

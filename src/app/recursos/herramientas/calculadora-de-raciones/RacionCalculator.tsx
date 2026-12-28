@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CircleDollarSign, Layers, Leaf, Scale, TriangleAlert, Wheat } from "lucide-react";
+import { CircleDollarSign, Droplet, Leaf, Scale, TriangleAlert, Wheat } from "lucide-react";
 import { Badge, Button, Input, Select, Table } from "@/components/ui";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
@@ -120,7 +120,17 @@ export function RacionCalculator() {
   const enviar = () => lanzar(aQuery(form));
 
   const etapaElegida = ETAPAS_DE(form.especie).find((s) => s.stageKey === form.etapa) ?? null;
-  const gramos = datos?.consumoDiarioGTalCual ?? 0;
+  /** Sin mezcla no hay peso que afirmar: la ficha mostraría los gramos de la ventana sobre una ración inexistente. */
+  const hayMezcla = datos?.estado === "optimada";
+  const gramos = Math.round(datos?.consumoDiarioGTalCual ?? 0);
+  const declarados = Math.round(datos?.consumoDeclaradoGTalCual ?? 0);
+  /** La diferencia existe solo cuando la mezcla trajo agua: sin forraje las dos cifras son la misma. */
+  const compensada = gramos > declarados;
+  const secos = datos?.materiaSecaDiaG == null ? null : Math.round(datos.materiaSecaDiaG);
+  const agua = secos === null ? 0 : gramos - secos;
+  /** Sin forraje, el agua que falta para llegar al 100 % es la humedad natural del concentrado: otro origen, otra lectura. */
+  const hayForraje = (datos?.frescoPctTalCual ?? 0) > 0;
+  const diasBulto = gramos > 0 ? 40_000 / gramos : 0;
   const totalGramos = (datos?.mezcla ?? []).reduce((s, l) => s + l.gramosPorAnimalDia, 0);
 
   return (
@@ -206,12 +216,14 @@ export function RacionCalculator() {
             label="Máximo de tu finca en la mezcla (%)"
             type="number"
             min={0}
-            max={100}
+            /* El tope de la etapa no es decorativo: por encima de él la ración deja de caber en el comedero.
+               El motor recorta igual si alguien escribe más, pero un `max` honesto evita prometer 60 %. */
+            max={etapaElegida?.freshShareMaxPct ?? 100}
             suffix="%"
             placeholder={etapaElegida?.freshShareMaxPct !== undefined ? String(etapaElegida.freshShareMaxPct) : "20"}
             help={
               etapaElegida?.freshShareMaxPct !== undefined
-                ? `La etapa sugiere hasta ${etapaElegida.freshShareMaxPct} % de alimento fresco o de un paso.`
+                ? `La etapa admite hasta ${etapaElegida.freshShareMaxPct} % de alimento fresco o de un paso.`
                 : "Cuánto de la mezcla puede salir de lo que produces."
             }
             value={form.fresco}
@@ -255,17 +267,30 @@ export function RacionCalculator() {
             <Ficha
               icon={<Scale className="w-5 h-5" />}
               label={`ración por ${SPECIES_LABELS[datos.especie].singular.toLowerCase()} al día`}
-              value={`${gramos} g`}
+              value={hayMezcla ? `${gramos} g` : "—"}
+              nota={hayMezcla ? (compensada
+                ? `Sin alimento de tu finca serían ${declarados} g: lo que añades es agua, no comida.`
+                : hayForraje
+                  ? "La mezcla trae alimento de finca, pero pesa lo mismo que la tabla de la etapa."
+                  : "La mezcla es seca: lo que pesa el balde es lo que dice la tabla de la etapa.") : undefined}
+            />
+            <Ficha
+              icon={<Droplet className="w-5 h-5" />}
+              label="de esos gramos, lo que realmente alimenta"
+              value={secos === null ? "—" : `${secos} g secos`}
+              nota={secos === null ? undefined : hayForraje
+                ? `El resto, ${agua} g, es el agua del forraje.`
+                : `El resto, ${agua} g, es la humedad natural del alimento, no forraje.`}
             />
             <Ficha
               icon={<CircleDollarSign className="w-5 h-5" />}
               label="costo de esa ración al día, al precio que escribiste"
               value={cop(datos.costo?.animalDia)}
-            />
-            <Ficha
-              icon={<Layers className="w-5 h-5" />}
-              label="lo que cuesta mezclar un bulto de 40 kg"
-              value={cop(datos.costo?.bulto40)}
+              /* El precio del bulto solo sirve acompañado de lo que dura: 40 kg son N días a esta ración, y N
+                 es el número con el que se planifica la compra. */
+              nota={datos.costo && gramos > 0
+                ? `${cop(datos.costo.bulto40)} cuesta un bulto de 40 kg, que alcanza para ${dec(diasBulto)} días`
+                : undefined}
             />
             <Ficha
               icon={<Leaf className="w-5 h-5" />}
@@ -273,6 +298,23 @@ export function RacionCalculator() {
               value={datos.frescoPctTalCual === null ? "—" : `${dec(datos.frescoPctTalCual)} %`}
             />
           </div>
+
+          {datos.estado === "optimada" && datos.ingesta && !datos.ingesta.dentro && (
+            <div className={`${SUAVE} flex items-start gap-3 border-[var(--iw-semantic-status-warning)]`}>
+              <TriangleAlert className="mt-0.5 w-5 h-5 shrink-0 text-[var(--iw-semantic-status-warning)]" />
+              <div>
+                <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
+                  La mezcla cabe, el comedero no
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+                  {datos.ingesta.texto} Para llevar la misma energía que una dieta concentrada hay que echar{" "}
+                  {gramos} g, y eso se sale de esa ventana. Bajar el porcentaje de lo que crías es lo que hace
+                  viable la ración: la mezcla cumple los rangos por kilo de materia seca, pero a este peso el ave
+                  se queda corta de energía.
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className={BLOCK}>
             <div className="flex flex-wrap items-center gap-2">
@@ -290,6 +332,8 @@ export function RacionCalculator() {
               <>
                 <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
                   {gramos} g por animal al día se pesan así, en el orden en que se echan al mezclador.
+                  {compensada && secos !== null && ` Son ${gramos} g en vez de ${declarados} porque lo que crías sale`
+                    + ` con agua: de este peso, ${secos} g son materia seca y ${agua} g agua.`}
                 </p>
                 <div className="mt-3">
                   {/* Encabezados cortos y densos: a 320 px la columna de gramos es la que se pesa en el galpón y no
@@ -374,7 +418,7 @@ export function RacionCalculator() {
   );
 }
 
-function Ficha({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function Ficha({ icon, label, value, nota }: { icon: React.ReactNode; label: string; value: string; nota?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)]">
@@ -383,6 +427,7 @@ function Ficha({ icon, label, value }: { icon: React.ReactNode; label: string; v
       <div className="min-w-0">
         <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">{label}</p>
         <p className="font-display text-xl font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">{value}</p>
+        {nota && <p className="mt-0.5 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">{nota}</p>}
       </div>
     </div>
   );

@@ -20,7 +20,7 @@ const STEPS = [
   {
     name: "Escribe cuánto come",
     detail:
-      "los gramos por animal y día que mides en el comedero. Si lo dejas vacío, la calculadora toma el punto medio de la ventana de la etapa y te lo muestra, para que sepas de dónde salió.",
+      "los gramos por animal y día que mides en el comedero. Si lo dejas vacío, la calculadora toma el punto medio de la ventana de la etapa y te lo muestra, para que sepas de dónde salió. Ese número es la referencia: cuando en la mezcla entra alimento de tu finca, la calculadora lo corrige hacia arriba y te dice cuánto pesa la ración corregida.",
   },
   {
     name: "Pon el precio del kilo",
@@ -30,7 +30,7 @@ const STEPS = [
   {
     name: "Lee la mezcla",
     detail:
-      "qué alimentos, en qué proporción y cuántos gramos por animal. Es el mismo optimizador de la app: mezcla de mínimo costo que no se sale de los rangos de la etapa ni de los topes de uso del maestro.",
+      "qué alimentos, en qué proporción y cuántos gramos por animal, con su peso fresco y su peso seco. Es el mismo optimizador de la app: mezcla de mínimo costo que no se sale de los rangos de la etapa ni de los topes de uso del maestro.",
   },
   {
     name: "Sabrás qué falta",
@@ -131,7 +131,12 @@ export default function CalculadoraDeRacionesPage() {
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
             La mezcla se expresa en peso tal cual, que es como se pesa al mezclar: los gramos por animal y día son la
-            participación de cada alimento multiplicada por la ración que escribiste.
+            participación de cada alimento multiplicada por la ración. Y la ración no siempre son los gramos que
+            escribiste. La ventana de ingesta de cada etapa está medida con dieta concentrada, así que al meterle
+            forraje —una hoja al 20 % de materia seca es cuatro quintas partes agua— hay que echar más peso para
+            llevar la misma energía. La calculadora hace esa corrección, te muestra los gramos corregidos junto a los
+            de la tabla y separa cuánto es materia seca y cuánto agua. Cambiar parte del concentrado por lo que crías
+            cuesta poco, pero no es gratis: el precio es ese peso extra y el volumen del comedero.
           </p>
         </div>
         <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">

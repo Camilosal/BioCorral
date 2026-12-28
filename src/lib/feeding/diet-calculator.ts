@@ -17,7 +17,9 @@ import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { isFeedCompatibleWithSpecies, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
-import { formularDieta, type IngredienteFormulable, type ResultadoFormulacion } from "@/lib/feeding/diet-formulator";
+import {
+  formularDieta, type IngredienteFormulable, type RangoEtapa, type ResultadoFormulacion,
+} from "@/lib/feeding/diet-formulator";
 import {
   costoPorKiloDeProducto, escalarConversion, gramosDiaParaLaMismaEnergia, revisarIngesta,
   type ConversionEstimada, type DensidadEnergetica,
@@ -70,7 +72,12 @@ export interface BloqueConversion {
 export interface ResultadoCalculadora {
   especie: FeedingSpecies;
   etapa: { stageKey: string; stageLabel: string; source: string } | null;
+  /** Ración compensada por energía: lo que hay que echar realmente cuando la mezcla lleva agua de finca. */
   consumoDiarioGTalCual: number;
+  /** Los gramos que el usuario pidió (o el punto medio de la etapa), antes de compensar la humedad. */
+  consumoDeclaradoGTalCual: number;
+  /** De los gramos servidos, cuántos son materia seca. `null` si no hay mezcla. */
+  materiaSecaDiaG: number | null;
   frescoMaxPct: number | null;
   formulacion: ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> };
   /** Filas del maestro descartadas antes del LP (rol, sanidad, especie, nutrientes faltantes) con su razón. */
@@ -404,21 +411,32 @@ export async function calcularRacion(args: {
     items, precios, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg,
   });
-  const consumo = args.consumoDiarioGTalCual
+  const consumoDeclarado = args.consumoDiarioGTalCual
     ?? (etapa ? Math.round((etapa.dailyIntakeMinG + etapa.dailyIntakeMaxG) / 2) : 120);
 
-  const formulacion = formularDieta({
-    ingredientes,
-    rangos: etapa ? {
-      proteinaDmPctMin: etapa.proteinDmMinPct, proteinaDmPctMax: etapa.proteinDmMaxPct,
-      energiaKcalKgDmMin: etapa.energyKcalKgDmMin, energiaKcalKgDmMax: etapa.energyKcalKgDmMax,
-      calcioDmPctMin: etapa.calciumDmMinPct, calcioDmPctMax: etapa.calciumDmMaxPct,
-      fosforoDisponibleDmPctMin: etapa.availablePhosphorusDmMinPct,
-      fibraDmPctMin: etapa.fiberDmMinPct, fibraDmPctMax: etapa.fiberDmMaxPct,
-      frescoMaxPct: frescoMaxPct ?? undefined,
-    } : { proteinaDmPctMin: 0, energiaKcalKgDmMin: 0, calcioDmPctMin: 0 },
-    consumoDiarioGTalCual: consumo,
-  });
+  const rangos: RangoEtapa = etapa ? {
+    proteinaDmPctMin: etapa.proteinDmMinPct, proteinaDmPctMax: etapa.proteinDmMaxPct,
+    energiaKcalKgDmMin: etapa.energyKcalKgDmMin, energiaKcalKgDmMax: etapa.energyKcalKgDmMax,
+    calcioDmPctMin: etapa.calciumDmMinPct, calcioDmPctMax: etapa.calciumDmMaxPct,
+    fosforoDisponibleDmPctMin: etapa.availablePhosphorusDmMinPct,
+    fibraDmPctMin: etapa.fiberDmMinPct, fibraDmPctMax: etapa.fiberDmMaxPct,
+    frescoMaxPct: frescoMaxPct ?? undefined,
+  } : { proteinaDmPctMin: 0, energiaKcalKgDmMin: 0, calcioDmPctMin: 0 };
+
+  // El LP optimiza fracciones de materia seca: la cantidad que se pesa no es parte de la solución, se decide
+  // después. `consumoDiarioGTalCual` ya no se le pasa —antes repartía los gramos declarados sobre una mezcla
+  // que podía traer forraje, y reportar 125 g de una dieta al 73 %MS alimenta igual que 92 g de concentrado.
+  const formulacion = formularDieta({ ingredientes, rangos });
+
+  /**
+   * Ancla energética. La ventana de ingesta de la etapa (`dailyIntakeMinG`–`MaxG`) está medida sobre dieta
+   * concentrada, así que el peso total de la ración no es constante cuando entra agua: hay que comer más para
+   * llevar la misma energía. Se resuelve la misma etapa sin alimento de finca y se re-ancla el peso a lo que esa
+   * mezcla habría entregado. Solo cuesta una segunda resolución cuando la mezcla trajo forraje de verdad.
+   */
+  const ancla = formulacion.perfil && formulacion.perfil.frescoPctTalCual > 0
+    ? formularDieta({ ingredientes, rangos: { ...rangos, frescoMaxPct: 0 } })
+    : null;
 
   if (args.precioReferenciaKg && args.precioReferenciaKg > 0) {
     const sinPrecioBodega = ingredientes.filter((f) => f.precioKgTalCual > 0 && precios[f.ig] === undefined);
@@ -443,8 +461,57 @@ export async function calcularRacion(args: {
     }
   }
 
-  // El LP no puede restringir gramos: trabaja con fracciones. Esta es la única revisión de la cantidad real
-  // que se va a echar, y se hace sobre lo que el usuario declaró, no sobre una referencia inventada.
+  /**
+   * Cuántos gramos tal cual hay que echar para que la mezcla con agua lleve la misma energía que la misma
+   * etapa sin forraje, y si ese peso sigue siendo comible. La compensación es lineal —multiplica el peso, no
+   * toca las fracciones del LP— así que la mezcla declarada sigue en pie; lo que cambia es lo que pesa en el
+   * balde. Si el ancla no se resolvió no hay energía que igualar: se dice, no se reporta un peso mudo.
+   */
+  const igualada = ancla?.perfil && formulacion.perfil
+    ? Math.round(gramosDiaParaLaMismaEnergia({
+      gramosDiaReferencia: consumoDeclarado, referencia: ancla.perfil, racion: formulacion.perfil,
+    }))
+    : 0;
+  const consumo = Number.isFinite(igualada) && igualada > 0 ? igualada : consumoDeclarado;
+  /** La ventana de la etapa está medida sobre dieta concentrada: compensar agua puede exigir más de lo que cabe en el comedero. */
+  const exigeMasDeLoQueCabe = etapa !== null && igualada > etapa.dailyIntakeMaxG;
+
+  if (ancla && !ancla.perfil) {
+    formulacion.supuestos.push(
+      "La mezcla trajo alimento de finca pero no se pudo armar la misma ración sin él: sin una dieta concentrada"
+      + " de referencia no hay energía que igualar, así que los gramos reportados no están compensados y el animal"
+      + " comería menos de lo que su etapa necesita.",
+    );
+  } else if (exigeMasDeLoQueCabe && etapa) {
+    formulacion.supuestos.push(
+      `Para llevar la misma energía que esta mezcla sin forraje hay que echar ${consumo} g por ave, y la etapa come `
+      + `hasta ${etapa.dailyIntakeMaxG} g: a este porcentaje de alimento de finca el comedero no alcanza, la ave se `
+      + `queda corta de energía aunque la mezcla cumpla los rangos por kilo. Bajar ese porcentaje es lo que hace `
+      + `viable la ración, no una preferencia.`,
+    );
+  } else if (consumo !== consumoDeclarado) {
+    formulacion.supuestos.push(
+      `Con alimento de finca la ración pesa ${consumo} g por ave en vez de ${consumoDeclarado} g: es lo que hay `
+      + "que echar para llevar la misma energía que la misma mezcla sin forraje, porque buena parte de esa mezcla "
+      + "es agua. Cambiar concentrado por lo que crías cuesta poco, no es gratis: el precio es ese peso extra y "
+      + "el volumen del comedero.",
+    );
+  }
+
+  // Los gramos de la tabla salen del peso que se va a echar, no del que salió del libro. La materia seca se
+  // reporta aparte para que «cuánto echo» y «cuánto alimenta» no vuelvan a confundirse.
+  const gramosPorAnimal = formulacion.perfil
+    ? formulacion.lineas.map((l) => ({ ig: l.ig, gramosTalCual: (l.participacionTalCualPct / 100) * consumo }))
+    : undefined;
+  const materiaSecaDiaG = formulacion.perfil
+    ? (consumo * formulacion.perfil.materiaSecaPct) / 100
+    : null;
+
+  /**
+   * El LP no puede restringir gramos: trabaja con fracciones. Esta es la única revisión de la cantidad real
+   * que se va a echar, y se hace sobre la que la mezcla exige. Cuando el peso se compensó, la ventana de la
+   * etapa ya no describe la dieta servida: se dice en `supuestos`, no se resuelve la mezcla dos veces.
+   */
   const ingesta = etapa
     ? revisarIngesta({ gramosDia: consumo, minG: etapa.dailyIntakeMinG, maxG: etapa.dailyIntakeMaxG })
     : null;
@@ -463,8 +530,10 @@ export async function calcularRacion(args: {
     especie: args.especie,
     etapa: etapa ? { stageKey: etapa.stageKey, stageLabel: etapa.stageLabel, source: etapa.source } : null,
     consumoDiarioGTalCual: consumo,
+    consumoDeclaradoGTalCual: consumoDeclarado,
+    materiaSecaDiaG,
     frescoMaxPct,
-    formulacion,
+    formulacion: { ...formulacion, gramosPorAnimal },
     descartes,
     filasMaestro: items.length,
     filasFormulables: ingredientes.length,
@@ -474,13 +543,15 @@ export async function calcularRacion(args: {
     conversion: {
       carne: tieneCarneMedible(args.especie)
         ? bloqueDesdeReferencia({
-          referencia: referencias?.carne ?? null, perfil: formulacion.perfil, consumoDiarioGTalCual: consumo,
+          // La referencia es una ingesta real medida en el lote: se compara contra lo declarado, no contra la
+          // ración ya compensada, o el escalamiento duplicaría el agua.
+          referencia: referencias?.carne ?? null, perfil: formulacion.perfil, consumoDiarioGTalCual: consumoDeclarado,
           motivoSinReferencia: "ningún lote de engorde de esta especie tiene conversión medida: hacen falta consumo diario, pesos del lote y mortalidad cuadrada",
         })
         : null,
       huevo: tieneHuevoMedible(args.especie)
         ? bloqueDesdeReferencia({
-          referencia: referencias?.huevo ?? null, perfil: formulacion.perfil, consumoDiarioGTalCual: consumo,
+          referencia: referencias?.huevo ?? null, perfil: formulacion.perfil, consumoDiarioGTalCual: consumoDeclarado,
           motivoSinReferencia: "no hay conversión huevo/alimento medida en el mes: hacen falta pesajes de huevo y consumos diarios del mismo rango",
         })
         : null,

@@ -7,11 +7,14 @@ import { controlDb } from "@/db/control";
 import { feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { TANDAS } from "@/lib/feeding/feed-master-curation-batches";
+import { NUTRITION_SETTINGS } from "@/lib/configuration/nutrition-master";
 import type { StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import type { PerfilRacion } from "@/lib/feeding/diet-formulator";
 import {
   bloqueDesdeReferencia, calcularRacion, densidadDeLoConsumido, prepararCandidatos,
+  type ReferenciaRap,
 } from "@/lib/feeding/diet-calculator";
+import { kcalPorKilogramoTalCual } from "@/lib/feeding/diet-conversion";
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const creados = { feeds: [] as string[] };
@@ -479,5 +482,175 @@ describe("el bloque de conversión se arma con la referencia o se niega", () => 
     // El FCR medido sí se muestra aunque no se pueda escalar: es un dato de la granja, perdido sería peor.
     expect(sinDiet.referencia!.fcr).toBe(2.35);
     expect(sinDiet.motivo).toContain("no traen %MS o energía");
+  });
+});
+
+describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
+  /**
+   * El programador lineal garantiza concentraciones por kilo de materia seca; la cantidad que se pesa es otra
+   * decisión. Antes de esta tanda, `calcularRacion` anclaba el peso total a la ventana de ingesta de la etapa
+   * —una ventana medida para dieta concentrada— de modo que cada punto de forraje (16 %MS la remolacha, 18 %MS
+   * la morera) quitaba energía de la ración sin cambiar los gramos reportados. Medido en producción el
+   * 28-dic-2026: con 20 % de remolacha, 125 g llevaban 319 kcal en vez de 381 (−16,3 %) y el costo bajaba
+   * −17,5 %: el descuento era, peso a peso, la factura de alimentar menos.
+   */
+  let sinForraje: Awaited<ReturnType<typeof calcularRacion>>;
+  let conForraje: Awaited<ReturnType<typeof calcularRacion>>;
+  let sinAgua: Awaited<ReturnType<typeof calcularRacion>>;
+
+  beforeAll(async () => {
+    sinForraje = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", frescoMaxPct: 0, precioReferenciaKg: 2800,
+      sinReferencia: true,
+    });
+    conForraje = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", frescoMaxPct: 20, precioReferenciaKg: 2800,
+      precioFincaKg: 200, sinReferencia: true,
+    });
+    // Sin tope declarado y sin precio de finca: el forraje se valora como comprado y no entra.
+    sinAgua = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true,
+    });
+  }, 180_000);
+
+  it("la mezcla de prueba sí trae forraje, si no, este bloque no estaría probando nada", () => {
+    expect(sinForraje.formulacion.estado, `ancla infeasible: ${sinForraje.formulacion.motivo}`).toBe("optimada");
+    expect(conForraje.formulacion.estado, `ración infeasible: ${conForraje.formulacion.motivo}`).toBe("optimada");
+    expect(conForraje.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
+    expect(sinForraje.formulacion.perfil!.frescoPctTalCual).toBe(0);
+    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBe(0);
+  });
+
+  it("lo declarado y lo que hay que echar son cifras distintas cuando la mezcla trae agua", () => {
+    expect(conForraje.consumoDeclaradoGTalCual).toBe(125);
+    expect(conForraje.consumoDiarioGTalCual).toBeGreaterThan(conForraje.consumoDeclaradoGTalCual);
+    // Medido 28-dic en CI con morera al 20 %: 142 g. El número exacto mueve la curación del maestro, así que se
+    // fija el orden de magnitud y la invariante, no la cifra.
+    expect(conForraje.consumoDiarioGTalCual).toBeLessThan(175);
+  });
+
+  it("los gramos por ave reparten la ración compensada, no la ventana de la etapa", () => {
+    const suma = (conForraje.formulacion.gramosPorAnimal ?? []).reduce((s, g) => s + g.gramosTalCual, 0);
+    expect(suma).toBeCloseTo(conForraje.consumoDiarioGTalCual, 3);
+  });
+
+  it("la energía diaria de la ración compensada es la de la mezcla sin forraje", () => {
+    const densidad = (p: PerfilRacion) => kcalPorKilogramoTalCual(p) / 1000; // kcal por gramo tal cual
+    const antes = densidad(sinForraje.formulacion.perfil!) * sinForraje.consumoDiarioGTalCual;
+    const despues = densidad(conForraje.formulacion.perfil!) * conForraje.consumoDiarioGTalCual;
+
+    /**
+     * El residuo máximo posible es medio gramo: `consumo` se reporta en gramos enteros porque nadie pesa
+     * 141,6 g en el balde. Afirmar igualdad exacta sería afirmar un número que la pantalla no muestra; la
+     * cota es `0,5 g × densidad`, y aquí eso es ~1,3 kcal sobre 381.
+     */
+    expect(Math.abs(despues - antes)).toBeLessThanOrEqual(densidad(conForraje.formulacion.perfil!) * 0.5 + 1e-9);
+    expect(Math.abs(despues - antes) / antes).toBeLessThan(0.01);
+
+    // La fuga que se cerró: los 125 g de la ventana, servidos sobre la mezcla con agua, alimentaban menos.
+    const sinCompensar = densidad(conForraje.formulacion.perfil!) * conForraje.consumoDeclaradoGTalCual;
+    expect((antes - sinCompensar) / antes).toBeGreaterThan(0.05);
+  });
+
+  it("la ventana de la etapa se mide contra los gramos que hay que echar", () => {
+    expect(conForraje.ingesta?.texto).toContain(`${Math.round(conForraje.consumoDiarioGTalCual)} g/día`);
+    expect(conForraje.ingesta?.texto).not.toContain("125 g/día");
+    // La recompensa por el agua es real: 142 g sigue dentro de 105–145, pero ya no es un margen invisible.
+    expect(conForraje.ingesta?.dentro).toBe(conForraje.consumoDiarioGTalCual <= 145 + 1e-6);
+  });
+
+  it("cuando la ración compensada no cabe en el comedero, el texto nombra el comedero y manda bajar el porcentaje", async () => {
+    /**
+     * Las ramas de texto del ancla dependen de cuánto agua traiga hoy el maestro curado, así que ningún caso de
+     * este bloque puede afirmarlas. Acá la ventana se achica a propósito —el tope pasa de 145 g a 112 g y se
+     * declaran 108 g, que SÍ caben— de modo que la única forma de salir de la ventana es la compensación. Si
+     * esta prueba pasa sin decir «comedero», la salida honesta que el productor necesita se cayó del motor.
+     */
+    const confirmados: Record<string, string> = Object.fromEntries(
+      NUTRITION_SETTINGS
+        .filter((s) => s.definition.key.startsWith("nutrition.gallina_postura."))
+        .map((s) => [s.definition.key, s.value]),
+    );
+    confirmados["nutrition.gallina_postura.dailyIntakeMaxG"] = "112";
+
+    const r = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", consumoDiarioGTalCual: 108, frescoMaxPct: 40,
+      precioReferenciaKg: 2800, precioFincaKg: 200, sinReferencia: true,
+      fuentes: { precios: {}, valoresConfirmados: confirmados },
+    });
+
+    expect(r.etapa?.source, "la ventana no se está tomando de la configuración").toBe("Configuración de la granja");
+    expect(r.formulacion.estado, `infeasible: ${r.formulacion.motivo}`).toBe("optimada");
+    expect(r.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
+    // Lo declarado está adentro: si esto falla, la salida la provocó el input, no el agua.
+    expect(r.consumoDeclaradoGTalCual).toBe(108);
+    expect(r.consumoDiarioGTalCual).toBeGreaterThan(112);
+
+    expect(r.ingesta!.dentro).toBe(false);
+    expect(r.ingesta!.texto).toContain("está fuera de la ventana");
+    expect(r.ingesta!.texto).toContain("112");
+    const supuestos = r.formulacion.supuestos.join(" ");
+    expect(supuestos).toContain("comedero");
+    expect(supuestos).toContain(`${r.consumoDiarioGTalCual} g por ave`);
+    expect(supuestos).toContain("112 g");
+    // La salida reportada es la que se necesita, no la que cabe: recortar a 112 rompería la paridad de energía.
+    expect(r.consumoDiarioGTalCual).not.toBe(112);
+  });
+
+  it("cuando la mezcla no trae agua, la compensación es identidad", () => {
+    for (const r of [sinForraje, sinAgua]) {
+      expect(r.consumoDiarioGTalCual).toBe(r.consumoDeclaradoGTalCual);
+      expect(r.materiaSecaDiaG).toBeCloseTo(r.consumoDiarioGTalCual * r.formulacion.perfil!.materiaSecaPct / 100, 6);
+    }
+    expect(sinForraje.ingesta?.texto).toContain("125 g/día");
+  });
+
+  it("lo que se agrega es agua, no alimento: la materia seca del día casi no se mueve", () => {
+    /**
+     * La garantía que le importa al productor: compensar los gramos no es "dar de comer más balanceado". Si la
+     * ración pasa de 125 a 142 g, los 142 deben seguir trayendo la misma materia seca y la misma energía que
+     * los 125 de la mezcla concentrada. Medido en CI el 28-dic: 115,5 g de MS sin forraje contra 115,1 g con
+     * 20 % de forraje —el 0,4 % de diferencia es redondeo a gramo entero y un intercambio de filas, no comida
+     * extra—. Sin esta invariante, "compensar" habría sido simplemente inflar la ración.
+     */
+    const msAntes = sinForraje.materiaSecaDiaG!;
+    const msDespues = conForraje.materiaSecaDiaG!;
+    expect(conForraje.consumoDiarioGTalCual / conForraje.consumoDeclaradoGTalCual).toBeGreaterThan(1.05);
+    expect(msDespues / msAntes).toBeGreaterThan(0.98);
+    expect(msDespues / msAntes).toBeLessThan(1.02);
+  });
+
+  it("la conversión estimada se ancla a lo declarado: pasarle gramos ya compensados duplicaría el agua", () => {
+    // `escalarConversion` compara densidades; `gramosDiaEquivalente` escala una ingesta REAL medida en el lote.
+    // Si esa ingesta ya trajera la compensación, el forraje se contaría dos veces en la misma cifra.
+    const referencia: ReferenciaRap = {
+      fcr: 2.4, densidad: { energiaKcalKgDm: 3000, materiaSecaPct: 88 },
+      fuente: "lote sintético", motivoSinDensidad: null,
+    };
+    const p = conForraje.formulacion.perfil!;
+    const esperado = conForraje.consumoDeclaradoGTalCual
+      * (kcalPorKilogramoTalCual(referencia.densidad!) / kcalPorKilogramoTalCual(p));
+    const desdeDeclarado = bloqueDesdeReferencia({
+      referencia, perfil: p, consumoDiarioGTalCual: conForraje.consumoDeclaradoGTalCual, motivoSinReferencia: "",
+    });
+    expect(desdeDeclarado.gramosDiaEquivalente).toBeCloseTo(esperado, 6);
+
+    // Y la prueba de que la elección importa: con los gramos compensados el número otro sería.
+    const desdeCompensado = bloqueDesdeReferencia({
+      referencia, perfil: p, consumoDiarioGTalCual: conForraje.consumoDiarioGTalCual, motivoSinReferencia: "",
+    });
+    expect(desdeCompensado.gramosDiaEquivalente).not.toBeCloseTo(esperado, 6);
+  });
+
+  it("cada fila de la mezcla trae su materia seca para poder pesar en seco y en húmedo", () => {
+    for (const l of conForraje.formulacion.lineas) {
+      expect(l.materiaSecaPct, `${l.ig} sin %MS`).toBeGreaterThan(0);
+      expect(l.materiaSecaPct).toBeLessThanOrEqual(100);
+    }
+    const seco = conForraje.formulacion.lineas.reduce((s, l) => {
+      const g = conForraje.formulacion.gramosPorAnimal!.find((x) => x.ig === l.ig)!.gramosTalCual;
+      return s + (g * l.materiaSecaPct) / 100;
+    }, 0);
+    expect(seco).toBeCloseTo(conForraje.materiaSecaDiaG!, 4);
   });
 });

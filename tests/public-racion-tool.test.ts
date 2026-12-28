@@ -179,6 +179,64 @@ describe("declarar lo que uno cría cambia la mezcla", () => {
   });
 });
 
+/**
+ * El ancla del motor también llega al gancho público: lo que se muestra como «ración por ave» es el peso que
+ * hay que echar, no el que sale del libro. Un visitante que ve 125 g con 20 % de remolacha está viendo una
+ * ración que alimenta un 16 % menos; la herramienta pública no puede prometer ese número.
+ */
+describe("la calculadora pública pesa lo que hay que echar, no lo que dice la tabla", () => {
+  const seca = () => calcularRacionPublica({
+    especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+  });
+  const conAgua = () => calcularRacionPublica({
+    especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
+  });
+
+  it("sin forraje en la mezcla, lo declarado y lo que se echa son el mismo número", async () => {
+    const r = await seca();
+    expect(r.frescoPctTalCual).toBe(0);
+    expect(r.consumoDiarioGTalCual).toBe(r.consumoDeclaradoGTalCual);
+    expect(r.mezcla.reduce((s, l) => s + l.gramosPorAnimalDia, 0)).toBeCloseTo(r.consumoDiarioGTalCual, 3);
+  });
+
+  it("con forraje, la ración publicada pesa más y la tabla reparte ese peso", async () => {
+    const r = await conAgua();
+    expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
+    expect(r.consumoDeclaradoGTalCual).toBe(125);
+    // Medido en CI: 142 g. Se fija el orden de magnitud, porque el número exacto mueve con la curación del maestro.
+    expect(r.consumoDiarioGTalCual).toBeGreaterThan(130);
+    expect(r.consumoDiarioGTalCual).toBeLessThan(175);
+    expect(r.mezcla.reduce((s, l) => s + l.gramosPorAnimalDia, 0)).toBeCloseTo(r.consumoDiarioGTalCual, 3);
+  });
+
+  /**
+   * El desglose seco/húmedo es lo que le dice al productor cuántos kilos tiene que cortar de verdad. Viaja la
+   * materia seca de la ración completa, no por fila: el cociente por fila revelaría el %MS de cada ingrediente,
+   * que es exactamente la columna que pertenece a la cuenta.
+   */
+  it("dice cuántos de los gramos servidos son materia seca, sin delatar el %MS de cada fila", async () => {
+    const r = await conAgua();
+    expect(r.materiaSecaDiaG!).toBeGreaterThan(0);
+    expect(r.materiaSecaDiaG!).toBeLessThan(r.consumoDiarioGTalCual);
+    // Coherencia con el perfil: los gramos secos por fila suman el total declarado como seco.
+    const secoPorFilas = r.mezcla.reduce((s, l) => s + l.gramosPorAnimalDia, 0);
+    expect(secoPorFilas).toBeCloseTo(r.consumoDiarioGTalCual, 3);
+
+    const sinAgua = await seca();
+    // El agua entra del forraje, no de la compensación: la ración seca conserva casi la misma materia seca.
+    expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeGreaterThan(0.98);
+    expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeLessThan(1.02);
+  });
+
+  it("la ventana de la etapa se confronta con los gramos que hay que echar", async () => {
+    const r = await conAgua();
+    expect(r.ingesta!.texto).toContain(`${r.consumoDiarioGTalCual} g/día`);
+    expect(r.ingesta!.dentro).toBe(r.consumoDiarioGTalCual >= 105 && r.consumoDiarioGTalCual <= 145);
+    // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número.
+    expect(r.supuestos.join(" ")).toContain(`${r.consumoDiarioGTalCual} g por ave en vez de 125 g`);
+  });
+});
+
 describe("GET /api/public/racion", () => {
   it("responde sin cookie de sesión y sin guardar nada", async () => {
     const res = await consultar(`${Q_BASE}&gramos=125&precio=2800`);
