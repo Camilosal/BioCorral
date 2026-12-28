@@ -1,13 +1,27 @@
-"use client";
-
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/auth";
+import { canPerformAction } from "@/lib/rbac";
+import { runWithFarmContext } from "@/db/tenant-context";
+import { cargarPreciosPorKilo } from "@/lib/feeding/diet-calculator";
 import FormuladorRacionClient from "./_components/FormuladorRacionClient";
 
-/** El cliente lee `useSearchParams`, así que la página lo monta dentro de `Suspense` (convención de `/analisis/reportes`). */
-export default function FormuladorPage() {
+export const dynamic = "force-dynamic";
+
+// La página es servidor: precarga lo que la granja ya tiene en bodega como despensa inicial (spec §6.1).
+export default async function FormuladorPage() {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  if (!canPerformAction(user.role, "inventory:read")) redirect("/inicio");
+  const idsDeBodega = await runWithFarmContext(user.farmId, async () => {
+    const precios = await cargarPreciosPorKilo();
+    return Object.keys(precios);
+  });
+  // El cliente lee `useSearchParams`, así que va dentro de `Suspense` (guía de Next y convención de
+  // `/analisis/reportes`).
   return (
     <Suspense fallback={<div className="p-8 text-center text-[var(--iw-semantic-text-secondary)]">Cargando la calculadora…</div>}>
-      <FormuladorRacionClient />
+      <FormuladorRacionClient idsDeBodega={idsDeBodega} />
     </Suspense>
   );
 }

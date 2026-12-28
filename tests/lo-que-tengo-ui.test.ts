@@ -52,3 +52,23 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     expect(racionSource).toMatch(/<td className="px-2 py-2\.5 font-medium sm:px-4">/);
   });
 });
+
+describe("formulador autenticado: la despensa del lado de la cuenta", () => {
+  const appSource = readFileSync("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx", "utf8");
+  const pageAppSource = readFileSync("src/app/(app)/formulador/page.tsx", "utf8");
+
+  it("el formulario acepta la despensa y muestra fueraDeTuLista y brechas", () => {
+    expect(appSource).toContain("fueraDeTuLista");
+    expect(appSource).toContain("brechas");
+    expect(appSource).toContain("disponibles");
+    // No la marcaste: el mensaje del hueco de la lista, no del descarte.
+    expect(appSource).toContain("no la marcaste");
+  });
+
+  it("la página es servidor y precarga lo de la bodega, y el título no se renombra", () => {
+    expect(pageAppSource).toContain("getSessionUser");
+    expect(pageAppSource).toContain("runWithFarmContext");
+    expect(pageAppSource).toContain("idsDeBodega");
+    expect(appSource).toContain('title="Calculadora de raciones"');
+  });
+});

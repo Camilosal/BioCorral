@@ -17,7 +17,9 @@ import { canPerformAction } from "@/lib/rbac";
 import { useAppRole } from "@/lib/useAppRole";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
-import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+import { PALABRA_NUTRIENTE, type BloqueConversion, type ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+import type { RespuestaFormulador } from "@/lib/feeding/diet-options";
+import { FeedPicker } from "@/components/FeedPicker";
 
 const NUM = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 const dec = (v: number | null | undefined, d = 2): string =>
@@ -37,11 +39,18 @@ interface Formulario {
   fresco: string;
   precio: string;
   sinReferencia: boolean;
+  /** Lo que el productor tiene o quiere usar: las candidatas de la mezcla. Vacío = todo el maestro. */
+  marcados: string[];
+  /** Subconjunto de `marcados` con sello «a veces»: se prefiere, no se exige. */
+  estacionales: string[];
 }
 
 const ETAPAS_DE = (especie: FeedingSpecies) => NUTRITION_STAGES.filter((s) => s.species === especie);
 
-function desdeUrl(params: URLSearchParams): Formulario {
+const listaDeIds = (v: string | null): string[] | null =>
+  v === null ? null : v.split(",").map((s) => s.trim()).filter(Boolean);
+
+function desdeUrl(params: URLSearchParams, idsDeBodega: string[]): Formulario {
   const crudo = params.get("especie");
   const especie = isFeedingSpecies(crudo) ? crudo : "gallina";
   const etapa = params.get("etapa");
@@ -52,30 +61,40 @@ function desdeUrl(params: URLSearchParams): Formulario {
     fresco: params.get("fresco") ?? "",
     precio: params.get("precio") ?? "",
     sinReferencia: params.get("sinReferencia") === "1",
+    // Sin `disponibles` en la URL manda la precarga de bodega (spec §6.1): lo que la granja ya compra.
+    marcados: listaDeIds(params.get("disponibles")) ?? idsDeBodega,
+    estacionales: listaDeIds(params.get("estacionales")) ?? [],
   };
 }
 
-function aQuery(f: Formulario): string {
+function aQuery(f: Formulario, verOpciones: boolean): string {
   const q = new URLSearchParams({ especie: f.especie, etapa: f.etapa });
   if (f.gramos.trim()) q.set("gramos", f.gramos.trim());
   if (f.fresco.trim()) q.set("fresco", f.fresco.trim());
   if (f.precio.trim()) q.set("precio", f.precio.trim());
   if (f.sinReferencia) q.set("sinReferencia", "1");
+  if (f.marcados.length > 0) q.set("disponibles", f.marcados.join(","));
+  if (f.estacionales.length > 0) q.set("estacionales", f.estacionales.join(","));
+  if (verOpciones) q.set("opciones", "1");
   return q.toString();
 }
 
-export default function FormuladorRacionClient() {
+export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const role = useAppRole();
   const puedeVerCostos = canPerformAction(role, "finance:read");
+  const idsDeBodega = props.idsDeBodega ?? [];
 
-  const [form, setForm] = useState<Formulario>(() => desdeUrl(new URLSearchParams(searchParams.toString())));
+  const [form, setForm] = useState<Formulario>(() => desdeUrl(new URLSearchParams(searchParams.toString()), idsDeBodega));
+  const [verOpciones, setVerOpciones] = useState(false);
   const [consulta, setConsulta] = useState<string | null>(() => {
     const inicial = new URLSearchParams(searchParams.toString());
-    return inicial.get("especie") ? inicial.toString() : null;
+    // La consulta inicial se arma desde el formulario para que la despensa precargada de bodega entre desde el
+    // primer render, aunque la URL todavía no la traiga.
+    return inicial.get("especie") ? aQuery(form, false) : null;
   });
-  const [datos, setDatos] = useState<ResultadoCalculadora | null>(null);
+  const [datos, setDatos] = useState<RespuestaFormulador | null>(null);
   // Arranca en carga si la URL ya trae consulta: el efecto de abajo dispara ese fetch en el primer render.
   const [cargando, setCargando] = useState(() => Boolean(consulta));
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +106,7 @@ export default function FormuladorRacionClient() {
       .then(async (res) => {
         const cuerpo = await res.json().catch(() => null);
         if (!res.ok) throw new Error(cuerpo?.error ?? `La calculadora no respondió (HTTP ${res.status}).`);
-        return cuerpo as ResultadoCalculadora;
+        return cuerpo as RespuestaFormulador;
       })
       .then((r) => {
         if (vivo) setDatos(r);
@@ -106,8 +125,7 @@ export default function FormuladorRacionClient() {
     };
   }, [consulta]);
 
-  const calcular = useCallback(() => {
-    const q = aQuery(form);
+  const lanzar = useCallback((q: string) => {
     router.replace(`/formulador?${q}`);
     // Misma consulta: el efecto no volvería a correr y el banderín de carga quedaría prendido sobre un resultado
     // que ya está en pantalla.
@@ -115,10 +133,32 @@ export default function FormuladorRacionClient() {
     setCargando(true);
     setError(null);
     setConsulta(q);
-  }, [form, router, consulta]);
+  }, [router, consulta]);
+
+  const calcular = useCallback(() => {
+    lanzar(aQuery(form, verOpciones));
+  }, [form, verOpciones, lanzar]);
 
   const cambiarEspecie = (especie: FeedingSpecies) => {
     setForm((f) => ({ ...f, especie, etapa: ETAPAS_DE(especie)[0]?.stageKey ?? "" }));
+  };
+
+  const cambiarDespensa = (marcados: string[], estacionales: string[]) => {
+    setForm((f) => ({ ...f, marcados, estacionales }));
+  };
+
+  /** Marca la sugerencia y re-resuelve en la misma pulsación (spec §3.3). */
+  const agregarYRecalcular = (id: string) => {
+    const marcados = form.marcados.includes(id) ? form.marcados : [...form.marcados, id];
+    const siguiente = { ...form, marcados };
+    setForm(siguiente);
+    lanzar(aQuery(siguiente, verOpciones));
+  };
+
+  /** La capa de opciones es perezosa: se calcula solo cuando el productor la pide. */
+  const pedirOpciones = () => {
+    setVerOpciones(true);
+    lanzar(aQuery(form, true));
   };
 
   const etapa = datos?.etapa ?? null;
@@ -132,6 +172,13 @@ export default function FormuladorRacionClient() {
   const gramosPorAve = useMemo(() => {
     const mapa = new Map<string, number>();
     for (const g of datos?.formulacion.gramosPorAnimal ?? []) mapa.set(g.ig, g.gramosTalCual);
+    return mapa;
+  }, [datos]);
+
+  /** El motivo fino que armó el optimador al excluir una fila: lo hereda su «no entró» en la despensa. */
+  const motivoDeExclusion = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const e of datos?.formulacion.excluidas ?? []) mapa.set(e.ig, e.motivo);
     return mapa;
   }, [datos]);
 
@@ -315,6 +362,102 @@ export default function FormuladorRacionClient() {
               <PerfilRacion datos={datos} puedeVerCostos={puedeVerCostos} />
             </Card>
           )}
+
+          <Card>
+            <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Tu despensa</h2>
+            <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
+              Lo que marcas define con qué candidatas se arma la mezcla; lo que no marcas no entra. Al cambiar las
+              marcas, vuelve a pulsar «Calcular ración».
+            </p>
+            <div className="mt-3">
+              <label htmlFor="picker-buscar" className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">
+                ¿Qué les das?
+              </label>
+              <FeedPicker
+                especie={form.especie}
+                marcados={form.marcados}
+                estacionales={form.estacionales}
+                onCambiar={cambiarDespensa}
+              />
+            </div>
+            <Faltantes
+              titulo={`Filas del maestro que no marcaste (${datos.fueraDeTuLista.length})`}
+              filas={datos.fueraDeTuLista.map((f) => ({ ig: f.ig, nombre: f.nombre, motivo: "no la marcaste" }))}
+              pie="Lo que marcas en «¿Qué les das?» es el conjunto candidato; recalcular con más marcas amplía la mezcla posible."
+            />
+            {datos.brechas.length > 0 && (
+              <ul className="mt-4 space-y-1.5 text-sm text-[var(--iw-semantic-status-warning)]">
+                {datos.brechas.map((b) => (
+                  <li key={b.nutriente}>
+                    A la mezcla le falta {PALABRA_NUTRIENTE[b.nutriente]} para esta etapa.
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Faltantes
+              titulo={`Marcadas que no entraron a la mezcla (${datos.noEntraron.length})`}
+              filas={datos.noEntraron.map((n) => ({
+                ig: n.ig,
+                nombre: n.nombre,
+                motivo: motivoDeExclusion.get(n.ig) ?? "El optimador la dejó fuera de la mezcla que cierra con lo que marcaste.",
+              }))}
+              pie="Nunca se fuerza su entrada: la mezcla es de mínimo costo dentro de los rangos de la etapa."
+            />
+            {datos.sugerencias.length > 0 && (
+              <div className="mt-4">
+                <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">Qué podría cerrar la mezcla</p>
+                <div className="mt-2 space-y-2">
+                  {datos.sugerencias.map((s) => (
+                    <div
+                      key={s.ig}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
+                    >
+                      <p className="text-sm text-[var(--iw-semantic-text-secondary)]">
+                        <span className="font-medium text-[var(--iw-semantic-text-primary)]">{s.nombre}</span>
+                        {" "}<span className="font-mono">{s.ig}</span> — {s.motivo}
+                      </p>
+                      <Button onClick={() => agregarYRecalcular(s.ig)}>Agregar y recalcular</Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="mt-4">
+              <Button variant="secondary" onClick={pedirOpciones}>Ver opciones</Button>
+              {datos.opciones.length > 0 && (
+                <div className="mt-3 space-y-3">
+                  {datos.opciones.map((o) => (
+                    <div key={o.clave} className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3">
+                      <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">{o.titulo}</p>
+                      <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">{o.motivo}</p>
+                      {o.resultado ? (
+                        <>
+                          <ul className="mt-2 space-y-1 text-sm text-[var(--iw-semantic-text-secondary)]">
+                            {o.resultado.formulacion.lineas.map((l) => (
+                              <li key={l.ig}>
+                                <span className="font-medium text-[var(--iw-semantic-text-primary)]">{l.nombre}</span>
+                                {" — "}{dec(l.participacionTalCualPct, 1)} %
+                              </li>
+                            ))}
+                          </ul>
+                          {puedeVerCostos && o.resultado.formulacion.perfil && (
+                            <p className="mt-2 text-sm text-[var(--iw-semantic-text-secondary)]">
+                              Costo de la mezcla: <span className="font-semibold text-[var(--iw-semantic-text-primary)]">
+                                {cop(opt(o.resultado.formulacion.perfil.costoKgTalCual))}</span> por kilo tal cual.
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="mt-1 text-sm text-[var(--iw-semantic-status-warning)]">
+                          Sin mezcla posible con esta restricción.
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
 
           <div className="grid gap-5 lg:grid-cols-2">
             <Card>
