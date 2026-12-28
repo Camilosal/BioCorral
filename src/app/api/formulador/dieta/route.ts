@@ -14,18 +14,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withApiHandler } from "@/lib/api-handler";
 import { calcularRacion } from "@/lib/feeding/diet-calculator";
+import { explorarOpciones, type RespuestaFormulador } from "@/lib/feeding/diet-options";
+import { idsDelMaestro } from "@/lib/feeding/feed-master-repository";
 import { leerConsultaRacion } from "@/lib/feeding/diet-query";
 
 export const dynamic = "force-dynamic";
 
 export const GET = withApiHandler(async (req: NextRequest) => {
-  const leida = leerConsultaRacion(new URL(req.url).searchParams, { precioObligatorio: false });
+  // Con `idsDelMaestro` el validador rechaza los códigos que no existen en el maestro; sin la lista, la
+  // despensa prometería filas que nadie puede marcar.
+  const leida = leerConsultaRacion(new URL(req.url).searchParams, {
+    precioObligatorio: false,
+    idsDelMaestro: await idsDelMaestro(),
+  });
   if (!leida.ok) {
     return NextResponse.json({ error: leida.mensaje }, { status: 400 });
   }
   const consulta = leida.consulta;
 
-  const resultado = await calcularRacion({
+  const base = {
     especie: consulta.especie,
     stageKey: consulta.stageKey,
     // El LP trabaja con fracciones; los gramos solo pesan en `gramosPorAnimal` y en el control de ingesta.
@@ -36,7 +43,23 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     precioFincaKg: consulta.finca,
     fecha: consulta.fecha,
     sinReferencia: consulta.sinReferencia,
-  });
+    // Lo que el productor tiene o quiere usar: sin esto, todas las filas formulables son candidatas.
+    disponibles: consulta.disponibles,
+    estacionales: consulta.estacionales,
+  };
 
-  return NextResponse.json(resultado, { headers: { "Cache-Control": "no-store" } });
+  const resultado = await calcularRacion(base);
+
+  // La capa de opciones es perezosa (`opciones=1`) y re-resuelve el mismo motor con otra restricción. Los
+  // costos de cada variante viajan con las mismas claves que el perfil, así que el redactor por rol ya los
+  // retira para quien no lee finanzas sin tocar `FINANCE_ONLY_FIELDS`.
+  const opciones = consulta.opciones
+    ? await explorarOpciones({
+      base,
+      mezcla: resultado.formulacion.lineas.map(({ ig, nombre }) => ({ ig, nombre })),
+    })
+    : [];
+
+  const cuerpo: RespuestaFormulador = { ...resultado, opciones };
+  return NextResponse.json(cuerpo, { headers: { "Cache-Control": "no-store" } });
 });

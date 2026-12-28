@@ -230,6 +230,41 @@ describe("GET /api/formulador/dieta", () => {
   });
 });
 
+describe("despensa y opciones del lado de la cuenta", () => {
+  it("filtra con disponibles y devuelve fueraDeTuLista/noEntraron/brechas/sugerencias para el dueño", async () => {
+    sesion("propietario");
+    const body = await calcular(`${QUERY_BASE}&precio=2800&disponibles=IG-013,IG-045,IG-025,IG-018`);
+    // El reparto de las 4 marcadas es la relación que importa: una fila con huecos en el maestro (IG-045 no
+    // tiene nutrientes curados) es un descarte con motivo, y el conteo de formulables se mueve con la curación.
+    expect(body.filasFormulables).toBeGreaterThan(0);
+    expect(body.filasFormulables + body.descartes.length).toBe(4);
+    expect(body.fueraDeTuLista.length).toBeGreaterThan(0);
+    expect(body.filasMaestro).toBe(body.filasFormulables + body.descartes.length + body.fueraDeTuLista.length);
+    expect(Array.isArray(body.brechas)).toBe(true);
+    expect(Array.isArray(body.sugerencias)).toBe(true);
+  });
+
+  it("las variantes llegan con opciones=1 y el operario no ve precios en ellas", async () => {
+    sesion("operario");
+    const res = await consultar(`${QUERY_BASE}&precio=2800&disponibles=IG-013,IG-045&opciones=1`);
+    expect(res.status).toBe(200);
+    const texto = await res.text();
+    const body = JSON.parse(texto) as ResultadoCalculadora & { opciones: Array<{ resultado?: unknown }> };
+    expect(body.opciones.length).toBeGreaterThan(0);
+    // Las claves de costo de cualquier variante quedan rojadas con el mismo redactor de siempre.
+    for (const clave of ["costoKgTalCual", "costoKgMateriaSeca", "costoPorKilogramoMateriaSeca"]) {
+      expect(texto, clave).not.toContain(clave);
+    }
+    sesion("propietario");
+  });
+
+  it("sin el flag de opciones la mezcla principal viaja sin la capa de variantes", async () => {
+    sesion("propietario");
+    const body = await calcular(`${QUERY_BASE}&precio=2800`);
+    expect((body as { opciones?: unknown[] }).opciones).toEqual([]);
+  });
+});
+
 describe("la etapa que usa la calculadora", () => {
   it("toma la referencia del libro cuando la granja no confirmó nada", () => {
     const etapa = resolverEtapa("gallina", "gallina_postura", {});
