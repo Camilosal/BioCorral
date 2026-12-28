@@ -11,6 +11,21 @@ import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { isFeedingSpecies, SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const ID_MAESTRO = /^IG-\d{3}$/;
+const MAX_MARCADAS = 40;
+
+/**
+ * `"IG-013,ig-045"` → `["IG-013","IG-045"]`. `undefined` = no viene (vacío cuenta como ausente, spec §7.1);
+ * `null` = viene inválida.
+ */
+function leerIds(params: URLSearchParams, clave: string): string[] | null | undefined {
+  const crudo = params.get(clave);
+  if (crudo === null || crudo.trim() === "") return undefined;
+  const ids = crudo.split(",").map((x) => x.trim().toUpperCase()).filter((x) => x !== "");
+  if (ids.length === 0 || ids.length > MAX_MARCADAS) return null;
+  if (ids.some((x) => !ID_MAESTRO.test(x))) return null;
+  return [...new Set(ids)];
+}
 
 export interface ConsultaRacion {
   especie: FeedingSpecies;
@@ -20,6 +35,12 @@ export interface ConsultaRacion {
   precio?: number;
   /** Valor que el visitante asigna al kilo de lo que él produce. Opcional: sin él, lo propio se paga al precio de referencia. */
   finca?: number;
+  /** Lo que el productor tiene o quiere usar: marca el conjunto candidato (spec §2.1). */
+  disponibles?: string[];
+  /** Subconjunto de `disponibles` con sello «a veces»: se prefiere, no se exige (spec §2.6). */
+  estacionales?: string[];
+  /** El visitante pidió variantes de la mezcla (spec §4). */
+  opciones?: boolean;
   fecha?: string;
   sinReferencia: boolean;
 }
@@ -36,7 +57,10 @@ function leerNumero(params: URLSearchParams, clave: string, min: number, max: nu
   return Number.isFinite(valor) && valor >= min && valor <= max ? valor : null;
 }
 
-export function leerConsultaRacion(params: URLSearchParams, args: { precioObligatorio: boolean }): LecturaConsulta {
+export function leerConsultaRacion(
+  params: URLSearchParams,
+  args: { precioObligatorio: boolean; idsDelMaestro?: ReadonlySet<string> },
+): LecturaConsulta {
   const especie = params.get("especie");
   if (!especie) {
     return { ok: false, mensaje: "Di qué especie vas a formular (gallina, pollo, codorniz, pato, conejo, cuy o gallo)." };
@@ -74,6 +98,37 @@ export function leerConsultaRacion(params: URLSearchParams, args: { precioObliga
     };
   }
 
+  const disponibles = leerIds(params, "disponibles");
+  if (disponibles === null) {
+    return {
+      ok: false,
+      mensaje: `«${params.get("disponibles")}» no es una lista de ids del maestro: usa el código IG-###, `
+        + `separados por coma (IG-013,IG-045), máximo ${MAX_MARCADAS}.`,
+    };
+  }
+  const estacionales = leerIds(params, "estacionales");
+  if (estacionales === null) {
+    return {
+      ok: false,
+      mensaje: `«${params.get("estacionales")}» no es una lista de ids del maestro: usa el código IG-###, `
+        + "separados por coma.",
+    };
+  }
+  if (estacionales && (!disponibles || !estacionales.every((id) => disponibles.includes(id)))) {
+    const sobran = estacionales.filter((id) => !disponibles?.includes(id)).join(", ");
+    return { ok: false, mensaje: `Marcaste ${sobran} como estacional sin tenerlo en tu lista.` };
+  }
+  if (disponibles && args.idsDelMaestro) {
+    const maestro = args.idsDelMaestro;
+    const desconocidas = disponibles.filter((id) => !maestro.has(id));
+    if (desconocidas.length > 0) {
+      return {
+        ok: false,
+        mensaje: `Estos códigos no están en el maestro de alimentos: ${desconocidas.join(", ")}.`,
+      };
+    }
+  }
+
   const fecha = params.get("fecha");
   if (fecha !== null && fecha !== "" && !FECHA.test(fecha)) {
     return { ok: false, mensaje: "La fecha debe tener el formato AAAA-MM-DD." };
@@ -89,6 +144,9 @@ export function leerConsultaRacion(params: URLSearchParams, args: { precioObliga
       precio,
       finca,
       fecha: fecha || undefined,
+      disponibles,
+      estacionales,
+      opciones: params.get("opciones") === "1",
       sinReferencia: params.get("sinReferencia") === "1",
     },
   };

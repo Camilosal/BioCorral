@@ -195,6 +195,15 @@ export async function findStandardFeedByIdAsync(
   return findByIdInCatalog(items, id);
 }
 
+/**
+ * Ids del maestro para validar la despensa en la frontera de entrada (spec §7.1). Sale del snapshot cacheado
+ * (60 s) de `getFeedMasterSnapshot`: no consulta la base por su cuenta ni crea una segunda caché.
+ */
+export async function idsDelMaestro(): Promise<ReadonlySet<string>> {
+  const { items } = await getFeedMasterSnapshot();
+  return new Set(items.map((i) => i.id));
+}
+
 export async function seedFeedMasterIfEmpty(): Promise<{
   seeded: boolean;
   itemsCount: number;
