@@ -14,16 +14,21 @@ const pickerSource = readFileSync("src/components/FeedPicker.tsx", "utf8");
 describe("pantalla pública: los 5 campos y su copia", () => {
   it("los cinco campos primarios, con su copia literal", () => {
     for (const campo of ["¿Qué crías?", "¿Para qué las tienes o qué edad tienen?", "¿Cuántos tienes?",
-      "¿Qué les das?", "¿Cuánto te costó el saco de 40 kg?"]) {
+      "¿Qué les das?", "¿Cuánto te cuesta el kilo?"]) {
       expect(racionSource, campo).toContain(campo);
     }
   });
 
-  it("el precio se deriva del saco por el bulto del módulo puro, y el dinero del rebaño usa el helper", () => {
+  it("el precio se captura por kilo sin aritmética de bulto, y el dinero del rebaño usa el helper", () => {
     expect(racionSource).toContain('from "@/lib/feeding/racion-rebano"');
     expect(racionSource).toContain("resumenRebano");
     // La cifra de ejemplo estática de dinero quedó prohibida: la cabecera se calcula con las aves.
     expect(racionSource).not.toContain("40_000");
+    // No todo se compra en saco de 40 kg: ni la constante del bulto ni su aritmética viven en el cliente.
+    expect(racionSource).not.toContain("KILOS_POR_BULTO");
+    // La FAQ de la lectura acompaña al campo: el saco de 40 kg dejó de ser la unidad de captura.
+    expect(pageSource).toContain("¿Cuánto te cuesta el kilo?");
+    expect(pageSource).not.toContain("saco de 40 kg");
   });
 
   it("el paywall se mantiene en la pantalla pública: sin nombres de columnas nutricionales", () => {

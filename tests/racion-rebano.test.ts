@@ -1,10 +1,10 @@
 // tests/racion-rebano.test.ts
 /**
  * Dinero del rebaño (spec §7.6): aritmética de pantalla sobre el DTO recortado. El número de aves nunca se
- * envía al servidor; por eso este módulo es puro y cliente-safe.
+ * envía al servidor; por eso este módulo es puro y cliente-safe. Todo en kilos: no todo se compra en saco.
  */
 import { describe, expect, it } from "vitest";
-import { KILOS_POR_BULTO, resumenRebano } from "@/lib/feeding/racion-rebano";
+import { resumenRebano } from "@/lib/feeding/racion-rebano";
 
 describe("resumenRebano", () => {
   it("dinero por día y por mes (30 días) escalado por las aves", () => {
@@ -13,17 +13,15 @@ describe("resumenRebano", () => {
     expect(r.costoMes).toBe(251 * 30 * 30);
   });
 
-  it("bultos al mes y días por bulto sobre el total del rebaño", () => {
+  it("kilos al mes sobre el total del rebaño", () => {
     const r = resumenRebano({ costoAnimalDia: 251, gramosCompradosAnimalDia: 118, animales: 30 });
-    // 30 aves × 118 g × 30 días ÷ 40 kg = bultos que hay que comprar al mes.
-    expect(r.bultosAlMes).toBeCloseTo((118 * 30 * 30) / (KILOS_POR_BULTO * 1000), 9);
-    expect(r.diasPorBulto).toBeCloseTo((KILOS_POR_BULTO * 1000) / (118 * 30), 9);
+    // 30 aves × 118 g × 30 días ÷ 1000 = kilos que hay que comprar al mes.
+    expect(r.kilosAlMes).toBeCloseTo((118 * 30 * 30) / 1000, 9);
   });
 
-  it("el borde «todo de la finca»: nada que comprar, sin días por bulto", () => {
+  it("el borde «todo de la finca»: nada que comprar", () => {
     const r = resumenRebano({ costoAnimalDia: 251, gramosCompradosAnimalDia: 0, animales: 30 });
-    expect(r.bultosAlMes).toBe(0);
-    expect(r.diasPorBulto).toBeNull();
+    expect(r.kilosAlMes).toBe(0);
   });
 
   it("animales se trata como entero ≥ 1 (el cero no multiplica el rebaño a la nada)", () => {

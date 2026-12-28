@@ -4,7 +4,7 @@
  * Calculadora de raciones abierta (el gancho público de la calculadora de la app).
  *
  * La mezcla la calcula el mismo programador lineal que usa la app sobre el maestro de alimentos publicado, pero
- * sin bodega detrás: el costo sale del saco de 40 kg que escribe quien visita. Por eso el resultado se muestra
+ * sin bodega detrás: el costo sale del precio por kilo que escribe quien visita. Por eso el resultado se muestra
  * con sus supuestos a la vista y con la diferencia clara frente a la versión con cuenta —no es una promesa de
  * precio, es la misma matemática con menos datos.
  */
@@ -16,7 +16,7 @@ import { FeedPicker } from "@/components/FeedPicker";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
-import { KILOS_POR_BULTO, resumenRebano } from "@/lib/feeding/racion-rebano";
+import { resumenRebano } from "@/lib/feeding/racion-rebano";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 import { OpcionesPanel, SugerenciasPanel } from "./OpcionesPanel";
 
@@ -33,9 +33,9 @@ const BLOCK =
 const SUAVE =
   "rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-4 py-4";
 
-/** Saco de muestra para que la herramienta muestre algo sin obligar a nadie a escribir primero: 40 kg de bulto
- *  al precio del ejemplo de siempre ($2.800 el kilo), en la unidad que de verdad se compra. */
-const SACO_EJEMPLO = "112000";
+/** Precio de muestra por kilo para que la herramienta muestre algo sin obligar a nadie a escribir primero: el
+ *  ejemplo de siempre ($2.800 el kilo). El kilo es la unidad de captura: no todo se compra en saco de 40 kg. */
+const PRECIO_EJEMPLO = "2800";
 
 interface Formulario {
   especie: FeedingSpecies;
@@ -46,8 +46,8 @@ interface Formulario {
   marcados: string[];
   /** Sello «a veces»: `estacionales ⊆ marcados`. */
   estacionales: string[];
-  /** Lo que costó el bulto de 40 kg; de aquí se deriva el precio del kilo. */
-  saco: string;
+  /** Lo que cuesta el kilo del alimento comprado, sin importar la presentación. */
+  precioKilo: string;
   /** Lo que al visitante le cuesta criar un kilo de su propio alimento. Vacío = se valora como comprado. */
   finca: string;
   /** Tope de alimento de finca en la mezcla. Vacío = el que declara la etapa. */
@@ -63,20 +63,14 @@ const INICIAL: Formulario = {
   aves: "",
   marcados: [],
   estacionales: [],
-  saco: SACO_EJEMPLO,
+  precioKilo: PRECIO_EJEMPLO,
   finca: "",
   fresco: "",
   gramos: "",
 };
 
-/** El precio del kilo es el saco dividido entre el bulto: `KILOS_POR_BULTO` es la única fuente del 40. */
-const precioKgDe = (saco: string): string => {
-  const porKilo = Number(saco) / KILOS_POR_BULTO;
-  return saco.trim() === "" || !Number.isFinite(porKilo) ? "" : String(porKilo);
-};
-
 function aQuery(f: Formulario, verOpciones: boolean): string {
-  const q = new URLSearchParams({ especie: f.especie, etapa: f.etapa, precio: precioKgDe(f.saco) });
+  const q = new URLSearchParams({ especie: f.especie, etapa: f.etapa, precio: f.precioKilo });
   if (f.gramos.trim()) q.set("gramos", f.gramos.trim());
   if (f.finca.trim()) q.set("finca", f.finca.trim());
   if (f.fresco.trim()) q.set("fresco", f.fresco.trim());
@@ -169,9 +163,8 @@ export function RacionCalculator() {
   /** Sin forraje, el agua que falta para llegar al 100 % es la humedad natural del concentrado: otro origen, otra lectura. */
   const hayForraje = (datos?.frescoPctTalCual ?? 0) > 0;
   const totalGramos = (datos?.mezcla ?? []).reduce((s, l) => s + l.gramosPorAnimalDia, 0);
-  const precioKg = precioKgDe(form.saco);
   const animales = Math.floor(Number(form.aves));
-  /** El dinero del rebaño y los días del bulto salen del helper puro: un bulto se compra para todas las aves. */
+  /** El dinero del rebaño y los kilos del mes salen del helper puro: la compra del mes es para todas las aves. */
   const rebano = useMemo(() => {
     if (!hayMezcla || !datos?.costo || !(animales >= 1)) return null;
     const gramosComprados = datos.mezcla
@@ -187,7 +180,7 @@ export function RacionCalculator() {
           <>
             <Badge color="yellow">Ejemplo ilustrativo</Badge>
             <p className="flex-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-              El costo del saco de arranque es de muestra. Escribe el tuyo —el de tu zona, no el de una bodega— y
+              El precio del kilo de arranque es de muestra. Escribe el tuyo —el de tu zona, no el de una bodega— y
               cambia la especie y la etapa: la mezcla se recalcula en el momento.
             </p>
           </>
@@ -251,19 +244,15 @@ export function RacionCalculator() {
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Input
             touchSize="field"
-            label="¿Cuánto te costó el saco de 40 kg?"
+            label="¿Cuánto te cuesta el kilo?"
             type="number"
-            min={KILOS_POR_BULTO}
-            max={KILOS_POR_BULTO * 100000}
+            min={1}
+            max={100000}
             suffix="$"
-            placeholder={SACO_EJEMPLO}
-            help={
-              precioKg !== "" && Number.isFinite(Number(precioKg))
-                ? `Eso es $${NUM.format(Number(precioKg))} el kilo (de tu saco de 40 kg).`
-                : "El bulto de 40 kg que compras. De ahí sale el precio del kilo: el saco dividido entre el bulto."
-            }
-            value={form.saco}
-            onChange={(e) => cambiar({ saco: e.target.value })}
+            placeholder={PRECIO_EJEMPLO}
+            help="El kilo de lo que compras, sin importar la presentación: saco, bulto, quintal o granel."
+            value={form.precioKilo}
+            onChange={(e) => cambiar({ precioKilo: e.target.value })}
           />
           {filasDeFinca.length > 0 && (
             <Input
@@ -325,7 +314,7 @@ export function RacionCalculator() {
           </p>
         ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button touchSize="field" onClick={enviar} disabled={cargando || !form.etapa || !precioKg.trim()}>
+          <Button touchSize="field" onClick={enviar} disabled={cargando || !form.etapa || !form.precioKilo.trim()}>
             <Wheat className="w-4 h-4" />
             {cargando ? "Calculando…" : "Calcular ración"}
           </Button>
@@ -361,14 +350,9 @@ export function RacionCalculator() {
             <div className={`${SUAVE} border-[var(--iw-semantic-border-strong)]`}>
               <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
                 Tus {animales} aves: {cop(rebano.costoDia)} al día · {cop(rebano.costoMes)} al mes ·{" "}
-                {UNO.format(rebano.bultosAlMes)} bultos comprados al mes
+                {UNO.format(rebano.kilosAlMes)} kg comprados al mes
               </p>
-              {rebano.diasPorBulto !== null ? (
-                <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-                  Un bulto preparado te rinde {UNO.format(rebano.diasPorBulto)} días.
-                </p>
-              ) : null}
-              {rebano.bultosAlMes === 0 ? (
+              {rebano.kilosAlMes === 0 ? (
                 <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
                   Con lo que marcaste no hay que comprar alimento.
                 </p>
@@ -399,10 +383,8 @@ export function RacionCalculator() {
               icon={<CircleDollarSign className="w-5 h-5" />}
               label="costo de esa ración al día, al precio que escribiste"
               value={cop(datos.costo?.animalDia)}
-              /* Los días que rinde el bulto se calculan para el rebaño entero (arriba, con las aves): un bulto
-                 se compra para todas, no para un animal. */
               nota={datos.costo && gramos > 0
-                ? `${cop(datos.costo.bulto40)} cuesta un bulto de 40 kg de esta mezcla`
+                ? `${cop(datos.costo.kilo)} cuesta el kilo de esta mezcla`
                 : undefined}
             />
             <Ficha
@@ -479,7 +461,7 @@ export function RacionCalculator() {
                 {datos.frescoPctTalCual === 0 && !form.finca.trim() && (
                   <p className="mt-3 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
                     Salió 0 % de tu finca porque no dijiste cuánto te cuesta producir tu alimento: valorado al mismo
-                    precio del saco, un kilo de hoja rinde menos materia seca y el calculador prefiere comprar. Marca
+                    precio que lo comprado, un kilo de hoja rinde menos materia seca y el calculador prefiere comprar. Marca
                     lo que crías en «¿Qué les das?» y escribe «¿A cuánto te sale el kilo de lo que crías?» para ver qué
                     parte de esta mezcla puedes cubrir criándola.
                   </p>

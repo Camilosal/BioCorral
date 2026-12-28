@@ -7,7 +7,7 @@ const path = "/recursos/herramientas/calculadora-de-raciones";
 const heading = "Calculadora de raciones por etapa, abierta y sin cuenta";
 const title = `${heading} · ${SITE_NAME}`;
 const description =
-  "Elige la especie y la etapa, marca los alimentos que tienes o produces y escribe cuánto te costó el saco de 40 kg. " +
+  "Elige la especie y la etapa, marca los alimentos que tienes o produces y escribe cuánto te cuesta el kilo. " +
   "La calculadora arma la mezcla de menor costo que cumple los rangos de esa etapa con lo que marcaste, dice qué le " +
   "falta a tu lista y —si dices cuántas aves tienes— cuánto cuesta alimentarlas al día y al mes. Sin registro y sin guardar nada.";
 
@@ -20,9 +20,9 @@ const STEPS = [
       "pollita de cría, levante, postura activa, engorde o postura de codorniz: cada etapa trae su ventana de ingesta y sus rangos de nutriente, leídos de las referencias que cita la plataforma (FEDNA, NRC, Hy-Line y Aviagen).",
   },
   {
-    name: "¿Cuánto te costó el saco de 40 kg?",
+    name: "¿Cuánto te cuesta el kilo?",
     detail:
-      "el costo del bulto que compras. De ahí sale el precio del kilo —el saco dividido entre el bulto— y con ese precio se valora la mezcla y tu rebaño. Tú lo escribes: BioCorral no publica precios de alimento.",
+      "el costo del kilo que compras, sin importar la presentación. Con ese precio se valora la mezcla y tu rebaño. Tú lo escribes: BioCorral no publica precios de alimento.",
   },
   {
     name: "Marca lo que tienes y te decimos qué le falta a la mezcla",

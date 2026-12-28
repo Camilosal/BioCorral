@@ -30,7 +30,7 @@ export function OpcionesPanel(props: {
   opciones: Array<{
     clave: string; titulo: string; motivo: string;
     mezcla: Array<{ nombre: string; participacionTalCualPct: number; gramosPorAnimalDia: number; deLaFinca: boolean }> | null;
-    costo: { bulto40: number; animalDia: number } | null;
+    costo: { kilo: number; animalDia: number } | null;
   }>;
   onPedir: () => void;
 }) {

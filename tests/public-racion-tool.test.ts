@@ -42,10 +42,10 @@ describe("el núcleo público formula sin tocar la granja", () => {
     expect(r.mezcla.length).toBeGreaterThan(1);
     expect(r.mezcla.reduce((s, l) => s + l.participacionTalCualPct, 0)).toBeCloseTo(100, 4);
     expect(r.mezcla.reduce((s, l) => s + l.gramosPorAnimalDia, 0)).toBeCloseTo(r.consumoDiarioGTalCual, 3);
-    expect(r.costo!.bulto40).toBeGreaterThan(0);
+    expect(r.costo!.kilo).toBeGreaterThan(0);
     expect(r.costo!.animalDia).toBeGreaterThan(0);
-    // Las dos cifras salen del mismo precio por kilo: 40 kg de bulto ÷ la ración diaria expresada en gramos.
-    expect(r.costo!.bulto40 / r.costo!.animalDia).toBeCloseTo((40 * 1000) / r.consumoDiarioGTalCual, 6);
+    // Las dos cifras salen del mismo precio por kilo: el kilo contra la ración diaria expresada en gramos.
+    expect(r.costo!.kilo / r.costo!.animalDia).toBeCloseTo(1000 / r.consumoDiarioGTalCual, 6);
   });
 
   it("el costo escala exactamente con el precio declarado: ninguna mezcla salió de una bodega", async () => {
@@ -53,7 +53,7 @@ describe("el núcleo público formula sin tocar la granja", () => {
     const barato = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 1000 });
     const caro = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2000 });
     expect(caro.mezcla).toEqual(barato.mezcla);
-    expect(caro.costo!.bulto40 / barato.costo!.bulto40).toBeCloseTo(2, 9);
+    expect(caro.costo!.kilo / barato.costo!.kilo).toBeCloseTo(2, 9);
     expect(caro.costo!.animalDia / barato.costo!.animalDia).toBeCloseTo(2, 9);
   });
 
@@ -168,7 +168,7 @@ describe("declarar lo que uno cría cambia la mezcla", () => {
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400,
     });
     // Agregué una opción más barata al espacio factible: el óptimo nuevo no puede costar más que el viejo.
-    expect(finca.costo!.bulto40).toBeLessThan(unico.costo!.bulto40);
+    expect(finca.costo!.kilo).toBeLessThan(unico.costo!.kilo);
   });
 
   it("el supuesto dice los dos precios y por qué el forraje entra o sale", async () => {
@@ -247,7 +247,7 @@ describe("GET /api/public/racion", () => {
     expect(res.status, await res.clone().text()).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const cuerpo = await res.json();
-    expect(cuerpo.costo.bulto40).toBeGreaterThan(0);
+    expect(cuerpo.costo.kilo).toBeGreaterThan(0);
     expect(cuerpo.mezcla.length).toBeGreaterThan(1);
   });
 

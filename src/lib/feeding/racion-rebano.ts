@@ -1,12 +1,9 @@
 // src/lib/feeding/racion-rebano.ts
 /**
  * Dinero del rebaño sobre la ración calculada (spec §7.6). Puro y sin imports de servidor ni del maestro: lo
- * usan las dos pantallas y el número de aves nunca sale del navegador. Aquí vive también `KILOS_POR_BULTO`,
- * la única fuente del 40: el bulto es la unidad que el productor compra, y el lado cliente no debe arrastrar
- * el módulo que consulta la base de datos.
+ * usan las dos pantallas y el número de aves nunca sale del navegador. Todo en kilos: no todo se compra en saco
+ * de 40 kg, así que el kilo es la única unidad de compra que este módulo conoce.
  */
-
-export const KILOS_POR_BULTO = 40;
 
 export function resumenRebano(args: {
   /** CostoReferencial.animalDia de la ración calculada. */
@@ -18,9 +15,8 @@ export function resumenRebano(args: {
 }): {
   costoDia: number;
   costoMes: number;
-  bultosAlMes: number;
-  /** Días que rinde un bulto preparado para TODO el rebaño. `null` si no hay nada que comprar. */
-  diasPorBulto: number | null;
+  /** Kilos que hay que comprar al mes para todo el rebaño. */
+  kilosAlMes: number;
 } {
   const animales = Math.max(1, Math.floor(args.animales));
   const gramosDelRebano = args.gramosCompradosAnimalDia * animales;
@@ -28,7 +24,6 @@ export function resumenRebano(args: {
   return {
     costoDia,
     costoMes: costoDia * 30, // «al mes» en la copia es mes de 30 días, no el calendario.
-    bultosAlMes: (gramosDelRebano * 30) / (KILOS_POR_BULTO * 1000),
-    diasPorBulto: gramosDelRebano > 0 ? (KILOS_POR_BULTO * 1000) / gramosDelRebano : null,
+    kilosAlMes: (gramosDelRebano * 30) / 1000,
   };
 }

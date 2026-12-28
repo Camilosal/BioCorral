@@ -12,7 +12,6 @@
  */
 import { calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
-import { KILOS_POR_BULTO } from "@/lib/feeding/racion-rebano";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 
@@ -37,11 +36,10 @@ export interface LineaRacionPublica {
 }
 
 export interface CostoReferencial {
-  /** Lo que cuesta preparar 40 kg (un bulto) de esta mezcla al precio declarado. */
-  bulto40: number;
+  /** Lo que cuesta un kilo de esta mezcla tal cual, al precio declarado. */
+  kilo: number;
   /** Lo que come un animal por día, veces ese precio. */
   animalDia: number;
-  // No se publica costo por kilo: con un precio único declarado sería repetir el número que escribió el visitante.
 }
 
 export interface ResultadoRacionPublica {
@@ -58,7 +56,7 @@ export interface ResultadoRacionPublica {
   /** La ración compensada confrontada con la ventana de la etapa. Viaja el texto, no las concentraciones. */
   ingesta: { dentro: boolean; texto: string } | null;
   precioReferenciaKg: number;
-  /** Lo que el visitante declaró por kilo de su propio alimento. `null` si no declaró: entonces valió igual que el saco. */
+  /** Lo que el visitante declaró por kilo de su propio alimento. `null` si no declaró: entonces se valoró como comprado. */
   precioFincaKg: number | null;
   filasDelMaestro: number;
   filasConsideradas: number;
@@ -176,7 +174,7 @@ export async function calcularRacionPublica(args: {
         : null,
       costo: p && kilo !== null
         ? {
-          bulto40: kilo * KILOS_POR_BULTO,
+          kilo,
           animalDia: (kilo * fuente.consumoDiarioGTalCual) / 1000,
         }
         : null,
