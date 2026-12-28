@@ -17,7 +17,8 @@ import { canPerformAction } from "@/lib/rbac";
 import { useAppRole } from "@/lib/useAppRole";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
-import { PALABRA_NUTRIENTE, type BloqueConversion, type ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+import { PALABRA_NUTRIENTE } from "@/lib/feeding/nutrition-validator";
 import type { RespuestaFormulador } from "@/lib/feeding/diet-options";
 import { FeedPicker } from "@/components/FeedPicker";
 

@@ -26,7 +26,7 @@ import {
 } from "@/lib/feeding/diet-conversion";
 import { applyConfirmedNutrition, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { getSettings } from "@/lib/settings";
-import { scoreNutrientContribution, type MetricaNutriente, type StageNutritionRequirement } from "@/lib/feeding/nutrition-validator";
+import { PALABRA_NUTRIENTE, scoreNutrientContribution, type MetricaNutriente, type StageNutritionRequirement } from "@/lib/feeding/nutrition-validator";
 import { loadEggFeedConversion, loadMeasuredGrowth } from "@/lib/analytics/measured-feed-conversion";
 import { FEEDING_SPECIES, SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 
@@ -67,15 +67,6 @@ export interface SugerenciaDespensa {
   /** Verdadero solo si se verificó re-resolviendo con la fila agregada (spec §3.3). */
   cierraLaMezcla: boolean;
 }
-
-/** «En palabras» para el motor y para el motivo público: nunca números (spec §7.5). */
-export const PALABRA_NUTRIENTE: Record<MetricaBrecha, string> = {
-  protein_dm: "la proteína",
-  energy_dm: "la energía",
-  calcium_dm: "el calcio",
-  phosphorus_dm: "el fósforo disponible",
-  fiber_dm: "la fibra",
-};
 
 const METRICAS_NUTRIENTE: readonly MetricaBrecha[] = [
   "protein_dm", "energy_dm", "calcium_dm", "phosphorus_dm", "fiber_dm",

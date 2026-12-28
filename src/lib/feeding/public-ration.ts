@@ -10,7 +10,8 @@
  * ni de la ración completa, porque esa tabla —y el contraste contra el rango de la etapa— es lo que la app
  * entrega a quien registra su granja.
  */
-import { calcularRacion, PALABRA_NUTRIENTE, type BrechaDespensa, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
+import { calcularRacion, type BrechaDespensa, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
+import { PALABRA_NUTRIENTE } from "@/lib/feeding/nutrition-validator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
 import { KILOS_POR_BULTO } from "@/lib/feeding/racion-rebano";
 import { isFreshFeedCategory } from "@/lib/feed-classification";

@@ -71,4 +71,12 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     expect(pageAppSource).toContain("idsDeBodega");
     expect(appSource).toContain('title="Calculadora de raciones"');
   });
+
+  it("ningún cliente importa con valor el módulo que toca la BD: la palabra del nutriente vive en el validador compartido", () => {
+    expect(appSource).toContain('import { PALABRA_NUTRIENTE } from "@/lib/feeding/nutrition-validator";');
+    expect(appSource).toContain('import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";');
+    // Un import de valor de diet-calculator empaqueta `pg` en el navegador (dns/fs/net/tls) y rompe `next build`.
+    expect(appSource).not.toMatch(/import \{[^}]*\} from "@\/lib\/feeding\/diet-calculator"/);
+    expect(racionSource).not.toMatch(/import \{[^}]*\} from "@\/lib\/feeding\/diet-calculator"/);
+  });
 });

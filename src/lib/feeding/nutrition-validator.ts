@@ -573,6 +573,15 @@ export function validateFeedingProgram(params: {
 /** Métricas de densidad que el anotador puntúa (mismas claves que usa el diagnóstico de la despensa). */
 export type MetricaNutriente = "protein_dm" | "energy_dm" | "calcium_dm" | "phosphorus_dm" | "fiber_dm";
 
+/** «En palabras» para el motor y para el motivo público: nunca números (spec §7.5). */
+export const PALABRA_NUTRIENTE: Record<MetricaNutriente, string> = {
+  protein_dm: "la proteína",
+  energy_dm: "la energía",
+  calcium_dm: "el calcio",
+  phosphorus_dm: "el fósforo disponible",
+  fiber_dm: "la fibra",
+};
+
 /** Lo mínimo que el anotador necesita del perfil: acepta el perfil efectivo o una fila del maestro. */
 export type PerfilAnotado = {
   sanitaryStatus?: string | null;
