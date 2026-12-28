@@ -11,14 +11,12 @@
  * entrega a quien registra su granja.
  */
 import { calcularRacion, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
+import { KILOS_POR_BULTO } from "@/lib/feeding/racion-rebano";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 
 /** Sin precios de bodega y sin parámetros confirmados: el LP solo conoce el precio único que escribe el visitante. */
 const FUENTES_PUBLICAS: FuentesCalculadora = { precios: {}, valoresConfirmados: {} };
-
-/** El bulto en que se compra el concentrado en la región; el mismo que descuenta el inventario de la app. */
-const KILOS_POR_BULTO = 40;
 
 /** El precio se lee en prosa, no en una consola: "$2.800/kg" como en cualquier otra parte de la pantalla. */
 const MONEDA = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
