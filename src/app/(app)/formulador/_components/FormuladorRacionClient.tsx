@@ -18,7 +18,6 @@ import { useAppRole } from "@/lib/useAppRole";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
 import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
-import { PALABRA_NUTRIENTE } from "@/lib/feeding/nutrition-validator";
 import type { RespuestaFormulador } from "@/lib/feeding/diet-options";
 import { FeedPicker } from "@/components/FeedPicker";
 
@@ -148,14 +147,6 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     setForm((f) => ({ ...f, marcados, estacionales }));
   };
 
-  /** Marca la sugerencia y re-resuelve en la misma pulsación (spec §3.3). */
-  const agregarYRecalcular = (id: string) => {
-    const marcados = form.marcados.includes(id) ? form.marcados : [...form.marcados, id];
-    const siguiente = { ...form, marcados };
-    setForm(siguiente);
-    lanzar(aQuery(siguiente, verOpciones));
-  };
-
   /** La capa de opciones es perezosa: se calcula solo cuando el productor la pide. */
   const pedirOpciones = () => {
     setVerOpciones(true);
@@ -173,13 +164,6 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
   const gramosPorAve = useMemo(() => {
     const mapa = new Map<string, number>();
     for (const g of datos?.formulacion.gramosPorAnimal ?? []) mapa.set(g.ig, g.gramosTalCual);
-    return mapa;
-  }, [datos]);
-
-  /** El motivo fino que armó el optimador al excluir una fila: lo hereda su «no entró» en la despensa. */
-  const motivoDeExclusion = useMemo(() => {
-    const mapa = new Map<string, string>();
-    for (const e of datos?.formulacion.excluidas ?? []) mapa.set(e.ig, e.motivo);
     return mapa;
   }, [datos]);
 
@@ -367,8 +351,8 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
           <Card>
             <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Tu despensa</h2>
             <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
-              Lo que marcas define con qué candidatas se arma la mezcla; lo que no marcas no entra. Al cambiar las
-              marcas, vuelve a pulsar «Calcular ración».
+              Lo que marcas se fuerza dentro de la mezcla; lo que no marcas puede entrar como completado del
+              catálogo al mínimo costo. Al cambiar las marcas, vuelve a pulsar «Calcular ración».
             </p>
             <div className="mt-3">
               <label htmlFor="picker-buscar" className="text-sm font-medium text-[var(--iw-semantic-text-primary)]">
@@ -382,27 +366,9 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               />
             </div>
             <Faltantes
-              titulo={`Filas del maestro que no marcaste (${datos.fueraDeTuLista.length})`}
-              filas={datos.fueraDeTuLista.map((f) => ({ ig: f.ig, nombre: f.nombre, motivo: "no la marcaste" }))}
-              pie="Lo que marcas en «¿Qué les das?» es el conjunto candidato; recalcular con más marcas amplía la mezcla posible."
-            />
-            {datos.brechas.length > 0 && (
-              <ul className="mt-4 space-y-1.5 text-sm text-[var(--iw-semantic-status-warning)]">
-                {datos.brechas.map((b) => (
-                  <li key={b.nutriente}>
-                    A la mezcla le falta {PALABRA_NUTRIENTE[b.nutriente]} para esta etapa.
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Faltantes
               titulo={`Marcadas que no entraron a la mezcla (${datos.noEntraron.length})`}
-              filas={datos.noEntraron.map((n) => ({
-                ig: n.ig,
-                nombre: n.nombre,
-                motivo: motivoDeExclusion.get(n.ig) ?? "El optimador la dejó fuera de la mezcla que cierra con lo que marcaste.",
-              }))}
-              pie="Nunca se fuerza su entrada: la mezcla es de mínimo costo dentro de los rangos de la etapa."
+              filas={datos.noEntraron.map((n) => ({ ig: n.ig, nombre: n.nombre, motivo: n.motivo }))}
+              pie="Lo que marcas se fuerza dentro de la mezcla; lo sellado «a veces» puede quedarse fuera sin romperla. Si algo no cabe, el motor lo nombra y solo ofrece el remedio que cerró al probarlo."
             />
             {datos.sugerencias.length > 0 && (
               <div className="mt-4">
@@ -417,7 +383,6 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                         <span className="font-medium text-[var(--iw-semantic-text-primary)]">{s.nombre}</span>
                         {" "}<span className="font-mono">{s.ig}</span> — {s.motivo}
                       </p>
-                      <Button onClick={() => agregarYRecalcular(s.ig)}>Agregar y recalcular</Button>
                     </div>
                   ))}
                 </div>

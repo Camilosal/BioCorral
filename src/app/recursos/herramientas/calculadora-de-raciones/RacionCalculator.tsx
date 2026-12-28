@@ -149,15 +149,6 @@ export function RacionCalculator() {
     setForm((f) => ({ ...f, marcados, estacionales }));
   };
 
-  /** «Agregar y recalcular»: la sugerencia entra a la despensa y la consulta se relanza con ella adentro. */
-  const agregarYRecalcular = (id: string) => {
-    if (form.marcados.includes(id)) return;
-    const siguiente = { ...form, marcados: [...form.marcados, id] };
-    setEsEjemplo(false);
-    setForm(siguiente);
-    lanzar(aQuery(siguiente, verOpciones));
-  };
-
   /** «Ver opciones» pide la capa de variantes y relanza; vuelve a lanzar junto con cada cambio del formulario. */
   const pedirOpciones = () => {
     setVerOpciones(true);
@@ -508,7 +499,6 @@ export function RacionCalculator() {
           <SugerenciasPanel
             noEntraron={datos.noEntraron}
             sugerencias={datos.sugerencias}
-            onAgregar={agregarYRecalcular}
           />
           <OpcionesPanel opciones={datos.opciones} onPedir={pedirOpciones} />
 

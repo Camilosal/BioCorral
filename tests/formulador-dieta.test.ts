@@ -231,17 +231,25 @@ describe("GET /api/formulador/dieta", () => {
 });
 
 describe("despensa y opciones del lado de la cuenta", () => {
-  it("filtra con disponibles y devuelve fueraDeTuLista/noEntraron/brechas/sugerencias para el dueño", async () => {
+  it("con disponibles el pool queda abierto y el dueño ve qué no entró y con qué motivo", async () => {
     sesion("propietario");
     const body = await calcular(`${QUERY_BASE}&precio=2800&disponibles=IG-013,IG-045,IG-025,IG-018`);
-    // El reparto de las 4 marcadas es la relación que importa: una fila con huecos en el maestro (IG-045 no
-    // tiene nutrientes curados) es un descarte con motivo, y el conteo de formulables se mueve con la curación.
-    expect(body.filasFormulables).toBeGreaterThan(0);
-    expect(body.filasFormulables + body.descartes.length).toBe(4);
-    expect(body.fueraDeTuLista.length).toBeGreaterThan(0);
-    expect(body.filasMaestro).toBe(body.filasFormulables + body.descartes.length + body.fueraDeTuLista.length);
-    expect(Array.isArray(body.brechas)).toBe(true);
+    // Marcar no restringe el pool: el catálogo completo termina la mezcla y todo el maestro cae en
+    // formulables o en descartes (sin la tercera cesta de «fuera de tu lista»).
+    expect(body.filasFormulables).toBeGreaterThan(4);
+    expect(body.filasMaestro).toBe(body.filasFormulables + body.descartes.length);
+    expect(body).not.toHaveProperty("fueraDeTuLista");
+    expect(body).not.toHaveProperty("brechas");
+    expect(Array.isArray(body.noEntraron)).toBe(true);
     expect(Array.isArray(body.sugerencias)).toBe(true);
+    // IG-045 no tiene nutrientes curados: si el maestro la deja fuera se dice por qué; si no, está en la mezcla.
+    if (body.descartes.some((d) => d.ig === "IG-045")) {
+      const n = body.noEntraron.find((x) => x.ig === "IG-045");
+      expect(n, "marcada y descartada: el dueño debe ver el motivo, no solo el auditorio").toBeDefined();
+      expect((n!.motivo ?? "")).toContain("maestro");
+    } else {
+      expect(body.formulacion.lineas.some((l) => l.ig === "IG-045"), "curada y marcada: debe entrar").toBe(true);
+    }
   });
 
   it("las variantes llegan con opciones=1 y el operario no ve precios en ellas", async () => {

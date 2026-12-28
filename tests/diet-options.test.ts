@@ -69,12 +69,16 @@ describe("explorarOpciones", () => {
 
     const planB = variantes.filter((v) => v.clave === "plan_b");
     expect(planB.map((v) => v.titulo)).toEqual(mezcla.map((l) => `Sin ${l.nombre}`));
-    for (const v of planB) {
+    for (const [i, v] of planB.entries()) {
+      const sin = mezcla[i];
       if (v.resultado === null) {
         expect(v.motivo).toContain("insustituible");
       } else {
         expect(v.resultado.formulacion.estado).toBe("optimada");
         expect(v.motivo).toContain("cierra sin esta fila");
+        // El pool abierto la dejaría volver como completado barato: la variante «Sin X» no la arrastra.
+        expect(v.resultado.formulacion.lineas.some((l) => l.ig === sin.ig), `«Sin ${sin.nombre}» la trae de vuelta`)
+          .toBe(false);
       }
     }
   });

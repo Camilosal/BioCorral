@@ -14,6 +14,7 @@ import { runPendingMigrations } from "@/db/migrate-prod";
 import { proxy } from "@/proxy";
 import { calcularRacionPublica } from "@/lib/feeding/public-ration";
 import { calcularRacion } from "@/lib/feeding/diet-calculator";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { GET as racionPublicaGET } from "@/app/api/public/racion/route";
 
 const Q_BASE = "especie=gallina&etapa=gallina_postura";
@@ -306,15 +307,26 @@ describe("el proxy deja pasar la calculadora pública", () => {
  * contrato de la ruta, probado aparte («la ruta pública lee la despensa desde la query»).
  */
 describe("la despensa viaja recortada al público", () => {
-  const despensa = (extra: Partial<Parameters<typeof calcularRacionPublica>[0]> = {}) =>
-    calcularRacionPublica({
+  /**
+   * Un candado imposible: una fila «En Fresco» obligada dentro con el fresco topado en cero. Así el payload
+   * trae bloqueo, motivo y remedios (con su id), que es lo que este contrato recorta para el visitante.
+   */
+  const despensa = async (extra: Partial<Parameters<typeof calcularRacionPublica>[0]> = {}) => {
+    const { items } = await getFeedMasterSnapshot();
+    const fresca = items.find((i) => i.rowRole === "alimento" && !i.isBlocked && i.dryMatterPct !== null
+      && i.crudeProteinDmPct !== null && i.energyKcalKgDm !== null && i.calciumDmPct !== null
+      && i.crudeFiberDmPct !== null && i.defaultCategory === "En Fresco");
+    if (!fresca) throw new Error("el maestro necesita una fila «En Fresco» curada para el contrato de la despensa");
+    return calcularRacionPublica({
       especie: "gallina",
       stageKey: "gallina_postura",
       precioReferenciaKg: 2800,
-      disponibles: ["IG-013", "IG-045", "IG-025", "IG-018"],
+      disponibles: [fresca.id],
+      frescoMaxPct: 0,
       opciones: true,
       ...extra,
     });
+  };
 
   it("noEntraron, sugerencias y opciones: solo las claves que promete el contrato", async () => {
     const cuerpo = await despensa();
@@ -342,13 +354,17 @@ describe("la despensa viaja recortada al público", () => {
     for (const s of cuerpo.sugerencias) expect(s.id).toMatch(/^IG-\d{3}$/);
   });
 
-  it("el motivo de no-cierre con despensa nombra el nutriente en palabras, sin cifras", async () => {
-    // Despensa imposible: con una sola fila marcada no hay mezcla que cierre.
-    const cuerpo = await despensa({ disponibles: ["IG-013"] });
+  it("el motivo de no-cierre con despensa nombra la salida de un toque, sin cifras ni nombres", async () => {
+    const cuerpo = await despensa();
     expect(cuerpo.estado).not.toBe("optimada");
     expect(cuerpo.motivo).toBeTruthy();
+    // Sin cifras ni nombres de productos: los nombres solo viajan en noEntraron[].nombre / sugerencias[].nombre.
     expect(cuerpo.motivo).not.toMatch(/\d/);
     expect(cuerpo.motivo).toContain("marcaste");
+    expect(cuerpo.motivo).toContain("a veces");
+    const remedio = cuerpo.sugerencias.find((s) => s.motivo.includes("a veces"));
+    expect(remedio, "la salida de un toque debe nombrarse en las sugerencias").toBeDefined();
+    expect(cuerpo.motivo).not.toContain(remedio!.nombre);
   });
 
   it("fueraDeTuLista y brechas no viajan: son cifras de la cuenta", async () => {

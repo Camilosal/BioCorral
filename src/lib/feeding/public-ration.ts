@@ -10,8 +10,7 @@
  * ni de la ración completa, porque esa tabla —y el contraste contra el rango de la etapa— es lo que la app
  * entrega a quien registra su granja.
  */
-import { calcularRacion, type BrechaDespensa, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
-import { PALABRA_NUTRIENTE } from "@/lib/feeding/nutrition-validator";
+import { calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
 import { KILOS_POR_BULTO } from "@/lib/feeding/racion-rebano";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
@@ -113,23 +112,26 @@ const MOTIVO_PUBLICO: Record<"infeasible" | "sin_candidatos", string> = {
 };
 
 /**
- * Con despensa, el motivo público nombra el nutriente en falta en palabras —sin números— y sin despensa se usa
- * el texto genérico de `MOTIVO_PUBLICO`. `brechas` no viaja: se lee acá y se publica solo la frase (spec §7.5).
+ * Por qué no hay mezcla, dicho sin abrir el catálogo y sin nombrar productos: la evidencia fina (quién traba qué
+ * y cuánto aporta cada uno) pertenece a la cuenta. Con despensa se distingue si la salida es de un toque —un
+ * producto obligatorio que estorba, nombrado en `sugerencias`— o si pide varios cambios; sin ella, el motivo
+ * genérico de `MOTIVO_PUBLICO`.
  */
 function motivoDeNoCierre(
   estado: "infeasible" | "sin_candidatos",
   conDespensa: boolean,
-  brechas: ReadonlyArray<BrechaDespensa>,
+  r: { sugerencias: ReadonlyArray<{ motivo: string }>; noEntraron: ReadonlyArray<{ motivo: string }> },
 ): string {
   if (!conDespensa) return MOTIVO_PUBLICO[estado];
-  if (estado === "sin_candidatos") {
-    return "Ninguna de las filas que marcaste sirve para esta especie con los datos que tiene cargados. "
-      + "Revisa tu lista o márcate otra comida.";
+  if (r.sugerencias.length > 0) {
+    return "Un producto que marcaste no cabe obligatorio en la mezcla de esta etapa: márcalo como «a veces» "
+      + "o quítalo de tu lista. En las sugerencias está nombrado cuál.";
   }
-  const primera = brechas[0];
-  if (!primera) return "Los topes de uso no dejan cerrar la mezcla con lo que marcaste.";
-  return `Con los alimentos que marcaste no se llega a ${PALABRA_NUTRIENTE[primera.nutriente]} dentro del rango `
-    + "de esta etapa. Agrega un alimento que lo aporte o ajusta tu lista.";
+  if (r.noEntraron.some((n) => n.motivo === MOTIVO_CAMBIOS_VARIOS)) {
+    return "Lo que marcaste no cabe todo junto en esta etapa y hacen falta varios cambios: prueba marcar como "
+      + "«a veces» los que menos necesites.";
+  }
+  return MOTIVO_PUBLICO[estado];
 }
 
 export async function calcularRacionPublica(args: {
@@ -189,9 +191,6 @@ export async function calcularRacionPublica(args: {
       })
     : [];
 
-  // El motivo de cada `noEntraron` viene del cruce con `formulacion.excluidas` («sin %MS o sin precio»…), sin
-  // códigos del maestro. Lo que no quedó excluido, fue 0 % del optimador.
-  const motivoDeExclusion = new Map(r.formulacion.excluidas.map((e) => [e.ig, sinCodigosDelMaestro(e.motivo)]));
   const principal = proyectar(r);
   const estado = r.formulacion.estado;
 
@@ -199,7 +198,7 @@ export async function calcularRacionPublica(args: {
     estado,
     motivo: estado === "optimada"
       ? null
-      : motivoDeNoCierre(estado, (args.disponibles?.length ?? 0) > 0, r.brechas),
+      : motivoDeNoCierre(estado, (args.disponibles?.length ?? 0) > 0, r),
     especie: r.especie,
     etapa: r.etapa?.stageLabel ?? null,
     consumoDiarioGTalCual: r.consumoDiarioGTalCual,
@@ -230,8 +229,7 @@ export async function calcularRacionPublica(args: {
     ],
     noEntraron: r.noEntraron.map((n) => ({
       nombre: sinCodigosDelMaestro(n.nombre),
-      motivo: motivoDeExclusion.get(n.ig)
-        ?? "El optimador la dejó fuera de la mezcla que cierra con lo que marcaste.",
+      motivo: sinCodigosDelMaestro(n.motivo),
     })),
     sugerencias: r.sugerencias.map((s) => ({
       id: s.ig,

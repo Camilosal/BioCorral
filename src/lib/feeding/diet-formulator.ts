@@ -282,6 +282,8 @@ export function formularDieta(args: {
   ingredientes: IngredienteFormulable[];
   rangos: RangoEtapa;
   consumoDiarioGTalCual?: number;
+  /** Filas que el productor ya da a sus animales: entran con piso de inclusión visible, no solo como opción. */
+  forzados?: ReadonlySet<string>;
 }): ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> } {
   const { ingredientes, rangos } = args;
   const supuestos: string[] = [];
@@ -400,6 +402,18 @@ export function formularDieta(args: {
     filasLP.push({ coefs, sentido: "le", limite: f.maximoInclusionPct / 100 });
     exigidas.push({ metrica: `tope de ${f.ig}`, min: null, max: f.maximoInclusionPct, obtenido: () => (x?.[i] ?? 0) * 100 });
   });
+
+  // Piso de lo forzado («Todos entran»): la fila entra con al menos `piso` del peso tal cual y el catálogo la
+  // rodea al mínimo costo. En tal cual, share_i ≥ p ⇔ Σ_j (p·a_j − [j==i]·a_i)·x_j ≤ 0 con a = 100/%MS — el
+  // signo invertido escribiría share_i ≤ p. El 0.9·tope evita que el piso choque con el tope en %MS de la fila.
+  for (const igForzada of args.forzados ?? []) {
+    const i = candidatos.findIndex((f) => f.ig === igForzada);
+    if (i < 0) continue;
+    const f = candidatos[i]!;
+    const piso = Math.min(0.05, ((f.maximoInclusionPct ?? 100) / 100) * 0.9);
+    const pesos = candidatos.map((c) => 100 / c.materiaSecaPct);
+    filasLP.push({ coefs: pesos.map((a, j) => piso * a - (j === i ? a : 0)), sentido: "le", limite: 0 });
+  }
 
   const x = simplex(precioKgMateriaSeca, filasLP);
   if (x === null) {

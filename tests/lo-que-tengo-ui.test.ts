@@ -41,8 +41,10 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     expect(pageSource).not.toContain("Cuatro datos y una mezcla");
   });
 
-  it("las capas nuevas existen: agregar y recalcular, ver opciones, el sello a veces", () => {
-    expect(opcionesSource).toContain("Agregar y recalcular");
+  it("las capas nuevas existen: ver opciones y el sello a veces; el remedio no se fuerza con «agregar»", () => {
+    // «Agregar y recalcular» era la acción equivocada: bajo la nueva semántica agregar un remedio lo vuelve a
+    // obligar dentro de la mezcla. Los botones de un toque llegan con la captura de la Task C.
+    expect(opcionesSource).not.toContain("Agregar y recalcular");
     expect(opcionesSource).toContain("Ver opciones");
     expect(pickerSource).toContain("a veces");
   });
@@ -57,12 +59,16 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
   const appSource = readFileSync("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx", "utf8");
   const pageAppSource = readFileSync("src/app/(app)/formulador/page.tsx", "utf8");
 
-  it("el formulario acepta la despensa y muestra fueraDeTuLista y brechas", () => {
-    expect(appSource).toContain("fueraDeTuLista");
-    expect(appSource).toContain("brechas");
+  it("el formulario acepta la despensa y muestra qué no entró y con qué motivo", () => {
     expect(appSource).toContain("disponibles");
-    // No la marcaste: el mensaje del hueco de la lista, no del descarte.
-    expect(appSource).toContain("no la marcaste");
+    expect(appSource).toContain("noEntraron");
+    expect(appSource).toContain("motivo");
+    // La tercera cesta («fuera de tu lista») y el diagnóstico de brechas se fueron con el pool abierto.
+    expect(appSource).not.toContain("fueraDeTuLista");
+    expect(appSource).not.toContain("brechas");
+    expect(appSource).not.toContain("no la marcaste");
+    // «Agregar y recalcular» era la acción equivocada también acá: agregar un remedio lo vuelve a obligar dentro.
+    expect(appSource).not.toContain("Agregar y recalcular");
   });
 
   it("la página es servidor y precarga lo de la bodega, y el título no se renombra", () => {
@@ -72,8 +78,7 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     expect(appSource).toContain('title="Calculadora de raciones"');
   });
 
-  it("ningún cliente importa con valor el módulo que toca la BD: la palabra del nutriente vive en el validador compartido", () => {
-    expect(appSource).toContain('import { PALABRA_NUTRIENTE } from "@/lib/feeding/nutrition-validator";');
+  it("ningún cliente importa con valor el módulo que toca la BD", () => {
     expect(appSource).toContain('import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";');
     // Un import de valor de diet-calculator empaqueta `pg` en el navegador (dns/fs/net/tls) y rompe `next build`.
     expect(appSource).not.toMatch(/import \{[^}]*\} from "@\/lib\/feeding\/diet-calculator"/);

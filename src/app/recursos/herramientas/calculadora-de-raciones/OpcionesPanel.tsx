@@ -3,9 +3,8 @@
 export function SugerenciasPanel(props: {
   noEntraron: Array<{ nombre: string; motivo: string }>;
   sugerencias: Array<{ id: string; nombre: string; motivo: string }>;
-  onAgregar: (id: string) => void;
 }) {
-  const { noEntraron, sugerencias, onAgregar } = props;
+  const { noEntraron, sugerencias } = props;
   if (noEntraron.length === 0 && sugerencias.length === 0) return null;
   return (
     <section aria-label="Lo que no entró y qué le falta" className="space-y-3">
@@ -21,9 +20,6 @@ export function SugerenciasPanel(props: {
       {sugerencias.map((s) => (
         <div key={s.id}>
           <p><strong>{s.nombre}</strong>: {s.motivo}</p>
-          <button type="button" onClick={() => onAgregar(s.id)} className="min-h-[48px] rounded-[var(--iw-radius-card)] border px-4">
-            Agregar y recalcular
-          </button>
         </div>
       ))}
     </section>

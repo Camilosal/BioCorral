@@ -28,11 +28,13 @@ export async function explorarOpciones(args: {
   const resolver = async (extra: {
     disponibles?: string[];
     estacionales?: string[];
+    excluidos?: string[];
   }): Promise<ResultadoCalculadora> => {
     const r = await calcularRacion({
       ...args.base,
       disponibles: extra.disponibles,
       estacionales: extra.estacionales,
+      excluidos: extra.excluidos,
       // Las variantes no arrastran FCR (spec §4.5): `sinReferencia` ahorra la lectura de lotes y el bloque se
       // recorta igual, para que `conversion` sea null y no un «sin referencia» que nadie pidió.
       sinReferencia: true,
@@ -46,7 +48,8 @@ export async function explorarOpciones(args: {
   for (const fila of args.mezcla) {
     const sinFila = disponibles.filter((ig) => ig !== fila.ig);
     const estacionalesSinFila = (args.base.estacionales ?? []).filter((ig) => ig !== fila.ig);
-    const r = await resolver({ disponibles: sinFila, estacionales: estacionalesSinFila });
+    // `excluidos` es la garantía: el pool abierto la traería de vuelta como completado barato.
+    const r = await resolver({ disponibles: sinFila, estacionales: estacionalesSinFila, excluidos: [fila.ig] });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
       clave: "plan_b",
@@ -75,7 +78,10 @@ export async function explorarOpciones(args: {
   // 3. Sin lo estacional: solo si hay al menos un chip «a veces» (spec §4.3).
   const estacionales = args.base.estacionales ?? [];
   if (estacionales.length > 0) {
-    const r = await resolver({ disponibles: disponibles.filter((ig) => !estacionales.includes(ig)) });
+    const r = await resolver({
+      disponibles: disponibles.filter((ig) => !estacionales.includes(ig)),
+      excluidos: estacionales,
+    });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
       clave: "sin_estacional",
