@@ -18,6 +18,14 @@ import { GET as racionPublicaGET } from "@/app/api/public/racion/route";
 
 const Q_BASE = "especie=gallina&etapa=gallina_postura";
 
+/** La lista negra del payload público: ninguna de estas cadenas puede viajar a un visitante. */
+const PROHIBIDAS = [
+  '"ig":', "IG-", '"perfil":', '"restricciones":', '"descartes":', '"excluidas":',
+  '"proteinaDmPct":', '"energiaKcalKgDm":', '"calcioDmPct":', '"fosforoDisponibleDmPct":',
+  '"lisinaDmPct":', '"metCistinaDmPct":', '"fibraDmPct":', '"materiaSecaPct":',
+  '"costoKgMateriaSeca":', '"filasConPrecioDeBodega":', '"conversion":', '"kiloRacion":',
+] as const;
+
 beforeAll(async () => {
   await runPendingMigrations(pool);
 }, 180_000);
@@ -77,12 +85,7 @@ describe("qué viaja en el resultado público", () => {
     );
     const payload = JSON.stringify(r);
     // La tabla nutricional es lo que se queda del lado de la cuenta: ninguna de estas claves puede aparecer.
-    for (const prohibida of [
-      '"ig":', "IG-", '"perfil":', '"restricciones":', '"descartes":', '"excluidas":',
-      '"proteinaDmPct":', '"energiaKcalKgDm":', '"calcioDmPct":', '"fosforoDisponibleDmPct":',
-      '"lisinaDmPct":', '"metCistinaDmPct":', '"fibraDmPct":', '"materiaSecaPct":',
-      '"costoKgMateriaSeca":', '"filasConPrecioDeBodega":', '"conversion":', '"kiloRacion":',
-    ]) {
+    for (const prohibida of PROHIBIDAS) {
       expect(payload, `el payload público expone ${prohibida}`).not.toContain(prohibida);
     }
   });
@@ -294,5 +297,65 @@ describe("el proxy deja pasar la calculadora pública", () => {
 
     const privada = await proxy(new NextRequest("http://localhost/api/formulador/dieta?especie=gallina"));
     expect(privada.status).toBe(401);
+  });
+});
+
+/**
+ * La despensa viaja recortada al público. El contrato se fija sobre el DTO de `calcularRacionPublica`; el paso
+ * de `disponibles`/`estacionales`/`opciones` por la query y la validación de ids contra el maestro son el
+ * contrato de la ruta, probado aparte («la ruta pública lee la despensa desde la query»).
+ */
+describe("la despensa viaja recortada al público", () => {
+  const despensa = (extra: Partial<Parameters<typeof calcularRacionPublica>[0]> = {}) =>
+    calcularRacionPublica({
+      especie: "gallina",
+      stageKey: "gallina_postura",
+      precioReferenciaKg: 2800,
+      disponibles: ["IG-013", "IG-045", "IG-025", "IG-018"],
+      opciones: true,
+      ...extra,
+    });
+
+  it("noEntraron, sugerencias y opciones: solo las claves que promete el contrato", async () => {
+    const cuerpo = await despensa();
+    for (const n of cuerpo.noEntraron) expect(Object.keys(n).sort()).toEqual(["motivo", "nombre"]);
+    for (const s of cuerpo.sugerencias) expect(Object.keys(s).sort()).toEqual(["id", "motivo", "nombre"]);
+    for (const o of cuerpo.opciones) {
+      expect(Object.keys(o).sort()).toEqual(["clave", "costo", "mezcla", "motivo", "titulo"]);
+      if (o.mezcla === null) expect(o.costo).toBeNull();
+      if (o.mezcla !== null) {
+        expect(Object.keys(o.mezcla[0]).sort()).toEqual(["deLaFinca", "gramosPorAnimalDia", "nombre", "participacionTalCualPct"]);
+        expect(o.costo).not.toBeNull();
+      }
+    }
+  });
+
+  it("el único IG- del payload es sugerencias[].id: la lista negra se aplica sin él, y sigue completa", async () => {
+    const cuerpo = await despensa();
+    // Recorte exacto de lo único que el contrato deja viajar (spec §7.5): sin esto, la lista negra tumba el test
+    // por un id que la pantalla necesita para «Agregar y recalcular».
+    const recortado = JSON.parse(JSON.stringify(cuerpo)) as { sugerencias: Array<{ id?: string }> };
+    for (const s of recortado.sugerencias) delete s.id;
+    const texto = JSON.stringify(recortado);
+    for (const prohibida of PROHIBIDAS) expect(texto, prohibida).not.toContain(prohibida);
+    // Y el id sí viaja, con la forma que espera la pulsación de agregar.
+    for (const s of cuerpo.sugerencias) expect(s.id).toMatch(/^IG-\d{3}$/);
+  });
+
+  it("el motivo de no-cierre con despensa nombra el nutriente en palabras, sin cifras", async () => {
+    // Despensa imposible: con una sola fila marcada no hay mezcla que cierre.
+    const cuerpo = await despensa({ disponibles: ["IG-013"] });
+    expect(cuerpo.estado).not.toBe("optimada");
+    expect(cuerpo.motivo).toBeTruthy();
+    expect(cuerpo.motivo).not.toMatch(/\d/);
+    expect(cuerpo.motivo).toContain("marcaste");
+  });
+
+  it("fueraDeTuLista y brechas no viajan: son cifras de la cuenta", async () => {
+    const texto = JSON.stringify(await despensa());
+    expect(texto).not.toContain("fueraDeTuLista");
+    expect(texto).not.toContain('"brechas"');
+    expect(texto).not.toContain("rangoEtapa");
+    expect(texto).not.toContain("alcanzable");
   });
 });

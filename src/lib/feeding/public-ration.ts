@@ -10,7 +10,8 @@
  * ni de la ración completa, porque esa tabla —y el contraste contra el rango de la etapa— es lo que la app
  * entrega a quien registra su granja.
  */
-import { calcularRacion, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
+import { calcularRacion, PALABRA_NUTRIENTE, type BrechaDespensa, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
+import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
 import { KILOS_POR_BULTO } from "@/lib/feeding/racion-rebano";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
@@ -72,6 +73,21 @@ export interface ResultadoRacionPublica {
   frescoMaxPct: number | null;
   costo: CostoReferencial | null;
   supuestos: string[];
+  /** Lo que marcaste y no entró a la mezcla, con el motivo en texto llano (sin códigos ni cifras). */
+  noEntraron: Array<{ nombre: string; motivo: string }>;
+  /**
+   * Única identidad del maestro que viaja en el payload de ración (spec §7.5): la pulsación «Agregar y
+   * recalcular» necesita la id y el picker público ya publica ids por diseño.
+   */
+  sugerencias: Array<{ id: string; nombre: string; motivo: string }>;
+  /** Variantes «ver opciones», pedidas con `opciones=1`. `mezcla`/`costo` son la misma forma recortada. */
+  opciones: Array<{
+    clave: string;
+    titulo: string;
+    motivo: string;
+    mezcla: LineaRacionPublica[] | null;
+    costo: CostoReferencial | null;
+  }>;
 }
 
 /**
@@ -95,6 +111,26 @@ const MOTIVO_PUBLICO: Record<"infeasible" | "sin_candidatos", string> = {
     + " listan las filas y qué les falta.",
 };
 
+/**
+ * Con despensa, el motivo público nombra el nutriente en falta en palabras —sin números— y sin despensa se usa
+ * el texto genérico de `MOTIVO_PUBLICO`. `brechas` no viaja: se lee acá y se publica solo la frase (spec §7.5).
+ */
+function motivoDeNoCierre(
+  estado: "infeasible" | "sin_candidatos",
+  conDespensa: boolean,
+  brechas: ReadonlyArray<BrechaDespensa>,
+): string {
+  if (!conDespensa) return MOTIVO_PUBLICO[estado];
+  if (estado === "sin_candidatos") {
+    return "Ninguna de las filas que marcaste sirve para esta especie con los datos que tiene cargados. "
+      + "Revisa tu lista o márcate otra comida.";
+  }
+  const primera = brechas[0];
+  if (!primera) return "Los topes de uso no dejan cerrar la mezcla con lo que marcaste.";
+  return `Con los alimentos que marcaste no se llega a ${PALABRA_NUTRIENTE[primera.nutriente]} dentro del rango `
+    + "de esta etapa. Agrega un alimento que lo aporte o ajusta tu lista.";
+}
+
 export async function calcularRacionPublica(args: {
   especie: FeedingSpecies;
   stageKey?: string;
@@ -103,25 +139,66 @@ export async function calcularRacionPublica(args: {
   precioReferenciaKg: number;
   /** Precio del alimento que el visitante cría; ve a las filas «En Fresco» y nunca pisa un precio de bodega. */
   precioFincaKg?: number;
+  disponibles?: string[];
+  estacionales?: string[];
+  opciones?: boolean;
 }): Promise<ResultadoRacionPublica> {
-  const r = await calcularRacion({
+  const base = {
     especie: args.especie,
     stageKey: args.stageKey,
     consumoDiarioGTalCual: args.consumoDiarioGTalCual,
     frescoMaxPct: args.frescoMaxPct,
     precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg,
-    sinReferencia: true,
+    sinReferencia: true as const,
     fuentes: FUENTES_PUBLICAS,
-  });
+    disponibles: args.disponibles,
+    estacionales: args.estacionales,
+  };
+  const r = await calcularRacion(base);
 
-  const gramos = new Map((r.formulacion.gramosPorAnimal ?? []).map((g) => [g.ig, g.gramosTalCual]));
-  const perfil = r.formulacion.perfil;
-  const kiloRacion = perfil?.costoKgTalCual ?? null;
+  // La MISMA proyección recortada para la mezcla principal y para cada variante: misma forma, mismo criterio.
+  const proyectar = (fuente: typeof r) => {
+    const g = new Map((fuente.formulacion.gramosPorAnimal ?? []).map((x) => [x.ig, x.gramosTalCual]));
+    const p = fuente.formulacion.perfil;
+    const kilo = p?.costoKgTalCual ?? null;
+    return {
+      mezcla: p
+        ? fuente.formulacion.lineas.map((l) => ({
+          nombre: l.nombre,
+          participacionTalCualPct: l.participacionTalCualPct,
+          gramosPorAnimalDia: g.get(l.ig) ?? 0,
+          deLaFinca: isFreshFeedCategory(l.categoria),
+        }))
+        : null,
+      costo: p && kilo !== null
+        ? {
+          bulto40: kilo * KILOS_POR_BULTO,
+          animalDia: (kilo * fuente.consumoDiarioGTalCual) / 1000,
+        }
+        : null,
+    };
+  };
+
+  const opcionesPublicas = args.opciones
+    ? (await explorarOpciones({ base, mezcla: r.formulacion.lineas.map(({ ig, nombre }) => ({ ig, nombre })) }))
+      .map((v: VarianteCalculadora) => {
+        const { mezcla, costo } = v.resultado ? proyectar(v.resultado) : { mezcla: null, costo: null };
+        return { clave: v.clave, titulo: v.titulo, motivo: v.motivo, mezcla, costo };
+      })
+    : [];
+
+  // El motivo de cada `noEntraron` viene del cruce con `formulacion.excluidas` («sin %MS o sin precio»…), sin
+  // códigos del maestro. Lo que no quedó excluido, fue 0 % del optimador.
+  const motivoDeExclusion = new Map(r.formulacion.excluidas.map((e) => [e.ig, sinCodigosDelMaestro(e.motivo)]));
+  const principal = proyectar(r);
+  const estado = r.formulacion.estado;
 
   return {
-    estado: r.formulacion.estado,
-    motivo: r.formulacion.estado === "optimada" ? null : MOTIVO_PUBLICO[r.formulacion.estado],
+    estado,
+    motivo: estado === "optimada"
+      ? null
+      : motivoDeNoCierre(estado, (args.disponibles?.length ?? 0) > 0, r.brechas),
     especie: r.especie,
     etapa: r.etapa?.stageLabel ?? null,
     consumoDiarioGTalCual: r.consumoDiarioGTalCual,
@@ -133,20 +210,10 @@ export async function calcularRacionPublica(args: {
     filasDelMaestro: r.filasMaestro,
     filasConsideradas: r.filasFormulables,
     filasFuera: r.descartes.length + r.formulacion.excluidas.length,
-    mezcla: r.formulacion.lineas.map((l) => ({
-      nombre: l.nombre,
-      participacionTalCualPct: l.participacionTalCualPct,
-      gramosPorAnimalDia: gramos.get(l.ig) ?? 0,
-      deLaFinca: isFreshFeedCategory(l.categoria),
-    })),
-    frescoPctTalCual: perfil?.frescoPctTalCual ?? null,
+    mezcla: principal.mezcla ?? [],
+    frescoPctTalCual: r.formulacion.perfil?.frescoPctTalCual ?? null,
     frescoMaxPct: args.frescoMaxPct ?? null,
-    costo: perfil && kiloRacion !== null
-      ? {
-        bulto40: kiloRacion * KILOS_POR_BULTO,
-        animalDia: (kiloRacion * r.consumoDiarioGTalCual) / 1000,
-      }
-      : null,
+    costo: principal.costo,
     supuestos: [
       args.precioFincaKg === undefined
         ? `Todo el alimento se valoró al mismo precio ($${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg) porque sin cuenta no`
@@ -160,5 +227,16 @@ export async function calcularRacionPublica(args: {
           + " concentrado, así que solo conviene si tu costo de criarlo es bastante más bajo.",
       ...r.formulacion.supuestos.map(sinCodigosDelMaestro),
     ],
+    noEntraron: r.noEntraron.map((n) => ({
+      nombre: sinCodigosDelMaestro(n.nombre),
+      motivo: motivoDeExclusion.get(n.ig)
+        ?? "El optimador la dejó fuera de la mezcla que cierra con lo que marcaste.",
+    })),
+    sugerencias: r.sugerencias.map((s) => ({
+      id: s.ig,
+      nombre: sinCodigosDelMaestro(s.nombre),
+      motivo: s.motivo,
+    })),
+    opciones: opcionesPublicas,
   };
 }
