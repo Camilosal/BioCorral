@@ -82,6 +82,10 @@ export interface ResultadoCalculadora {
   formulacion: ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> };
   /** Filas del maestro descartadas antes del LP (rol, sanidad, especie, nutrientes faltantes) con su razón. */
   descartes: CandidaturaRechazada[];
+  /** Filas formulables que el productor NO marcó en su despensa: fuera del conjunto candidato, no un descarte. */
+  fueraDeTuLista: Array<{ ig: string; nombre: string }>;
+  /** Marcadas en la despensa y formulables, pero sin participación en la mezcla (0 %). Nunca se fuerza su entrada. */
+  noEntraron: Array<{ ig: string; nombre: string }>;
   filasMaestro: number;
   filasFormulables: number;
   filasConPrecioDeBodega: number;
@@ -135,10 +139,22 @@ export function prepararCandidatos(args: {
    * por eso es un dato de entrada y no un truco del motor.
    */
   precioFincaKg?: number;
-}): { ingredientes: IngredienteFormulable[]; descartes: CandidaturaRechazada[] } {
+  /** Lo que el productor tiene o quiere usar: sin él, todas las filas formulables son candidatas (spec §2.1). */
+  disponibles?: ReadonlySet<string>;
+}): {
+  ingredientes: IngredienteFormulable[];
+  descartes: CandidaturaRechazada[];
+  /** Filas formulables del maestro que no están en la despensa: no son descartes, el productor no las marcó. */
+  fueraDeTuLista: Array<{ ig: string; nombre: string }>;
+} {
   const ingredientes: IngredienteFormulable[] = [];
   const descartes: CandidaturaRechazada[] = [];
+  const fueraDeTuLista: Array<{ ig: string; nombre: string }> = [];
   for (const item of args.items) {
+    if (args.disponibles && !args.disponibles.has(item.id)) {
+      fueraDeTuLista.push({ ig: item.id, nombre: item.name });
+      continue;
+    }
     if (item.rowRole !== "alimento") {
       descartes.push({
         ig: item.id, nombre: item.name,
@@ -180,7 +196,7 @@ export function prepararCandidatos(args: {
       precioKgTalCual: args.precios[item.id] ?? sinBodega ?? 0,
     });
   }
-  return { ingredientes, descartes };
+  return { ingredientes, descartes, fueraDeTuLista };
 }
 
 /**
@@ -392,6 +408,10 @@ export async function calcularRacion(args: {
   /** Sin lectura de lotes: la ración se formula igual y los bloques de conversión quedan vacíos. */
   sinReferencia?: boolean;
   fuentes?: FuentesCalculadora;
+  /** Lo que el productor tiene o quiere usar: marca el conjunto candidato (spec §2.1). */
+  disponibles?: string[];
+  /** Subconjunto de `disponibles` con sello «a veces»: se prefiere, no se exige (spec §2.6). */
+  estacionales?: string[];
 }): Promise<ResultadoCalculadora> {
   const fecha = args.fecha ?? new Date().toISOString().slice(0, 10);
 
@@ -407,9 +427,10 @@ export async function calcularRacion(args: {
   const etapa = resolverEtapa(args.especie, args.stageKey, valores);
   const frescoMaxPct = args.frescoMaxPct ?? etapa?.freshShareMaxPct ?? null;
 
-  const { ingredientes, descartes } = prepararCandidatos({
+  const marcadas = args.disponibles ? new Set(args.disponibles) : undefined;
+  const { ingredientes, descartes, fueraDeTuLista } = prepararCandidatos({
     items, precios, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
-    precioFincaKg: args.precioFincaKg,
+    precioFincaKg: args.precioFincaKg, disponibles: marcadas,
   });
   const consumoDeclarado = args.consumoDiarioGTalCual
     ?? (etapa ? Math.round((etapa.dailyIntakeMinG + etapa.dailyIntakeMaxG) / 2) : 120);
@@ -427,6 +448,13 @@ export async function calcularRacion(args: {
   // después. `consumoDiarioGTalCual` ya no se le pasa —antes repartía los gramos declarados sobre una mezcla
   // que podía traer forraje, y reportar 125 g de una dieta al 73 %MS alimenta igual que 92 g de concentrado.
   const formulacion = formularDieta({ ingredientes, rangos });
+
+  // Lo marcado que el optimador dejó en 0 %: se reporta, no se fuerza. El motor solo conoce topes máximos, y
+  // obligar participación inventaría una restricción que el productor no pidió.
+  const enMezcla = new Set(formulacion.lineas.map((l) => l.ig));
+  const noEntraron = marcadas
+    ? ingredientes.filter((f) => !enMezcla.has(f.ig)).map(({ ig, nombre }) => ({ ig, nombre }))
+    : [];
 
   /**
    * Ancla energética. La ventana de ingesta de la etapa (`dailyIntakeMinG`–`MaxG`) está medida sobre dieta
@@ -535,6 +563,8 @@ export async function calcularRacion(args: {
     frescoMaxPct,
     formulacion: { ...formulacion, gramosPorAnimal },
     descartes,
+    fueraDeTuLista,
+    noEntraron,
     filasMaestro: items.length,
     filasFormulables: ingredientes.length,
     filasConPrecioDeBodega: ingredientes.filter((f) => precios[f.ig] !== undefined).length,
