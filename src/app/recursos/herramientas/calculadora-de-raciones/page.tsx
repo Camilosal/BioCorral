@@ -7,7 +7,9 @@ const path = "/recursos/herramientas/calculadora-de-raciones";
 const heading = "Calculadora de raciones por etapa, abierta y sin cuenta";
 const title = `${heading} · ${SITE_NAME}`;
 const description =
-  "Elige la especie y la etapa, escribe cuánto come el animal y el precio promedio del kilo en tu región. La calculadora resuelve la mezcla de menor costo que cumple los rangos de proteína, energía, calcio y fósforo de esa etapa, y te da los gramos por animal y lo que cuesta un bulto de 40 kg. Sin registro y sin guardar nada.";
+  "Elige la especie y la etapa, marca los alimentos que tienes o produces y escribe cuánto te costó el saco de 40 kg. " +
+  "La calculadora arma la mezcla de menor costo que cumple los rangos de esa etapa con lo que marcaste, dice qué le " +
+  "falta a tu lista y —si dices cuántas aves tienes— cuánto cuesta alimentarlas al día y al mes. Sin registro y sin guardar nada.";
 
 export const metadata = buildPageMetadata({ title, description, path });
 
@@ -18,14 +20,14 @@ const STEPS = [
       "pollita de cría, levante, postura activa, engorde o postura de codorniz: cada etapa trae su ventana de ingesta y sus rangos de nutriente, leídos de las referencias que cita la plataforma (FEDNA, NRC, Hy-Line y Aviagen).",
   },
   {
-    name: "Escribe cuánto come",
+    name: "¿Cuánto te costó el saco de 40 kg?",
     detail:
-      "los gramos por animal y día que mides en el comedero. Si lo dejas vacío, la calculadora toma el punto medio de la ventana de la etapa y te lo muestra, para que sepas de dónde salió. Ese número es la referencia: cuando en la mezcla entra alimento de tu finca, la calculadora lo corrige hacia arriba y te dice cuánto pesa la ración corregida.",
+      "el costo del bulto que compras. De ahí sale el precio del kilo —el saco dividido entre el bulto— y con ese precio se valora la mezcla y tu rebaño. Tú lo escribes: BioCorral no publica precios de alimento.",
   },
   {
-    name: "Pon el precio del kilo",
+    name: "Marca lo que tienes y te decimos qué le falta a la mezcla",
     detail:
-      "el promedio del mercado en tu zona. Tú lo escribes: BioCorral no publica precios de alimento, y el costo que sale lleva ese número escrito a la vista.",
+      "lo que produces o compras entra como candidato; lo que no marcas no entra. Si una fila quedó fuera se dice con su motivo, y si falta un nutriente se sugiere qué podrías agregar.",
   },
   {
     name: "Lee la mezcla",
@@ -71,16 +73,17 @@ export default function CalculadoraDeRacionesPage() {
         },
       ]}
     >
+      <RacionCalculator />
+
       <section
         aria-label="Cómo se calcula"
-        className="overflow-hidden rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
+        className="mt-6 overflow-hidden rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
       >
         <div className="flex flex-col items-center gap-3 border-b border-[var(--iw-semantic-border-default)] px-4 py-4 sm:flex-row sm:justify-between sm:px-5">
           <div>
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">Cuatro datos y una mezcla</h2>
+            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">Cinco datos y una mezcla</h2>
             <p className="mt-1 max-w-prose text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-              La respuesta sale de resolver un optimizador, no de una tabla fija: se busca la combinación más barata
-              que cumpla la etapa, y se dice con qué supuestos se calculó.
+              Los cinco datos que se escriben arriba y lo que sale de cada uno.
             </p>
           </div>
           <img
@@ -110,35 +113,54 @@ export default function CalculadoraDeRacionesPage() {
         </ol>
       </section>
 
-      <RacionCalculator />
-
       <section aria-label="Cómo se calcula y sus límites" className="mt-6 space-y-3">
         <div className={CARD}>
           <p className="font-semibold text-[var(--iw-semantic-text-primary)]">
-            Cómo se llega a la mezcla · programador lineal sobre el maestro de alimentos
+            Cómo se llega a la mezcla
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            Las variables son kilogramos de materia seca de cada alimento y suman uno; la función objetivo minimiza el
-            costo por kilo de materia seca de la mezcla (precio por kilo tal cual dividido entre el porcentaje de
-            materia seca, que es como se compara de verdad un maíz contra una pasta sojera). Las restricciones son los
-            rangos de la etapa: proteína, energía, calcio, fósforo disponible y fibra, más el tope de uso de cada
-            alimento cuando el maestro lo tiene documentado.
+            La respuesta sale de resolver un optimizador, no de una tabla fija: se busca la combinación más barata
+            que cumple la etapa, y se dice con qué supuestos se calculó.
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            Los nutrientes salen del maestro de alimentos de la plataforma —filas revisadas y publicadas, con su
-            fuente citada—, no de un catálogo genérico. Una fila sin % de materia seca, proteína, energía o calcio no
-            entra a la mezcla y se cuenta entre las que quedaron fuera.
+            Los gramos que ves son los que pesas al mezclar. Si marcas lo que crías y ese alimento trae agua, la
+            calculadora corrige el peso hacia arriba para que la ración alimente lo mismo que la tabla de la etapa.
           </p>
           <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            La mezcla se expresa en peso tal cual, que es como se pesa al mezclar: los gramos por animal y día son la
-            participación de cada alimento multiplicada por la ración. Y la ración no siempre son los gramos que
-            escribiste. La ventana de ingesta de cada etapa está medida con dieta concentrada, así que al meterle
-            forraje —una hoja al 20 % de materia seca es cuatro quintas partes agua— hay que echar más peso para
-            llevar la misma energía. La calculadora hace esa corrección, te muestra los gramos corregidos junto a los
-            de la tabla y separa cuánto es materia seca y cuánto agua. Cambiar parte del concentrado por lo que crías
-            cuesta poco, pero no es gratis: el precio es ese peso extra y el volumen del comedero.
+            Marca lo que tienes y la mezcla se arma con eso: lo que no marcas no entra, y lo que la mezcla no pudo
+            usar se explica con su motivo.
           </p>
         </div>
+        <details className={CARD}>
+          <summary className="cursor-pointer font-semibold text-[var(--iw-semantic-text-primary)]">
+            Cómo se calcula (versión técnica)
+          </summary>
+          <div className="mt-2 space-y-1">
+            <p className="text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+              La mezcla la resuelve un programador lineal sobre el maestro de alimentos. Las variables son kilogramos
+              de materia seca de cada alimento y suman uno; la función objetivo minimiza el costo por kilo de materia
+              seca de la mezcla (precio por kilo tal cual dividido entre el porcentaje de materia seca, que es como se
+              compara de verdad un maíz contra una pasta sojera). Las restricciones son los rangos de la etapa:
+              proteína, energía, calcio, fósforo disponible y fibra, más el tope de uso de cada alimento cuando el
+              maestro lo tiene documentado.
+            </p>
+            <p className="text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+              Los nutrientes salen del maestro de alimentos de la plataforma —filas revisadas y publicadas, con su
+              fuente citada—, no de un catálogo genérico. Una fila sin % de materia seca, proteína, energía o calcio no
+              entra a la mezcla y se cuenta entre las que quedaron fuera.
+            </p>
+            <p className="text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+              La mezcla se expresa en peso tal cual, que es como se pesa al mezclar: los gramos por animal y día son la
+              participación de cada alimento multiplicada por la ración. Y la ración no siempre son los gramos que
+              escribiste. La ventana de ingesta de cada etapa está medida con dieta concentrada, así que al meterle
+              forraje —una hoja al 20 % de materia seca es cuatro quintas partes agua— hay que echar más peso para
+              llevar la misma energía: cuando entra alimento de tu finca, la calculadora corrige hacia arriba. Te
+              muestra los gramos corregidos junto a los de la tabla y separa cuánto es materia seca y cuánto agua.
+              Cambiar parte del concentrado por lo que crías cuesta poco, pero no es gratis: el precio es ese peso
+              extra y el volumen del comedero.
+            </p>
+          </div>
+        </details>
         <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
           <li>
             El costo usa un solo precio por kilo para todos los alimentos, el que tú declaras. Con precios distintos
