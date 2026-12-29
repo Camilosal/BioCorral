@@ -8,7 +8,6 @@ import { controlDb } from "@/db/control";
 import { farms, feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { leerDespensa, type FilaDespensa } from "@/lib/feeding/ficha-repository";
-import { TANDA_ENERGIA } from "@/lib/feeding/feed-master-curation-batches";
 import { NUTRITION_SETTINGS, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import type { StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import type { PerfilRacion } from "@/lib/feeding/diet-formulator";
@@ -104,32 +103,25 @@ describe("qué filas deja entrar la calculadora", () => {
   });
 
   /**
-   * El efecto que la oleada de energía 27-dic vino a buscar, probado sobre el dato curado y no sobre un
-   * número inventado: la misma fila, con los mismos demás campos, pasa de «descartada por falta de energía»
-   * a ingrediente del LP solo porque la tanda le puso la celda. Si la tanda se cura mal (cero, texto, valor
-   * vacío), este test lo ve. Aquí se prueba el camino del código sobre una fila sintética con calcio; cuántas
-   * filas reales del maestro desbloquea cada tanda se mide en la base, no en esta prueba.
+   * El camino del código, probado sobre una fila sintética: la misma fila, con los mismos demás campos, pasa de
+   * «descartada por falta de energía» a ingrediente del LP solo porque se llenó la celda. Cuántas filas reales
+   * del maestro tiene energía se mide en la base (dump canónico y su round-trip), no copiándolas acá.
    */
-  it("la energía curada por familia convierte el descarte en ingrediente, sin tocar lo demás", () => {
-    for (const entrada of TANDA_ENERGIA) {
-      const antes = fila({
-        id: entrada.ig, name: entrada.nombre, energyKcalKgDm: null,
-        dryMatterPct: 25,
-      });
-      const sinEnergia = prepararCandidatos({ items: [antes], despensa: [], especie: "gallina" });
-      expect(sinEnergia.descartes.map((d) => d.ig), `${entrada.ig} ya entraba sin energía`).toEqual([entrada.ig]);
-      expect(sinEnergia.descartes[0].motivo).toContain("energía");
+  it("la energía curada convierte el descarte en ingrediente, sin tocar lo demás", () => {
+    const antes = fila({ id: "IG-ENER", name: "Concentrado", energyKcalKgDm: null, dryMatterPct: 25 });
+    const sinEnergia = prepararCandidatos({ items: [antes], despensa: [], especie: "gallina" });
+    expect(sinEnergia.descartes.map((d) => d.ig)).toEqual(["IG-ENER"]);
+    expect(sinEnergia.descartes[0].motivo).toContain("energía");
 
-      const despues = prepararCandidatos({
-        items: [{ ...antes, energyKcalKgDm: entrada.kcalKgDm }],
-        despensa: [],
-        especie: "gallina",
-      });
-      expect(despues.descartes, `${entrada.ig} sigue fuera con energía curada`).toEqual([]);
-      expect(despues.ingredientes[0].energiaKcalKgDm).toBe(entrada.kcalKgDm);
-      // El %MS de la fila sigue siendo lo que convierte la ración a tal cual: la tanda no lo tocó.
-      expect(despues.ingredientes[0].materiaSecaPct).toBe(25);
-    }
+    const despues = prepararCandidatos({
+      items: [{ ...antes, energyKcalKgDm: 2900 }],
+      despensa: [],
+      especie: "gallina",
+    });
+    expect(despues.descartes).toEqual([]);
+    expect(despues.ingredientes[0].energiaKcalKgDm).toBe(2900);
+    // El %MS sigue siendo lo que convierte la ración a tal cual: llenar la energía no lo tocó.
+    expect(despues.ingredientes[0].materiaSecaPct).toBe(25);
   });
   /**
    * El precio de finca es la única entrada nueva del motor que puede tocar dinero de una granja real, así que se

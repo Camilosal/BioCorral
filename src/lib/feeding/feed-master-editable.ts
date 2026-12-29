@@ -365,12 +365,11 @@ export interface EdicionAplicada {
 
 /**
  * La escritura de una edición del maestro, completa: candado de fila, validación, candado optimista, `UPDATE`
- * e historia en una sola transacción. La llaman los dos escribas legítimos — el `PATCH` de
- * `/api/superadmin/maestro-alimentos/[ig]` y la curación en masa de `scripts/curar-maestro-alimentos.ts` —, y
- * por eso vive acá y no dentro de la ruta: una tanda de 31 filas curadas por script con su propio `UPDATE`
- * sería una segunda copia del candado, y la evidencia de que un cambio quedó historiado pasaría a depender de
- * que las dos copias sigan parecidas. La ruta conserva lo suyo (guard de sesión, forma del cuerpo, 409 con
- * `actualizadoEn`, invalidación de caché, propagación y JSON); acá no hay `NextResponse`.
+ * e historia en una sola transacción. Vive acá y no dentro de la ruta porque el `PATCH` de
+ * `/api/superadmin/maestro-alimentos/[ig]` no es el único que va a escribir una fila: un `UPDATE` suelto en
+ * otro lugar sería una segunda copia del candado, y la evidencia de que un cambio quedó historiado pasaría a
+ * depender de que las dos copias sigan parecidas. La ruta conserva lo suyo (guard de sesión, forma del cuerpo,
+ * 409 con `actualizadoEn`, invalidación de caché, propagación y JSON); acá no hay `NextResponse`.
  *
  * No propaga ni invalida la caché: quien llama sabe si va a seguir escribiendo filas.
  */

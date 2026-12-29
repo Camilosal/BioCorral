@@ -1515,14 +1515,23 @@ describe("edición con historia y candado", () => {
    */
   it("ocho filas sembradas con formas distintas reenvían su payload pintado sin diff ni errores", () => {
     expect(filasSembradas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBe(126);
-    const cubrir = (n: number, forma: (f: Record<string, unknown>) => boolean) =>
-      filasSembradas.filter(forma).sort(porId).slice(0, n);
-    const ocho = [...new Set([
-      ...cubrir(2, (f) => String(f.description).length < 140),
-      ...cubrir(2, (f) => String(f.description).length > 370),
-      ...cubrir(2, (f) => f.fieldSources !== null && normalizarFuentesPorCampo(f.fieldSources) === null),
-      ...cubrir(2, (f) => Array.isArray(f.targetSpeciesJson) && f.targetSpeciesJson.length === 0),
-    ])].sort(porId);
+    const escogidos = new Set<string>();
+    // Dos filas FRESCAS por forma: una siembra puede encajar en dos formas a la vez (medido: IG-002 es
+    // descripción corta y `field_sources` ilegible), y tomar por id sin excluir dejaba el round-trip en siete.
+    const cubrir = (forma: (f: Record<string, unknown>) => boolean) => {
+      const nuevas = filasSembradas
+        .filter((f) => !escogidos.has(String(f.id)) && forma(f))
+        .sort(porId)
+        .slice(0, 2);
+      nuevas.forEach((f) => escogidos.add(String(f.id)));
+      return nuevas;
+    };
+    const ocho = [
+      ...cubrir((f) => String(f.description).length < 140),
+      ...cubrir((f) => String(f.description).length > 370),
+      ...cubrir((f) => f.fieldSources !== null && normalizarFuentesPorCampo(f.fieldSources) === null),
+      ...cubrir((f) => Array.isArray(f.targetSpeciesJson) && f.targetSpeciesJson.length === 0),
+    ].sort(porId);
     expect(ocho.map((f) => f.id), "las cuatro formas del seed tienen que dar ocho filas distintas")
       .toHaveLength(8);
 

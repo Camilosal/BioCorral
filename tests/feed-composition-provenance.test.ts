@@ -19,7 +19,6 @@ import {
 } from "@/lib/feeding/standard-feed-catalog";
 import { assertCsvShape, decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
 import { FEED_ROW_ROLE_VALUES } from "@/lib/feeding/feed-master-vocab";
-import { CALIDADES_PERFIL, PREFIJO_DE_CLAUSULA } from "@/lib/feeding/feed-master-curation-batches";
 import {
   seedFeedMasterIfEmpty,
   invalidateFeedMasterCache,
@@ -193,6 +192,21 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
   });
 });
 
+/**
+ * Vocabulario del veredicto: los tiers que el maestro publica y el prefijo con el que cada celda se nombra
+ * dentro de `field_verdict`. Es constante de prueba porque lo que se está verificando es que EL DATO escribe
+ * ese formato, no que algún módulo de producción lo comparta.
+ */
+const CALIDADES_PERFIL = ["GARANTÍA DE ETIQUETA", "TÍPICO MULTI-FUENTE", "PROXY"] as const;
+const PREFIJO_DE_CLAUSULA: Record<string, string> = {
+  dryMatterPct: "MS", crudeProteinDmPct: "PB", energyKcalKgDm: "EM", calciumDmPct: "Ca",
+  availablePhosphorusDmPct: "P disp", totalPhosphorusDmPct: "P total", lysineDigDmPct: "Lis",
+  metCysDigDmPct: "Met+Cys", fatDmPct: "Grasa", crudeFiberDmPct: "Fibra",
+};
+
+const camelDe = (columna: string): string =>
+  columna.replace(/_([a-z])/g, (_, letra: string) => letra.toUpperCase());
+
 const CAMPOS_NUTRICIONALES = [
   "dry_matter_pct",
   "crude_protein_dm_pct",
@@ -205,15 +219,6 @@ const CAMPOS_NUTRICIONALES = [
   "fat_dm_pct",
   "crude_fiber_dm_pct",
 ] as const;
-
-/**
- * Las columnas del maestro son los campos camelCase de `CELDA_NUTRICIONAL` snake-cased, así que el prefijo con
- * el que el veredicto nombra cada celda se deriva en vez de repetirse: si `PREFIJO_DE_CLAUSULA` cambia de
- * palabra, esta prueba sigue leyendo el veredicto real en lugar de un mapa paralelo que se quedó viejo.
- */
-function camelDe(columna: string): keyof typeof PREFIJO_DE_CLAUSULA {
-  return columna.replace(/_([a-z])/g, (_, letra: string) => letra.toUpperCase()) as keyof typeof PREFIJO_DE_CLAUSULA;
-}
 
 // URL que es solo la raíz del dominio: no es una ficha, así que no publica ningún número. Anclado
 // para que «feedtables.com/content/maize» cuente como fuente real y «feedtables.com/» no.
