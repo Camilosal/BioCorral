@@ -166,6 +166,12 @@ async function consumeRateLimit(namespace: string, identity: string, windowMs: n
     bucketsForUnitTests.set(key, bucket);
     return { limited: bucket.count > maxAttempts, retryAfterSeconds: Math.max(1, Math.ceil((bucket.expiresAt - now) / 1000)) };
   }
+  // Sin Redis configurado no hay dónde contar. En desarrollo se abre: el buscador de alimentos del formulador
+  // y la calculadora pública no pueden depender de un servicio que nadie levanta en una máquina local. En
+  // producción `getRedisClient` sigue cortando duro, y allá el host y la clave sí son obligatorios.
+  if (process.env.NODE_ENV !== "production" && !process.env.RATE_LIMIT_REDIS_HOST) {
+    return { limited: false, retryAfterSeconds: 0 };
+  }
   const client = await getRedisClient();
   return consumeRateLimitWithClient(client, namespace, identity, windowMs, maxAttempts);
 }

@@ -15,6 +15,7 @@ import { isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
 
 export const dynamic = "force-dynamic";
 
+
 const sinAcentos = (v: string) =>
   v.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
 

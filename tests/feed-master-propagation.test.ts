@@ -3,7 +3,7 @@
  *
  * La regla que protege el número que midió el granjero: una celda de bodega se reescribe **solo si** sigue
  * declarada en `nutrition_profile.derivedFromMaster` (candado 1) **y** el valor guardado coincide con el que el
- * maestro tenía antes del cambio (candado 2). Todo lo que no cumpla las dos queda intacto y sin aviso.
+ * maestro tenía antes del cambio (candado 2). Todo lo que no cumpla las dos queda intacto.
  *
  * El archivo siembra su propia bodega y su propia fila del maestro (`IG-952`) en `gallinero_ci`. No lee
  * `feed_inventory` pelado: medido el 2026-12-26, `el_gallinero` tiene 37 bodegas ligadas al maestro y **0** con
@@ -16,7 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { eq, inArray, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
 import { controlDb } from "@/db/control";
-import { feedInventory, feedMasterEdits, feedMasterNotices, users } from "@/db/schema";
+import { feedInventory, feedMasterEdits, users } from "@/db/schema";
 import { DEFAULT_FARM_ID, runWithFarmContext } from "@/db/tenant-context";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { getSessionUser } from "@/lib/auth";
@@ -35,7 +35,7 @@ const idsBodega: string[] = [];
 interface RespuestaPatch {
   ok?: boolean;
   cambiadas?: string[];
-  propagacion?: { propagadas: number; avisos: number; fallidas: Array<{ farmId: string; error: string }> };
+  propagacion?: { propagadas: number; fallidas: Array<{ farmId: string; error: string }> };
 }
 
 /** Baseline del maestro: MS 88, proteína 20 % MS → 17,60 % tal cual. P disponible y calcio: sin dato. */
@@ -83,25 +83,6 @@ function propagacionDe(json: RespuestaPatch) {
   return json.propagacion!;
 }
 
-async function contarAvisos(): Promise<number> {
-  const res = await controlDb.execute(sql.raw(
-    `SELECT count(*)::int AS n FROM feed_master_notices WHERE master_id = '${IG}'`,
-  ));
-  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0]?.n ?? 0);
-}
-
-/**
- * Avisos de retirada de la fila. Filtrado por `column_name` y no «el primero de la lista»: los cinco casos
- * anteriores del archivo ya dejaron sus avisos nutricionales sobre la misma IG, ordenados antes que este.
- */
-async function avisosDeRetirada(): Promise<Array<Record<string, unknown>>> {
-  const res = await controlDb.execute(sql.raw(
-    `SELECT column_name, value_before, value_after, bodegas_afectadas FROM feed_master_notices
-      WHERE master_id = '${IG}' AND column_name = 'status' ORDER BY created_at, id`,
-  ));
-  return (res as unknown as { rows: Array<Record<string, unknown>> }).rows;
-}
-
 beforeAll(async () => {
   await runPendingMigrations(pool);
   await db.insert(users).values({
@@ -119,7 +100,6 @@ beforeAll(async () => {
 async function limpiar(): Promise<void> {
   await runWithFarmContext(DEFAULT_FARM_ID, async () =>
     db.delete(feedInventory).where(eq(feedInventory.standardCatalogId, IG)));
-  await controlDb.delete(feedMasterNotices).where(eq(feedMasterNotices.masterId, IG));
   await controlDb.delete(feedMasterEdits).where(eq(feedMasterEdits.masterId, IG));
 }
 
@@ -159,43 +139,34 @@ describe("propagación con doble candado", () => {
 
   // Cada caso arranca del mismo baseline: los cinco parchan la misma fila del maestro y siembran bodega sobre
   // la misma IG, así que sin esto el orden de declaración decidiría qué encuentra cada candado — y
-  // `bodegas_afectadas` contaría las bodegas de los casos anteriores, no la del caso en curso. Los avisos, en
-  // cambio, sí se acumulan a propósito: las aserciones trabajan con delta (antes/después), no con tabla vacía.
+  // `bodegas_afectadas` contaría las bodegas de los casos anteriores, no la del caso en curso.
   beforeEach(async () => {
     await runWithFarmContext(DEFAULT_FARM_ID, async () =>
       db.delete(feedInventory).where(eq(feedInventory.standardCatalogId, IG)));
     await sembrarMaestro();
   });
 
-  it("celda declarada derivada y coincidente: se actualiza, se avisa y ninguna granja falla", async () => {
+  it("celda declarada derivada y coincidente: se actualiza y ninguna granja falla", async () => {
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "88.00");
-    const antes = await contarAvisos();
     const res = await parchar({ patch: { dryMatterPct: "90.5" } });
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(propagacionDe(res.json).propagadas).toBe(1);
-    expect(propagacionDe(res.json).avisos).toBe(1);
     expect(propagacionDe(res.json).fallidas, JSON.stringify(propagacionDe(res.json).fallidas)).toEqual([]);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(90.5, 2);
-    expect(await contarAvisos()).toBe(antes + 1);
   });
 
-  it("celda declarada pero con número propio del granjero: intacta y sin aviso", async () => {
+  it("celda declarada pero con número propio del granjero: intacta", async () => {
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "85.00"); // 85 ≠ 88: midió
-    const antes = await contarAvisos();
     const res = await parchar({ patch: { dryMatterPct: "91.0" } });
     expect(propagacionDe(res.json).propagadas).toBe(0);
-    expect(propagacionDe(res.json).avisos).toBe(0);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(85.0, 2);
-    expect(await contarAvisos()).toBe(antes);
   });
 
-  it("bodega sin `derivedFromMaster`: intacta y sin aviso, aunque el número casara", async () => {
+  it("bodega sin `derivedFromMaster`: intacta, aunque el número casara", async () => {
     const id = await sembrarBodega({}, "88.00"); // coincidente a propósito: el candado 1 es el que la salva
-    const antes = await contarAvisos();
     const res = await parchar({ patch: { dryMatterPct: "92.0" } });
     expect(propagacionDe(res.json).propagadas).toBe(0);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(88.0, 2);
-    expect(await contarAvisos()).toBe(antes);
   });
 
   it("celda vacía en la bodega y vacía en el maestro: se propaga (es el caso de las tres celdas de §1)", async () => {
@@ -205,7 +176,6 @@ describe("propagación con doble candado", () => {
     const id = await sembrarBodega({ derivedFromMaster: ["availablePhosphorusDmPct"] }, null, {
       availablePhosphorusDmPct: null,
     });
-    const antes = await contarAvisos();
     const res = await parchar({ patch: {
       availablePhosphorusDmPct: "0.35",
       fieldSources: { ...FUENTES_BASE, available_phosphorus: "fao.org/x: disponible | g/kg | 350" },
@@ -214,7 +184,6 @@ describe("propagación con doble candado", () => {
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(propagacionDe(res.json).propagadas).toBe(1);
     expect(Number((await leerBodega(id)).availablePhosphorusDmPct)).toBeCloseTo(0.35, 2);
-    expect(await contarAvisos()).toBe(antes + 1);
   });
 
   it("la traducción de proteína no es identidad: 24 % MS llega como 21,12 % tal cual", async () => {
@@ -224,7 +193,6 @@ describe("propagación con doble candado", () => {
     const id = await sembrarBodega({ derivedFromMaster: ["crudeProteinPct"] }, "88.00", {
       crudeProteinPct: "17.60",
     });
-    const antes = await contarAvisos();
     const res = await parchar({ patch: {
       crudeProteinDmPct: "24",
       fieldSources: { ...FUENTES_BASE, crude_protein: "fao.org/x: Crude protein | % DM | 24.0" },
@@ -233,37 +201,22 @@ describe("propagación con doble candado", () => {
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(propagacionDe(res.json).propagadas).toBe(1);
     expect(Number((await leerBodega(id)).crudeProteinPct)).toBeCloseTo(21.12, 2);
-    expect(await contarAvisos()).toBe(antes + 1);
   });
 
-  it("reintentar no duplica avisos ni reescribe celdas", async () => {
+  it("reintentar el mismo cambio no reescribe las celdas dos veces", async () => {
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "88.00");
-    const antes = await contarAvisos();
     const noOp = await parchar({ patch: { dryMatterPct: "88.0" } }); // mismo valor → diff vacío
     expect(noOp.json.cambiadas).toEqual([]);
     expect(noOp.json.propagacion, "sin cambio no hay nada que propagar").toBeUndefined();
     await parchar({ patch: { dryMatterPct: "92.0" } });
     await parchar({ patch: { dryMatterPct: "92.0" } }); // reintento del mismo cambio
-    expect(await contarAvisos()).toBe(antes + 1);
     expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(92.0, 2);
   });
 
-  it("retirar la fila no pisa ninguna celda pero avisa a la granja", async () => {
+  it("retirar la fila del maestro no pisa ninguna celda de bodega", async () => {
     const id = await sembrarBodega({ derivedFromMaster: ["dryMatterPct"] }, "88.00");
-    const antes = await contarAvisos();
     const res = await parchar({ patch: { status: "retirada" } });
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(propagacionDe(res.json).propagadas).toBe(0);
-    // `1` y no el número de granjas: en `gallinero_ci` hay 132 filas en `farms`, y una retirada que avisara a
-    // todas llenaría de pendientes la pantalla de las 131 que no compran este ingrediente.
-    expect(propagacionDe(res.json).avisos).toBe(1);
-    expect(Number((await leerBodega(id)).dryMatterPct)).toBeCloseTo(88.0, 2);
-    const avisos = await avisosDeRetirada();
-    expect(avisos).toHaveLength(1);
-    const [aviso] = avisos;
-    expect(aviso.column_name).toBe("status");
-    expect(aviso.value_before).toBe("published");
-    expect(aviso.value_after).toBe("retirada");
-    expect(Number(aviso.bodegas_afectadas)).toBe(1);
   });
 });

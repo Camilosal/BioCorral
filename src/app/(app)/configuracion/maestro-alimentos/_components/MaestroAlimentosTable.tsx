@@ -1186,7 +1186,7 @@ function DialogoBaja({
     const pedido = ++seq.current;
     void Promise.resolve().then(async () => {
       try {
-        const res = await apiFetch(`${MAESTRO_API}/avisos?medir=${encodeURIComponent(item.id)}`, {
+        const res = await apiFetch(`${MAESTRO_API}/medicion?ig=${encodeURIComponent(item.id)}`, {
           cache: "no-store",
         });
         const json = await res.json().catch(() => null);
