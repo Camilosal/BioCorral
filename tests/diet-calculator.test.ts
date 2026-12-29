@@ -9,7 +9,7 @@ import { farms, feedInventory, feedMasterItems, feedMovements } from "@/db/schem
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { leerDespensa, type FilaDespensa } from "@/lib/feeding/ficha-repository";
 import { TANDA_ENERGIA } from "@/lib/feeding/feed-master-curation-batches";
-import { NUTRITION_SETTINGS } from "@/lib/configuration/nutrition-master";
+import { NUTRITION_SETTINGS, NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import type { StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import type { PerfilRacion } from "@/lib/feeding/diet-formulator";
 import {
@@ -944,8 +944,11 @@ describe("el tope de uso solo ata a la especie para la que se citó", () => {
       });
       expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
       expect(r.ingesta?.dentro, `${e.stageKey} quedó fuera del comedero de la etapa`).toBe(true);
-      expect(r.consumoDiarioGTalCual).toBeGreaterThanOrEqual(r.etapa!.dailyIntakeMinG ?? 0);
-      expect(r.consumoDiarioGTalCual).toBeLessThanOrEqual(r.etapa!.dailyIntakeMaxG ?? Number.POSITIVE_INFINITY);
+      // `ResultadoCalculadora.etapa` no expone la ventana: se compara contra la tabla de la etapa, que es de
+      // donde el motor la leyó.
+      const ventana = NUTRITION_STAGES.find((s) => s.stageKey === e.stageKey)!;
+      expect(r.consumoDiarioGTalCual).toBeGreaterThanOrEqual(ventana.dailyIntakeMinG!);
+      expect(r.consumoDiarioGTalCual).toBeLessThanOrEqual(ventana.dailyIntakeMaxG!);
     }
   });
 });
