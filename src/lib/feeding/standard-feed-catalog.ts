@@ -39,6 +39,8 @@ export interface RawStandardFeedEntry {
   crudeFiberDmPct: number | null;
   /** Tope de uso en % de la MS de la ración; `null` = sin tope curado (se declara en `supuestos`). */
   maxInclusionPct: number | null;
+  /** Especies para las que se derivó ese tope. `null` = aplica a todas. Ver `drizzle/0073`. */
+  maxInclusionPctSpecies?: readonly string[] | null;
   evidenceQuality: string | null;
   risks: string | null;
   sourceUrl: string | null;

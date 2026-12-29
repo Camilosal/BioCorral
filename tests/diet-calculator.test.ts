@@ -887,3 +887,65 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
     expect(seco).toBeCloseTo(conForraje.materiaSecaDiaG!, 4);
   });
 });
+
+describe("el tope de uso solo ata a la especie para la que se citó", () => {
+  /**
+   * Medido 29-dic sobre `drizzle/0072`: de las 105 cláusulas `Uso: tope`, cero nombran al cuy y una al conejo
+   * (IG-068); el resto salió de literatura aviar. Aun así el número se aplicaba a las siete especies, y con eso
+   * un forraje que en un herbívoro de intestino grueso es base de la dieta quedaba clavado en 0,5 % de la MS
+   * (IG-058) o en 5,6 % (IG-039). Con `drizzle/0073` cada fila trae las especies para las que se citó su techo
+   * y el LP recibe `null` fuera de ellas —no «sin límite funcional», sino «sin tope curado para esta especie»,
+   * que es lo que dice `supuestos`—.
+   *
+   * El efecto medido, sobre la despensa real de la granja (19 filas citadas por su IG): `cuy_cria` pasaba de
+   * `infeasible` a `optimada` con 141 g en una ventana de 65-195 g, y `conejo_gazapo` de `infeasible` a 111 g
+   * en una de 60-145 g. La gallina no se mueve: 129 g antes y después, porque sus techos siguen atándola.
+   */
+
+  it("un techo citado solo para aves no le llega atado al cuy", async () => {
+    const { items } = await getFeedMasterSnapshot();
+    const soloAves = items.filter((i) => i.maxInclusionPct !== null
+      && (i.maxInclusionPctSpecies?.length ?? 0) > 0 && !i.maxInclusionPctSpecies!.includes("cuy"));
+    expect(soloAves.length, "0073 no acotó la tanda aviar").toBeGreaterThan(50);
+
+    const gallina = prepararCandidatos({ items, especie: "gallina", precioReferenciaKg: 1000 });
+    const cuy = prepararCandidatos({ items, especie: "cuy", precioReferenciaKg: 1000 });
+    const topeGallina = new Map(gallina.ingredientes.map((f) => [f.ig, f.maximoInclusionPct]));
+    const topeCuy = new Map(cuy.ingredientes.map((f) => [f.ig, f.maximoInclusionPct]));
+    // Se comparan solo las filas que de verdad entran a los dos pools: una descartada para cuy por especie o
+    // por huecos de perfil no diría nada del techo.
+    const enAmbas = soloAves.filter((i) => topeGallina.has(i.id) && topeCuy.has(i.id));
+    expect(enAmbas.map((i) => i.id), "ninguna fila topada para aves sobrevive al embudo de cuy").not.toEqual([]);
+    for (const fila of enAmbas) {
+      expect(topeGallina.get(fila.id), `${fila.id} perdió su techo ante la gallina`).toBe(fila.maxInclusionPct);
+      // `undefined`, no `null`: el contrato del formulador declara el techo como campo opcional
+      // (`maximoInclusionPct?: number`, diet-formulator.ts:47) y `prepararCandidatos` ya convirtió el hueco.
+      expect(topeCuy.get(fila.id), `${fila.id} llegó atada al cuy con un techo de ave`).toBeUndefined();
+    }
+  });
+
+  it("el mineral que sí se curó para herbívoros conserva su techo en cuy", async () => {
+    const { items } = await getFeedMasterSnapshot();
+    const dcp = items.find((i) => i.id === "IG-117")!;
+    expect(dcp.maxInclusionPctSpecies).toEqual(expect.arrayContaining(["cuy", "conejo"]));
+    const paraCuy = prepararCandidatos({ items, especie: "cuy", precioReferenciaKg: 1000 });
+    expect(paraCuy.ingredientes.find((f) => f.ig === "IG-117")?.maximoInclusionPct).toBe(dcp.maxInclusionPct);
+  });
+
+  it("las cuatro etapas de herbívoro caben en la ventana de ingesta de su etapa", async () => {
+    for (const e of [
+      { stageKey: "conejo_gazapo", especie: "conejo" },
+      { stageKey: "conejo_engorde", especie: "conejo" },
+      { stageKey: "cuy_cria", especie: "cuy" },
+      { stageKey: "cuy_engorde", especie: "cuy" },
+    ] as const) {
+      const r = await calcularRacion({
+        especie: e.especie, stageKey: e.stageKey, sinReferencia: true, precioReferenciaKg: 1000,
+      });
+      expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
+      expect(r.ingesta?.dentro, `${e.stageKey} quedó fuera del comedero de la etapa`).toBe(true);
+      expect(r.consumoDiarioGTalCual).toBeGreaterThanOrEqual(r.etapa!.dailyIntakeMinG ?? 0);
+      expect(r.consumoDiarioGTalCual).toBeLessThanOrEqual(r.etapa!.dailyIntakeMaxG ?? Number.POSITIVE_INFINITY);
+    }
+  });
+});

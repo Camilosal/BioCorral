@@ -86,6 +86,10 @@ export const FEED_MASTER_ENERGY_VERDICT_COHERENCE_MIGRATION_FILE =
 export const FEED_MASTER_TOPES_AND_AMINOACIDS_MIGRATION_FILE =
   "drizzle/0072_topes_y_aminoacidos_del_maestro.sql";
 
+/** Declara para qué especies se derivó cada tope: los de 0072 son aviares y no pueden atar a cuy ni conejo. */
+export const FEED_MASTER_CAP_SPECIES_MIGRATION_FILE =
+  "drizzle/0073_topes_por_especie.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -170,6 +174,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_DRIED_CARROT_CATEGORY_MIGRATION_FILE,
   FEED_MASTER_ENERGY_VERDICT_COHERENCE_MIGRATION_FILE,
   FEED_MASTER_TOPES_AND_AMINOACIDS_MIGRATION_FILE,
+  FEED_MASTER_CAP_SPECIES_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

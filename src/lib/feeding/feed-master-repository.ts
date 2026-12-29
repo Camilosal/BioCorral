@@ -75,6 +75,7 @@ function dbRowToRawEntry(row: typeof feedMasterItems.$inferSelect): RawStandardF
     fatDmPct: toNumberOrNull(row.fatDmPct),
     crudeFiberDmPct: toNumberOrNull(row.crudeFiberDmPct),
     maxInclusionPct: toNumberOrNull(row.maxInclusionPct),
+    maxInclusionPctSpecies: row.maxInclusionPctSpecies ?? null,
     evidenceQuality: row.evidenceQuality,
     risks: row.risks,
     sourceUrl: row.sourceUrl,

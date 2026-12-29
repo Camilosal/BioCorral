@@ -2037,6 +2037,9 @@ export const feedMasterItems = pgTable("feed_master_items", {
   // Tope de uso (% de la materia seca de la ración) que el LP respeta como restricción
   // dura. `null` = sin tope curado, y el formulador lo declara en `supuestos`.
   maxInclusionPct: numeric("max_inclusion_pct"),
+  // Especies para las que se derivó ese techo (`drizzle/0073`). El LP solo ata la fila LP cuando la especie
+  // formulada está acá; `null` = el tope aplica a todas. Los techos de 0072 salieron de literatura aviar.
+  maxInclusionPctSpecies: jsonb("max_inclusion_pct_species").$type<string[]>(),
   // Agrupación (sub-proyecto A): las 126 filas son presentaciones de un mismo
   // alimento padre, agrupadas por la columna `Base` (curada el 2026-12-25; el
   // recuento de bases lo mide la app en runtime, no lo fija este comentario).

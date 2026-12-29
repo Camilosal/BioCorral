@@ -222,6 +222,19 @@ const CAMPOS_DEL_LP = new Set<string>(CAMPOS_DE_FICHA);
 const delLp = (r: ValorPublicado): r is ValorPublicado & { campo: CampoLp } => CAMPOS_DEL_LP.has(r.campo);
 
 /**
+ * El techo del catálogo solo ata a la especie para la que se citó (`drizzle/0073`). Los 105 topes de la tanda
+ * 0072 salieron de literatura aviar —0 cláusulas nombran al cuy y 1 al conejo—, y un techo de forraje de
+ * gallina ponedora aplicado a un herbívoro de intestino grueso corta el ingrediente base de su dieta: la mezcla
+ * pide más volumen del que cabe en la ventana de ingesta de la etapa. Devolver `null` no es «sin límite
+ * funcional»: es «sin tope curado para esta especie», y el formulador lo declara en `supuestos`.
+ */
+function topeParaEspecie(item: StandardFeedItem, especie: FeedingSpecies): number | null {
+  if (item.maxInclusionPct === null) return null;
+  const especies = item.maxInclusionPctSpecies;
+  return especies == null || especies.includes(especie) ? item.maxInclusionPct : null;
+}
+
+/**
  * Candidatas a entrar en la mezcla: las filas de la despensa primero, y después las clases del catálogo que la
  * granja no registró. Una fila de `feed_inventory` reemplaza a su clase —no se suman ni se compiten— así que dos
  * sacos del mismo IG (IG-004 en Granja Iwagé: Pollitas Iniciación $3.200 y Pollo Inicio $3.100) son dos
@@ -305,7 +318,7 @@ export function prepararCandidatos(args: {
     })),
     ...args.items.filter((item) => !cubiertas.has(item.id)).map((item) => ({
       clave: item.id, ig: item.id, nombre: item.name, categoria: item.defaultCategory, perfil: item,
-      maximoInclusionPct: item.maxInclusionPct, precioKgTalCual: null,
+      maximoInclusionPct: topeParaEspecie(item, args.especie), precioKgTalCual: null,
       veto: item.rowRole !== "alimento"
         ? item.stateNote?.trim() || `el maestro la marca como "${item.rowRole}", no se ofrece de comer`
         : item.isBlocked ? "bloqueada por sanidad (NO USAR)" : vetada(item.targetSpecies),

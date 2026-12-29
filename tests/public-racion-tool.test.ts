@@ -16,6 +16,7 @@ import { calcularRacionPublica } from "@/lib/feeding/public-ration";
 import { calcularRacion } from "@/lib/feeding/diet-calculator";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { GET as racionPublicaGET } from "@/app/api/public/racion/route";
+import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 
 const Q_BASE = "especie=gallina&etapa=gallina_postura";
 
@@ -237,7 +238,14 @@ describe("la calculadora pública pesa lo que hay que echar, no lo que dice la t
   it("la ventana de la etapa se confronta con los gramos que hay que echar", async () => {
     const r = await conAgua();
     expect(r.ingesta!.texto).toContain(`${r.consumoDiarioGTalCual} g/día`);
-    expect(r.ingesta!.dentro).toBe(r.consumoDiarioGTalCual >= 105 && r.consumoDiarioGTalCual <= 145);
+    // La ventana la toma del maestro de etapas, no de un literal repetido acá: si `diet-formulator` empezara a
+    // calcular `dentro` con los mismos números que escribe la prueba, la comparación seguiría verde sin decir
+    // nada. Medido 29-dic con los topes de `drizzle/0072`: 147 g contra un techo de 145, así que el semáforo
+    // tiene que estar en falso y no por un accidente de redondeo.
+    const etapa = NUTRITION_STAGES.find((s) => s.stageKey === "gallina_postura")!;
+    expect(r.ingesta!.dentro)
+      .toBe(r.consumoDiarioGTalCual >= etapa.dailyIntakeMinG! && r.consumoDiarioGTalCual <= etapa.dailyIntakeMaxG!);
+    expect(r.ingesta!.dentro).toBe(false);
     // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número. Con el maestro
     // topado (`drizzle/0072`) la mezcla compensada pide 147 g contra un comedero de 145, así que la rama pintada
     // ya no es «N g en vez de 125 g» sino «la etapa come hasta 145 g»: se exige el número de la salida y el
