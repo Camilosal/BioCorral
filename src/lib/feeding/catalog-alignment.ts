@@ -3,14 +3,8 @@ import { db } from "@/db";
 import { feedInventory } from "@/db/schema";
 import { currentFeedCategory, currentFeedType, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { STARTER_FEED_DEFINITIONS } from "@/lib/feeding/default-tenant-seed";
-import {
-  buildStandardProfileSnapshot,
-  columnasDerivadasDelMaestro,
-  findByIdInCatalog,
-  leerCamposDerivados,
-} from "@/lib/feeding/standard-feed-catalog";
+import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
-import { fusionarFichaRecien } from "@/lib/feeding/fusion-catalogo";
 import { inferDefaultImageByFeed, inferDefaultSpeciesByFeed } from "@/lib/feeding/standard-feed-catalog";
 
 type DbClient = Pick<typeof db, "select" | "update" | "insert">;
@@ -201,55 +195,33 @@ export async function alignFarmFeedsToStandardCatalog(
     const nextSanitary = row.sanitaryStatus ?? std?.sanitaryStatus ?? inferred?.sanitaryStatus ?? null;
     const nextDryMatter =
       row.dryMatterPct ??
-      (std?.dryMatterPct != null ? std.dryMatterPct.toFixed(2) : inferred?.dryMatterPct ?? null);
+      (std ? null : inferred?.dryMatterPct ?? null);
     const nextCrudeProtein =
       row.crudeProteinPct ??
-      (std?.crudeProteinAsFedPct != null ? std.crudeProteinAsFedPct.toFixed(2) : inferred?.crudeProteinPct ?? null);
+      (std ? null : inferred?.crudeProteinPct ?? null);
     const nextEnergy =
       row.energyKcalKgDm ??
-      (std?.energyKcalKgDm != null ? std.energyKcalKgDm.toFixed(2) : inferred?.energyKcalKgDm ?? null);
+      (std ? null : inferred?.energyKcalKgDm ?? null);
     const nextCalcium =
       row.calciumDmPct ??
-      (std?.calciumDmPct != null ? std.calciumDmPct.toFixed(2) : inferred?.calciumDmPct ?? null);
+      (std ? null : inferred?.calciumDmPct ?? null);
     const nextPhosphorus =
       row.availablePhosphorusDmPct ??
-      (std?.availablePhosphorusDmPct != null
-        ? std.availablePhosphorusDmPct.toFixed(2)
-        : inferred?.availablePhosphorusDmPct ?? null);
+      (std ? null : inferred?.availablePhosphorusDmPct ?? null);
     const nextLysine =
       row.lysineDigDmPct ??
-      (std?.lysineDigDmPct != null ? std.lysineDigDmPct.toFixed(2) : inferred?.lysineDigDmPct ?? null);
+      (std ? null : inferred?.lysineDigDmPct ?? null);
     const nextMetCys =
       row.metCysDigDmPct ??
-      (std?.metCysDigDmPct != null ? std.metCysDigDmPct.toFixed(2) : inferred?.metCysDigDmPct ?? null);
+      (std ? null : inferred?.metCysDigDmPct ?? null);
     const nextFiber =
       row.crudeFiberDmPct ??
-      (std?.crudeFiberDmPct != null ? std.crudeFiberDmPct.toFixed(2) : inferred?.crudeFiberDmPct ?? null);
-    /**
-     * El mismo snapshot que escribe el alta de bodega: una sola lista de claves, con la procedencia
-     * completa (fuente por campo, veredicto, rango publicado, fecha de consulta, rol) y la marca de
-     * qué columnas llenó el maestro porque la granja no las tenía. Sin la marca, la ficha deduce
-     * «registrado en esta ficha» de una celda que relleno esta misma función.
-     */
-    const derivados = columnasDerivadasDelMaestro(std, {
-      dryMatterPct: row.dryMatterPct,
-      crudeProteinPct: row.crudeProteinPct,
-      energyKcalKgDm: row.energyKcalKgDm,
-      calciumDmPct: row.calciumDmPct,
-      availablePhosphorusDmPct: row.availablePhosphorusDmPct,
-      lysineDigDmPct: row.lysineDigDmPct,
-      metCysDigDmPct: row.metCysDigDmPct,
-      crudeFiberDmPct: row.crudeFiberDmPct,
-    });
-    const perfilPrevio =
-      row.nutritionProfile ?? (std ? buildStandardProfileSnapshot(std, undefined, derivados) : null);
-    const nextProfile =
-      perfilPrevio && derivados.length > 0
-        ? { ...perfilPrevio, derivedFromMaster: [...new Set([...leerCamposDerivados(perfilPrevio), ...derivados])] }
-        : perfilPrevio;
-    const derivadosCambian =
-      nextProfile !== null &&
-      JSON.stringify(leerCamposDerivados(row.nutritionProfile)) !== JSON.stringify(leerCamposDerivados(nextProfile));
+      (std ? null : inferred?.crudeFiberDmPct ?? null);
+    // Un saco vinculado a una clase llega sin números propios: `prepararCandidatos` y
+    // `resolveEffectiveFeedProfile` leen el maestro, así que copiarlos acá era escribir el mismo dato dos veces y
+    // darle fecha de caducidad. Una fila sin `standard_catalog_id` sí es su propia fuente y acepta la inferencia
+    // por nombre, que es un dato de la finca y no una copia del catálogo.
+    const nextProfile = row.nutritionProfile;
 
     const existingSpecies = Array.isArray(row.allowedSpecies) ? row.allowedSpecies : [];
     const nextAllowedSpecies =
@@ -291,8 +263,6 @@ export async function alignFarmFeedsToStandardCatalog(
       nextLysine !== row.lysineDigDmPct ||
       nextMetCys !== row.metCysDigDmPct ||
       nextFiber !== row.crudeFiberDmPct ||
-      (!row.nutritionProfile && nextProfile !== null) ||
-      derivadosCambian ||
       (JSON.stringify(existingSpecies) !== JSON.stringify(nextAllowedSpecies) && nextAllowedSpecies.length > 0) ||
       (nextImageUrl !== row.imageUrl && Boolean(nextImageUrl)) ||
       (!row.description && Boolean(nextDescription)) ||
@@ -368,9 +338,8 @@ export async function alignFarmFeedsToStandardCatalog(
         description: stdSeed?.description ?? null,
         regionalNames: stdSeed?.regionalNames ?? [],
       }).returning({ id: feedInventory.id });
-      // Fila sembrada = fila con los mismos números que vería la tanda: el tope del maestro y la procedencia
-      // nacen escritos, no quedan esperando a que alguien corra el CLI.
-      await fusionarFichaRecien(client, sembrada.id, farmId);
+      // La fila sembrada apunta su clase: los números del maestro se leen del maestro, y el tope que le
+      // corresponde sale de `max_inclusion_pct` de `feed_master_items` filtrado por especie.
       seededMissingStandards++;
     }
   }

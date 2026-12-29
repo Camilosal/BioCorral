@@ -183,8 +183,13 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
 
     expect(createdMaize.standardCatalogId).toBe("IG-015");
     expect(createdMaize.sanitaryStatus).toBe("CONDICIONAL");
-    expect(Number(createdMaize.dryMatterPct)).toBeCloseTo(86.3, 2);
-    expect(Number(createdMaize.energyKcalKgDm)).toBeCloseTo(3660, 0);
+    // Alta vinculada sin números digitados: la fila queda limpia. Copiar el maestro acá era tener dos tablas
+    // con el mismo dato y un solo dueño; `drizzle/0074` borró las copias que ya existían. Que el vacío no
+    // cuesta nada lo prueba este mismo test más abajo, cuando el maíz solo produce déficit severo de proteína
+    // y calcio —es decir, el motor sigue leyendo 86,3 % de MS y 3 660 kcal del maestro.
+    expect(createdMaize.dryMatterPct, "un alta vinculada no copia la materia seca del maestro").toBeNull();
+    expect(createdMaize.energyKcalKgDm, "un alta vinculada no copia la energía del maestro").toBeNull();
+    expect(createdMaize.profileSource ?? {}, "sin número no hay dueño que declarar").toEqual({});
 
     const soyaRes = await feedPost(
       new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
@@ -528,7 +533,9 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(reloaded.feedType).toBe("Maiz en Grano");
     expect(reloaded.standardCatalogId).toBe("IG-015");
     expect(reloaded.sanitaryStatus).toBe("CONDICIONAL");
-    expect(reloaded.energyKcalKgDm).toBe("3660.00");
+    // Alinear = vincular, y un saco vinculado no guarda copia: la energía la pone el maestro al calcular.
+    // Era `"3660.00"` hasta que una sola fuente dejó de admitir dos dueños del mismo número.
+    expect(reloaded.energyKcalKgDm, "alinear no copia la energía del maestro en la fila de la finca").toBeNull();
     // No altera existencias, costo, proveedor ni proteína personalizada
     expect(Number(reloaded.currentStock)).toBe(82.5);
     expect(reloaded.costPerUnit).toBe("2450.00");

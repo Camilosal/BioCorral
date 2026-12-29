@@ -18,7 +18,8 @@ import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import { REMEDIO_AMBOS, REMEDIO_SOLO_A_VECES, REMEDIO_SOLO_QUITAR } from "@/lib/feeding/remedios";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import {
-  CAMPOS_DE_FICHA, numeroLegible, type DuenoDeNumero, type EscalaProteina, type FichaCampo, type PerfilNumerico,
+  CAMPOS_DE_FICHA, numeroEfectivo, numeroLegible, type DuenoDeNumero, type EscalaProteina, type FichaCampo,
+  type PerfilNumerico,
 } from "@/lib/feeding/ficha-perfil";
 import { leerDespensa, type FilaDespensa } from "@/lib/feeding/ficha-repository";
 import { etiquetaDeCampo, fuenteDeCampo, rescatarDePublicado, type ValorPublicado } from "@/lib/feeding/rango-publicado";
@@ -222,6 +223,39 @@ const CAMPOS_DEL_LP = new Set<string>(CAMPOS_DE_FICHA);
 const delLp = (r: ValorPublicado): r is ValorPublicado & { campo: CampoLp } => CAMPOS_DEL_LP.has(r.campo);
 
 /**
+ * Números de una fila de bodega vinculada a una clase del catálogo. Manda el maestro: un valor del espejo sin
+ * declarar es copia del seed o del último `PATCH` que nadie volvió a tocar (medido en la base, las 37 filas
+ * vinculadas llevaban las tres copias y ninguna declarada como copia, así que la propagación nunca las actualizó
+ * y llevaban semanas desviadas —89,00 contra 90,00 de materia seca—). `drizzle/0074` borra esas copias. La granja
+ * sí conserva número propio en dos casos: cuando lo declaró al digitar la ficha del saco (cualquier marca
+ * `ficha*` en `profile_source[campo]`, incluida `ficha_convertida`: proteína tal cual que la fila pasó a base
+ * seca) y donde el catálogo calla. Ese hueco no se inventa: `energia_kcal_kg_dm` falta en 27 de las 75 filas compatibles con cuy/conejo, y
+ * si la fila no lo rellenara el pool de herbívoro cae de 47 a 45 candidatas y se pierde la viabilidad que costó
+ * `drizzle/0073`. Los dos casos quedan marcados en `deFicha`, que es lo que lee el productor.
+ */
+function perfilEfectivoDeFila(f: FilaDespensa, maestro: StandardFeedItem): { perfil: PerfilNumerico; deLaGranja: FichaCampo[] } {
+  const deLaGranja: FichaCampo[] = [];
+  const tomar = (campo: FichaCampo, deMaestro: number | null): number | null => {
+    const { valor, deLaGranja: propio } = numeroEfectivo(campo, f.perfil[campo], deMaestro, f.procedencia);
+    if (propio) deLaGranja.push(campo);
+    return valor;
+  };
+  return {
+    perfil: {
+      dryMatterPct: tomar("dryMatterPct", maestro.dryMatterPct),
+      crudeProteinDmPct: tomar("crudeProteinDmPct", maestro.crudeProteinDmPct),
+      energyKcalKgDm: tomar("energyKcalKgDm", maestro.energyKcalKgDm),
+      calciumDmPct: tomar("calciumDmPct", maestro.calciumDmPct),
+      availablePhosphorusDmPct: tomar("availablePhosphorusDmPct", maestro.availablePhosphorusDmPct),
+      crudeFiberDmPct: tomar("crudeFiberDmPct", maestro.crudeFiberDmPct),
+      lysineDigDmPct: tomar("lysineDigDmPct", maestro.lysineDigDmPct),
+      metCysDigDmPct: tomar("metCysDigDmPct", maestro.metCysDigDmPct),
+    },
+    deLaGranja,
+  };
+}
+
+/**
  * El techo del catálogo solo ata a la especie para la que se citó (`drizzle/0073`). Los 105 topes de la tanda
  * 0072 salieron de literatura aviar —0 cláusulas nombran al cuy y 1 al conejo—, y un techo de forraje de
  * gallina ponedora aplicado a un herbívoro de intestino grueso corta el ingrediente base de su dieta: la mezcla
@@ -299,23 +333,41 @@ export function prepararCandidatos(args: {
       : null;
 
   const filas: FilaCandidata[] = [
-    ...despensa.map((f) => ({
-      clave: f.clave, ig: f.ig, nombre: f.nombre, categoria: f.categoria, perfil: f.perfil,
-      maximoInclusionPct: f.maximoInclusionPct, precioKgTalCual: f.precioKgTalCual,
-      veto: f.bloqueada ? "bloqueada por sanidad (NO USAR)" : vetada(f.especies),
-      maestro: f.ig ? clases.get(f.ig) ?? null : null,
-      origen: {
-        nombreFicha: f.nombre,
-        escala: f.escala,
-        proteinaConvertida: f.proteinaConvertida,
-        materiaSecaPct: f.perfil.dryMatterPct,
-        // Un número copiado del catálogo en la fusión sigue siendo del catálogo: lo que se etiqueta aquí es
-        // «número tuyo», y decirlo de la ficha cuando la ficha no lo afirmó sería inventar procedencia.
-        deFicha: CAMPOS_DE_FICHA.filter((campo) => f.perfil[campo] !== null
-          && !String(f.procedencia?.[campo] ?? "").startsWith("catalogo")),
-        precioDeBodega: f.precioKgTalCual !== null,
-      } satisfies OrigenAplicado,
-    })),
+    ...despensa.map((f) => {
+      // Una fila vinculada a una clase del catálogo no es una fuente nutricional independiente: los números son los
+      // del maestro, y la fila pone el precio, el stock y el nombre con el que la conoce la granja. El espejo de
+      // `feed_inventory` define por sí solo las filas sin `standard_catalog_id` —los ingredientes de la finca que
+      // no están en el catálogo— y ahí `maestro` es `null`.
+      const maestro = f.ig ? clases.get(f.ig) ?? null : null;
+      const { perfil, deLaGranja } = maestro
+        ? perfilEfectivoDeFila(f, maestro)
+        : {
+            perfil: f.perfil,
+            deLaGranja: CAMPOS_DE_FICHA.filter((campo) => f.perfil[campo] !== null
+              && !String(f.procedencia?.[campo] ?? "").startsWith("catalogo")),
+          };
+      return {
+        clave: f.clave, ig: f.ig, nombre: f.nombre,
+        categoria: maestro?.defaultCategory ?? f.categoria,
+        perfil,
+        maximoInclusionPct: maestro ? topeParaEspecie(maestro, args.especie) : f.maximoInclusionPct,
+        precioKgTalCual: f.precioKgTalCual,
+        veto: (f.bloqueada || maestro?.isBlocked)
+          ? "bloqueada por sanidad (NO USAR)"
+          : vetada(maestro ? maestro.targetSpecies : f.especies),
+        maestro,
+        origen: {
+          nombreFicha: f.nombre,
+          escala: maestro && !deLaGranja.includes("crudeProteinDmPct") ? ("ms" as const) : f.escala,
+          proteinaConvertida: maestro && !deLaGranja.includes("crudeProteinDmPct") ? false : f.proteinaConvertida,
+          materiaSecaPct: perfil.dryMatterPct,
+          // Un número del catálogo no es un número de la ficha: lo que se etiqueta acá es «número tuyo», y
+          // decirlo de la ficha cuando la afirmación vino del maestro sería inventar procedencia.
+          deFicha: deLaGranja,
+          precioDeBodega: f.precioKgTalCual !== null,
+        } satisfies OrigenAplicado,
+      };
+    }),
     ...args.items.filter((item) => !cubiertas.has(item.id)).map((item) => ({
       clave: item.id, ig: item.id, nombre: item.name, categoria: item.defaultCategory, perfil: item,
       maximoInclusionPct: topeParaEspecie(item, args.especie), precioKgTalCual: null,

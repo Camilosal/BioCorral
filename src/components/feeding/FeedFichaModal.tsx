@@ -8,7 +8,6 @@ import { SPECIES_LABELS, type FeedingSpecies } from "@/lib/species";
 import {
   FEED_SPECIES_SELECTOR_OPTIONS,
   findByIdInCatalog,
-  leerCamposDerivados,
   normalizeFeedSpeciesList,
   normalizeRegionalNamesList,
   resolveEffectiveFeedProfile,
@@ -182,7 +181,6 @@ export function FeedFichaModal({
    * editar o alinear la fila; deducirla de «la celda está vacía» falla justo en una ficha creada
    * con «Usar», donde las seis celdas llegan llenas con números del catálogo.
    */
-  const derivadosDelMaestro = new Set(leerCamposDerivados(feed.nutritionProfile));
   const dmPct = feed.dryMatterPct != null && feed.dryMatterPct !== "" ? Number(feed.dryMatterPct) : std?.dryMatterPct ?? null;
   const pbAsFed =
     feed.crudeProteinPct != null && feed.crudeProteinPct !== ""
@@ -208,10 +206,10 @@ export function FeedFichaModal({
       : std?.crudeFiberDmPct ?? null;
 
   /**
-   * Los seis valores que la ficha ya muestra. `deMaestro` dice si el número exibido vino del catálogo:
-   * si la granja lo sobreescribió (o lo derivó), citar la tabla sería atribuir un dato ajeno. Se lee
-   * primero la marca que escribió el servidor (`derivedFromMaster`) y después la vacancia de la celda,
-   * que cubre el valor que la ficha toma del maestro en vivo sin que exista fila guardada.
+   * Los seis valores que la ficha ya muestra. `deMaestro` dice si el número exibido vino del catálogo: si la
+   * granja lo sobreescribió (o lo derivó), citar la tabla sería atribuir un dato ajeno. Basta la casilla: una
+   * fila guardada solo trae número cuando la finca lo declaro, porque `drizzle/0074` borró las copias del
+   * maestro y el formulario devuelve vacía la casilla que nadie escribió.
    */
   const VALORES_CON_CAMPO: Array<{
     label: string;
@@ -223,34 +221,32 @@ export function FeedFichaModal({
       label: "Materia Seca",
       field: "dry_matter",
       valor: dmPct !== null ? `${dmPct}%` : null,
-      deMaestro: derivadosDelMaestro.has("dryMatterPct") || feed.dryMatterPct == null || feed.dryMatterPct === "",
+      deMaestro: feed.dryMatterPct == null || feed.dryMatterPct === "",
     },
     {
       label: "Proteína (MS)",
       field: "crude_protein",
       valor: pbDm !== null ? `${pbDm}%` : pbAsFed !== null ? `${pbAsFed}% tal cual` : null,
       deMaestro:
-        derivadosDelMaestro.has("crudeProteinPct") ||
         (!pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado),
     },
     {
       label: "Energía EM",
       field: "energy",
       valor: energy !== null ? `${energy} kcal` : null,
-      deMaestro: derivadosDelMaestro.has("energyKcalKgDm") || feed.energyKcalKgDm == null || feed.energyKcalKgDm === "",
+      deMaestro: feed.energyKcalKgDm == null || feed.energyKcalKgDm === "",
     },
     {
       label: "Calcio",
       field: "calcium",
       valor: ca !== null ? `${ca}%` : null,
-      deMaestro: derivadosDelMaestro.has("calciumDmPct") || feed.calciumDmPct == null || feed.calciumDmPct === "",
+      deMaestro: feed.calciumDmPct == null || feed.calciumDmPct === "",
     },
     {
       label: "Fósforo disp.",
       field: "available_phosphorus",
       valor: phos !== null ? `${phos}%` : null,
       deMaestro:
-        derivadosDelMaestro.has("availablePhosphorusDmPct") ||
         feed.availablePhosphorusDmPct == null ||
         feed.availablePhosphorusDmPct === "",
     },
@@ -258,7 +254,7 @@ export function FeedFichaModal({
       label: "Fibra bruta",
       field: "crude_fiber",
       valor: fiber !== null ? `${fiber}%` : null,
-      deMaestro: derivadosDelMaestro.has("crudeFiberDmPct") || feed.crudeFiberDmPct == null || feed.crudeFiberDmPct === "",
+      deMaestro: feed.crudeFiberDmPct == null || feed.crudeFiberDmPct === "",
     },
   ];
   /** El veredicto de fila se dice una sola vez: bajo la grilla si falta un valor, bajo la cita si no falta ninguno. */

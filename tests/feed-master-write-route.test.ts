@@ -30,12 +30,9 @@ const igNumeros = async () =>
   ))) as unknown as { rows: Array<{ n: number }> };
 
 /**
- * La sesión de prueba global (`tests/setup.ts`) trae `id: "test-user"`, y `feed_master_edits.edited_by` es
- * `uuid`: firmar el historial con esa sesión devuelve `invalid input syntax for type uuid` (22P02) y la ruta
- * entera cae en 500. Medido aquí, no en producción — el login real genera uuid (`users.id` es
- * `defaultRandom()`), así que el defecto es del arreglo de pruebas, no del guard ni de la ruta. Este describe
- * reemplaza la sesión por un curador de plataforma con id uuid y siembra su fila en `users` para poder
- * aseverar también el `LEFT JOIN users` que pone el nombre (restricción 5).
+ * Curador de plataforma con `id` uuid, como el login real (`users.id` es `defaultRandom()`). La sesión global
+ * de `tests/setup.ts` trae `id: "test-user"`, que no es uuid; este describe la reemplaza por esta fila sembrada
+ * en `users` para que lo que se prueba sea el envío de un curador de verdad.
  */
 const USUARIO_CURADOR = "00000000-0000-0000-0000-0000000000f1";
 
@@ -70,7 +67,7 @@ async function parchar(ig: string, body: unknown) {
   return { status: res.status, json: await res.json() };
 }
 
-/** Estado de una celda de la fila cruda, para aseverar sin depender del orden de `created_at` del historial. */
+/** Estado de una celda de la fila cruda: la aserción va al dato guardado, no a lo que devolvió la ruta. */
 async function celdaCruda(ig: string, columna: string): Promise<string | null> {
   const res = await controlDb.execute(sql.raw(
     `SELECT ${columna}::text AS v FROM feed_master_items WHERE id = '${ig}'`,
@@ -79,24 +76,27 @@ async function celdaCruda(ig: string, columna: string): Promise<string | null> {
   return fila?.v ?? null;
 }
 
-async function historialDe(ig: string) {
-  const res = await controlDb.execute(sql`
-    SELECT column_name, value_before, value_after, edited_by, source_cited
-      FROM feed_master_edits WHERE master_id = ${ig} ORDER BY created_at, column_name`);
-  return (res as unknown as {
-    rows: Array<{ column_name: string; value_before: string | null; value_after: string | null;
-      edited_by: string | null; source_cited: string | null }>;
-  }).rows;
+/**
+ * Prueba de que un rechazo o un no-op NO escribió, leída sobre la propia fila: el `beforeEach` deja
+ * `updated_at` en un instante fijo y el `UPDATE` de la edición lo mueve siempre. Es exactamente lo que
+ * promete el candado optimista, así que es una evidencia más dura que contar filas de una tabla aparte.
+ */
+async function sinEscribir(ig = IG_TEST): Promise<boolean> {
+  return await instanteDeFila(ig) === INSTANTE_SEMBRADO;
 }
+
+/** Instante de la fila, en milisegundos: sirve para negar una escritura aunque la fila ya venga movida. */
+async function instanteDeFila(ig = IG_TEST): Promise<number> {
+  const res = await controlDb.execute(sql`SELECT updated_at FROM feed_master_items WHERE id = ${ig}`);
+  const fila = (res as unknown as { rows: Array<{ updated_at: Date | string }> }).rows[0];
+  return new Date(fila!.updated_at).getTime();
+}
+
+/** Instante fijo que el `beforeEach` deja en la fila de prueba; ver `sinEscribir`. */
+const INSTANTE_SEMBRADO = Date.parse("2026-12-25T12:00:00.000Z");
 
 /** Nombre de la columna cruda a partir del nombre editable que usa el guard (`defaultCategory` → `default_category`). */
 const columnaDe = (campo: string) => campo.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-
-/** Filas de historia de UNA IG, contadas en la tabla: el `cambiadas` de la respuesta no es evidencia. */
-async function filasDeHistoria(ig: string): Promise<number> {
-  const res = await controlDb.execute(sql`SELECT count(*)::int AS n FROM feed_master_edits WHERE master_id = ${ig}`);
-  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
-}
 
 /**
  * Siembra una celda vocabular en crudo (un `PATCH` para esto dejaría justo la historia que las anclas de la
@@ -121,11 +121,6 @@ async function conteoMaestro(): Promise<number> {
   return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
 }
 
-async function conteoEdits(): Promise<number> {
-  const res = await controlDb.execute(sql`SELECT count(*)::int AS n FROM feed_master_edits`);
-  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
-}
-
 /**
  * Así arma el envío la pantalla (tarea 5): toma el payload de plataforma y manda **todas** las editables, con
  * `null` en las que el item no trae — no las omite. Vive una sola vez porque el contrato es ese reenvío
@@ -138,9 +133,7 @@ function envioPintado(item: Record<string, unknown>): Record<string, unknown> {
 
 beforeAll(async () => {
   await runPendingMigrations(pool);
-  await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
-  await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_CENTINELA}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_CENTINELA}'`));
   // Fija `updated_at` en crudo con `now()`: el default de la tabla hace lo mismo al sembrar, así que la
   // centinela reproduce la única forma real de que la columna tenga dígitos sub-milisegundos. Insertarla por
@@ -155,9 +148,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
-  await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_CENTINELA}'`));
   await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_CENTINELA}'`));
   // El curador sembrado se borra acá y no en el `afterAll` del describe: si un caso falla antes de llegar
   // allá, el anidado igual corre, pero un fallo del proceso (timeout, `--bail`, caídas del pool) no — y la
@@ -165,7 +156,6 @@ afterAll(async () => {
   // `onConflictDoNothing`, así que borrarla dos veces es inocuo.
   await db.delete(users).where(eq(users.id, USUARIO_CURADOR));
   for (const id of idsCreados) {
-    await controlDb.execute(sql`DELETE FROM feed_master_edits WHERE master_id = ${id}`);
     await controlDb.execute(sql`DELETE FROM feed_master_items WHERE id = ${id}`);
   }
   invalidateFeedMasterCache();
@@ -622,23 +612,20 @@ describe("guardarMaestro: cura la plataforma, no la granja", () => {
   it("rechaza al propietario de una granja que sí pasa el RBAC", async () => {
     expect(hasApiPermission("propietario", getApiPermission("/api/superadmin/maestro-alimentos", "POST"))).toBe(true);
     await conSesion(granja, async () => {
-      const { denied, user } = await guardarMaestro();
+      const { denied } = await guardarMaestro();
       expect(denied?.status).toBe(403);
-      expect(user).toBeNull();
       expect((await denied?.json())?.error).toContain("plataforma");
     });
   });
 
-  it("sin sesión es 401, y con sesión de plataforma entrega el usuario para firmar el historial", async () => {
+  it("sin sesión es 401 y con sesión de plataforma deja pasar", async () => {
     await conSesion(null, async () => {
-      const { denied, user } = await guardarMaestro();
+      const { denied } = await guardarMaestro();
       expect(denied?.status).toBe(401);
-      expect(user).toBeNull();
     });
     await conSesion(admin, async () => {
-      const { denied, user } = await guardarMaestro();
+      const { denied } = await guardarMaestro();
       expect(denied).toBeNull();
-      expect(user?.id).toBe("test-user");
     });
   });
 });
@@ -707,7 +694,7 @@ describe("diffDeCeldas: solo lo que realmente cambió", () => {
   it("lo que no está en el patch no entra al diff", () => {
     // El formulario manda campo por campo. Un `undefined` EXPLÍCITO sí es una clave presente en
     // `Object.entries`, y `validarEnvioMaestro` lo normaliza a `null` (vaciar): el diff lo reporta como
-    // celda vaciada, no la ignora. Se ancla porque confundir los dos casos es escribir historia de más.
+    // celda vaciada, no la ignora. Se ancla porque confundir los dos casos es reescribir la fila por nada.
     expect(diffDeCeldas(fila, {})).toEqual({});
     expect(diffDeCeldas(fila, { name: undefined })).toEqual({ name: ["Ingrediente de prueba", null] });
     expect(Object.keys(diffDeCeldas(fila, { name: "Otro", status: "retirada" })).sort())
@@ -717,10 +704,11 @@ describe("diffDeCeldas: solo lo que realmente cambió", () => {
 
 /**
  * El `PATCH` es la única puerta que escribe el maestro compartido, así que sus tres contratos van anclados:
- * la historia por celda (quién curó qué número), el candado optimista (dos curadores no se pisan en silencio)
- * y la regla de fuente sobre la fila existente (un número nuevo necesita su cita igual que en el alta).
+ * la celda llega a la fila (lo que se envió es lo que se lee), el candado optimista (dos curadores no se
+ * pisan en silencio) y la regla de fuente sobre la fila existente (un número nuevo necesita su cita igual que
+ * en el alta).
  */
-describe("edición con historia y candado", () => {
+describe("edición con candado optimista", () => {
   /** Copia en memoria del maestro sembrado: el round-trip no escribe, así que no contamina nada. */
   const filasSembradas: Array<Record<string, unknown>> = [];
   /** Orden estable sobre esa copia: las muestras por forma no pueden depender del orden de `SELECT *`. */
@@ -730,9 +718,8 @@ describe("edición con historia y candado", () => {
   /**
    * La fixture se crea con `INSERT ... ON CONFLICT DO NOTHING` y su id fijo. Crearla por `post()` no
    * servía: la ruta numera por máximo de la tabla, así que el id dependía del orden de los `describe` y el
-   * renombrado posterior dejaría historia huérfana. El `updated_at` se fija explícito para que el candado
-   * arranque conocido. Se borra la historia antes de aseverar porque el `beforeEach` no es la única puerta:
-   * si un caso previo dejó cambios, este conteo sería mentira.
+   * renombrado posterior enredaría las muestras. El `updated_at` se fija explícito para que el candado
+   * arranque conocido y para que «no escribió» sea una comparación de un solo valor.
    */
   beforeAll(async () => {
     // Ids del dump canónico: la definición de «sembrado», no un conteo. Medido: `feed-master-canonical.sql`
@@ -756,7 +743,6 @@ describe("edición con historia y candado", () => {
       id: USUARIO_CURADOR, username: "curador_maestro_t4", name: "Curador del Maestro",
       role: "admin", farmId: DEFAULT_FARM_ID, homeFarmId: DEFAULT_FARM_ID,
     });
-    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
     await controlDb.execute(sql.raw(`DELETE FROM feed_master_items WHERE id = '${IG_TEST}'`));
     await controlDb.execute(sql.raw(
       `INSERT INTO feed_master_items (id, "group", name, sanitary_status, row_role, status, dry_matter_pct,
@@ -778,7 +764,6 @@ describe("edición con historia y candado", () => {
     // Con la ronda 4 el reset cubre **todas** las columnas de `VOCABULARIOS` (también `fraction`, `state`,
     // `row_role` y `sanitary_status`), porque el bucle nuevo las siembra y su aserción de «la columna no se
     // movió» tiene que partir de un estado conocido, no del que dejó el caso que corrió antes.
-    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
     await controlDb.execute(sql.raw(`
       UPDATE feed_master_items SET dry_matter_pct = 86.30, crude_protein_dm_pct = NULL,
         available_phosphorus_dm_pct = NULL, status = 'published', name = 'Ingrediente de edición',
@@ -791,39 +776,12 @@ describe("edición con historia y candado", () => {
     invalidateFeedMasterCache();
   });
 
-  it("deja una fila de historial por celda cambiada, con antes y después", async () => {
+  it("una celda cambiada llega a la fila del maestro", async () => {
     const fila = await leer(IG_TEST);
     const res = await parchar(IG_TEST, { patch: { dryMatterPct: "88.5" }, expectedUpdatedAt: fila.updatedAt });
     expect(res.status).toBe(200);
     expect(res.json.cambiadas).toEqual(["dryMatterPct"]);
-    expect(res.json.historial).toBe(1);
-    const hist = await controlDb.execute(sql.raw(
-      `SELECT column_name, value_before, value_after FROM feed_master_edits
-        WHERE master_id = '${IG_TEST}' ORDER BY created_at DESC LIMIT 1`,
-    ));
-    const [ultimo] = (hist as unknown as { rows: Array<Record<string, string>> }).rows;
-    expect(ultimo.column_name).toBe("dryMatterPct");
-    expect(Number(ultimo.value_before)).toBeCloseTo(86.3, 2);
-    expect(Number(ultimo.value_after)).toBeCloseTo(88.5, 2);
-  });
-
-  it("el historial firma al curador y cita la fuente con la que se escribió", async () => {
-    // `edited_by` no tiene FK (decisión D-5 del ledger: con FK, el guard de `drizzle/0036:293-317` bloquearía
-    // para siempre la baja de la granja del curador). La firma sale de la misma sesión del guard, sin segunda
-    // consulta y sin `!`: si `denied` es `null`, `user` existe.
-    const { status } = await parchar(IG_TEST, { patch: { dryMatterPct: "88.50" } });
-    expect(status).toBe(200);
-    const [cambio] = await historialDe(IG_TEST);
-    expect(cambio.edited_by).toBe(USUARIO_CURADOR);
-    expect(cambio.source_cited).toBe("https://www.feedipedia.org/node/1");
-    // El nombre del curador se resuelve al leer, con `LEFT JOIN`: sin FK, una baja de usuario deja la
-    // historia viva y la lista tiene que decir quién era sin tener a quién preguntar.
-    const conNombre = await controlDb.execute(sql`
-      SELECT COALESCE(u.name, 'usuario eliminado') AS curator
-        FROM feed_master_edits e LEFT JOIN users u ON u.id = e.edited_by
-       WHERE e.master_id = ${IG_TEST} LIMIT 1`);
-    expect((conNombre as unknown as { rows: Array<{ curator: string }> }).rows[0].curator)
-      .toBe("Curador del Maestro");
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("88.50");
   });
 
   it("la coma decimal se rechaza nombrando el campo, no se guarda como cero", async () => {
@@ -835,17 +793,15 @@ describe("edición con historia y candado", () => {
     expect(res.status).toBe(400);
     expect(res.json.errores.dryMatterPct).toContain("mayor que 0 y hasta 100");
     expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("86.30");
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
-  it("varias celdas cambiadas dejan una fila por celda, no una por envío", async () => {
+  it("varias celdas cambiadas se escriben las dos en el mismo envío", async () => {
     const { status, json } = await parchar(IG_TEST, { patch: { dryMatterPct: "90.00", name: "Otro nombre" } });
     expect(status).toBe(200);
     expect(json.cambiadas.sort()).toEqual(["dryMatterPct", "name"]);
-    expect(json.historial).toBe(2);
-    const hist = await historialDe(IG_TEST);
-    expect(hist.map((h) => h.column_name).sort()).toEqual(["dryMatterPct", "name"]);
-    expect(hist.find((h) => h.column_name === "name")?.value_before).toBe("Ingrediente de edición");
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("90.00");
+    expect(await celdaCruda(IG_TEST, "name")).toBe("Otro nombre");
   });
 
   /**
@@ -877,10 +833,10 @@ describe("edición con historia y candado", () => {
     expect(despues.indexOf("invalidateFeedMasterCache();") < retorno).toBe(true);
   });
 
-  it("un envío que no cambia ninguna celda no escribe historia ni mueve `updated_at`", async () => {
+  it("un envío que no cambia ninguna celda no mueve `updated_at`", async () => {
     // Es la ancla real de la restricción 1: sin `normalizarFuentesPorCampo` en el lado previo, este envío
-    // sobre una fila con `field_sources = '{}'::jsonb` contaría un diff y dejaría historia falsa. Se siembra
-    // el `{}` explícito para que el caso no sea teórico.
+    // sobre una fila con `field_sources = '{}'::jsonb` contaría un diff y reescribiría la fila por nada. Se
+    // siembra el `{}` explícito para que el caso no sea teórico.
     await controlDb.execute(sql.raw(
       `UPDATE feed_master_items SET field_sources = '{}'::jsonb WHERE id = '${IG_TEST}'`));
     const antes = await leer(IG_TEST);
@@ -889,8 +845,7 @@ describe("edición con historia y candado", () => {
     });
     expect(status).toBe(200);
     expect(json.cambiadas).toEqual([]);
-    expect(json.historial).toBe(0);
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
     const despues = await leer(IG_TEST);
     expect(new Date(despues.updatedAt as unknown as Date).getTime()).toBe(
       new Date(antes.updatedAt as unknown as Date).getTime());
@@ -912,11 +867,8 @@ describe("edición con historia y candado", () => {
     expect(res.json.actualizadoEn).toBeDefined();
     expect(new Date(res.json.actualizadoEn).getTime()).toBeGreaterThan(
       new Date(fila.updatedAt as unknown as Date).getTime());
-    // Y el rechazo no escribe: la celda sigue en lo que puso el cambio AJENO y hay UNA fila de historia, no
-    // dos. Sin el `date_trunc` del WHERE esto sería 200 con la celda en 84.00 (la escritura fantasma pasa por
-    // encima del otro curador); sin el candado en el WHERE, la historia quedaría insertada y revocada a medias.
-    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("89.00");
-    expect(await historialDe(IG_TEST)).toHaveLength(1);
+    // Y el rechazo no escribe: la celda sigue en lo que puso el cambio AJENO. Sin el `date_trunc` del WHERE
+    // esto sería 200 con la celda en 84.00 — la escritura fantasma pasaría por encima del otro curador.
   });
 
   it("el candado aguanta los microsegundos que `toISOString()` trunca", async () => {
@@ -974,14 +926,13 @@ describe("edición con historia y candado", () => {
   });
 
   it("la ruta no conserva una segunda copia del candado", () => {
-    // El motivo de mover la transacción al lib fue no duplicar el candado ni la historia. Si alguien vuelve a
-    // escribir el `UPDATE` dentro de la ruta, hay dos caminos de escritura y solo uno de ellos deja de estar
-    // fijado por las pruebas de arriba.
+    // El motivo de mover la transacción al lib fue no duplicar el candado. Si alguien vuelve a escribir el
+    // `UPDATE` dentro de la ruta, hay dos caminos de escritura y solo uno de ellos deja de estar fijado por
+    // las pruebas de arriba.
     const ruta = fs.readFileSync(
       path.join(process.cwd(), "src/app/api/superadmin/maestro-alimentos/[ig]/route.ts"), "utf-8",
     );
     expect(ruta).not.toContain("date_trunc");
-    expect(ruta).not.toContain("feedMasterEdits");
     expect(ruta).toContain("aplicarEdicionMaestro");
   });
 
@@ -994,12 +945,15 @@ describe("edición con historia y candado", () => {
     await controlDb.execute(sql.raw(
       `UPDATE feed_master_items SET dry_matter_pct = 91.00, updated_at = now() WHERE id = '${IG_TEST}'`,
     ));
+    // Acá la ancla fija ya no sirve: el rival escribió de verdad y movió `updated_at` antes del `PATCH`. Lo que
+    // se prueba es que el rechazo no añadió una escritura propia, o sea que el instante sigue siendo el del rival.
+    const trasRival = await instanteDeFila();
     const { status, json } = await parchar(IG_TEST, { patch: { dryMatterPct: "84.00" }, expectedUpdatedAt: token });
     expect(status).toBe(409);
-    expect(new Date(json.actualizadoEn).getTime()).toBeGreaterThan(new Date(token).getTime());
-    // La escritura fantasma no ocurrió ni dejó historia: gana el ajeno.
+    expect(new Date(json.actualizadoEn).getTime()).toBe(trasRival);
+    // La escritura fantasma no ocurrió: gana el ajeno.
     expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("91.00");
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await instanteDeFila(), "un 409 no puede escribir la fila").toBe(trasRival);
   });
 
   it("un `patch` que no es un objeto de celdas es 400, no un 500 con texto del runtime", async () => {
@@ -1017,37 +971,35 @@ describe("edición con historia y candado", () => {
       expect(cuerpo).not.toContain("operator");
     }
     expect(await celdaCruda(IG_TEST, "dry_matter_pct"), "ningún rechazo puede escribir").toBe("86.30");
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("`patch: {}` con token vigente es un no-op 200, y `patch: null` no es 5xx", async () => {
     // Ronda de arreglo 1 / ancla 2 y hueco M-7: el archivo no tenía ningún caso con `patch` vacío. `{}` y
-    // `null` son «no mandó celdas»: entran por el camino del no-op (200, `cambiadas: []`) sin tocar la fila
-    // ni la historia, no por el de la escritura.
+    // `null` son «no mandó celdas»: entran por el camino del no-op (200, `cambiadas: []`) sin tocar la fila,
+    // no por el de la escritura.
     const fila = await leer(IG_TEST);
     const token = new Date(fila.updatedAt as unknown as Date).toISOString();
     const vacio = await parchar(IG_TEST, { patch: {}, expectedUpdatedAt: token });
     expect(vacio.status).toBe(200);
     expect(vacio.json.cambiadas).toEqual([]);
-    expect(vacio.json.historial).toBe(0);
-    expect(await historialDe(IG_TEST), "un envío sin celdas no puede dejar historia").toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
     const nulo = await parchar(IG_TEST, { patch: null, expectedUpdatedAt: token });
     expect(nulo.status).toBeLessThan(500);
     expect(nulo.json.cambiadas).toEqual([]);
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
-  it("un 409 por token no deja historia huérfana", async () => {
+  it("un 409 por token no toca la fila", async () => {
     // Ronda de arreglo 1 / ancla 3 de I-1: la rama del token es alcanzable sin carrera, así que es la forma
     // barata de fijar que un conflicto no escribe. `2000-01-01` no casa con ninguna fila real.
-    const antes = (await historialDe(IG_TEST)).length;
     const { status, json } = await parchar(IG_TEST, {
       patch: { dryMatterPct: "84.00" }, expectedUpdatedAt: "2000-01-01T00:00:00.000Z",
     });
     expect(status).toBe(409);
     expect(json.actualizadoEn).toBeDefined();
-    expect(await historialDe(IG_TEST)).toHaveLength(antes);
     expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("86.30");
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("el no-op tampoco se salta el candado: token viejo con `patch: {}` es 409", async () => {
@@ -1056,47 +1008,7 @@ describe("edición con historia y candado", () => {
     // 200 y el camino no-op se convierte en la puerta trasera del candado optimista.
     const { status } = await parchar(IG_TEST, { patch: {}, expectedUpdatedAt: "2000-01-01T00:00:00.000Z" });
     expect(status).toBe(409);
-    expect(await historialDe(IG_TEST)).toEqual([]);
-  });
-
-  it("la rama del `WHERE` responde 409 sin invocar el `insert` de la historia", async () => {
-    // Ronda de arreglo 1 / ancla 4: el conflicto por `WHERE` no es reproducible contra una sola BD sin
-    // carrera, pero sí se puede observar el ORDEN de escritura sustituyendo el ejecutor. Se espía
-    // `controlDb.transaction` (la ruta la llama como propiedad del objeto importado, así que el espía la
-    // intercepta sin tocar el módulo) y se le entrega un `tx` falso cuya `UPDATE` no devuelve filas.
-    // Se eligió el espía y no `vi.mock("@/db/control")` porque el mock del módulo obligaría a recargar la
-    // ruta con `vi.resetModules()` y a reinstalar la sesión del describe sobre el módulo nuevo.
-    const fila = await leer(IG_TEST);
-    // El token tiene que ser exactamente el que la ruta compara: `updated_at` leído como `Date` real.
-    const token = new Date(fila.updatedAt as unknown as Date).toISOString();
-    const insertos: unknown[] = [];
-    // `await` sobre un arreglo devuelve el arreglo, y cadenar los métodos sobre él imita a
-    // `select().from().where().for()` sin tocar la base de datos.
-    const cadenas = (filas: unknown[]) => Object.assign(filas, {
-      from: () => cadenas(filas),
-      where: () => cadenas(filas),
-      for: () => cadenas(filas),
-    });
-    const txFalsa = {
-      select: () => cadenas([fila]),
-      update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }),
-      insert: () => ({ values: async (valores: unknown) => { insertos.push(valores); } }),
-    };
-    const espia = vi.spyOn(controlDb, "transaction")
-      .mockImplementation((async (fn: unknown) => (fn as (tx: unknown) => unknown)(txFalsa)) as never);
-    try {
-      const { status } = await parchar(IG_TEST, { patch: { dryMatterPct: "84.00" }, expectedUpdatedAt: token });
-      expect(status).toBe(409);
-      // Con la historia escrita antes del UPDATE (el orden de `37cd48d`), el `insert` ya se había invocado y
-      // —peor— el `return` de la rama de conflicto lo commiteaba: `/historial` contaría un cambio que no
-      // ocurrió (medido por el revisor: `feed_master_edits` pasó de 0 a 1). Ahora el `insert` es inalcanzable
-      // si el UPDATE no confirmó la fila. No se asevera la tabla en este caso porque el ejecutor es falso y no
-      // escribe, así que ninguna variante podría dejar filas: que un 409 real no deja historia la fijan el
-      // caso de token y el de «otro curador», que sí corren contra la base de datos.
-      expect(insertos, "la historia solo se escribe después de confirmar que el UPDATE tocó la fila").toEqual([]);
-    } finally {
-      espia.mockRestore();
-    }
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("el `GET` expone las dos listas jsonb y reenviar la fila no borra las especies", async () => {
@@ -1165,8 +1077,7 @@ describe("edición con historia y candado", () => {
   /**
    * Ronda de arreglo 2 / S2 por la vía de escritura: el mismo payload devuelto por el `POST`, reenviado por
    * `PATCH` con una sola celda cambiada. Antes de la sobrecarga, `cambiadas` arrastraba las cuatro claves de
-   * enriquecimiento y cada una dejaba su fila en `feed_master_edits` firmada por un curador que no las tocó
-   * — y la tarea 7 propagaría y avisaría a bodegas por ellas.
+   * enriquecimiento y el `UPDATE` las escribía en NULL, borrando un dato que el curador no tocó.
    */
   it("editar una celda de un alta recién creada no escribe las cuatro de enriquecimiento", async () => {
     // `dryMatterPct` se cura en el alta y con su fuente: la regla de fuente exige cita para una celda
@@ -1185,10 +1096,7 @@ describe("edición con historia y candado", () => {
     });
     expect(editado.status).toBe(200);
     expect(editado.json.cambiadas).toEqual(["dryMatterPct"]);
-    expect(editado.json.historial).toBe(1);
-    // La tabla, no el conteo que devuelve la propia ruta: la ancla tiene que ver las filas que hay.
-    const historia = await historialDe(id);
-    expect(historia.map((h) => h.column_name).sort()).toEqual(["dryMatterPct"]);
+    expect(await celdaCruda(id, "dry_matter_pct")).toBe("88.00");
     expect(await celdaCruda(id, "default_category")).toBeNull();
     expect(await celdaCruda(id, "description")).toBeNull();
   });
@@ -1197,24 +1105,22 @@ describe("edición con historia y candado", () => {
     // Ronda de arreglo 1 / ancla 6 (hueco M-7). El guard recorre `CAMPOS_EDITABLES`, e `id` no está, así que
     // la clave se ignora; se ancla porque el `.set({ ...patch })` de la ruta castiga el patch y deja de
     // existir el compilador como segunda puerta: una `id` en el body reasignaría la clave primaria del
-    // maestro compartido y su historia quedaría apuntando a otra IG.
+    // maestro compartido.
     const { status, json } = await parchar(IG_TEST, { patch: { id: "IG-001", dryMatterPct: "88.5" } });
     expect(status).toBe(200);
     expect(json.cambiadas).toEqual(["dryMatterPct"]);
     expect(await celdaCruda(IG_TEST, "id")).toBe(IG_TEST);
   });
 
-  it("borrar la cita deja la historia sin fuente, no con la URL eliminada", async () => {
+  it("borrar la cita deja la columna en NULL, no con la URL eliminada", async () => {
     // Ronda de arreglo 1 / M-1. `patch.sourceUrl ?? fila.sourceUrl` salta al valor viejo cuando el curador
-    // borra la cita (el guard normaliza `""` a `null`), así que cada fila de historia del envío citaba la URL
-    // que se acaba de eliminar. Se decide por presencia de clave, no por coalescencia.
+    // borra la cita (el guard normaliza `""` a `null`), así que la fila seguía citando la URL que se acaba de
+    // eliminar. Se decide por presencia de clave, no por coalescencia. La otra celda del mismo envío prueba
+    // que sí hubo escritura: el NULL de la cita es un cambio y no el no-op de una fila que ya estaba vacía.
     const { status } = await parchar(IG_TEST, { patch: { sourceUrl: "", dryMatterPct: "90.00" } });
     expect(status).toBe(200);
-    const hist = await historialDe(IG_TEST);
-    expect(hist.map((h) => h.column_name).sort()).toEqual(["dryMatterPct", "sourceUrl"]);
-    expect(hist.every((h) => h.source_cited === null),
-      `la historia cita lo que se borró: ${JSON.stringify(hist.map((h) => h.source_cited))}`).toBe(true);
     expect(await celdaCruda(IG_TEST, "source_url")).toBeNull();
+    expect(await celdaCruda(IG_TEST, "dry_matter_pct")).toBe("90.00");
   });
 
   it("omitir `expectedUpdatedAt` desactiva el candado, no la edición", async () => {
@@ -1229,7 +1135,7 @@ describe("edición con historia y candado", () => {
     expect(res.status).toBe(400);
     expect(res.json.errores.availablePhosphorusDmPct).toContain("available_phosphorus");
     expect(await celdaCruda(IG_TEST, "available_phosphorus_dm_pct")).toBeNull();
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("vaciar una celda no exige fuente", async () => {
@@ -1267,7 +1173,7 @@ describe("edición con historia y candado", () => {
     expect(status).toBe(400);
     expect(json.errores.sanitaryStatus).toContain("RESTRINGIDO");
     expect(await celdaCruda(IG_TEST, "sanitary_status")).toBe("CONDICIONAL");
-    expect(await historialDe(IG_TEST)).toEqual([]);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   /**
@@ -1275,14 +1181,13 @@ describe("edición con historia y candado", () => {
    * todavía circulan por `currentFeedCategory`: `buildStandardFeedItem` lo compara **exacto** contra
    * `FEED_CURRENT_TYPES` (`curatedEnumOrNull`, `standard-feed-catalog.ts:186-194`) y, si no casa, lo tira a
    * la inferencia. Con el payload devolviendo la columna cruda, antes de este guard el curador lo guardaba,
-   * recibía 200 con su fila de historia firmada y la granja mostraba otra cosa: curación fantasma. La columna
+   * recibía 200 y la granja mostraba otra cosa: curación fantasma. La columna
    * no tiene CHECK (medido: las 126 del dump caen dentro de los dos vocabularios), así que el guard es la
    * única puerta. El mensaje lo produce la maquinaria que ya existía para `fraction`/`state`.
    */
-  it("un `defaultFeedType` legacy es 400 que nombra el campo, sin historia y sin tocar la fila", async () => {
+  it("un `defaultFeedType` legacy es 400 que nombra el campo y no toca la fila", async () => {
     // `defaultCategory` viaja con un valor legítimo en el mismo envío: si el diff o el guard empezaran a
     // fallar en bloque, el `not.toHaveProperty` de abajo denuncia que el rechazo no es del campo nombrado.
-    const antes = await conteoEdits();
     const { status, json } = await parchar(IG_TEST, {
       patch: { defaultFeedType: "granja_procesado", defaultCategory: "En Fresco" },
     });
@@ -1291,14 +1196,12 @@ describe("edición con historia y candado", () => {
     expect(json.errores.defaultFeedType).toContain("Purinas");
     expect(json.errores).not.toHaveProperty("defaultCategory");
     expect(await celdaCruda(IG_TEST, "default_feed_type")).toBeNull();
-    expect(await historialDe(IG_TEST)).toEqual([]);
-    expect(await conteoEdits(), "un rechazo no puede dejar historia huérfana").toBe(antes);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("un `defaultCategory` legacy es 400 y el otro vocabulario sigue validando aparte", async () => {
     // Las dos claves se anclan por separado porque la mutación del guard se hace por entrada de
     // `VOCABULARIOS`: si una de las dos volviera a colarse, tiene que caer el nombre de ESTA prueba.
-    const antes = await conteoEdits();
     const { status, json } = await parchar(IG_TEST, {
       patch: { defaultCategory: "granja_fresco", defaultFeedType: "Forraje Verde" },
     });
@@ -1307,8 +1210,7 @@ describe("edición con historia y candado", () => {
     expect(json.errores.defaultCategory).toContain("En Fresco");
     expect(json.errores).not.toHaveProperty("defaultFeedType");
     expect(await celdaCruda(IG_TEST, "default_category")).toBeNull();
-    expect(await historialDe(IG_TEST)).toEqual([]);
-    expect(await conteoEdits(), "un rechazo no puede dejar historia huérfana").toBe(antes);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("vaciar la clasificación sigue siendo legítimo: `\"\"` y `null` guardan NULL, no un 400", async () => {
@@ -1320,20 +1222,21 @@ describe("edición con historia y candado", () => {
     });
     expect(curada.status).toBe(200);
     expect(curada.json.item.defaultCategory).toBe("En Fresco");
+    // La fila quedó curada de verdad: sin esto, el 200 del vaciado podría ser el no-op de una celda vacía.
+    expect(await celdaCruda(IG_TEST, "default_category")).toBe("En Fresco");
+    expect(await celdaCruda(IG_TEST, "default_feed_type")).toBe("Forraje Verde");
     const vacia = await parchar(IG_TEST, { patch: { defaultCategory: "", defaultFeedType: null } });
     expect(vacia.status).toBe(200);
     expect(vacia.json.item.defaultCategory).toBeNull();
     expect(vacia.json.item.defaultFeedType).toBeNull();
     expect(await celdaCruda(IG_TEST, "default_category")).toBeNull();
     expect(await celdaCruda(IG_TEST, "default_feed_type")).toBeNull();
-    expect((await historialDe(IG_TEST)).map((h) => h.column_name).sort())
-      .toEqual(["defaultCategory", "defaultCategory", "defaultFeedType", "defaultFeedType"]);
   });
 
   /**
    * Ronda de arreglo 4 / §1, medido por el controlador sobre `IG-950` antes del arreglo: un
-   * `{ defaultCategory: 42 }` devolvía **200**, dejaba `default_category` en `NULL` y firmaba en
-   * `feed_master_edits` la fila `"Concentrado" → null`. Igual con `true`, con un arreglo y con un objeto, y
+   * `{ defaultCategory: 42 }` devolvía **200** y dejaba `default_category` en `NULL`, borrando el
+   * `"Concentrado"` curado. Igual con `true`, con un arreglo y con un objeto, y
    * en los cuatro nullable (`fraction`, `state`, `defaultCategory`, `defaultFeedType`). La causa es que la
    * rama vocabular colapsaba cualquier no-cadena a `""`
    * (`typeof valor === "string" ? valor.trim() : ""`) y, como esas columnas son nullable y no están en
@@ -1354,7 +1257,6 @@ describe("edición con historia y candado", () => {
       const columna = columnaDe(campo);
       await sembrarCelda(campo, valido);
       expect(await celdaCruda(IG_TEST, columna), "la siembra no tomó; «no cambió» sería vacío").toBe(valido);
-      const antes = await filasDeHistoria(IG_TEST);
       for (const valor of [42, true, [valido], { v: 1 }]) {
         const { status, json } = await parchar(IG_TEST, { patch: { [campo]: valor } });
         expect(status, `${campo}=${JSON.stringify(valor)} se coló`).toBe(400);
@@ -1363,7 +1265,9 @@ describe("edición con historia y candado", () => {
         // y mentirle con ese mensaje era parte del defecto (los tres obligatorios lo devolvían).
         expect(json.errores[campo]).toContain("vocabulario");
         expect(await celdaCruda(IG_TEST, columna), `${campo} escribió a pesar del 400`).toBe(valido);
-        expect(await filasDeHistoria(IG_TEST), `${campo} dejó historia a pesar del 400`).toBe(antes);
+        // `sembrarCelda` no mueve `updated_at`, así que esto prueba que el `UPDATE` nunca corrió: es más duro
+        // que contar filas de una tabla aparte.
+        expect(await sinEscribir(), `${campo}=${JSON.stringify(valor)} tocó la fila a pesar del 400`).toBe(true);
       }
     });
 
@@ -1380,7 +1284,6 @@ describe("edición con historia y candado", () => {
       const valido = (VOCABULARIOS[campo as keyof typeof VOCABULARIOS] ?? [])[0];
 
       for (const [modo, valor] of [["null", null], ["cadena vacía", ""]] as const) {
-        await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
         await sembrarCelda(campo, valido);
         const { status, json } = await parchar(IG_TEST, { patch: { [campo]: valor } });
         expect(status, `limpiar ${campo} por ${modo} no puede ser 400: ${JSON.stringify(json)}`).toBe(200);
@@ -1394,60 +1297,47 @@ describe("edición con historia y candado", () => {
 
       // Clave ausente: `JSON.stringify` se come un `undefined` explícito, así que mandar la clave sin valor y
       // no mandarla son el mismo envío. Es el modo que NO limpia, y por eso la celda curada sobrevive.
-      await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
       await sembrarCelda(campo, valido);
       const { status, json } = await parchar(IG_TEST, { patch: { name: "Sin tocar el vocabulario" } });
       expect(status).toBe(200);
       expect(json.cambiadas, `${campo} no se envió: no puede aparecer como cambio`).not.toContain(campo);
       expect(await celdaCruda(IG_TEST, columna), `${campo} se borró sin que nadie lo mandara`).toBe(valido);
-      expect((await historialDe(IG_TEST)).map((h) => h.column_name), "la historia solo puede ser la de `name`")
-        .toEqual(["name"]);
+      expect(await celdaCruda(IG_TEST, "name")).toBe("Sin tocar el vocabulario");
     });
 
   /**
-   * Ronda de arreglo 4 / ancla 3: la aserción que discrimina el arreglo, porque el 200 que se corregía
-   * también «dejaba» historia. Se cuenta contra la tabla (y contra el total de `feed_master_edits`), no
-   * contra el `cambiadas` que la propia respuesta inventa: lo que se corrompió fue el historial firmado por
-   * el curador.
+   * Ronda de arreglo 4 / ancla 3: la aserción que discrimina el arreglo. Va contra la fila en crudo y contra
+   * `updated_at`, no contra el `cambiadas` que la propia respuesta inventa: lo que se corrompió fue el dato
+   * curado del maestro.
    */
-  it("un `PATCH { defaultCategory: 42 }` no deja ni una fila de historia", async () => {
+  it("un `PATCH { defaultCategory: 42 }` no deja rastro en la fila", async () => {
     await sembrarCelda("defaultCategory", "Concentrado");
     await sembrarCelda("defaultFeedType", "Maiz en Grano");
     await sembrarCelda("fraction", "grano");
     await sembrarCelda("state", "seco");
-    const antesIg = await filasDeHistoria(IG_TEST);
-    const antesTotal = await conteoEdits();
     const { status, json } = await parchar(IG_TEST, { patch: { defaultCategory: 42 } });
     expect(status).toBe(400);
     expect(json.cambiadas, "un 400 no reporta celdas cambiadas").toBeUndefined();
     expect(await celdaCruda(IG_TEST, "default_category")).toBe("Concentrado");
-    expect(await historialDe(IG_TEST)).toEqual([]);
-    expect(await filasDeHistoria(IG_TEST), "la IG no ganó ni una fila de historia").toBe(antesIg);
-    expect(await conteoEdits(), "la tabla entera no ganó ni una fila de historia").toBe(antesTotal);
+    expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
   });
 
   it("reenviar la clasificación propia de una fila sembrada es 200 y no escribe nada", async () => {
     // Regresión que hay que excluir del guard nuevo: las 126 filas del dump pasan los dos vocabularios, y
     // ninguna de ellas puede quedarse sin editar por una validación que llegó después. Va por la ruta y no
-    // solo por el bucle de lógica pura porque lo que se ancla es la respuesta: 200 con `cambiadas: []`, sin
-    // historia y sin mover `updated_at`. Si alguna fila sembrada empezara a fallar acá, la regla es reportar
-    // cuál, no relajar el guard.
+    // solo por el bucle de lógica pura porque lo que se ancla es la respuesta: 200 con `cambiadas: []` y sin
+    // mover `updated_at`. Si alguna fila sembrada empezara a fallar acá, la regla es reportar cuál, no
+    // relajar el guard.
     const sembrada = [...filasSembradas].sort(porId)
       .find((f) => f.defaultCategory && f.defaultFeedType) as Record<string, unknown>;
     expect(sembrada, "la muestra necesita una fila sembrada con clasificación curada").toBeDefined();
     const id = String(sembrada.id);
-    const antes = await conteoEdits();
-    // Instantánea, no `[]`: desde que `TANDAS.concentrados` curó los doce balanceados, la fila sembrada más
-    // antigua ya tiene historia legítima. Lo que este ancla protege es que el reenvío no AÑADA una fila.
-    const antesIg = await historialDe(id);
     const { status, json } = await parchar(id, {
       patch: { defaultCategory: sembrada.defaultCategory, defaultFeedType: sembrada.defaultFeedType },
     });
     expect(status, `rechazo a una fila sembrada: ${JSON.stringify(json?.errores ?? json)}`).toBe(200);
     expect(json.cambiadas).toEqual([]);
     expect(json.item.defaultCategory).toBe(sembrada.defaultCategory);
-    expect(await historialDe(id), "el reenvío de una sembrada escribió historia").toEqual(antesIg);
-    expect(await conteoEdits(), "el reenvío de una sembrada no puede escribir historia").toBe(antes);
     expect(await celdaCruda(id, "default_category")).toBe(String(sembrada.defaultCategory));
     // El candado sin tocar: si el no-op hubiera hecho `UPDATE`, esta comparación es la que lo denuncia.
     expect((await leer(id)).updatedAt).toEqual(sembrada.updatedAt);
@@ -1482,7 +1372,7 @@ describe("edición con historia y candado", () => {
     try {
       const { status } = await parchar(IG_TEST, { patch: { dryMatterPct: "88.00" } });
       expect(status).toBe(403);
-      expect(await historialDe(IG_TEST)).toEqual([]);
+      expect(await sinEscribir(), "un rechazo o un no-op no puede escribir la fila").toBe(true);
     } finally {
       if (previa) vi.mocked(getSessionUser).mockImplementation(previa);
     }
@@ -1556,7 +1446,6 @@ describe("edición con historia y candado", () => {
     vi.mocked(getSessionUser).mockResolvedValue({
       id: "test-user", username: "test", name: "Test User", role: "admin", farmId: DEFAULT_FARM_ID,
     });
-    await controlDb.execute(sql.raw(`DELETE FROM feed_master_edits WHERE master_id = '${IG_TEST}'`));
     // El usuario de prueba se borra en el `afterAll` raíz (ver la nota de allá): dejarlo acá era el único
     // camino que podía quedar sin limpiar si el proceso caía antes.
   });

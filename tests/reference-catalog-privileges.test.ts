@@ -15,11 +15,6 @@ import {
 // Las diez tablas GLOBAL (sin farm_id) cuya escritura pertenece al rol de control: `reference_settings`
 // viene de 0056, siete se bloquearon en 0057 y las dos de curvas de peso y plantillas de vacunación en
 // 0058. Se listan juntas para que el inventario sea una sola verificación, no una por migración.
-// Fuera a propósito `feed_master_edits` y `feed_master_notices` (0061): este arreglo alimenta un `it.each`
-// que escribe con el rol de granja y espera `permission denied`, y los avisos son escribibles por diseño
-// (la granja acusa el recibo). El inventario de abajo tampoco los ve: `feed_master_notices` tiene farm_id
-// y `feed_master_edits` no recibe ningún grant de la granja, así que `farms` sigue siendo la única global
-// editable. No añadirlas aquí sin revisar esas dos premisas.
 const REFERENCIA_GLOBAL = [
   "ica_vademecum_items",
   "epidemiological_alerts",

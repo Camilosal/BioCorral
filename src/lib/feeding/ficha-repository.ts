@@ -5,8 +5,10 @@
  * dos bolsas del mismo IG en la misma bodega (IG-004 en Granja Iwagé: Pollitas Iniciación $3.200 y Pollo Inicio
  * $3.100) se reducían a una por `updated_at` —el orden de lectura, no una decisión— y los campos que la ficha no
  * declaraba se rellenaban en cada petición contra `feed_master_items`, de modo que editar el catálogo movía la
- * ración de una granja que no tocó nada. Aquí no hay colapso ni relleno: la fusión (`fusion-catalogo.ts`) ya
- * materializó los números en la fila y esta lectura solo los recoge.
+ * ración de una granja que no tocó nada. Aquí no hay colapso: la lectura devuelve lo que la fila de la finca
+ * escribió. El número del maestro llega más tarde y a la vista, en `perfilEfectivoDeFila` de `diet-calculator.ts`,
+ * porque `drizzle/0074` borró las copias que se guardaban acá; así se puede responder qué saco se usó sin que una
+ * casilla vacía dependa de la hora en que se leyó.
  *
  * Va aparte de `ficha-perfil.ts` para que ese módulo siga importable desde la pantalla: el componente del
  * formulador necesita los tipos y la regla de origen, nunca un `import` que arrastre el pool de PostgreSQL.

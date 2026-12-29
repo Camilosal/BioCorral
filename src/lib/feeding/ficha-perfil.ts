@@ -40,36 +40,7 @@ export const CAMPOS_DE_FICHA = [
 export type FichaCampo = (typeof CAMPOS_DE_FICHA)[number];
 
 /** Fila de `feed_inventory` reducida a lo que el formulador consume. */
-export interface PerfilFicha {
-  ig: string | null;
-  nombre: string;
-  dryMatterPct: number | null;
-  /**
-   * Proteína CRUDA en la escala que declaró quien digitó. `feed_inventory.crude_protein_pct` está documentada
-   * en base fresca, pero los datos medidos vienen mezclados (batata en fresco, maíz y concentrados en MS), así
-   * que la escala se asume por humedad y se puede declarar a mano.
-   */
-  crudeProteinPct: number | null;
-  energyKcalKgDm: number | null;
-  calciumDmPct: number | null;
-  availablePhosphorusDmPct: number | null;
-  crudeFiberDmPct: number | null;
-  lysineDigDmPct: number | null;
-  metCysDigDmPct: number | null;
-  escala?: EscalaProteina;
-}
 
-/** Clave del perfil → columna de la ficha que la alimenta. */
-const COLUMNA_DE_FICHA: Record<(typeof CAMPOS_DE_FICHA)[number], keyof PerfilFicha> = {
-  dryMatterPct: "dryMatterPct",
-  crudeProteinDmPct: "crudeProteinPct",
-  energyKcalKgDm: "energyKcalKgDm",
-  calciumDmPct: "calciumDmPct",
-  availablePhosphorusDmPct: "availablePhosphorusDmPct",
-  crudeFiberDmPct: "crudeFiberDmPct",
-  lysineDigDmPct: "lysineDigDmPct",
-  metCysDigDmPct: "metCysDigDmPct",
-};
 
 const UMBRAL_SECO = 80;
 
@@ -103,37 +74,6 @@ export function proteinaEnMateriaSeca(
   return { valor: round2(proteina / (materiaSecaPct / 100)), escala, convertida: true };
 }
 
-export function fusionarPerfil(maestro: PerfilNumerico, ficha: PerfilFicha): {
-  perfil: PerfilNumerico;
-  origen: Record<(typeof CAMPOS_DE_FICHA)[number], OrigenValor>;
-  escala: EscalaProteina;
-} {
-  const protein = proteinaEnMateriaSeca(
-    numeroLegible(ficha.crudeProteinPct), numeroLegible(ficha.dryMatterPct), ficha.escala,
-  );
-  const perfil = { ...maestro };
-  const origen = {} as Record<(typeof CAMPOS_DE_FICHA)[number], OrigenValor>;
-  for (const campo of CAMPOS_DE_FICHA) {
-    const bruto = numeroLegible(ficha[COLUMNA_DE_FICHA[campo]]);
-    if (bruto === null) {
-      origen[campo] = "maestro";
-      continue;
-    }
-    if (campo === "crudeProteinDmPct") {
-      if (protein.valor === null) {
-        origen[campo] = "maestro";
-        continue;
-      }
-      perfil[campo] = protein.valor;
-      origen[campo] = "ficha";
-      continue;
-    }
-    perfil[campo] = round2(bruto);
-    origen[campo] = "ficha";
-  }
-  return { perfil, origen, escala: protein.escala };
-}
-
 /** Cómo se llama cada columna en la pantalla: el productor no lee claves de tabla. */
 export const ETIQUETA_DE_CAMPO: Record<(typeof CAMPOS_DE_FICHA)[number], string> = {
   dryMatterPct: "materia seca",
@@ -145,6 +85,34 @@ export const ETIQUETA_DE_CAMPO: Record<(typeof CAMPOS_DE_FICHA)[number], string>
   lysineDigDmPct: "lisina",
   metCysDigDmPct: "met+cis",
 };
+
+/**
+ * Dueña de un número cuando la fila está vinculada a una clase del maestro: la granja lo afirma si al digitar la
+ * ficha lo declaró propio, y el maestro lo afirma si no. `ficha` y `ficha_convertida` (proteína tal cual que la
+ * fila pasó a base seca) son datos de la finca; `catalogo` y `vacio` eran la contabilidad de las copias que
+ * `drizzle/0074` borra, y no declaran nada.
+ */
+export function declaradoPorLaGranja(
+  procedencia: Record<string, string> | null | undefined,
+  campo: FichaCampo,
+): boolean {
+  return String(procedencia?.[campo] ?? "").startsWith("ficha");
+}
+
+/**
+ * Precedencia única entre ficha y maestro. La usan el formulador y el resolver de perfiles para que una pantalla
+ * y una ración no puedan discrepar sobre de qué saco salió un número: lo declarado por la granja, si no el
+ * maestro, y el espejo solo donde el maestro calla (el hueco del maestro lo tapa lo que la finca compró).
+ */
+export function numeroEfectivo(
+  campo: FichaCampo,
+  deFila: number | null,
+  deMaestro: number | null,
+  procedencia?: Record<string, string> | null,
+): { valor: number | null; deLaGranja: boolean } {
+  if (declaradoPorLaGranja(procedencia, campo) && deFila !== null) return { valor: deFila, deLaGranja: true };
+  return { valor: deMaestro ?? deFila, deLaGranja: deFila !== null && deMaestro === null };
+}
 
 /**
  * Quién afirmó un número. `publicado` es el caso que no se podía nombrar antes de la fusión: el valor no estaba

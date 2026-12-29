@@ -17,7 +17,6 @@ import { farms, feedInventory } from "@/db/schema";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { GET as dietaGET } from "@/app/api/formulador/dieta/route";
 import { resolverEtapa, type ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
-import { fusionarFichaRecien } from "@/lib/feeding/fusion-catalogo";
 import type { DuenoDeNumero, FichaCampo } from "@/lib/feeding/ficha-perfil";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { purgeTestFarm } from "./helpers";
@@ -219,10 +218,8 @@ describe("GET /api/formulador/dieta", () => {
         name: `Bodega formulador ${elegida}`, category: "Concentrado", feedType: "Otro", unit: "kg",
         currentStock: "40", costPerUnit: "3700", standardCatalogId: elegida,
       }).returning({ id: feedInventory.id, farmId: feedInventory.farmId });
-      // Así llega un saco hoy a la bodega: la ruta de alta fusiona la fila dentro de su propia transacción. Sin
-      // ese paso la ficha nace sin números y, como una fila reemplaza a su clase del catálogo, el precio nuevo no
-      // devuelve el ingrediente a la mezcla: lo saca.
-      await fusionarFichaRecien(db, bodega.id, bodega.farmId);
+      // Así llega un saco hoy a la bodega: la alta guarda lo que la granja digitó (ningún número, en este caso) y
+      // el maestro pone el resto al leer la fila.
     });
 
     const despues = await calcular(QUERY_BASE);

@@ -1,4 +1,5 @@
 import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
+import { declaradoPorLaGranja, type FichaCampo, numeroEfectivo } from "@/lib/feeding/ficha-perfil";
 import type { FeedRowRole } from "@/lib/feeding/feed-master-vocab";
 import {
   FEEDING_SPECIES,
@@ -334,153 +335,6 @@ export interface StoredNutritionProfile {
   publishedRange?: string | null;
   compositionReviewedAt?: string | null;
   rowRole?: RowRole | null;
-  /**
-   * Columnas de `feed_inventory` cuyo número escritado era del maestro, no de la granja.
-   * Sin esta lista la ficha solo puede adivinar el origen mirando si la celda está vacía, y
-   * una fila creada con «Usar» tiene las seis celdas llenas: se citarían como propias.
-   */
-  derivedFromMaster?: string[];
-}
-
-/**
- * Columnas de bodega que el alta y la alineación pueden rellenar con un valor del maestro.
- * Es una lista cerrada: si mañana el POST rellena otra columna, agregarla aquí es lo que
- * obliga a la ficha a atribuirla.
- */
-export const COLUMNAS_DERIVABLES_DEL_MAESTRO = [
-  "dryMatterPct",
-  "crudeProteinPct",
-  "energyKcalKgDm",
-  "calciumDmPct",
-  "availablePhosphorusDmPct",
-  "lysineDigDmPct",
-  "metCysDigDmPct",
-  "crudeFiberDmPct",
-] as const;
-
-export type FeedDerivedColumn = (typeof COLUMNAS_DERIVABLES_DEL_MAESTRO)[number];
-
-/** Valor del maestro que va a cada columna de bodega (`crudeProteinPct` es en tal cual). */
-const VALOR_DEL_MAESTRO_POR_COLUMNAS: Record<FeedDerivedColumn, (item: StandardFeedItem) => number | null> = {
-  dryMatterPct: (item) => item.dryMatterPct,
-  crudeProteinPct: (item) => item.crudeProteinAsFedPct,
-  energyKcalKgDm: (item) => item.energyKcalKgDm,
-  calciumDmPct: (item) => item.calciumDmPct,
-  availablePhosphorusDmPct: (item) => item.availablePhosphorusDmPct,
-  lysineDigDmPct: (item) => item.lysineDigDmPct,
-  metCysDigDmPct: (item) => item.metCysDigDmPct,
-  crudeFiberDmPct: (item) => item.crudeFiberDmPct,
-};
-
-/**
- * El número que el maestro asigna a una columna de bodega. Misma regla que el alta, y no es identidad:
- * `crudeProteinPct` de bodega recibe `crudeProteinAsFedPct` (base fresca), no el `%` en materia seca. La
- * propagación (tarea 7) compara y escribe con este accessor; si leyera la columna cruda del maestro,
- * escribiría otro número y su candado de valor jamás casaría.
- */
-export function valorDelMaestroPara(columna: FeedDerivedColumn, item: StandardFeedItem): number | null {
-  return VALOR_DEL_MAESTRO_POR_COLUMNAS[columna](item);
-}
-
-const sinValor = (valor: unknown) => valor === undefined || valor === null || String(valor).trim() === "";
-
-/**
- * Qué columnas de bodega escribe el maestro en vez de una medición de la granja. Dos casos, y cada
- * uno lo sabe un actor distinto:
- *
- * 1. La granja no trajo valor (body ausente o vacío) → el maestro lo rellena.
- * 2. El formulario copió el número del maestro y el granjero no tocó la casilla. Esto lo declara
- *    quien lo vio de verdad —la pantalla— porque desde el servidor una celda llena es idéntica ya
- *    sea si alguien midió o si alguien pulsó «Usar». El servidor no traga la declaración: la
- *    contrasta, y solo marca la columna cuyo número enviado coincide con el del maestro. Así la
- *    comparación sigue sin servir para *deducir* procedencia —«el granjero midió lo mismo» no es
- *    una copia—, solo para verificar una copia que alguien declaró.
- */
-export function columnasDerivadasDelMaestro(
-  std: StandardFeedItem | null,
-  enviados: Partial<Record<FeedDerivedColumn, unknown>>,
-  declaradas?: unknown,
-): FeedDerivedColumn[] {
-  if (!std) return [];
-  const permitidas: readonly string[] = COLUMNAS_DERIVABLES_DEL_MAESTRO;
-  const declaracion = new Set(
-    Array.isArray(declaradas) ? declaradas.map(String).filter((columna) => permitidas.includes(columna)) : [],
-  );
-  return COLUMNAS_DERIVABLES_DEL_MAESTRO.filter((columna) => {
-    const delMaestro = VALOR_DEL_MAESTRO_POR_COLUMNAS[columna](std);
-    if (delMaestro === null) return false;
-    if (sinValor(enviados[columna])) return true;
-    if (!declaracion.has(columna)) return false;
-    const enviado = toNumberOrNull(enviados[columna]);
-    return enviado !== null && round2(enviado) === round2(delMaestro);
-  });
-}
-
-/** Lista persistida en un `nutrition_profile`, filtrada al vocabulario cerrado de columnas. */
-export function leerCamposDerivados(profile: unknown): FeedDerivedColumn[] {
-  if (!profile || typeof profile !== "object") return [];
-  const lista = (profile as Record<string, unknown>).derivedFromMaster;
-  if (!Array.isArray(lista)) return [];
-  const permitidas: readonly string[] = COLUMNAS_DERIVABLES_DEL_MAESTRO;
-  return lista.filter((columna): columna is FeedDerivedColumn => permitidas.includes(String(columna)));
-}
-
-/**
- * La marca de procedencia sobrevive a las ediciones: una columna sigue siendo del maestro
- * mientras el valor guardado no cambie en este envío. Si el vínculo con el maestro cambia, las
- * cifras que quedan en bodega pertenecen a otra fila y dejan de estar atribuidas a la nueva.
- */
-export function actualizarCamposDerivados(
-  profilePrevio: unknown,
-  opcion: { vinculoIgual: boolean; editados: Partial<Record<FeedDerivedColumn, boolean>> },
-): FeedDerivedColumn[] {
-  if (!opcion.vinculoIgual) return [];
-  return leerCamposDerivados(profilePrevio).filter((columna) => opcion.editados[columna] !== true);
-}
-
-/** Dos cifras del formulario contra lo que ya estaba guardado: `true` solo si es otra medición. */
-export function columnaEditadaEn(envio: unknown, guardado: unknown): boolean {
-  if (envio === undefined) return false;
-  if (sinValor(envio) && sinValor(guardado)) return false;
-  const numero = toNumberOrNull(envio);
-  const previo = toNumberOrNull(guardado);
-  if (numero !== null && previo !== null) return numero !== previo;
-  return String(envio).trim() !== String(guardado).trim();
-}
-
-/**
- * Única fuente del snapshot de procedencia que queda en `feed_inventory.nutrition_profile`.
- * La llaman el alta/edición de bodega y la alineación del catálogo: mientras cada ruta armaba
- * el suyo, un perfil creado por alineación no tenía `sourceUrl` y uno creado por el alta no
- * tenía `fieldSources` — sin FK en la columna, el snapshot sin fuente es lo único que sobrevive
- * si la fila del maestro desaparece.
- */
-export function buildStandardProfileSnapshot(
-  std: StandardFeedItem | null,
-  existing?: unknown,
-  derivados: readonly string[] = [],
-): Record<string, unknown> | null {
-  if (!std) return existing && typeof existing === "object" ? (existing as Record<string, unknown>) : null;
-  return {
-    group: std.group,
-    botanicalName: std.botanicalName,
-    presentation: std.presentation,
-    origin: std.origin,
-    preparation: std.preparation,
-    evidenceQuality: std.evidenceQuality,
-    risks: std.risks,
-    sourceUrl: std.sourceUrl,
-    compositionNotes: std.compositionNotes,
-    crudeProteinDmPct: std.crudeProteinDmPct,
-    fatDmPct: std.fatDmPct,
-    totalPhosphorusDmPct: std.totalPhosphorusDmPct,
-    fieldSources: std.fieldSources,
-    fieldVerdict: std.fieldVerdict,
-    publishedRange: std.publishedRange,
-    compositionReviewedAt: std.compositionReviewedAt,
-    rowRole: std.rowRole,
-    derivedFromMaster: [...new Set(derivados)],
-  };
 }
 
 export interface FeedNutritionSourceInput {
@@ -492,6 +346,9 @@ export interface FeedNutritionSourceInput {
   sanitaryStatus?: string | null;
   dryMatterPct?: string | number | null;
   crudeProteinPct?: string | number | null;
+  crudeProteinDmPct?: string | number | null;
+  /** Quién digito cada número: `ficha`/`ficha_convertida` es de la granja. Ver `numeroEfectivo`. */
+  profileSource?: Record<string, string> | null;
   energyKcalKgDm?: string | number | null;
   calciumDmPct?: string | number | null;
   availablePhosphorusDmPct?: string | number | null;
@@ -524,50 +381,64 @@ export function resolveEffectiveFeedProfile(
   catalog: ReadonlyArray<StandardFeedItem>,
 ) {
   const std = findByIdInCatalog(catalog, feed.standardCatalogId);
-  const profile = (feed.nutritionProfile ?? {}) as StoredNutritionProfile;
 
-  const dryMatterPct = toNumberOrNull(feed.dryMatterPct) ?? std?.dryMatterPct ?? null;
-  const crudeProteinAsFedPct = toNumberOrNull(feed.crudeProteinPct);
+  // Una sola verdad nutricional y una sola regla para decidir de quién es un número: `numeroEfectivo`, la misma
+  // que usa el formulador (`perfilEfectivoDeFila`). Manda el maestro porque el espejo de bodega no tenía camino
+  // de mantenimiento —medido: las 37 filas vinculadas llevaban la copia y ninguna la declaraba, desviada desde el
+  // seed (89,00 contra 90,00 de materia seca; 99,00 contra 99,90 de calcio)— y `drizzle/0074` borra esas copias.
+  // Sobreviven lo que la granja declaró propio y el hueco del maestro, que es el saco que compró.
+  const perfil: Partial<StoredNutritionProfile> = std ? {} : ((feed.nutritionProfile ?? {}) as StoredNutritionProfile);
+  const espejo = (feed.nutritionProfile ?? {}) as StoredNutritionProfile;
+  const numero = (campo: FichaCampo, deBodega: unknown, deMaestro: number | null | undefined): number | null =>
+    numeroEfectivo(campo, toNumberOrNull(deBodega), deMaestro ?? null, feed.profileSource).valor;
+
+  const dryMatterPct = numero("dryMatterPct", feed.dryMatterPct, std?.dryMatterPct);
+  // La proteína tal cual es número de la granja: en una fila del catálogo sin declarar se reconstruye desde la
+  // base seca del maestro, y el número propio entra cuando lo declaró o cuando el maestro no publicó proteína.
+  const proteinaDeclarada = declaradoPorLaGranja(feed.profileSource, "crudeProteinDmPct");
+  const crudeProteinAsFedPct = std && std.crudeProteinDmPct != null && !proteinaDeclarada
+    ? null
+    : toNumberOrNull(feed.crudeProteinPct);
   const crudeProteinDmPct =
     crudeProteinAsFedPct !== null && dryMatterPct && dryMatterPct > 0
       ? round2((crudeProteinAsFedPct / dryMatterPct) * 100)
-      : toNumberOrNull(profile.crudeProteinDmPct) ?? std?.crudeProteinDmPct ?? null;
+      : numero("crudeProteinDmPct", feed.crudeProteinDmPct ?? perfil.crudeProteinDmPct ?? espejo.crudeProteinDmPct,
+        std?.crudeProteinDmPct ?? null) ?? toNumberOrNull(perfil.crudeProteinDmPct ?? espejo.crudeProteinDmPct);
 
+  // El estado sanitario es del lote, no de la receta: la granja bloquea lo que ella compró.
   const sanitaryStatus =
     (feed.sanitaryStatus as SanitaryStatus | undefined) ??
     std?.sanitaryStatus ??
     null;
 
-  const resolvedGroup = profile.group ?? std?.group ?? feed.catalogGroup ?? null;
-  const normalizedSpecies = normalizeFeedSpeciesList(feed.allowedSpecies);
+  const resolvedGroup = perfil.group ?? std?.group ?? (std ? null : feed.catalogGroup) ?? null;
+  const normalizedSpecies = std ? (std.targetSpecies ?? []) : normalizeFeedSpeciesList(feed.allowedSpecies);
   const effectiveAllowedSpecies =
     normalizedSpecies.length > 0
       ? normalizedSpecies
-      : std?.targetSpecies ??
-        inferDefaultSpeciesByFeed({
+      : inferDefaultSpeciesByFeed({
           standardCatalogId: feed.standardCatalogId,
           group: resolvedGroup,
           feedType: feed.feedType,
           name: feed.name,
           sanitaryStatus,
         });
-  const normalizedRegional = normalizeRegionalNamesList(feed.regionalNames);
-  const effectiveRegionalNames =
-    normalizedRegional.length > 0 ? normalizedRegional : std?.regionalNames ?? [];
-  const effectiveDescription =
-    (typeof feed.description === "string" && feed.description.trim()) ||
-    std?.description ||
-    profile.compositionNotes ||
-    null;
-  const effectiveImageUrl =
-    (typeof feed.imageUrl === "string" && feed.imageUrl.trim()) ||
-    std?.imageUrl ||
-    inferDefaultImageByFeed({
-      standardCatalogId: feed.standardCatalogId,
-      group: resolvedGroup,
-      feedType: feed.feedType,
-      name: feed.name,
-    });
+  const normalizedRegional = std ? (std.regionalNames ?? []) : normalizeRegionalNamesList(feed.regionalNames);
+  const effectiveRegionalNames = normalizedRegional;
+  const effectiveDescription = std
+    ? (std.description ?? null)
+    : ((typeof feed.description === "string" && feed.description.trim()) ||
+        perfil.compositionNotes ||
+        null);
+  const effectiveImageUrl = std
+    ? (typeof feed.imageUrl === "string" && feed.imageUrl.trim() ? feed.imageUrl : (std.imageUrl ?? null))
+    : ((typeof feed.imageUrl === "string" && feed.imageUrl.trim()) ||
+        inferDefaultImageByFeed({
+          standardCatalogId: feed.standardCatalogId,
+          group: resolvedGroup,
+          feedType: feed.feedType,
+          name: feed.name,
+        }));
 
   return {
     standardCatalogId: std?.id ?? (feed.standardCatalogId || null),
@@ -580,16 +451,16 @@ export function resolveEffectiveFeedProfile(
         ? round2((crudeProteinDmPct * dryMatterPct) / 100)
         : null),
     crudeProteinDmPct,
-    energyKcalKgDm: toNumberOrNull(feed.energyKcalKgDm) ?? std?.energyKcalKgDm ?? null,
-    calciumDmPct: toNumberOrNull(feed.calciumDmPct) ?? std?.calciumDmPct ?? null,
-    availablePhosphorusDmPct:
-      toNumberOrNull(feed.availablePhosphorusDmPct) ?? std?.availablePhosphorusDmPct ?? null,
-    lysineDigDmPct: toNumberOrNull(feed.lysineDigDmPct) ?? std?.lysineDigDmPct ?? null,
-    metCysDigDmPct: toNumberOrNull(feed.metCysDigDmPct) ?? std?.metCysDigDmPct ?? null,
-    crudeFiberDmPct: toNumberOrNull(feed.crudeFiberDmPct) ?? std?.crudeFiberDmPct ?? null,
-    preparation: profile.preparation ?? std?.preparation ?? null,
-    risks: profile.risks ?? std?.risks ?? null,
-    sourceUrl: profile.sourceUrl ?? std?.sourceUrl ?? null,
+    energyKcalKgDm: numero("energyKcalKgDm", feed.energyKcalKgDm, std?.energyKcalKgDm),
+    calciumDmPct: numero("calciumDmPct", feed.calciumDmPct, std?.calciumDmPct),
+    availablePhosphorusDmPct: numero("availablePhosphorusDmPct", feed.availablePhosphorusDmPct,
+      std?.availablePhosphorusDmPct),
+    crudeFiberDmPct: numero("crudeFiberDmPct", feed.crudeFiberDmPct, std?.crudeFiberDmPct),
+    lysineDigDmPct: numero("lysineDigDmPct", feed.lysineDigDmPct, std?.lysineDigDmPct),
+    metCysDigDmPct: numero("metCysDigDmPct", feed.metCysDigDmPct, std?.metCysDigDmPct),
+    preparation: perfil.preparation ?? std?.preparation ?? null,
+    risks: perfil.risks ?? std?.risks ?? null,
+    sourceUrl: perfil.sourceUrl ?? std?.sourceUrl ?? null,
     allowedSpecies: effectiveAllowedSpecies,
     regionalNames: effectiveRegionalNames,
     description: effectiveDescription,

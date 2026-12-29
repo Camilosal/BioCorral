@@ -4,19 +4,17 @@
  * Los contratos, en este orden y no en otro (spec B0 §4): `aplicarEdicionMaestro` —que es la transacción
  * completa: leer la fila bajo candado → validar con el guard compartido → comprobar el token del cliente →
  * calcular el diff → `UPDATE` con ese token en el `WHERE` → escribir la historia por celda después de que el
- * UPDATE confirme— → invalidar la caché luego del commit → propagar a las bodegas solo si el diff no fue
- * vacío. La transacción se fue a `feed-master-editable.ts` cuando la curación en masa necesitó el mismo
+ * UPDATE confirme— → invalidar la caché luego del commit. La transacción se fue a `feed-master-editable.ts` cuando la curación en masa necesitó el mismo
  * camino: dejarla acá habría sido dos copias del candado y la historia, y el historial auditable pasaría a
- * depender de que las dos copias sigan parecidas. Aquí quedan el guard de sesión, la forma del cuerpo, el 409
- * con `actualizadoEn`, la propagación y el JSON.
+ * depender de que las dos copias sigan parecidas. Aquí quedan el guard de sesión, la forma del cuerpo y el 409
+ * con `actualizadoEn`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { ApiHttpError, safeParseJson, withApiHandler } from "@/lib/api-handler";
-import { dbRowToStandardFeedItem, filaPlataforma, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
-import { propagarCambioAlMaestro } from "@/lib/feeding/feed-master-propagation";
+import { filaPlataforma, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
 import {
   aplicarEdicionMaestro, ConflictoMaestro, guardarMaestro,
-  type EdicionAplicada, type GuardMaestro,
+  type EdicionAplicada,
 } from "@/lib/feeding/feed-master-editable";
 
 export const dynamic = "force-dynamic";
@@ -46,13 +44,8 @@ export const PATCH = withApiHandler(async (
   req: NextRequest,
   { params }: { params: Promise<{ ig: string }> },
 ) => {
-  // El guard es el mismo del alta (plataforma autenticada), y entrega la sesión ya leída: firmar el
-  // historial con `user.id` no cuesta una segunda consulta. `GuardMaestro` jura que si `denied` es `null`
-  // hay `user`, pero TypeScript no arrastra ese narrowing al closure de la transacción, así que se anota
-  // el tipo por escrito en lugar de repetir un cast en cada uso dentro del callback.
   const guard = await guardarMaestro();
   if (guard.denied) return guard.denied;
-  const curador = guard.user as NonNullable<GuardMaestro["user"]>;
   const { ig } = await params;
   const body = await safeParseJson(req) as EnvioPatch | null;
   // Mismo predicado que el alta (restricción 3): un arreglo pasaba el `typeof body === "object"` y caía en
@@ -72,7 +65,7 @@ export const PATCH = withApiHandler(async (
 
   let resultado: EdicionAplicada;
   try {
-    resultado = await aplicarEdicionMaestro({ ig, enviado, esperado, curadorId: curador.id });
+    resultado = await aplicarEdicionMaestro({ ig, enviado, esperado });
   } catch (e) {
     if (e instanceof ConflictoMaestro) {
       // `withApiHandler` convertiría este texto en 409 por la heurística del mensaje (api-handler.ts:339-341);
@@ -99,22 +92,9 @@ export const PATCH = withApiHandler(async (
     ok: true,
     item: filaPlataforma(resultado.fila),
     cambiadas,
-    historial: cambiadas.length,
   };
-  // Sin diff no hay nada que propagar: el reenvío de la pantalla (un no-op reintentable) no puede generar
-  // avisos ni tocar bodegas. Anidado y no en la raíz, porque `cambiadas` ya cuenta celdas del maestro y
-  // mezclar planos haría que `propagadas` se leyera como «celdas cambiadas».
-  if (cambiadas.length > 0) {
-    cuerpo.propagacion = await propagarCambioAlMaestro({
-      ig,
-      columnas: cambiadas,
-      // `dbRowToStandardFeedItem`, no el catálogo cacheado: `getFeedMasterSnapshot` filtra `status='published'`
-      // y una fila recién retirada es justamente la que hay que saber propagar.
-      itemAntes: dbRowToStandardFeedItem(resultado.antes),
-      itemDespues: dbRowToStandardFeedItem(resultado.fila),
-      retirado: cambiadas.includes("status") && resultado.fila.status === "retirada",
-      noUsar: cambiadas.includes("sanitaryStatus") && resultado.fila.sanitaryStatus === "NO USAR",
-    });
-  }
+  // Sin propagación: las bodegas vinculadas leen el número del maestro al calcular, así que curar una fila dejó
+  // de ser reescribir copias ni avisar de un cambio que nunca fue de la granja.
+
   return NextResponse.json(cuerpo);
 });

@@ -19,7 +19,7 @@ import { GET as maestroGet, POST as maestroPost } from "@/app/api/superadmin/mae
 import { PATCH as maestroPatch } from "@/app/api/superadmin/maestro-alimentos/[ig]/route";
 import { GET as catalogoGet } from "@/app/api/produccion/alimentacion/catalogo-estandar/route";
 import {
-  celdasIniciales, construirPatch, valorDeEnvio, textoDeCelda, arregloDe, filasDelGrupo, normalizarCambio,
+  celdasIniciales, construirPatch, valorDeEnvio, textoDeCelda, arregloDe, filasDelGrupo,
   bodyDePatch, bodyDeReintento, type MaestroItem, type Grupo,
 } from "@/app/(app)/configuracion/maestro-alimentos/_components/MaestroAlimentosTable";
 import { searchEntries, searchNavigation } from "@/lib/navigation";
@@ -30,9 +30,9 @@ const pantalla = leerFuente(
 const pagina = leerFuente("src/app/(app)/configuracion/maestro-alimentos/page.tsx");
 
 /**
- * Curador propio de este archivo. El id uuid no es un detalle: `feed_master_edits.edited_by` es `uuid`, y la
- * sesión global de `tests/setup.ts` trae `id: "test-user"`, que revienta contra la columna. No se reusa el
- * `...f1` de la tarea 4 para que el `afterAll` de un archivo no le borre al otro su fila de `users`.
+ * Curador propio de este archivo. El id no es un detalle: va en `users.id`, que es `uuid`, y la sesión global
+ * de `tests/setup.ts` trae `id: "test-user"`. No se reusa el `...f1` de la tarea 4 para que el `afterAll` de
+ * un archivo no le borre al otro su fila de `users`.
  */
 const USUARIO_CURADOR = "00000000-0000-0000-0000-0000000000f2";
 const idsCreados: string[] = [];
@@ -91,11 +91,6 @@ async function celdaCruda(ig: string, columna: string): Promise<string | null> {
   return fila?.v ?? null;
 }
 
-async function filasDeHistoria(ig: string): Promise<number> {
-  const res = await controlDb.execute(sql`SELECT count(*)::int AS n FROM feed_master_edits WHERE master_id = ${ig}`);
-  return Number((res as unknown as { rows: Array<{ n: number }> }).rows[0].n);
-}
-
 /**
  * El catálogo de granja, leído POR LA RUTA que consume la pantalla de la granja (no por el repositorio
  * directo): es lo que el plan quiso decir con «se ve en el catálogo en menos de 60 s», medido sin navegador.
@@ -149,7 +144,6 @@ afterAll(async () => {
     id: "test-user", username: "test", name: "Test User", role: "admin", farmId: DEFAULT_FARM_ID,
   });
   for (const id of idsCreados) {
-    await controlDb.execute(sql`DELETE FROM feed_master_edits WHERE master_id = ${id}`);
     await controlDb.execute(sql`DELETE FROM feed_master_items WHERE id = ${id}`);
   }
   await db.delete(users).where(sql`${users.id} = ${USUARIO_CURADOR}`);
@@ -183,7 +177,8 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     expect((json.cambiadas as string[]).sort()).toEqual(["crudeProteinDmPct", "fieldSources"]);
     expect(json.item.crudeProteinDmPct).toBe(46);
     expect(await celdaCruda(item.id, "crude_protein_dm_pct")).toBe("46.00");
-    expect(await filasDeHistoria(item.id)).toBe(2);
+    // Que no escribió de más se lee en la fila, no en un recuento aparte: la vecina sigue con su número.
+    expect(await celdaCruda(item.id, "dry_matter_pct")).toBe("86.30");
 
     // Y se ve en la granja sin tocar la caché a mano: el `PATCH` ya la invalidó.
     const catalogo = await catalogoDeGranja();
@@ -205,7 +200,6 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     expect(json.cambiadas).toEqual(["name"]);
     expect(await celdaCruda(item.id, "dry_matter_pct")).toBe("86.30");
     expect(await celdaCruda(item.id, "source_url")).toBe("https://www.feedipedia.org/node/prueba");
-    expect(await filasDeHistoria(item.id)).toBe(1);
   });
 
   it("vaciar una celda curada exige `null` explícito: la clave ausente no borra (ruling D-20)", async () => {
@@ -234,7 +228,6 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     expect((trasNombre.cambiadas as string[]).sort()).toEqual(["name", "sourceUrl"]);
     expect(await celdaCruda(item.id, "name")).toBe("Segundo nombre");
     expect(await celdaCruda(item.id, "dry_matter_pct")).toBeNull();
-    expect(await filasDeHistoria(item.id)).toBe(3);
   });
 
   it("la coma decimal se corrige en la capa de pantalla y no llega vacía al guard", async () => {
@@ -501,81 +494,6 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
       .toMatch(/filas:\s*filasDelGrupo\(grupo,\s*\{\s*grupoFiltro,\s*cicloFiltro,\s*busqueda,?\s*\}\)/);
   });
 
-  it("el historial fija la forma camel de la plataforma y descarta respuestas viejas (I3)", async () => {
-    // Forma MEDIDA: el `PATCH` inserta vía drizzle (`[ig]/route.ts:146-155`) con estos nombres y así sale de
-    // la tabla. Se crea un cambio real, se lee crudo y se pasa por la MISMA función que pinta la ficha.
-    const item = await nuevaFila("Ingrediente con historia medida");
-    const { status } = await parchar(item.id, {
-      patch: { publishedRange: "70–72 % MS" }, expectedUpdatedAt: item.updatedAt,
-    });
-    expect(status).toBe(200);
-    const res = await controlDb.execute(sql.raw(
-      `SELECT * FROM feed_master_edits WHERE master_id = '${item.id}' LIMIT 1`,
-    ));
-    const [bruto] = (res as unknown as { rows: Array<Record<string, unknown>> }).rows;
-    expect(bruto, "la fila de historia existe").toBeTruthy();
-    // Columnas literales de la BD (snake) y claves literales de la respuesta que la tarea 8 debe exponer
-    // (camel, los nombres drizzle con los que `[ig]/route.ts` construye el objeto).
-    expect(Object.keys(bruto).sort())
-      .toEqual(["column_name", "created_at", "edited_by", "id", "master_id", "source_cited", "value_after", "value_before"]);
-    const cambio = normalizarCambio({
-      columnName: String(bruto.column_name), valueBefore: bruto.value_before, valueAfter: bruto.value_after,
-      createdAt: String(bruto.created_at), editedBy: String(bruto.edited_by), sourceCited: bruto.source_cited,
-    });
-    expect(cambio).toEqual({
-      campo: "publishedRange", antes: null, despues: "70–72 % MS", curator: USUARIO_CURADOR,
-      fecha: expect.any(String),
-    });
-    // `created_at` sale del driver como timestamp con zona (`2026-12-26 12:52:06.371676+00`): se fija que
-    // hay fecha y que es legible, no su notificación exacta — la tarea 8 puede formatearla al exponerla.
-    expect(String(cambio.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/);
-    // Y la tolerancia ciega ya no existe: la forma snake produce el cuadro vacío que la pantalla pintaría,
-    // que es exactamente el defecto que el revisor describió («(campo): vacío → vacío» con CI verde). Fijar
-    // UN solo nombre es el arreglo; si la tarea 8 expone snake, esta prueba lo denuncia.
-    expect(normalizarCambio({ column_name: "publishedRange", value_before: "x", value_after: "y", created_at: "z" }))
-      .toEqual({ campo: "(campo)", antes: null, despues: null, curator: null, fecha: null });
-
-    // Descarte de respuestas viejas: el efecto depende de `item`, así que releer la fila (cualquier `setEditando`
-    // o re-base tras guardar) relanza la lectura del historial con un `seq` nuevo. Sin el guardia, la primera
-    // respuesta —vieja— escribiría estado después de la segunda. Esta prueba NO puede pasar sin él: se dejan
-    // dos lecturas en vuelo y gana la que se resolvió SEGUNDA en reloj pero PRIMERA en secuencia.
-    expect(pantalla).toContain("const seq = ++historialSeq.current;");
-    expect(pantalla).toContain("if (seq !== historialSeq.current) return;");
-    expect(pantalla).toContain("if (seq === historialSeq.current) setHistorial({ estado: \"fallo\", cambios: [] });");
-  });
-
-  /**
-   * I3, parte conductual del descarte: dos lecturas concurrentes donde la segunda gana. No se puede simular
-   * con la ruta real — el `historial` vive dentro del efecto del componente y no hay arnés de render — así que
-   * se reproduce LITERALMENTE su mecanismo (`seq = ++ref` al pedir, guardia antes de escribir) con dos
-   * respuestas cuya resolución se fuerza en orden invertido. Con el guardia la lista final es la del `seq`
-   * alto; quitado el guardia (la mutación corrida en el reporte), la respuesta vieja escribe última y esta
-   * aseveración cae por su nombre: «expected [ … vacia ] to deeply equal [ … con-cambio ]». La línea exacta
-   * del efecto también está anclada en el `it` de arriba, y ahí cae igual.
-   */
-  it("dos lecturas de historial en vuelo: gana la última pedida y la vieja se descarta", async () => {
-    // El guardia se busca DENTRO del cuerpo del efecto (desde su contador hasta el `catch`), no como cadena
-    // global: si alguien lo borra del componente, esta prueba lo dice por su nombre en vez de quedarse verde
-    // ejecutando una copia viva del patrón.
-    const inicioEfecto = pantalla.indexOf("const seq = ++historialSeq.current;");
-    expect(inicioEfecto, "el efecto del historial perdió su contador").toBeGreaterThan(-1);
-    expect(pantalla.slice(inicioEfecto, pantalla.indexOf("} catch {", inicioEfecto)))
-      .toContain("if (seq !== historialSeq.current) return;");
-    const secuencia = { current: 0 };
-    const resuelta: Array<{ seq: number; cambios: string[] }> = [];
-    const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const leerHistorial = async (cambios: string[], ms: number): Promise<void> => {
-      const seq = ++secuencia.current; // `const seq = ++historialSeq.current;` del efecto
-      await esperar(ms);
-      if (seq !== secuencia.current) return; // `if (seq !== historialSeq.current) return;` del efecto
-      resuelta.push({ seq, cambios });
-    };
-    const primera = leerHistorial(["vacia"], 10); // petición vieja, llega segunda en reloj
-    const segunda = leerHistorial(["con-cambio"], 1); // petición nueva, llega primera
-    await Promise.all([primera, segunda]);
-    expect(resuelta).toEqual([{ seq: 2, cambios: ["con-cambio"] }]);
-  });
-
   it("la baja lógica también manda token y saca la fila del catálogo sin borrarla", async () => {
     const item = await nuevaFila("Ingrediente por retirar");
     const { status } = await parchar(item.id, {
@@ -607,7 +525,6 @@ describe("el envío que arma la pantalla es el que acepta la ruta", () => {
     expect(status).toBe(400);
     expect(json.errores.availablePhosphorusDmPct).toContain("available_phosphorus");
     expect(await celdaCruda(item.id, "available_phosphorus_dm_pct")).toBeNull();
-    expect(await filasDeHistoria(item.id)).toBe(0);
   });
 });
 
@@ -666,25 +583,12 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
   });
 
   /**
-   * I3: el descarte de respuestas viejas vive en el efecto del historial y no hay arnés de render, así que se
-   * ancla la línea exacta del guardia — dentro del cuerpo del efecto, contado desde su `useEffect` hasta su
-   * arreglo de dependencias, no como cadena global (un comentario que cite el literal no abre un falso
-   * ancla) — y se reporta su mutación: borrarla tumba esta prueba Y la conductual de las dos lecturas
-   * concurrentes, que busca la misma línea antes de ejecutar. Las tres guardas son el patrón `requestSeq`
-   * copiado de conceptos-maestros: sin ellas, una lista lenta puede escribir después de la rápida y la ficha
-   * muestra historia ajena.
+   * El listado pide, recibe y pinta: si dos lecturas se cruzan, la respuesta vieja no puede escribir después
+   * de la nueva. Se ancla la línea del guardia dentro de `cargar` — no como cadena global, porque un comentario
+   * que cite el literal abriría un falso ancla.
    */
-  it("el descarte de respuestas viejas está anclado a su línea exacta", () => {
+  it("el listado descarta las respuestas viejas", () => {
     const sinComentarios = pantalla.replace(/^[ \t]*\/\/.*$/gm, "");
-    const inicioEfecto = sinComentarios.indexOf("const seq = ++historialSeq.current;");
-    expect(inicioEfecto, "el efecto del historial perdió su contador").toBeGreaterThan(-1);
-    const finEfecto = sinComentarios.indexOf("}, [esAlta, item]);", inicioEfecto);
-    expect(finEfecto, "el efecto del historial no cierra donde debe").toBeGreaterThan(inicioEfecto);
-    const secuenciaHistorial = sinComentarios.slice(inicioEfecto, finEfecto);
-    expect(secuenciaHistorial).toContain("if (seq !== historialSeq.current) return;");
-    expect(secuenciaHistorial).toContain("if (seq === historialSeq.current) setHistorial({ estado: \"fallo\", cambios: [] });");
-    // El listado principal usa el mismo patrón (`requestSeq`) dentro de `cargar`: cubrir los dos porque el
-    // revisor borró uno sin que cayera nada.
     const inicioCarga = sinComentarios.indexOf("const seq = ++requestSeq.current;");
     expect(inicioCarga, "el listado perdió su contador").toBeGreaterThan(-1);
     expect(sinComentarios.slice(inicioCarga, inicioCarga + 400))
@@ -896,9 +800,7 @@ describe("anclas de contrato sobre el código de la pantalla", () => {
     expect(pantalla).toContain("await onSaved(");
     expect(pantalla).toContain("setEditando((previo) => (previo && previo.id === item.id ? item : previo))");
     expect(pantalla).toContain("key={editando ? `${editando.id}@${editando.updatedAt}` : \"alta\"}");
-    expect(pantalla).toContain("Sin cambios registrados.");
-    expect(pantalla).toContain("/historial");
-    expect(pantalla).toContain("?medir=");
+    expect(pantalla).toContain("/medicion?ig=");
   });
 
   /**

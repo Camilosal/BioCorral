@@ -21,7 +21,6 @@ import { speciesLabel } from "@/lib/species-db";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { seedBiologicalPreloadInTx } from "@/lib/biological-preload";
 import { findStandardFeedByIdAsync } from "@/lib/feeding/feed-master-repository";
-import { fusionarFichaRecien } from "@/lib/feeding/fusion-catalogo";
 import { assertCanCreateActiveBatch, assertCanCreateFarmLocation, PlanLimitExceededError } from "@/lib/subscription";
 import {
   ACTIVATION_HISTORY_SETTING_KEY,
@@ -1002,9 +1001,8 @@ export async function executeDay1Setup(
         date: operationStartDate,
         notes: `Saldo inicial en bodega (${effectiveBultos} bultos de 40 kg${kgExtra > 0 ? ` + ${kgExtra} kg` : ""}).`,
       });
-      // El saco del Día 1 entra a la mezcla con el mismo contrato que un alta en bodega: tope y procedencia
-      // escritos en la fila, no heredados de una tanda que esta granja nueva nunca corrió.
-      await fusionarFichaRecien(tx, createdFeed.id, createdFeed.farmId);
+      // El saco del Día 1 entra a la mezcla con el mismo contrato que un alta en bodega: lo digitado por la
+      // granja queda en su fila y lo demás se lee del maestro al calcular.
       feedEntriesCreated = 1;
     }
 

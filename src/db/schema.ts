@@ -2072,38 +2072,6 @@ export const feedMasterItems = pgTable("feed_master_items", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// ─── Historia del maestro de alimentos (global, pool de control) ───
-// Sin FK hacia feed_master_items a propósito (spec B0 §3): el registro tiene que sobrevivir a la fila que
-// describe. Una FK convertiría ese deseo en borrado en cascada o en bloqueo de la baja lógica.
-export const feedMasterEdits = pgTable("feed_master_edits", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  masterId: varchar("master_id", { length: 20 }).notNull(),
-  columnName: varchar("column_name", { length: 60 }).notNull(),
-  valueBefore: text("value_before"),
-  valueAfter: text("value_after"),
-  // Sin FK a `users` a propósito: `users.farm_id` es NOT NULL, así que un vínculo aquí convertiría cada
-  // edición en una referencia sin farm_id hacia una tabla de granja, y prepare_farm_lifecycle_purge
-  // (drizzle/0036:293-300) rechazaría para siempre la baja de esa granja con
-  // FARM_LIFECYCLE_CROSS_TENANT_REFERENCE. Medido en gallinero_ci: una fila bastaba para bloquear el purge.
-  // Borrar la historia al borrar el usuario tampoco sería aceptable: es registro de quién curó un número.
-  editedBy: uuid("edited_by"),
-  sourceCited: text("source_cited"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-}, (table) => [index("feed_master_edits_master_idx").on(table.masterId, table.createdAt)]);
-
-// ─── Avisos de cambio del maestro a la granja (por granja, RLS forzado) ───
-export const feedMasterNotices = pgTable("feed_master_notices", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  farmId: farmIdCol(),
-  masterId: varchar("master_id", { length: 20 }).notNull(),
-  columnName: varchar("column_name", { length: 60 }).notNull(),
-  valueBefore: text("value_before"),
-  valueAfter: text("value_after"),
-  bodegasAfectadas: integer("bodegas_afectadas").default(0).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  ackAt: timestamp("ack_at", { withTimezone: true }),
-}, (table) => [index("feed_master_notices_farm_idx").on(table.farmId, table.ackAt)]);
-
 // ─── Referencia curada de parámetros (global, pool de control) ───
 export const referenceSettings = pgTable("reference_settings", {
   key: varchar("key", { length: 120 }).notNull(),

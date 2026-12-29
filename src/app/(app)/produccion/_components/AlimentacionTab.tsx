@@ -77,6 +77,7 @@ interface Feed {
   supplier: string | null;
   dryMatterPct?: string | null;
   crudeProteinPct?: string | null;
+  crudeProteinDmPct?: string | null;
   standardCatalogId?: string | null;
   catalogGroup?: string | null;
   sanitaryStatus?: string | null;
@@ -87,10 +88,74 @@ interface Feed {
   metCysDigDmPct?: string | null;
   crudeFiberDmPct?: string | null;
   nutritionProfile?: Record<string, unknown> | null;
+  profileSource?: Record<string, string> | null;
   allowedSpecies?: string[] | null;
   imageUrl?: string | null;
   description?: string | null;
   regionalNames?: string[] | null;
+}
+
+/**
+ * Los ocho números que el maestro publica, escritos en la forma de las casillas del formulario. Está aquí una
+ * sola vez porque antes eran dos bloques iguales (alta y edición) y el de edición se quedó sin la marca de
+ * procedencia: guardaba como propio de la finca el número que solo había copiado del catálogo.
+ */
+function numerosDelMaestro(item: StandardFeedItem | null) {
+  const texto = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
+  return {
+    dryMatterPct: texto(item?.dryMatterPct),
+    crudeProteinPct: texto(item?.crudeProteinAsFedPct),
+    energyKcalKgDm: texto(item?.energyKcalKgDm),
+    calciumDmPct: texto(item?.calciumDmPct),
+    availablePhosphorusDmPct: texto(item?.availablePhosphorusDmPct),
+    lysineDigDmPct: texto(item?.lysineDigDmPct),
+    metCysDigDmPct: texto(item?.metCysDigDmPct),
+    crudeFiberDmPct: texto(item?.crudeFiberDmPct),
+  };
+}
+
+type CasillaNutricional = keyof ReturnType<typeof numerosDelMaestro>;
+
+/** Las casillas que llegan con el número del catálogo: las que hay que devolver vacías si nadie las escribe. */
+function copiasDelMaestro(numeros: ReturnType<typeof numerosDelMaestro>) {
+  return Object.fromEntries(Object.entries(numeros).filter(([, texto]) => texto !== ""));
+}
+
+/** Los cuatro números con los que la calculadora puede mirar una ración contra la etapa. */
+function faltanNutrientes(n: {
+  dryMatterPct: number | null;
+  energyKcalKgDm: number | null;
+  calciumDmPct: number | null;
+  availablePhosphorusDmPct: number | null;
+}) {
+  return n.dryMatterPct === null || n.energyKcalKgDm === null || n.calciumDmPct === null || n.availablePhosphorusDmPct === null;
+}
+
+/**
+ * Número efectivo de una fila de despensa: lo que la finca declaró, si no lo del maestro, y nunca una copia.
+ * Es la única lectura que debe usar esta pantalla; decidir con las columnas guardadas vuelve a mostrar hueco lo
+ * que el catálogo sí tiene, porque `drizzle/0074` deja vacíos justo los campos que repetían al maestro.
+ */
+function nutricionEfectiva(f: Feed | undefined, catalog: ReadonlyArray<StandardFeedItem>) {
+  return resolveEffectiveFeedProfile(
+    {
+      name: f?.name,
+      sanitaryStatus: f?.sanitaryStatus,
+      standardCatalogId: f?.standardCatalogId,
+      dryMatterPct: f?.dryMatterPct,
+      crudeProteinPct: f?.crudeProteinPct,
+      crudeProteinDmPct: f?.crudeProteinDmPct,
+      profileSource: f?.profileSource ?? null,
+      energyKcalKgDm: f?.energyKcalKgDm,
+      calciumDmPct: f?.calciumDmPct,
+      availablePhosphorusDmPct: f?.availablePhosphorusDmPct,
+      lysineDigDmPct: f?.lysineDigDmPct,
+      metCysDigDmPct: f?.metCysDigDmPct,
+      crudeFiberDmPct: f?.crudeFiberDmPct,
+      nutritionProfile: f?.nutritionProfile ?? null,
+    },
+    catalog,
+  );
 }
 
 interface FeedProgramEntry {
@@ -628,6 +693,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
 
   const applyStandardFeed = (stdId: string) => {
     if (!stdId) {
+      setCopiadoDelMaestro({});
       setForm((prev) => ({
         ...prev,
         standardCatalogId: "",
@@ -637,6 +703,8 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     }
     const item = findByIdInCatalog(feedCatalog, stdId);
     if (!item) return;
+    const delMaestro = numerosDelMaestro(item);
+    setCopiadoDelMaestro(copiasDelMaestro(delMaestro));
     setForm((prev) => ({
       ...prev,
       standardCatalogId: item.id,
@@ -646,14 +714,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       category: item.defaultCategory,
       feedType: item.defaultFeedType,
       unit: prev.unit || item.defaultUnit,
-      dryMatterPct: item.dryMatterPct !== null ? String(item.dryMatterPct) : "",
-      crudeProteinPct: item.crudeProteinAsFedPct !== null ? String(item.crudeProteinAsFedPct) : "",
-      energyKcalKgDm: item.energyKcalKgDm !== null ? String(item.energyKcalKgDm) : "",
-      calciumDmPct: item.calciumDmPct !== null ? String(item.calciumDmPct) : "",
-      availablePhosphorusDmPct: item.availablePhosphorusDmPct !== null ? String(item.availablePhosphorusDmPct) : "",
-      lysineDigDmPct: item.lysineDigDmPct !== null ? String(item.lysineDigDmPct) : "",
-      metCysDigDmPct: item.metCysDigDmPct !== null ? String(item.metCysDigDmPct) : "",
-      crudeFiberDmPct: item.crudeFiberDmPct !== null ? String(item.crudeFiberDmPct) : "",
+      ...delMaestro,
       allowedSpecies: item.targetSpecies,
       imageUrl: item.imageUrl,
       description: editing && prev.description ? prev.description : item.description,
@@ -680,17 +741,8 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     setCatalogSearch("");
     setCatalogGroup(item.group);
     setCatalogSpecies("all");
-    const numeros = {
-      dryMatterPct: item.dryMatterPct !== null ? String(item.dryMatterPct) : "",
-      crudeProteinPct: item.crudeProteinAsFedPct !== null ? String(item.crudeProteinAsFedPct) : "",
-      energyKcalKgDm: item.energyKcalKgDm !== null ? String(item.energyKcalKgDm) : "",
-      calciumDmPct: item.calciumDmPct !== null ? String(item.calciumDmPct) : "",
-      availablePhosphorusDmPct: item.availablePhosphorusDmPct !== null ? String(item.availablePhosphorusDmPct) : "",
-      lysineDigDmPct: item.lysineDigDmPct !== null ? String(item.lysineDigDmPct) : "",
-      metCysDigDmPct: item.metCysDigDmPct !== null ? String(item.metCysDigDmPct) : "",
-      crudeFiberDmPct: item.crudeFiberDmPct !== null ? String(item.crudeFiberDmPct) : "",
-    };
-    setCopiadoDelMaestro(Object.fromEntries(Object.entries(numeros).filter(([, texto]) => texto !== "")));
+    const numeros = numerosDelMaestro(item);
+    setCopiadoDelMaestro(copiasDelMaestro(numeros));
     setForm({
       ...emptyFeedForm,
       standardCatalogId: item.id,
@@ -732,7 +784,15 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     );
 
     setEditing(f);
-    setCopiadoDelMaestro({});
+    const delMaestro = numerosDelMaestro(std);
+    /**
+     * Casilla vacía en la despensa = la finca nunca la declaro: se muestra el número del maestro y se marca como
+     * copia, para que un guardado sin tocarla vuelva vacía en lugar de escribir otra vez la cifra duplicada.
+     */
+    const casilla = (campo: CasillaNutricional) => f[campo] || delMaestro[campo];
+    setCopiadoDelMaestro(Object.fromEntries(
+      Object.entries(delMaestro).filter(([campo, texto]) => texto !== "" && !f[campo as CasillaNutricional]),
+    ));
     setFeedError("");
     setFeedImageError("");
     setCatalogSearch("");
@@ -748,16 +808,16 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       minStock: f.minStock,
       costPerUnit: f.costPerUnit,
       supplier: f.supplier || "",
-      dryMatterPct: f.dryMatterPct ?? "",
-      crudeProteinPct: f.crudeProteinPct ?? "",
+      dryMatterPct: casilla("dryMatterPct"),
+      crudeProteinPct: casilla("crudeProteinPct"),
       standardCatalogId: f.standardCatalogId ?? "",
       sanitaryStatus: f.sanitaryStatus ?? "",
-      energyKcalKgDm: f.energyKcalKgDm ?? "",
-      calciumDmPct: f.calciumDmPct ?? "",
-      availablePhosphorusDmPct: f.availablePhosphorusDmPct ?? "",
-      lysineDigDmPct: f.lysineDigDmPct ?? "",
-      metCysDigDmPct: f.metCysDigDmPct ?? "",
-      crudeFiberDmPct: f.crudeFiberDmPct ?? "",
+      energyKcalKgDm: casilla("energyKcalKgDm"),
+      calciumDmPct: casilla("calciumDmPct"),
+      availablePhosphorusDmPct: casilla("availablePhosphorusDmPct"),
+      lysineDigDmPct: casilla("lysineDigDmPct"),
+      metCysDigDmPct: casilla("metCysDigDmPct"),
+      crudeFiberDmPct: casilla("crudeFiberDmPct"),
       allowedSpecies: profile.allowedSpecies,
       imageUrl: profile.imageUrl,
       description: f.description || std?.description || "",
@@ -786,16 +846,20 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
         return;
       }
     }
-    /** Casillas que siguen con el número que puso «Usar»: la declaración de procedencia del alta. */
+    /** Casillas que siguen mostrando el número del maestro porque la finca no las escribio. */
     const sinTocar = Object.entries(copiadoDelMaestro)
       .filter(([campo, texto]) => String((restForm as Record<string, unknown>)[campo] ?? "").trim() === texto)
       .map(([campo]) => campo);
+    /**
+     * Se envían vacías. Guardarlas sería duplicar otra vez la cifra —lo que `drizzle/0074` borró— y, peor, el
+     * servidor las marcaría como declaración de la finca, de modo que dejarían de seguir al catálogo.
+     */
     const payload = {
       ...restForm,
+      ...Object.fromEntries(sinTocar.map((campo) => [campo, ""])),
       currentStock: catalogView === "feeds" ? undefined : restForm.currentStock,
       unit: catalogView === "feeds" && editing ? undefined : restForm.unit,
       regionalNames: normalizeRegionalNamesList(regionalNamesText),
-      ...(editing || sinTocar.length === 0 ? {} : { derivedFromMaster: sinTocar }),
     };
     const body = editing ? { ...payload, id: editing.id } : payload;
     setFeedError("");
@@ -973,20 +1037,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       if (valid.length === 0) return null;
       const lines = valid.map((entry) => {
         const feed = feeds.find((f) => f.id === entry.feedId);
-        const resolved = resolveEffectiveFeedProfile({
-          name: feed?.name,
-          standardCatalogId: feed?.standardCatalogId,
-          sanitaryStatus: feed?.sanitaryStatus,
-          dryMatterPct: feed?.dryMatterPct,
-          crudeProteinPct: feed?.crudeProteinPct,
-          energyKcalKgDm: feed?.energyKcalKgDm,
-          calciumDmPct: feed?.calciumDmPct,
-          availablePhosphorusDmPct: feed?.availablePhosphorusDmPct,
-          lysineDigDmPct: feed?.lysineDigDmPct,
-          metCysDigDmPct: feed?.metCysDigDmPct,
-          crudeFiberDmPct: feed?.crudeFiberDmPct,
-          nutritionProfile: feed?.nutritionProfile ?? null,
-        }, feedCatalog);
+        const resolved = nutricionEfectiva(feed, feedCatalog);
         return {
           grams: Number(entry.dailyAmountPerHen) || 0,
           dryMatterPct: resolved.dryMatterPct,
@@ -1195,7 +1246,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
   const farmFeeds = feeds.filter((f) => !isPurchasedFeedCategory(f.category));
   const purchasedFeeds = feeds.filter((f) => isPurchasedFeedCategory(f.category));
   const unalignedFeeds = feeds.filter(
-    (f) => !f.standardCatalogId || !f.dryMatterPct || !f.energyKcalKgDm || !f.calciumDmPct || !f.availablePhosphorusDmPct,
+    (f) => !f.standardCatalogId || faltanNutrientes(nutricionEfectiva(f, feedCatalog)),
   );
   const totalAnimals = stages.reduce((sum, stage) => sum + Number(stage.animalCount ?? stage.henCount ?? 0), 0);
 
@@ -1567,8 +1618,7 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
           ) : (
             <Table headers={["Alimento y ficha", "Para qué animales", "Categoría", "Grupo / Tipo", "Stock", "Mín.", "Costo/Unidad", "Proveedor", "Acciones"]}>
               {filteredFeeds.map((f) => {
-                const missingProfile =
-                  !f.dryMatterPct || !f.energyKcalKgDm || !f.calciumDmPct || !f.availablePhosphorusDmPct;
+                const missingProfile = faltanNutrientes(nutricionEfectiva(f, feedCatalog));
                 const feedGroup =
                   normalizeFeedCatalogGroup(f.catalogGroup) ??
                   findByIdInCatalog(feedCatalog, f.standardCatalogId)?.group ??

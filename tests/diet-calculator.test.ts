@@ -194,15 +194,20 @@ describe("quién afirmó cada número de la mezcla", () => {
     expect(p!.citas.calciumDmPct).toBeUndefined();
   });
 
-  it("un saco mezcla dueños: lo que declaró es ficha y lo que copió del maestro sigue siendo catálogo", () => {
-    const { procedencia, origenes } = prepararCandidatos({
-      items: [fila({ id: "IG-MIX", name: "Maíz del catálogo", publishedRange: "MS 86-88 % de la MS" })],
+  it("un saco mezcla dueños: manda el maestro, y solo es ficha lo declarado o lo que el catálogo no publica", () => {
+    const { procedencia, ingredientes, origenes } = prepararCandidatos({
+      items: [fila({
+        id: "IG-MIX", name: "Maíz del catálogo", publishedRange: "MS 86-88 % de la MS",
+        crudeFiberDmPct: null, availablePhosphorusDmPct: null,
+      })],
       especie: "gallina", precioReferenciaKg: 2800,
       despensa: [saco({
         clave: "saco-maiz", ig: "IG-MIX", nombre: "Maíz comprado",
-        // `profile_source` dice que el %MS se copió del catálogo al fusionar; la proteína sí la puso el productor.
-        procedencia: { dryMatterPct: "catalogo" },
-        perfil: { ...PERFIL, crudeFiberDmPct: null },
+        // `profile_source` marca lo copiado al fusionar y lo digitado del garante del saco. La proteína del espejo
+        // (20) no está declarada: es la copia callada que el maestro desautoriza. La fibra la pone la granja
+        // porque el maestro no la publicó.
+        procedencia: { dryMatterPct: "catalogo", energyKcalKgDm: "ficha" },
+        perfil: { ...PERFIL, crudeProteinDmPct: 20, energyKcalKgDm: 3100, crudeFiberDmPct: 12, availablePhosphorusDmPct: null },
       })],
     });
     const p = procedencia.get("saco-maiz");
@@ -210,13 +215,20 @@ describe("quién afirmó cada número de la mezcla", () => {
     expect(p!.origen).toBe("ficha");
     // El nombre que se muestra es el del saco, no el de la clase.
     expect(p!.nombre).toBe("Maíz comprado");
-    expect(p!.campos.crudeProteinDmPct).toBe("ficha");
+    expect(p!.campos.energyKcalKgDm).toBe("ficha");
+    expect(p!.campos.crudeFiberDmPct).toBe("ficha");
     expect(p!.campos.dryMatterPct).toBe("catalogo");
-    // Ni el saco ni el maestro afirman la fibra: no aparece, para que la pantalla no muestre un dueño falso.
-    expect(p!.campos.crudeFiberDmPct).toBeUndefined();
+    expect(p!.campos.crudeProteinDmPct).toBe("catalogo");
+    // Ni el saco ni el maestro afirman el fósforo: no aparece, para que la pantalla no muestre un dueño falso.
+    expect(p!.campos.availablePhosphorusDmPct).toBeUndefined();
     // La cita del campo copiado sigue siendo la del maestro, aunque el número viaje en el saco.
     expect(p!.citas.dryMatterPct).toBeUndefined();
     expect(p!.rangoPublicado).toContain("MS 86-88");
+    // Y el número que llega al LP es el del dueño declarado: 45 % de proteína del maestro, no los 20 del espejo.
+    const sacoFormulado = ingredientes.find((i) => i.ig === "saco-maiz")!;
+    expect(sacoFormulado.proteinaDmPct).toBe(45);
+    expect(sacoFormulado.energiaKcalKgDm).toBe(3100);
+    expect(sacoFormulado.fibraDmPct).toBe(12);
     // `origenes` no cambia de contrato: sigue nombrando solo las filas con ficha.
     expect([...origenes.keys()]).toEqual(["saco-maiz"]);
   });
@@ -429,7 +441,9 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(f.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(62);
     // La mezcla se nombra con la clase del catálogo, pero se calcula con la fila: `ig` es el id del saco, así que
     // dos sacos de IG-004 nunca se reducen a uno. Ninguna pantalla imprime esa clave.
-    expect(f.lineas.map((l) => l.clase)).toEqual(["IG-001", "IG-007", "IG-015"]);
+    // Las líneas salen en el orden en que las resuelve el LP, que depende de los números de la mezcla: se compara
+    // el conjunto, que es lo que se afirma acá.
+    expect(f.lineas.map((l) => l.clase).sort()).toEqual(["IG-001", "IG-007", "IG-015"]);
     for (const linea of f.lineas) {
       // Existe ficha que nombrar ⇒ la fila salió de la despensa y no del catálogo: es el id del saco lo que
       // indexa `porIngrediente`, y por eso dos sacos de la misma clase no se reducen a una línea.

@@ -108,6 +108,8 @@ export const GET = withApiHandler(async () => {
       sanitaryStatus: feed.sanitaryStatus,
       dryMatterPct: feed.dryMatterPct,
       crudeProteinPct: feed.crudeProteinPct,
+      crudeProteinDmPct: feed.crudeProteinDmPct,
+      profileSource: feed.profileSource,
       energyKcalKgDm: feed.energyKcalKgDm,
       calciumDmPct: feed.calciumDmPct,
       availablePhosphorusDmPct: feed.availablePhosphorusDmPct,

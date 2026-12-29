@@ -112,12 +112,10 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
   });
 
   it("un valor sobreescrito por la granja no se cita como si viniera del maestro", () => {
-    // R-4 (ledger): ancla de JSX exacto que mudó con D-3. La ficha ya no deduce el origen de la
-    // vacancia de la celda —las filas creadas con «Usar» tienen la celda llena con números del
-    // maestro—, sino de la marca `derivedFromMaster` que escribe el servidor, y la vacancia queda
-    // como segundo camino para el valor que se lee del maestro en vivo.
-    expect(ficha).toContain('derivadosDelMaestro.has("dryMatterPct")');
-    expect(ficha).toContain('feed.dryMatterPct == null || feed.dryMatterPct === ""');
+    // R-4 (ledger): ancla de JSX exacto que mudó con D-3 y vuelve a mudar con la fuente única. La ficha ya no
+    // necesita la marca `derivedFromMaster` —que decía «esta celda llena es una copia»—: después de
+    // `drizzle/0074` una celda llena es un número de la finca, y una vacía se lee del maestro en vivo.
+    expect(ficha).toContain('deMaestro: feed.dryMatterPct == null || feed.dryMatterPct === ""');
     expect(ficha).toContain("dato: metrica.deMaestro ? describeValueProvenance(std, metrica.field) : null");
     expect(ficha).toContain("· registrado en esta ficha");
     expect(ficha).toContain("· sin fuente declarada en el maestro");
@@ -141,9 +139,9 @@ describe("La ficha del alimento dice de dónde sale cada valor", () => {
     expect(ficha).toContain("motivoAusencia && hayCeldaVacia && (");
     expect(ficha).toContain("std?.fieldVerdict && !hayCeldaVacia && (");
     expect(ficha).toContain("const pbAsFedRegistrado = feed.crudeProteinPct != null && feed.crudeProteinPct !== \"\";");
-    // R-4 (ledger): la ancla literal de `deMaestro: !pbDmRegistrado && …` mudó con D-3; la marca del
-    // servidor entra primero y la derivación de la granja sigue sin citarse como dato del catálogo.
-    expect(ficha).toContain('derivadosDelMaestro.has("crudeProteinPct")');
+    // R-4 (ledger): la ancla literal de `deMaestro: !pbDmRegistrado && …` mudó con D-3 y vuelve a mudar con la
+    // fuente única: el servidor ya no etiqueta copias, así que el tal cual de la granja se reconoce por el
+    // número que ella misma digito — y sigue sin citarse como dato del catálogo.
     expect(ficha).toContain("(!pbDmRegistrado && !pbDmCalculado && !pbAsFedRegistrado)");
   });
 
@@ -212,14 +210,16 @@ describe("La pantalla de alimentación agrupa el catálogo y no lo cuenta como s
   });
 
   /**
-   * I-1 de la re-revisión: el body que ancla la procedencia en el servidor lo arma esta pantalla,
-   * así que si el relleno deja de declararse el alta vuelve a escribir ocho números de tabla como si
-   * los hubiera medido la granja, y la ficha los cita como propios.
+   * I-1 de la re-revisión: la declaración de procedencia la arma esta pantalla, así que si el relleno deja de
+   * marcarse, el alta vuelve a escribir ocho números de tabla como si los hubiera medido la granja y la ficha los
+   * cita como propios. Con la fuente única el mecanismo cambió de signo: antes se enviaba la lista de copias
+   * (`derivedFromMaster`) para que el servidor las etiquetara; ahora la copia se envía VACÍA y el servidor no
+   * tiene nada que Etiquetar. La ancla es la tira que convierte `sinTocar` en casillas vacías.
    */
-  it("el alta desde el catálogo declara qué casillas siguen con el número del maestro", () => {
+  it("el alta desde el catálogo devuelve al maestro las casillas que la finca no escribió", () => {
     expect(tab).toContain("setCopiadoDelMaestro(Object.fromEntries(");
-    expect(tab).toContain("String(item.crudeProteinAsFedPct)");
-    expect(tab).toContain("{ derivedFromMaster: sinTocar }");
+    expect(tab).toContain("crudeProteinPct: texto(item?.crudeProteinAsFedPct),");
+    expect(tab).toContain('...Object.fromEntries(sinTocar.map((campo) => [campo, ""])),');
   });
 
   it("la cabecera no afirma alimentos sin el `Base` de todas las filas de alimento", () => {

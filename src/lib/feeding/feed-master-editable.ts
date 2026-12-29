@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { controlDb } from "@/db/control";
-import { feedMasterEdits, feedMasterItems } from "@/db/schema";
+import { feedMasterItems } from "@/db/schema";
 import { ApiHttpError } from "@/lib/api-handler";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
@@ -194,9 +194,10 @@ function fuenteCubre(campo: string, fusion: Record<string, unknown>): boolean {
  * «Sin fuentes por campo» tiene una sola representación: NULL. Se aplica a **los dos lados** de la
  * comparación, no solo al valor entrante — medido en `gallinero_ci`, 37 filas del maestro tienen
  * `field_sources = '{}'::jsonb` y 38 NULL, las dos representaciones conviven en el dato sembrado. Si el diff
- * de la tarea 4 compara en crudo, un `PATCH` que reenvíe una de esas 37 filas sin tocar nada produce
- * `{} → NULL`, inserta una fila en `feed_master_edits` que nadie provocó y activa el aviso a bodegas: el
- * mismo daño que la normalización quería evitar, cambiado de dirección. Las dos listas jsonb no colapsan
+ * de la tarea 4 compara en crudo, un `PATCH` que reenvíe una de esas 37 filas sin tocar nada escribe un
+ * `field_sources` nuevo y mueve `updated_at`: el candado optimista convierte ese ruido en un 409 para quien
+ * estuviera editando la misma fila. El mismo daño que la normalización quería evitar, cambiado de dirección.
+ * Las dos listas jsonb no colapsan
  * igual: son NOT NULL con default `[]`, así que su vacío legítimo es el arreglo vacío.
  */
 export function normalizarFuentesPorCampo(valor: unknown): Record<string, string> | null {
@@ -311,9 +312,8 @@ function valorComparable(campo: string, valor: unknown): string | null {
 }
 
 /**
- * `Record<campo, [antes, después]>` de lo que realmente cambia, en valores comparables (y almacenable como
- * `text` en `feed_master_edits`). Es pura y es el contrato que consume la tarea 7 para decidir qué columnas
- * propagar a las bodegas: si aquí entra una celda que no cambió, allá se avisa por nada.
+ * `Record<campo, [antes, después]>` de lo que realmente cambia, en valores comparables. Es la señal de «hay
+ * UPDATE»: si entra una celda que no cambió, el `PATCH` reescribe la fila y mueve `updated_at` por nada.
  */
 export function diffDeCeldas(
   filaActual: FilaMaestro,
@@ -330,15 +330,14 @@ export function diffDeCeldas(
   return diff;
 }
 
-type Sesión = Awaited<ReturnType<typeof getSessionUser>>;
-export type GuardMaestro = { denied: NextResponse; user: null } | { denied: null; user: Sesión };
+export type GuardMaestro = { denied: NextResponse } | { denied: null };
 
 /**
  * Conflicto de candado. Sale como excepción y no como valor devuelto porque **volver** (`return`) desde el
  * callback de `controlDb.transaction` COMMITEA: medido en `gallinero_ci`, la rama que devolvía
- * `{ conflicto: true }` dejaba persistida la fila de `feed_master_edits` describiendo un cambio que nunca
- * ocurrió, y `/historial` mostraría cambios fantasma. Lo único que revoca acá es lanzar. Llevar la fila
- * dentro del error evita una tercera lectura para armar el `actualizadoEn` del 409.
+ * `{ conflicto: true }` dejaba persistido el `UPDATE` que la ruta ya rechazaba con 409, por encima del otro
+ * curador. Lo único que revoca acá es lanzar. Llevar la fila dentro del error evita una tercera lectura para
+ * armar el `actualizadoEn` del 409.
  */
 export class ConflictoMaestro extends Error {
   constructor(readonly fila: FilaMaestroBD) {
@@ -350,34 +349,27 @@ export class ConflictoMaestro extends Error {
  * Salida de `aplicarEdicionMaestro`. `errores` solo viene del rechazo del guard — rama que aún no ha escrito
  * nada, por eso devolver ahí es seguro y conserva el 400 —; `columnas` solo viene de una edición o de un
  * no-op. Ya no existe camino de conflicto por `return`: los dos lanzan.
- *
- * `antes` es la fila tal como se leyó bajo `FOR UPDATE`, **antes** del `UPDATE`. La propagación lo necesita:
- * su candado 2 contrasta el número de bodega contra el valor que el maestro tenía antes del cambio, y sin la
- * fila previa habría que leer el maestro una tercera vez — ya fuera de la transacción, con otra edición
- * posible en medio.
  */
 export interface EdicionAplicada {
   fila: FilaMaestroBD;
-  antes: FilaMaestroBD;
   errores?: Record<string, string>;
   columnas?: string[];
 }
 
 /**
- * La escritura de una edición del maestro, completa: candado de fila, validación, candado optimista, `UPDATE`
- * e historia en una sola transacción. Vive acá y no dentro de la ruta porque el `PATCH` de
+ * La escritura de una edición del maestro, completa: candado de fila, validación, candado optimista y
+ * `UPDATE` en una sola transacción. Vive acá y no dentro de la ruta porque el `PATCH` de
  * `/api/superadmin/maestro-alimentos/[ig]` no es el único que va a escribir una fila: un `UPDATE` suelto en
- * otro lugar sería una segunda copia del candado, y la evidencia de que un cambio quedó historiado pasaría a
+ * otro lugar sería una segunda copia del candado, y la evidencia de que un cambio quedó guardado pasaría a
  * depender de que las dos copias sigan parecidas. La ruta conserva lo suyo (guard de sesión, forma del cuerpo,
- * 409 con `actualizadoEn`, invalidación de caché, propagación y JSON); acá no hay `NextResponse`.
+ * 409 con `actualizadoEn` e invalidación de caché); acá no hay `NextResponse`.
  *
- * No propaga ni invalida la caché: quien llama sabe si va a seguir escribiendo filas.
+ * No invalida la caché: quien llama sabe si va a seguir escribiendo filas.
  */
 export async function aplicarEdicionMaestro(args: {
   ig: string;
   enviado: Record<string, unknown>;
   esperado: string | null;
-  curadorId: string;
 }): Promise<EdicionAplicada> {
   const { ig, enviado, esperado } = args;
   return controlDb.transaction(async (tx) => {
@@ -387,7 +379,7 @@ export async function aplicarEdicionMaestro(args: {
     if (!fila) throw new ApiHttpError(404, `No existe la fila ${ig} del maestro.`);
 
     const { patch, errores } = validarEnvioMaestro(enviado, fila);
-    if (Object.keys(errores).length > 0) return { errores, fila, antes: fila };
+    if (Object.keys(errores).length > 0) return { errores, fila };
 
     // Comprobación en JS, inmune a los microsegundos que `toISOString()` trunca (ver el `WHERE` de abajo).
     if (esperado && new Date(esperado).getTime() !== new Date(fila.updatedAt).getTime()) {
@@ -396,9 +388,9 @@ export async function aplicarEdicionMaestro(args: {
 
     const diff = diffDeCeldas(fila, patch);
     const columnas = Object.keys(diff);
-    // Nada cambió: no hay UPDATE ni historia, y tampoco se mueve `updated_at`, que es lo que hace que este
-    // envío sea reenviable. El candado ya se cobró arriba, así que un token viejo sigue siendo 409 aquí.
-    if (columnas.length === 0) return { fila, antes: fila, columnas };
+    // Nada cambió: no hay UPDATE, y tampoco se mueve `updated_at`, que es lo que hace que este envío sea
+    // reenviable. El candado ya se cobró arriba, así que un token viejo sigue siendo 409 aquí.
+    if (columnas.length === 0) return { fila, columnas };
 
     const actualizados = await tx.update(feedMasterItems)
       .set({ ...patch, updatedAt: new Date() })
@@ -423,29 +415,15 @@ export async function aplicarEdicionMaestro(args: {
       if (!actual) throw new ApiHttpError(404, `No existe la fila ${ig} del maestro.`);
       throw new ConflictoMaestro(actual);
     }
-    // Orden del spec §4 con la dependencia volteada: la historia se escribe cuando el UPDATE **confirmó**
-    // que tocó la fila, no antes. Sigue dentro de la misma transacción, así que o se commitean el cambio y
-    // su historia juntos, o no se commitea ninguno; lo que ya no puede pasar es quedar historia sin
-    // cambio, que era el efecto de insertarla antes y devolver en la rama de conflicto.
-    await tx.insert(feedMasterEdits).values(columnas.map((columna) => ({
-      masterId: ig,
-      columnName: columna,
-      valueBefore: diff[columna][0],
-      valueAfter: diff[columna][1],
-      editedBy: args.curadorId,
-      // Presencia de clave, no coalescencia: borrar la cita manda `null`, y un `?? fila.sourceUrl` escribiría
-      // en cada fila de historia la URL que el curador acaba de eliminar.
-      sourceCited: String(("sourceUrl" in patch ? patch.sourceUrl : fila.sourceUrl) ?? "").trim() || null,
-    })));
-    return { fila: actualizados[0], antes: fila, columnas };
+    return { fila: actualizados[0], columnas };
   });
 }
 
-/** 401/403 de plataforma, con la sesión a mano para quien tiene que firmar el historial. */
+/** 401/403 de plataforma: el maestro de alimentos es compartido, lo cura la plataforma y no una granja. */
 export async function guardarMaestro(): Promise<GuardMaestro> {
   const user = await getSessionUser();
   if (!user) {
-    return { denied: NextResponse.json({ error: "No autenticado" }, { status: 401 }), user: null };
+    return { denied: NextResponse.json({ error: "No autenticado" }, { status: 401 }) };
   }
   if (!canManagePlatformTenants(user)) {
     return {
@@ -453,8 +431,7 @@ export async function guardarMaestro(): Promise<GuardMaestro> {
         { error: "Lo cura la plataforma: el maestro de alimentos es compartido." },
         { status: 403 },
       ),
-      user: null,
     };
   }
-  return { denied: null, user };
+  return { denied: null };
 }

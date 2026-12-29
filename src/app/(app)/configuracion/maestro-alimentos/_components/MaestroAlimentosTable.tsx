@@ -35,15 +35,6 @@ export type MaestroItem = Omit<
   regionalNamesJson: readonly string[] | string | null;
 };
 
-/** Un cambio de `feed_master_edits` ya normalizado para pintar (tarea 8 expone `GET .../[ig]/historial`). */
-export interface Cambio {
-  campo: string;
-  antes: string | null;
-  despues: string | null;
-  fecha: string | null;
-  curator: string | null;
-}
-
 /** Medición que el diálogo de baja exige ANTES de dejar confirmar. */
 interface Medicion {
   bodegas: number;
@@ -271,13 +262,6 @@ export function pasaFiltro(item: MaestroItem, grupoClave: string, filtros: Filtr
 export function filasDelGrupo(grupo: Grupo, filtros: FiltrosMaestro): MaestroItem[] {
   return grupo.filas.filter((item) => pasaFiltro(item, grupo.clave, filtros));
 }
-
-/** Los tres estados que no son una lista de cambios dicen cosas distintas; no se fusionan. */
-const MENSAJE_HISTORIAL: Record<"cargando" | "vacio" | "fallo", string> = {
-  cargando: "Consultando la historia de la fila…",
-  vacio: "Sin cambios registrados.",
-  fallo: "Aún no se puede leer el historial de esta fila.",
-};
 
 /** Texto libre largo: `<textarea>` en vez de un input de una línea. */
 const TEXTOS_LARGOS = new Set<CampoEditable>([
@@ -638,29 +622,6 @@ function mensajeDeError(status: number, json: { error?: string; actualizadoEn?: 
   return json?.error || "No se pudo guardar la fila del maestro.";
 }
 
-/**
- * Un cambio de `feed_master_edits`, en la forma que produce la plataforma. Medido, no asumido: el `PATCH`
- * inserta con los nombres drizzle (`columnName`, `valueBefore`, `valueAfter`, `editedBy`, `sourceCited`,
- * `createdAt` — `[ig]/route.ts:146-155`) y así sale de la tabla; una lectura cruda por SQL daría
- * snake_case. Se fija SOLO esa forma (el plan prohíbe la tolerancia sin ancla): si la tarea 8 expusiera
- * `column_name`/`value_before`, la ficha pintaría `(campo): vacío → vacío` sin curator ni fecha y la prueba
- * conductual lo denuncia en vez de tragarlo en silencio. Contrato para la tarea 8:
- * `GET .../[ig]/historial` debe responder exactamente estos nombres camel.
- */
-export function normalizarCambio(bruto: Record<string, unknown>): Cambio {
-  const texto = (clave: string) => {
-    const valor = bruto[clave];
-    return valor !== null && valor !== undefined && String(valor).trim() !== "" ? String(valor) : null;
-  };
-  return {
-    campo: texto("columnName") ?? "(campo)",
-    antes: texto("valueBefore"),
-    despues: texto("valueAfter"),
-    fecha: texto("createdAt"),
-    curator: texto("curator") ?? texto("editedBy"),
-  };
-}
-
 /** Punto único de construcción del body del `PATCH`, incluido el token del candado optimista. */
 export function bodyDePatch(patch: Record<string, unknown>, esperadoToken: string): string {
   return JSON.stringify({ patch, expectedUpdatedAt: esperadoToken });
@@ -704,33 +665,6 @@ function FilaMaestroForm({
   // Un input `type="number"` con texto inválido (coma en un navegador que no la acepta) devuelve `value ===
   // ""`, y el guard lee `""` como «vaciar la celda»: mientras el campo esté inválido no se guarda.
   const [invalidos, setInvalidos] = useState<Record<string, boolean>>({});
-  // Los cuatro estados son distintos a propósito: «sin cambios» y «todavía no se puede leer» no pueden
-  // decirse lo mismo, y la ruta `/historial` nace en la tarea 8.
-  const [historial, setHistorial] = useState<{ estado: "cargando" | "vacio" | "lista" | "fallo"; cambios: Cambio[] }>(
-    { estado: "cargando", cambios: [] });
-  const historialSeq = useRef(0);
-
-  useEffect(() => {
-    if (esAlta) return;
-    const seq = ++historialSeq.current;
-    const id = item.id;
-    void Promise.resolve().then(async () => {
-      try {
-        const res = await apiFetch(`${MAESTRO_API}/${id}/historial`, { cache: "no-store" });
-        const json = await res.json().catch(() => null);
-        if (seq !== historialSeq.current) return;
-        if (!res.ok || !Array.isArray(json?.cambios)) {
-          setHistorial({ estado: "fallo", cambios: [] });
-          return;
-        }
-        const cambios = (json.cambios as Record<string, unknown>[]).map(normalizarCambio);
-        setHistorial({ estado: cambios.length === 0 ? "vacio" : "lista", cambios });
-      } catch {
-        if (seq === historialSeq.current) setHistorial({ estado: "fallo", cambios: [] });
-      }
-    });
-  }, [esAlta, item]);
-
   const cambiar = (campo: CampoEditable, valor: string) => {
     setConflicto(null);
     setErrores((previos) => (previos[campo] ? { ...previos, [campo]: "" } : previos));
@@ -1031,28 +965,6 @@ function FilaMaestroForm({
             </div>
           </section>
         ))}
-
-        {!esAlta && (
-          <section>
-            <h3 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">Historial de la fila</h3>
-            {historial.estado !== "lista" ? (
-              <p className="mt-1 text-xs text-[var(--iw-semantic-text-secondary)]">
-                {MENSAJE_HISTORIAL[historial.estado]}
-              </p>
-            ) : (
-              <ul className="mt-2 space-y-1">
-                {historial.cambios.slice(0, 8).map((cambio, i) => (
-                  <li key={`${cambio.campo}-${i}`} className="text-xs text-[var(--iw-semantic-text-secondary)]">
-                    <strong className="text-[var(--iw-semantic-text-primary)]">{cambio.campo}</strong>:{" "}
-                    {cambio.antes ?? "vacío"} → {cambio.despues ?? "vacío"}
-                    {cambio.curator ? ` · ${cambio.curator}` : ""}
-                    {cambio.fecha ? ` · ${cambio.fecha}` : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--iw-semantic-border-default)] pt-3">
           <p className="text-xs text-[var(--iw-semantic-text-secondary)]">

@@ -1,17 +1,16 @@
 /**
  * Despensa de la granja → formulador, end-to-end sobre PostgreSQL.
  *
- * `ficha-perfil.test.ts` fija la regla de escala de proteína y `fusion-una-fuente.test.ts` que la mezcla salga
- * de la ficha y no del catálogo. Este archivo prueba lo que solo se ve con BD: que `leerDespensa` entrega las
- * filas DE LA GRANJA QUE FORMULA (no todas las del sistema —el `where farm_id` escrito es lo que se verifica,
- * porque fuera del contexto de granja RLS no filtra), que una fila es un saco y no una clase, que el
- * convertidor de unidades llega al LP con el precio por kilo correcto, y que la conversión medida (huevo y
- * carne) se pesa con los registros de la propia granja.
+ * `ficha-perfil.test.ts` fija la regla de escala de proteína y de quién es cada número; este archivo prueba lo
+ * que solo se ve con BD: que `leerDespensa` entrega las filas DE LA GRANJA QUE FORMULA (no todas las del
+ * sistema —el `where farm_id` escrito es lo que se verifica, porque fuera del contexto de granja RLS no
+ * filtra), que una fila es un saco y no una clase, que el convertidor de unidades llega al LP con el precio por
+ * kilo correcto, y que la conversión medida (huevo y carne) se pesa con los registros de la propia granja.
  *
  * El defecto que previene es el que el productor nombra así: «no entiendo los números, cada vez son
- * diferentes». Mientras el resolutor rellenaba huecos contra `feed_master_items` en cada petición, editar el
- * catálogo movía la ración de una finca que no tocó nada, y dos sacos del mismo IG se reducían a uno por el
- * orden de lectura. Ahora una fila reemplaza a su clase y un hueco se reporta como hueco.
+ * diferentes». Dos sacos del mismo IG se reducían a uno por el orden de lectura y la despensa llegaba al
+ * formulador con la cifra del catálogo encima. Ahora una fila es un saco con su propio número cuando la finca
+ * lo digito, y uno que sigue al maestro cuando no — pero una sola de las dos cosas, nunca las dos.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
@@ -239,6 +238,11 @@ describe("el motor arma el pool con las filas de la despensa", () => {
     await crearFicha(farmId, {
       standardCatalogId: "IG-001", name: "Concentrado del saco", dryMatterPct: "89", crudeProteinPct: "17.5",
       energyKcalKgDm: "3050", calciumDmPct: "3.5",
+      // Lo que el productor digita del garante del saco. `profile_source` es lo que separa un número propio de
+      // una copia del catálogo: sin esta marca, la fila no tiene autoridad para contradecir al maestro.
+      profileSource: {
+        dryMatterPct: "ficha", crudeProteinDmPct: "ficha", energyKcalKgDm: "ficha", calciumDmPct: "ficha",
+      },
     });
     const items = [
       fila({ id: "IG-001", name: "Concentrado Postura (catálogo)" }),
@@ -250,14 +254,19 @@ describe("el motor arma el pool con las filas de la despensa", () => {
     expect(ingredientes.map((f) => f.nombre)).toEqual(["Concentrado del saco", "Caliza"]);
     expect(ingredientes[0].proteinaDmPct).toBe(17.5);
     expect(ingredientes[0].energiaKcalKgDm).toBe(3050);
+    // Lo que la fila no declaró lo pone el maestro: la lisina no se digita y no por eso la fila llega vacía.
+    expect(ingredientes[0].lisinaDmPct).toBe(2.5);
   });
 
   /**
-   * El caso que el productor reclamaba. Con el relleno perezoso, un hueco de la ficha se tapaba con el catálogo
-   * en cada petición: la mezcla se calculaba con un número que nadie digito en la finca y que podía cambiar sin
-   * que nadie lo tocara. Leída estricta: el hueco se nombra y dice dónde falta.
+   * Dos contratos, y la unificación del 29-dic decide el segundo. Un saco vinculado a una clase NO declarada
+   * lleva copia, no afirmación: manda el maestro y el hueco del espejo lo cierra el catálogo, que es justamente
+   * lo que elimina la segunda tabla como fuente. Lo que la granja declaró como suyo (`profile_source`) sigue
+   * intacto —el saco que llegó es el saco que ella pesó— y una fila sin clase, que el catálogo no conoce, sigue
+   * nombrando su hueco en vez de rellenarlo con un número ajeno. Ese era el defecto que el productor reclamaba:
+   * «no entiendo los números, cada vez son diferentes».
    */
-  it("un hueco de la ficha no se rellena con el catálogo", async () => {
+  it("el hueco de un saco sin declarar lo cierra el maestro; el de una fila de la finca se nombra", async () => {
     const farmId = await granjaDePrueba("hueco-estricto");
     const saco = await crearFicha(farmId, {
       standardCatalogId: "IG-001", name: "Concentrado del saco", dryMatterPct: "89", crudeProteinPct: "17.5",
@@ -265,15 +274,26 @@ describe("el motor arma el pool con las filas de la despensa", () => {
     });
     const items = [fila({ id: "IG-001", name: "Concentrado Postura (catálogo)" })];
 
-    const { ingredientes, descartes } = prepararCandidatos({
+    const { ingredientes } = prepararCandidatos({
       items, despensa: await leerDespensa(farmId), especie: "gallina",
     });
-    expect(ingredientes).toHaveLength(0);
-    expect(descartes).toHaveLength(1);
-    expect(descartes[0].ig).toBe(saco.id);
-    expect(descartes[0].clase).toBe("IG-001");
-    expect(descartes[0].motivo).toContain("energía");
-    expect(descartes[0].motivo).toContain("en tu ficha");
+    // La energía la publica el maestro y la fila no la digito: entra el número del catálogo, no un descarte por
+    // un hueco que la granja no abrió.
+    expect(ingredientes.map((i) => i.ig)).toEqual([saco.id]);
+    expect(ingredientes[0].energiaKcalKgDm).toBe(2900);
+
+    // La fila sin `standard_catalog_id` es solo de la finca: no hay maestro que la complete, así que el hueco se
+    // dice y se dice dónde falta.
+    const finca = await crearFicha(farmId, {
+      standardCatalogId: null, name: "Subproducto del molino", dryMatterPct: "88", crudeProteinPct: "20",
+      calciumDmPct: "0.4",
+    });
+    const sinClase = prepararCandidatos({ items, despensa: await leerDespensa(farmId), especie: "gallina" });
+    expect(sinClase.descartes.map((d) => d.ig)).toContain(finca.id);
+    const descarte = sinClase.descartes.find((d) => d.ig === finca.id)!;
+    expect(descarte.clase, "una fila sin clase no puede atribuirse a un IG").toBeNull();
+    expect(descarte.motivo).toContain("energía");
+    expect(descarte.motivo).toContain("en tu ficha");
   });
 
   /**
