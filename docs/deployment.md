@@ -90,6 +90,11 @@ Disco tras publicar: **11 G libres (95 % usado)**. Quedan las imágenes `1a5f825
 
 Nota para quien reconstruya la historia: el despliegue de `a194865` (el corte que corrió hasta hoy) no tiene registro en este archivo.
 
+### Despliegue del 2026-12-29: `biocorral-app:63d050d`
+
+Reemplazó a `biocorral-app:1a5f825` después de nueve commits (tope por especie y aminoácidos del maestro, la pantalla reducida a mezcla/gramos/costo, caída del espejo curado en TypeScript y la unificación nutricional). Esquema: `0072`, `0073` y `0074` ya estaban aplicados y registrados a las 18:47, con `drizzle/0074` borrando `feed_master_edits` y `feed_master_notices` —precedido por `~/negocio/backups/el_gallinero_pre_unificacion_20261229T172924Z.dump`, que contiene los datos de ambas tablas; tomado después el `post0074_20261229T190629Z.dump`, 95 tablas con datos—. **Mientras corrió `1a5f825` sobre ese esquema, cada `PATCH` del maestro falló**: la inserción de auditoría vive dentro de la misma transacción, reproducido con el rol de la app como `42P01 relation "feed_master_edits" does not exist`; el log no lo registró porque no hubo tráfico de curador en esas tres horas. Verificado en vivo, no en suite: `/api/health` en `{"ok":true}`, `printenv NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION` = `63d050d`, `RestartCount=0`, y `/recursos/herramientas/calculadora-de-raciones` calculando en Pre-postura 95 g por gallina con 86 g secos, $266/día a $2.800 el kilo y 15 filas que cierran en 100 %, con la soya y el salvado agregados a mano entrando a la mezcla con gramos propios. Retroceso: **solo cambiar la imagen no basta** —ningún corte anterior a `63d050d` sobrevive al `DROP` de `0074`—; se requiere restaurar el respaldo. Disco tras compilar: **4,7 G libres (98 % usado)**.
+
+
 ## Inicialización limpia en una instancia nueva
 
 Para levantar cualquier instancia nueva (local, VPS o Docker) desde una base de datos PostgreSQL vacía, usa un único comando idempotente:
