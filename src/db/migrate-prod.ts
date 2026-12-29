@@ -102,6 +102,10 @@ export const FEED_MASTER_GATE_COMPLETION_MIGRATION_FILE =
 export const FEED_MASTER_HORTALIZAS_FDC_MIGRATION_FILE =
   "drizzle/0076_maestro_desde_fooddata_central.sql";
 
+/** Completa el FVH de maíz y el pasto elefante con el dataset oficial AGROSAVIA AlimenTro (6arb-d547). */
+export const FEED_MASTER_AGROSAVIA_MIGRATION_FILE =
+  "drizzle/0077_maestro_desde_agrosavia.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -189,6 +193,8 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_CAP_SPECIES_MIGRATION_FILE,
   FEED_MASTER_SINGLE_SOURCE_MIGRATION_FILE,
   FEED_MASTER_GATE_COMPLETION_MIGRATION_FILE,
+  FEED_MASTER_HORTALIZAS_FDC_MIGRATION_FILE,
+  FEED_MASTER_AGROSAVIA_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
