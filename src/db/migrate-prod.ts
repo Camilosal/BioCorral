@@ -94,6 +94,10 @@ export const FEED_MASTER_CAP_SPECIES_MIGRATION_FILE =
 export const FEED_MASTER_SINGLE_SOURCE_MIGRATION_FILE =
   "drizzle/0074_unica_fuente_nutricional.sql";
 
+/** Completa MS, proteína, energía y calcio de 19 filas del maestro para que entren a la mezcla. */
+export const FEED_MASTER_GATE_COMPLETION_MIGRATION_FILE =
+  "drizzle/0075_completar_maestro_para_entrar.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -180,6 +184,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_TOPES_AND_AMINOACIDS_MIGRATION_FILE,
   FEED_MASTER_CAP_SPECIES_MIGRATION_FILE,
   FEED_MASTER_SINGLE_SOURCE_MIGRATION_FILE,
+  FEED_MASTER_GATE_COMPLETION_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
