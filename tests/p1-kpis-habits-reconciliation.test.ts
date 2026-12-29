@@ -394,7 +394,11 @@ describe("P1 Saneamiento de KPIs, MicroInsights, Hábitos desde Cero y Conciliac
   it("DAT-07: comparativo presupuestal imputa una sola vez transacciones con reglas superpuestas", async () => {
     const today = todayColombiaIso();
     const monthStart = `${today.slice(0, 7)}-01`;
-    const monthEnd = `${today.slice(0, 7)}-28`;
+    // Último día real del mes, no el día 28 fijado a mano: la transacción se fecha `today`, así que del 29 al
+    // 31 caía fuera del periodo del presupuesto y el comparativo devolvía 0 en vez de 50 000.
+    const primerDia = new Date(`${monthStart}T12:00:00Z`);
+    const ultimoDia = new Date(Date.UTC(primerDia.getUTCFullYear(), primerDia.getUTCMonth() + 1, 0)).getUTCDate();
+    const monthEnd = `${today.slice(0, 7)}-${String(ultimoDia).padStart(2, "0")}`;
     let budgetId = "";
 
     await runWithFarmContext(farmId, async () => {

@@ -140,15 +140,17 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     // Las cinco filas de insectos: la lista ya no es uniforme desde que las tandas del maestro curaron
     // aminoácidos sobre ficha publicada, y el pin va por fila —medido contra `feed_master_items` y contra el
     // mismo dump el 2026-12-26—. Lo que se prueba acá no es cuántos faltan (eso es dato, cambia al curar) sino
-    // que el hueco se reporta y en el orden del CSV: IG-011 deja el hueco en el medio de la lista y sigue
-    // devolviendo la etiqueta exacta de `Met+Cys`, no las de al lado.
+    // que el hueco se reporta y en el orden del CSV: IG-123 deja el hueco en el medio de la lista y sigue
+    // devolviendo la etiqueta exacta de `Met+Cys`, no las de al lado. `IG-011` ya no sirve de ancla: `0072` le
+    // publicó `met_cys_dig_dm_pct = 0.92`, valor idéntico medido hoy en `gallinero_ci` y en la base viva.
     for (const id of ["IG-007", "IG-008"]) {
       expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([]);
     }
     for (const id of ["IG-010", "IG-013"]) {
       expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual(tresDeRelleno);
     }
-    expect((await findStandardFeedByIdAsync("IG-011"))?.missingCriticalFields).toEqual([
+    expect((await findStandardFeedByIdAsync("IG-011"))?.missingCriticalFields).toEqual([]);
+    expect((await findStandardFeedByIdAsync("IG-123"))?.missingCriticalFields).toEqual([
       "Met+Cys dig % MS",
     ]);
   });
