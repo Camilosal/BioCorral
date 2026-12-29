@@ -98,6 +98,10 @@ export const FEED_MASTER_SINGLE_SOURCE_MIGRATION_FILE =
 export const FEED_MASTER_GATE_COMPLETION_MIGRATION_FILE =
   "drizzle/0075_completar_maestro_para_entrar.sql";
 
+/** Anima las 21 filas hortícolas restantes con fichas de USDA FoodData Central (SR Legacy). */
+export const FEED_MASTER_HORTALIZAS_FDC_MIGRATION_FILE =
+  "drizzle/0076_maestro_desde_fooddata_central.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
