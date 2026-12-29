@@ -28,6 +28,7 @@ import {
   type StandardFeedItem,
 } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
+import { fusionarFichaRecien } from "@/lib/feeding/fusion-catalogo";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
 
@@ -266,6 +267,9 @@ export const POST = withApiHandler(async (req: NextRequest) => {
         notes: "Stock inicial del alimento",
       });
     }
+    // El alta copia los nutrientes del maestro pero no el tope de uso ni la escala de la proteína, y deja
+    // `profile_source` vacío. Dentro de la misma transacción para que no exista nunca un saco a medio fusionar.
+    await fusionarFichaRecien(tx, row.id, row.farmId);
     return [row];
   });
   return NextResponse.json(created, { status: 201 });
@@ -469,6 +473,9 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
         notes: "Ajuste manual del stock desde el catálogo de alimentos",
       });
     }
+    // Misma regla que el alta: una edición puede cambiar el vínculo de la fila (y con él el tope que le
+    // corresponde) o volver a digitar la proteína, que es el número cuya versión en materia seca se guarda.
+    await fusionarFichaRecien(tx, row.id, row.farmId);
     return [row];
   });
 

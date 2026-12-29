@@ -27,10 +27,11 @@ import { controlDb } from "@/db/control";
 import { feedMasterItems } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { dbRowToStandardFeedItem, invalidateFeedMasterCache } from "@/lib/feeding/feed-master-repository";
-import { aplicarEdicionMaestro, diffDeCeldas, validarEnvioMaestro, type FilaMaestroBD } from "@/lib/feeding/feed-master-editable";
+import { aplicarEdicionMaestro, diffDeCeldas, normalizarFuentesPorCampo, validarEnvioMaestro } from "@/lib/feeding/feed-master-editable";
 import { propagarCambioAlMaestro } from "@/lib/feeding/feed-master-propagation";
+import { CELDA_NUTRICIONAL, ETIQUETAS } from "@/lib/feeding/feed-master-fields";
 import {
-  extenderRango, fusionarVeredicto, TANDAS, type FilaCurada,
+  armarPatch, TANDAS, validarFilaPerfil, type CampoCelda,
 } from "@/lib/feeding/feed-master-curation-batches";
 
 interface ResultadoTanda {
@@ -43,25 +44,12 @@ interface ResultadoTanda {
   fallidas: Array<{ ig: string; error: string }>;
 }
 
-/**
- * El `patch` que la pantalla enviaría por esta fila: el número y la procedencia que lo respalda.
- *
- * Veredicto y rango publicado se FUSIONAN con lo que ya tiene la fila, no se reemplazan. Cada cláusula del
- * veredicto cubre un campo (`MS:`, `PB:`, `EM:`, `Ca:`, `Lis:`…) y una tanda de energía solo puede hablar de
- * energía: escribir el veredicto desde cero habría borrado la auditoría de los otros nueve campos, que es
- * justo lo que `describeValueProvenance` muestra en la ficha de la granja.
- */
-function armarPatch(entrada: FilaCurada, fila: FilaMaestroBD): Record<string, unknown> {
-  return {
-    energyKcalKgDm: String(entrada.kcalKgDm),
-    publishedRange: extenderRango(fila.publishedRange, entrada.rango),
-    fieldVerdict: fusionarVeredicto(fila.fieldVerdict, entrada.emClause),
-    // Objeto, no cadena: `validarEnvioMaestro` normaliza con `normalizarFuentesPorCampo`, que acepta ambas
-    // formas pero no debe tener que adivinar; la ruta recibe el objeto directo del JSON del navegador.
-    fieldSources: { ...(fila.fieldSources ?? {}), energy: entrada.fuente },
-    compositionReviewedAt: entrada.sesion,
-    evidenceQuality: entrada.calidad,
-  };
+/** Nombre humano de las celdas nutricionales que realmente cambiaron, para que el log no prometa energía. */
+function describirCeldas(columnas: readonly string[]): string {
+  const nutrientes = columnas
+    .filter((c) => (CELDA_NUTRICIONAL as readonly string[]).includes(c))
+    .map((c) => ETIQUETAS[c as CampoCelda]);
+  return nutrientes.length > 0 ? nutrientes.join(", ") : "solo procedencia";
 }
 
 export async function curarTanda(args: {
@@ -81,7 +69,19 @@ export async function curarTanda(args: {
     try {
       const [fila] = await controlDb.select().from(feedMasterItems).where(eq(feedMasterItems.id, entrada.ig));
       if (!fila) throw new Error("la fila no existe en el maestro");
-      const patch = armarPatch(entrada, fila);
+      // Un perfil se autoafirma por tier (etiqueta / típico / proxy) y eso el guard de celdas no lo sabe leer:
+      // rechazar acá, antes de escribir, es lo que impide que un «multi-fuente» de una sola cita entre al
+      // maestro con historia firmada.
+      if ("celdas" in entrada) {
+        const forma = validarFilaPerfil(entrada);
+        if (forma.length > 0) throw new Error(`la fila de perfil está mal construida: ${forma.join(" · ")}`);
+      }
+      // `field_sources` llega del driver como objeto o como la cadena cruda sembrada por SQL; `armarPatch`
+      // recibe la forma canónica para no duplicar la regla del guard dentro de un módulo sin base de datos.
+      const patch = armarPatch(entrada, {
+        publishedRange: fila.publishedRange, fieldVerdict: fila.fieldVerdict,
+        fieldSources: normalizarFuentesPorCampo(fila.fieldSources),
+      });
       const { errores } = validarEnvioMaestro(patch, fila);
       if (Object.keys(errores).length > 0) throw new Error(`el guard rechaza: ${JSON.stringify(errores)}`);
       const columnas = Object.keys(diffDeCeldas(fila, patch));
@@ -119,7 +119,7 @@ export async function curarTanda(args: {
         console.error(`  granja fallida ${f.farmId}: ${f.error}`);
       }
       console.log(
-        `curada ${entrada.ig} ${entrada.nombre}: ${entrada.kcalKgDm} kcal/kg MS · ${cambiadas.length} celdas`
+        `curada ${entrada.ig} ${entrada.nombre}: ${describirCeldas(cambiadas)} · ${cambiadas.length} celdas`
         + ` · celdas de bodega ${propagacion.propagadas} · avisos ${propagacion.avisos}`,
       );
     } catch (error) {

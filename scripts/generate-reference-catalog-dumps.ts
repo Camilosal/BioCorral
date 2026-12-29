@@ -10,6 +10,12 @@
  * Prerrequisito: tablas sembradas (npm run db:seed-reference-catalogs sobre esa BD).
  * `gallinero_ci` solo trae el maestro de alimentos y los ajustes de referencia: con los otros tres
  * catálogos vacíos el script aborta sin escribir, así que sus dumps se regeneran desde la BD curada.
+ *
+ * Autoridad del maestro de alimentos: `gallinero_ci`. Es la instancia donde ocurrieron las sesiones de
+ * curación, y `composition_reviewed_at` guarda esa fecha por fila; regenerar desde otra instancia (p. ej.
+ * `el_gallinero_test`, que recibió los lotes por migración y no sesión por sesión) reescribe el historial
+ * de revisión con fechas distintas sobre nutrientes idénticos. Los siete campos críticos sí convergieron
+ * entre instancias con `drizzle/0069` y `drizzle/0071`, y tests/reference-catalog-dumps.test.ts lo clava.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -31,7 +37,19 @@ const TABLE_SPECS: readonly DumpSpec[] = [
   { table: "epidemiological_alerts", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.icaVademecum, label: "boletines epidemiológicos" },
   { table: "normative_catalog_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.normativeCatalog, label: "ítems del catálogo normativo" },
   { table: "divipola_municipalities", conflict: "(dane_code)", orderBy: "dane_code", file: REFERENCE_DUMP_FILES.divipola, label: "municipios DIVIPOLA" },
-  { table: "feed_master_items", conflict: "(id)", orderBy: "id", file: REFERENCE_DUMP_FILES.feedMaster, label: "ingredientes del maestro de alimentos" },
+  {
+    table: "feed_master_items",
+    conflict: "(id)",
+    orderBy: "id",
+    file: REFERENCE_DUMP_FILES.feedMaster,
+    label: "ingredientes del maestro de alimentos",
+    // `updated_at` la escribe un trigger en cada guardado: es contabilidad del entorno, no nutriente. Con
+    // ella dentro, dos instancias curadas fila por fila igual generaban archivos distintos (30 KB de
+    // diferencia sin un solo valor nutricional) y sembrar una granja nueva reescribía la hora de edición.
+    // `composition_reviewed_at` NO se excluye: es la fecha de la sesión de curación y la lee la prueba de
+    // procedencia, así que la historia de revisión sí debe viajar con el seed.
+    excludeColumns: ["updated_at"],
+  },
   {
     table: "reference_settings",
     conflict: "(key)",

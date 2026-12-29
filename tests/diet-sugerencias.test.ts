@@ -15,7 +15,7 @@ import {
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 
-const FUENTES = { precios: {}, valoresConfirmados: {} as Record<string, string> };
+const FUENTES = { valoresConfirmados: {} as Record<string, string>, despensa: [] };
 const ETAPA = NUTRITION_STAGES.find((s) => s.stageKey === "gallina_postura")!;
 const PRECIO_KG = 2800;
 
@@ -47,7 +47,7 @@ async function calcular(args: {
 async function despensaPobreEnProteina(): Promise<{ ig: string; tope: number }[]> {
   const { items } = await getFeedMasterSnapshot();
   const { ingredientes } = prepararCandidatos({
-    items, precios: {}, especie: "gallina", precioReferenciaKg: PRECIO_KG,
+    items, especie: "gallina", precioReferenciaKg: PRECIO_KG,
   });
   return ingredientes
     .filter((f) => f.precioKgTalCual > 0 && f.fibraDmPct !== null
@@ -105,8 +105,11 @@ describe("remedios verificados de lo que tengo", () => {
     const lista = await frescas();
     if (lista.length < 2) return;
     const [una, otra] = lista;
-    // Candado doble: cada fila forzada sola ya desborda el tope de fresco; quitar una no alcanza.
-    const r = await calcular({ disponibles: [una, otra], frescoMaxPct: 1 });
+    // Candado doble: cada fila forzada sola ya desborda el tope de fresco; quitar una no alcanza. Con el tope
+    // de fresco en 1 % el candado se volvió falso desde `drizzle/0072`: IG-049 trae tope 1 y su piso cae a 0,9,
+    // así que quitar la otra fila basta y el remedio prometido es legítimo (el motor lo verificó re-resolviendo).
+    // En 0 ningún forraje cabe ni a su piso, cualquiera de las dos basta para desbordar y ninguna basta sola.
+    const r = await calcular({ disponibles: [una, otra], frescoMaxPct: 0 });
     expect(r.formulacion.estado).toBe("infeasible");
     expect(r.sugerencias, "ningún cambio de un toque cierra: no se promete remedio").toEqual([]);
     for (const ig of [una, otra]) {
@@ -115,9 +118,9 @@ describe("remedios verificados de lo que tengo", () => {
       expect((n!.motivo ?? "")).toContain("cambios");
     }
     // Un solo cambio de los dos que harían falta no cierra: por eso no hay botón mágico.
-    const conUnCambio = await calcular({ disponibles: [una, otra], estacionales: [una], frescoMaxPct: 1 });
+    const conUnCambio = await calcular({ disponibles: [una, otra], estacionales: [una], frescoMaxPct: 0 });
     expect(conUnCambio.formulacion.estado).toBe("infeasible");
-    const conAmbosCambios = await calcular({ disponibles: [una, otra], estacionales: [una, otra], frescoMaxPct: 1 });
+    const conAmbosCambios = await calcular({ disponibles: [una, otra], estacionales: [una, otra], frescoMaxPct: 0 });
     expect(conAmbosCambios.formulacion.estado).toBe("optimada");
   });
 });

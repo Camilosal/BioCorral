@@ -19,7 +19,13 @@ import {
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 
-const FUENTES = { precios: {}, valoresConfirmados: {} as Record<string, string> };
+const FUENTES = {
+  valoresConfirmados: {} as Record<string, string>,
+  // Sin fichas de granja: este archivo fija la semántica de «lo que tengo» sobre el catálogo, y las pruebas de
+  // ficha (eclipse, escala de proteína, precio por granja) viven en `ficha-granja.test.ts` y
+  // `diet-calculator.test.ts`. Dejarlas entrar amarraría estos contratos a lo que alguien digite mañana.
+  despensa: [],
+};
 const ETAPA = NUTRITION_STAGES.find((s) => s.stageKey === "gallina_postura")!;
 const PRECIO_KG = 2800;
 
@@ -55,7 +61,7 @@ describe("lo que marcas se fuerza y el catálogo completa", () => {
   it("lo que marcas se queda dentro y el catálogo completo termina la mezcla", async () => {
     const { items } = await getFeedMasterSnapshot();
     const { ingredientes } = prepararCandidatos({
-      items, precios: {}, especie: "gallina", precioReferenciaKg: PRECIO_KG,
+      items, especie: "gallina", precioReferenciaKg: PRECIO_KG,
     });
     expect(ingredientes.length).toBeGreaterThan(3);
     // Dos filas que el optimador ya elegía solas: la presencia forzada se mide sin depender del piso
@@ -113,7 +119,7 @@ describe("lo que marcas se fuerza y el catálogo completa", () => {
 
   it("invariante de dos términos: todo el maestro cae en formulables o en descartes", async () => {
     const r = await calcular({ disponibles: ["IG-013", "IG-045", "IG-025", "IG-018"] });
-    expect(r.filasMaestro).toBe(r.filasFormulables + r.descartes.length);
+    expect(r.filasCandidatas).toBe(r.filasFormulables + r.descartes.length);
   });
 
   it("una combinación imposible nombra el producto que bloquea y trae remedios verificados", async () => {

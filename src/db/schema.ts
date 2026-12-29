@@ -381,7 +381,13 @@ export const feedInventory = pgTable("feed_inventory", {
   costPerUnit: decimal("cost_per_unit", { precision: 10, scale: 2 }).default("0").notNull(),
   supplier: varchar("supplier", { length: 200 }),
   dryMatterPct: decimal("dry_matter_pct", { precision: 5, scale: 2 }), // % materia seca (forrajes frescos ~20-30, concentrado ~88-90)
-  crudeProteinPct: decimal("crude_protein_pct", { precision: 5, scale: 2 }), // % proteína cruda en base fresca
+  crudeProteinPct: decimal("crude_protein_pct", { precision: 5, scale: 2 }), // % proteína cruda en la escala que declara `protein_basis`
+  // 0063: la fusión materializa en la propia fila los números con los que se calcula, para que una ración no
+  // dependa de ir comparando campo por campo contra `feed_master_items` en cada petición.
+  crudeProteinDmPct: decimal("crude_protein_dm_pct", { precision: 5, scale: 2 }), // % proteína ya en base materia seca
+  proteinBasis: varchar("protein_basis", { length: 8 }), // ms | fresco — la escala en que se digitó `crude_protein_pct`
+  maxInclusionPct: decimal("max_inclusion_pct", { precision: 5, scale: 2 }), // tope de uso % MS (espejo del del maestro)
+  profileSource: jsonb("profile_source").$type<Record<string, string>>(), // procedencia por campo: ficha | catalogo
   standardCatalogId: varchar("standard_catalog_id", { length: 20 }), // Referencia IG-xxx de Catalogo Alimentos.csv
   catalogGroup: varchar("catalog_group", { length: 80 }), // Grupo oficial de Catalogo Alimentos.csv (9 grupos)
   sanitaryStatus: varchar("sanitary_status", { length: 24 }), // CONDICIONAL | RESTRINGIDO | NO USAR

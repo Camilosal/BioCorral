@@ -13,10 +13,10 @@
 import { describe, expect, it } from "vitest";
 import { CAMPOS_EDITABLES } from "@/lib/feeding/feed-master-fields";
 import {
-  extenderRango, fusionarVeredicto, TANDAS, type FilaCurada,
+  extenderRango, fusionarVeredicto, TANDA_ENERGIA, type FilaCurada,
 } from "@/lib/feeding/feed-master-curation-batches";
 
-const tanda = TANDAS.energia;
+const tanda = TANDA_ENERGIA;
 /** 1 MJ = 238,846 kcal (factor que usa el catálogo). El otro valor, 239,006, es kcal termales y desalinea ~1 unidad. */
 const FACTOR_MJ_KCAL = 238.846;
 
@@ -129,7 +129,13 @@ describe("la tanda de energía se sostiene sola", () => {
     }
   });
 
-  /** IG-001..005 e IG-120..126 son los balanceados comerciales del pin de honestidad (spec §7.4). */
+  /**
+   * IG-001..005 e IG-120..126 son los balanceados comerciales del pin de honestidad (spec §7.4). No van en
+   * esta tanda porque necesitan un perfil completo, no una celda: los cura `TANDAS.concentrados`
+   * (`src/lib/feeding/feed-master-curation-concentrados.ts`), cuyo contrato propio es
+   * `tests/feed-master-curation-concentrados.test.ts`. Si un día se añadiera uno acá, escribiría la energía con
+   * una sola cita y rebajaría el tier que aquella tanda ya dejó publicado.
+   */
   it("no toca los concentrados comerciales pinados", () => {
     const pinados = ["IG-001", "IG-002", "IG-003", "IG-004", "IG-005",
       "IG-120", "IG-121", "IG-122", "IG-123", "IG-124", "IG-125", "IG-126"];

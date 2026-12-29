@@ -1437,13 +1437,16 @@ describe("edición con historia y candado", () => {
     expect(sembrada, "la muestra necesita una fila sembrada con clasificación curada").toBeDefined();
     const id = String(sembrada.id);
     const antes = await conteoEdits();
+    // Instantánea, no `[]`: desde que `TANDAS.concentrados` curó los doce balanceados, la fila sembrada más
+    // antigua ya tiene historia legítima. Lo que este ancla protege es que el reenvío no AÑADA una fila.
+    const antesIg = await historialDe(id);
     const { status, json } = await parchar(id, {
       patch: { defaultCategory: sembrada.defaultCategory, defaultFeedType: sembrada.defaultFeedType },
     });
     expect(status, `rechazo a una fila sembrada: ${JSON.stringify(json?.errores ?? json)}`).toBe(200);
     expect(json.cambiadas).toEqual([]);
     expect(json.item.defaultCategory).toBe(sembrada.defaultCategory);
-    expect(await historialDe(id)).toEqual([]);
+    expect(await historialDe(id), "el reenvío de una sembrada escribió historia").toEqual(antesIg);
     expect(await conteoEdits(), "el reenvío de una sembrada no puede escribir historia").toBe(antes);
     expect(await celdaCruda(id, "default_category")).toBe(String(sembrada.defaultCategory));
     // El candado sin tocar: si el no-op hubiera hecho `UPDATE`, esta comparación es la que lo denuncia.

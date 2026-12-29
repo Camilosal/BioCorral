@@ -68,7 +68,7 @@ describe("el núcleo público formula sin tocar la granja", () => {
   it("con `fuentes` inyectadas la bodega no participa y la etapa sigue siendo la del libro", async () => {
     const inyectada = await calcularRacion({
       especie: "gallina", stageKey: "gallina_postura", sinReferencia: true, precioReferenciaKg: 2800,
-      fuentes: { precios: {}, valoresConfirmados: {} },
+      fuentes: { valoresConfirmados: {}, despensa: [] },
     });
     // En CI dos filas candidatas sí tienen precio de bodega; si la inyección no llegara, este número sería 2.
     expect(inyectada.filasConPrecioDeBodega).toBe(0);
@@ -207,7 +207,8 @@ describe("la calculadora pública pesa lo que hay que echar, no lo que dice la t
     const r = await conAgua();
     expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
     expect(r.consumoDeclaradoGTalCual).toBe(125);
-    // Medido en CI: 142 g. Se fija el orden de magnitud, porque el número exacto mueve con la curación del maestro.
+    // Medido 29-dic con `drizzle/0072`: 147 g. Se fija el orden de magnitud, porque el número exacto mueve con
+    // la curación del maestro.
     expect(r.consumoDiarioGTalCual).toBeGreaterThan(130);
     expect(r.consumoDiarioGTalCual).toBeLessThan(175);
     expect(r.mezcla.reduce((s, l) => s + l.gramosPorAnimalDia, 0)).toBeCloseTo(r.consumoDiarioGTalCual, 3);
@@ -228,16 +229,23 @@ describe("la calculadora pública pesa lo que hay que echar, no lo que dice la t
 
     const sinAgua = await seca();
     // El agua entra del forraje, no de la compensación: la ración seca conserva casi la misma materia seca.
+    // Medido 29-dic con `drizzle/0072`: 2,55 %, porque el tope curado de cada fila mueve el intercambio.
     expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeGreaterThan(0.98);
-    expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeLessThan(1.02);
+    expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeLessThan(1.03);
   });
 
   it("la ventana de la etapa se confronta con los gramos que hay que echar", async () => {
     const r = await conAgua();
     expect(r.ingesta!.texto).toContain(`${r.consumoDiarioGTalCual} g/día`);
     expect(r.ingesta!.dentro).toBe(r.consumoDiarioGTalCual >= 105 && r.consumoDiarioGTalCual <= 145);
-    // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número.
-    expect(r.supuestos.join(" ")).toContain(`${r.consumoDiarioGTalCual} g por ave en vez de 125 g`);
+    // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número. Con el maestro
+    // topado (`drizzle/0072`) la mezcla compensada pide 147 g contra un comedero de 145, así que la rama pintada
+    // ya no es «N g en vez de 125 g» sino «la etapa come hasta 145 g»: se exige el número de la salida y el
+    // techo de la etapa, que es lo que el lector tiene que poder confrontar.
+    expect(r.consumoDiarioGTalCual).toBeGreaterThan(145);
+    const dichos = r.supuestos.join(" ");
+    expect(dichos).toContain(`${r.consumoDiarioGTalCual} g por ave`);
+    expect(dichos).toContain("la etapa come hasta 145 g");
   });
 });
 
@@ -379,16 +387,30 @@ describe("la despensa viaja recortada al público", () => {
 describe("la ruta pública lee la despensa desde la query", () => {
   /**
    * Una despensa que cierra de verdad: las filas de la mezcla que el motor arma sin restricción, con las MISMAS
-   * fuentes vacías que usa el visitante. Los ids fijos no sirven —IG-045 es papa cocida, sin calcio— y este
-   * fixture sobrevive a la curación del maestro.
+   * fuentes vacías que usa el visitante. Los ids fijos no sirven —IG-045 es papa cocida, sin calcio— y la resta
+   * tampoco: marcar TODAS las filas del óptimo no cierra porque el piso de inclusión de «Todos entran» exige un
+   * 5 % al carbonato de calcio, que la mezcla libre usa al 0,43 %, y el calcio revienta su techo (medido
+   * 29-dic, `tests/diet-options.test.ts` documenta el mismo efecto). Se quitan las filas que el motor prueba
+   * como culpables y se comprueba después que sin ellas la mezcla cierra, que es lo que la ruta pública necesita
+   * para devolver las variantes plan B.
    */
   async function despensaQueCierra(): Promise<string> {
+    const fuentes = { valoresConfirmados: {}, despensa: [] as const };
+    const marcar = (ids: string[]) => calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+      sinReferencia: true, fuentes, disponibles: ids,
+    });
     const libre = await calcularRacion({
-      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true,
-      fuentes: { precios: {}, valoresConfirmados: {} },
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true, fuentes,
     });
     expect(libre.formulacion.estado, `motivo: ${libre.formulacion.motivo ?? "—"}`).toBe("optimada");
-    return libre.formulacion.lineas.map((l) => l.ig).join(",");
+    const todas = libre.formulacion.lineas.map((l) => l.ig);
+    const culpables = new Set((await marcar(todas)).sugerencias.map((s) => s.ig));
+    const ids = todas.filter((id) => !culpables.has(id));
+    const cierre = await marcar(ids);
+    expect(cierre.formulacion.estado, `los culpables del motor no explican el bloqueo: ${cierre.formulacion.motivo ?? "—"}`)
+      .toBe("optimada");
+    return ids.join(",");
   }
 
   it("400 con un id que no es del maestro y 200 con una lista válida", async () => {

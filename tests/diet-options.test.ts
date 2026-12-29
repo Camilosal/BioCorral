@@ -43,9 +43,19 @@ const BASE_OPTS = (disponibles: string[], estacionales?: string[]) => ({
 });
 
 /**
- * Una despensa que cierra de verdad: las filas de la mezcla que el motor arma sin restricción. Los ids fijos
- * no sirven —una mezcla de granos no llega al calcio de la postura— y este fixture sobrevive a la curación
- * del maestro.
+ * Una despensa que cierra de verdad: las filas de la mezcla que el motor arma sin restricción, menos las que el
+ * propio motor declara culpables al forzarlas todas. Los ids fijos no sirven —una mezcla de granos no llega al
+ * calcio de la postura— y la resta tampoco se puede escribir a mano.
+ *
+ * Por qué hace falta restar, medido 29-dic sobre las dos instancias (`gallinero_postura`, $2.800/kg de
+ * referencia): el óptimo sin marcas usa el carbonato de calcio al 0,43 % de la materia seca y la conchilla al
+ * techo del 10 %, mientras que el piso de inclusión de «Todos entran» —`diet-formulator.ts`,
+ * `min(5 %, 0,9·tope)` en peso tal cual— obliga al carbonato al 5 %, doce veces lo que la dieta pide. Con esa
+ * carga el calcio pasa el techo de 4,8 % y la mezcla sale `infeasible`. No es un dato roto ni la despensa
+ * acumulada de la granja (pasa igual con `despensa: []`, verificado): es la regla del piso chocando con un
+ * mineral de dosis baja. Quitar las filas que el motor señala en `sugerencias` —cada una probada re-resolviendo,
+ * no deducida— deja un fixture que no depende de qué saco dejó la última corrida ni de cuántas filas cambie la
+ * curación, y la última aserción verifica que esa lista de culpables dice la verdad.
  */
 async function despensaQueCierra(): Promise<string[]> {
   const libre = await calcularRacion({
@@ -53,8 +63,14 @@ async function despensaQueCierra(): Promise<string[]> {
     sinReferencia: true, fuentes: FUENTES,
   });
   expect(libre.formulacion.estado, `motivo: ${libre.formulacion.motivo ?? "—"}`).toBe("optimada");
-  const ids = libre.formulacion.lineas.map((l) => l.ig);
-  expect(ids.length).toBeGreaterThan(1); // las tarjetas plan B necesitan mezcla de varias filas
+  const todas = libre.formulacion.lineas.map((l) => l.ig);
+  expect(todas.length).toBeGreaterThan(1); // las tarjetas plan B necesitan mezcla de varias filas
+
+  const culpables = new Set((await mezclaActual(todas)).sugerencias.map((s) => s.ig));
+  const ids = todas.filter((id) => !culpables.has(id));
+  const cierre = await mezclaActual(ids);
+  expect(cierre.formulacion.estado, `los culpables del motor no explican el bloqueo: ${cierre.formulacion.motivo ?? "—"}`)
+    .toBe("optimada");
   return ids;
 }
 

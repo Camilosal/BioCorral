@@ -11,13 +11,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, BadgeCheck, Calculator, CircleDollarSign, Drumstick, Egg, Layers, Scale, TriangleAlert, Wheat } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, StatCard, Table } from "@/components/ui";
-import { LineaFuente } from "@/components/FuenteRepo";
+import { LineaFuente, TextoConRutas } from "@/components/FuenteRepo";
 import { apiFetch } from "@/lib/fetch";
 import { canPerformAction } from "@/lib/rbac";
 import { useAppRole } from "@/lib/useAppRole";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
 import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
+import { describirOrigenDeFicha, describirProcedenciaDeFila } from "@/lib/feeding/ficha-perfil";
 import type { RespuestaFormulador } from "@/lib/feeding/diet-options";
 import { remediosProbados } from "@/lib/feeding/remedios";
 import { FeedPicker } from "@/components/FeedPicker";
@@ -278,7 +279,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
             {cargando ? "Calculando…" : "Calcular ración"}
           </Button>
           <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
-            Usa {datos?.filasMaestro ?? "las"} filas curadas del maestro de alimentos y los precios de tu bodega.
+            Calcula con los números de tus fichas: {datos ? `los ${datos.filasDespensa} sacos de tu despensa` : "los sacos de tu despensa"} y, para lo que no registraste, las clases curadas del catálogo.
           </p>
         </div>
       </Card>
@@ -314,15 +315,15 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
-              label={`filas del maestro que pueden entrar a la mezcla (${datos.filasMaestro} en total)`}
+              label={`pueden entrar a la mezcla · ${datos.filasCandidatas} filas (${datos.filasDespensa} de tu despensa)`}
               value={`${datos.filasFormulables}`}
               icon={<Layers className="w-6 h-6" />}
               color={datos.filasFormulables >= 12 ? "green" : "yellow"}
             />
             <StatCard
               label={datos.filasConPrecioIndicado > 0
-                ? `con precio real de bodega · ${datos.filasConPrecioIndicado} con el precio que indicaste`
-                : "con precio real de bodega"}
+                ? `sacos con precio de bodega · ${datos.filasConPrecioIndicado} con el precio que indicaste`
+                : "sacos con precio de bodega"}
               value={`${datos.filasConPrecioDeBodega}`}
               icon={<CircleDollarSign className="w-6 h-6" />}
               color={datos.filasConPrecioDeBodega >= 12 ? "green" : "red"}
@@ -357,28 +358,69 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               </p>
               <div className="mt-3">
                 <Table headers={encabezados}>
-                  {datos.formulacion.lineas.map((l) => (
-                    <tr key={l.ig}>
-                      <td className="px-4 py-2.5">
-                        <span className="font-medium">{l.nombre}</span>
-                        <span className="ml-2 text-xs text-[var(--iw-semantic-text-secondary)]">{l.ig}</span>
-                      </td>
-                      <td className="px-4 py-2.5">{dec(l.participacionTalCualPct, 1)} %</td>
-                      <td className="px-4 py-2.5">{dec(gramosPorAve.get(l.ig), 1)} g</td>
-                      <td className="px-4 py-2.5 text-[var(--iw-semantic-text-secondary)]">
-                        {dec(((gramosPorAve.get(l.ig) ?? 0) * l.materiaSecaPct) / 100, 1)} g
-                      </td>
-                      <td className="px-4 py-2.5">{dec(l.proteinaDmPct, 1)} %</td>
-                      <td className="px-4 py-2.5">{dec(l.energiaKcalKgDm, 0)}</td>
-                      <td className="px-4 py-2.5">{dec(l.calcioDmPct, 2)} %</td>
-                      {puedeVerCostos && (
-                        <td className="px-4 py-2.5">{cop(opt(l.costoPorKilogramoMateriaSeca))}</td>
-                      )}
-                    </tr>
-                  ))}
+                  {datos.formulacion.lineas.map((l) => {
+                    const origen = describirOrigenDeFicha(datos.origenes.porIngrediente[l.ig] ?? null);
+                    return (
+                      <tr key={l.ig}>
+                        <td className="px-4 py-2.5">
+                          <span className="font-medium">{l.nombre}</span>
+                          {l.clase !== null && (
+                            <span className="ml-2 text-xs text-[var(--iw-semantic-text-secondary)]">{l.clase}</span>
+                          )}
+                          {origen && (
+                            <span className="ml-2 inline-flex align-middle">
+                              <Badge color="gray">{origen.etiqueta}</Badge>
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">{dec(l.participacionTalCualPct, 1)} %</td>
+                        <td className="px-4 py-2.5">{dec(gramosPorAve.get(l.ig), 1)} g</td>
+                        <td className="px-4 py-2.5 text-[var(--iw-semantic-text-secondary)]">
+                          {dec(((gramosPorAve.get(l.ig) ?? 0) * l.materiaSecaPct) / 100, 1)} g
+                        </td>
+                        <td className="px-4 py-2.5">{dec(l.proteinaDmPct, 1)} %</td>
+                        <td className="px-4 py-2.5">{dec(l.energiaKcalKgDm, 0)}</td>
+                        <td className="px-4 py-2.5">{dec(l.calcioDmPct, 2)} %</td>
+                        {puedeVerCostos && (
+                          <td className="px-4 py-2.5">{cop(opt(l.costoPorKilogramoMateriaSeca))}</td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </Table>
               </div>
+              <ProcedenciaDeLaMezcla datos={datos} />
               <PerfilRacion datos={datos} puedeVerCostos={puedeVerCostos} />
+            </Card>
+          )}
+
+          {datos.porConseguir.length > 0 && (
+            <Card>
+              <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Qué hay que conseguir</h2>
+              <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
+                {datos.formulacion.estado === "optimada"
+                  ? "Estas líneas de la mezcla no tienen saco en tu bodega: hay que conseguirlas. Sus números son valores típicos del catálogo, no medidos en tu finca; cuando registres el saco, mandan los tuyos."
+                  : "Con lo que tienes la mezcla no cierra. Con estos ingredientes del catálogo sí cierra (verificado re-resolviendo). Falta tu precio para saber cuánto costaría."}
+              </p>
+              <ul className="mt-3 space-y-2 text-sm">
+                {datos.porConseguir.map((c) => (
+                  <li
+                    key={c.ig}
+                    className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
+                  >
+                    <span className="font-medium text-[var(--iw-semantic-text-primary)]">{c.nombre}</span>
+                    {c.clase !== null && (
+                      <span className="ml-2 font-mono text-xs text-[var(--iw-semantic-text-secondary)]">{c.clase}</span>
+                    )}
+                    {c.fraccionMateriaSecaPct !== null && (
+                      <span className="ml-2 text-[var(--iw-semantic-text-secondary)]">
+                        {dec(c.fraccionMateriaSecaPct, 1)} % de la mezcla
+                      </span>
+                    )}
+                    <p className="mt-1 text-[var(--iw-semantic-text-secondary)]">{c.motivo}</p>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
 
@@ -390,7 +432,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
             </p>
             <Faltantes
               titulo={`Marcadas que no entraron a la mezcla (${datos.noEntraron.length})`}
-              filas={datos.noEntraron.map((n) => ({ ig: n.ig, nombre: n.nombre, motivo: n.motivo }))}
+              filas={datos.noEntraron}
               pie="Lo que marcas se fuerza dentro de la mezcla; lo sellado «a veces» puede quedarse fuera sin romperla. Si algo no cabe, el motor lo nombra y solo ofrece el remedio que cerró al probarlo."
             />
             {datos.sugerencias.length > 0 && (
@@ -404,7 +446,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                     >
                       <p className="text-sm text-[var(--iw-semantic-text-secondary)]">
                         <span className="font-medium text-[var(--iw-semantic-text-primary)]">{s.nombre}</span>
-                        {" "}<span className="font-mono">{s.ig}</span> — {s.motivo}
+                        {s.clase !== null && <> {" "}<span className="font-mono">{s.clase}</span></>} — {s.motivo}
                       </p>
                       {/* Solo el botón que el motor ya probó: la promesa vive en el motivo, el atajo acá. */}
                       {remediosProbados(s.motivo).map((accion) => (
@@ -494,7 +536,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               </ul>
               <Faltantes
                 titulo={`Filas del maestro que no entraron (${datos.descartes.length})`}
-                filas={datos.descartes.map((d) => ({ ig: d.ig, nombre: d.nombre, motivo: d.motivo }))}
+                filas={datos.descartes}
                 pie="Curar %MS, proteína, energía o calcio en esas filas amplía la mezcla posible."
               />
               {datos.formulacion.excluidas.length > 0 && (
@@ -537,12 +579,14 @@ function EstadoRacion({ datos, puedeVerCostos }: { datos: ResultadoCalculadora; 
       {formulacion.restricciones.length > 0 && (
         <div>
           <Table headers={["Métrica", "Mínimo", "Máximo", "La ración", "Cómo salió"]}>
-            {formulacion.restricciones.map((r) => {
+            {formulacion.restricciones.map((r, i) => {
               const dentro = r.obtenido !== null
                 && (r.min === null || r.obtenido >= r.min - 1e-6)
                 && (r.max === null || r.obtenido <= r.max + 1e-6);
               return (
-                <tr key={r.metrica}>
+                // Dos sacos de la misma clase_topan con el mismo texto («tope de IG-004»): la etiqueta es para
+                // leerla, el índice es lo que hace única la fila.
+                <tr key={`${r.metrica}-${i}`}>
                   <td className="px-4 py-2.5 font-medium">{r.metrica}</td>
                   <td className="px-4 py-2.5">{r.min === null ? "—" : dec(r.min, 2)}</td>
                   <td className="px-4 py-2.5">{r.max === null ? "—" : dec(r.max, 2)}</td>
@@ -569,6 +613,73 @@ function EstadoRacion({ datos, puedeVerCostos }: { datos: ResultadoCalculadora; 
             }</span> por kilo tal cual · {cop(opt(perfil.costoKgMateriaSeca))} por kilo de materia seca.
         </p>
       )}
+    </div>
+  );
+}
+
+function ProcedenciaDeLaMezcla({ datos }: { datos: ResultadoCalculadora }) {
+  const filas = datos.formulacion.lineas
+    .map((l) => {
+      const aplicado = datos.origenes.porIngrediente[l.ig];
+      return {
+        ig: l.ig, clase: l.clase, nombre: l.nombre, convertido: aplicado?.proteinaConvertida ?? false,
+        origen: describirOrigenDeFicha(aplicado ?? null),
+        // La procedencia cubre toda la mezcla: la fila que nunca tuvo ficha también tiene dueño número por número.
+        procedencia: describirProcedenciaDeFila(datos.origenes.procedencia[l.ig]),
+      };
+    });
+  const conFicha = filas.filter((f) => f.origen !== null);
+  const conDueño = filas.filter((f) => f.procedencia !== null);
+  if (conDueño.length === 0) return null;
+  const convertidas = conFicha.filter((f) => f.convertido).length;
+  return (
+    <div className="mt-3 space-y-2">
+      <p className="text-sm text-[var(--iw-semantic-text-secondary)]">
+        {conFicha.length} de {datos.formulacion.lineas.length} filas llevan los números que digitaste en la ficha de
+        tu saco; los demás vienen del catálogo curado, que es un valor típico multi-fuente. La proteína siempre se
+        compara en base materia seca
+        {convertidas > 0 && `: ${convertidas} fila(s) se convirtieron con el %MS de su propio registro`}.
+        Si el garantiado de tu saco dice otra cosa, corrige el número en la ficha y vuelve a calcular.
+      </p>
+      <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">Quién afirmó cada número</p>
+      <ul className="space-y-1.5">
+        {conDueño.map((f) => {
+          const p = f.procedencia!;
+          const delRango = p.numeros.some((n) => n.dueno === "rango publicado");
+          return (
+            <li key={f.ig} className="text-xs text-[var(--iw-semantic-text-secondary)]">
+              <div className="flex gap-2">
+                <BadgeCheck className="mt-0.5 w-3.5 h-3.5 shrink-0 text-[var(--iw-semantic-status-info)]" />
+                <span>
+                  <span className="font-medium text-[var(--iw-semantic-text-primary)]">{f.nombre}</span>
+                  {f.clase !== null && ` (${f.clase})`}: {p.texto}.
+                  {f.origen !== null && ` ${f.origen.detalle}`}
+                </span>
+              </div>
+              {p.documentos.length > 0 && (
+                <div className="mt-0.5 ml-5 space-y-0.5 break-words">
+                  {p.documentos.map((d) => (
+                    <p key={`${d.campos}·${d.cita ?? "sin"}`}>
+                      {d.campos}:{" "}
+                      {d.cita === null
+                        // Sin documento escrito no hay de dónde revisar el número, y eso también se le dice al
+                        // productor en vez de dejar la cita en blanco.
+                        ? <span className="italic">sin documento</span>
+                        : <TextoConRutas texto={d.cita} />}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {p.rangoPublicado !== null && delRango && (
+                <details className="mt-0.5 ml-5">
+                  <summary className="cursor-pointer">cláusula del rango publicado</summary>
+                  <p className="mt-0.5 break-words">{p.rangoPublicado}</p>
+                </details>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -634,7 +745,12 @@ function BloqueConversionVista({
             kcal/kg tal cual: referencia {dec(e.densidadReferencia, 0)} · ración {dec(e.densidadRacion, 0)} ·
             factor {dec(e.factor, 4)}
           </p>
-          {bloque.referencia && <p className="text-xs">medido en: {bloque.referencia.fuente}</p>}
+          {bloque.referencia && (
+            <p className="text-xs">
+              {bloque.referencia.supuestos?.length ? "estimada con supuestos: " : "medido en: "}
+              {bloque.referencia.fuente}
+            </p>
+          )}
           {puedeVerCostos && bloque.costoKiloProducto !== null && (
             <p>
               Costo del kilo de producto: <span className="font-semibold text-[var(--iw-semantic-text-primary)]">
@@ -650,7 +766,11 @@ function BloqueConversionVista({
           <p className="text-[var(--iw-semantic-text-secondary)]">{bloque.motivo}</p>
           {bloque.referencia && (
             <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
-              Conversión medida que sí tienes: {dec(bloque.referencia.fcr, 2)} ({bloque.referencia.fuente}).
+              {bloque.referencia.supuestos?.length
+                ? "Conversión estimada con lo disponible: "
+                : "Conversión medida que sí tienes: "}
+              {dec(bloque.referencia.fcr, 2)} ({bloque.referencia.fuente}).
+              {bloque.referencia.supuestos?.length ? ` Supuestos: ${bloque.referencia.supuestos.join("; ")}.` : ""}
             </p>
           )}
         </div>
@@ -663,7 +783,7 @@ function Faltantes({
   titulo, filas, pie,
 }: {
   titulo: string;
-  filas: Array<{ ig: string; nombre: string; motivo: string }>;
+  filas: Array<{ ig: string; nombre: string; clase: string | null; motivo: string }>;
   pie: string;
 }) {
   if (filas.length === 0) return null;
@@ -674,7 +794,7 @@ function Faltantes({
         {filas.map((f) => (
           <li key={`${f.ig}-${f.motivo}`}>
             <span className="font-medium text-[var(--iw-semantic-text-primary)]">{f.nombre}</span>
-            {" "}<span className="font-mono">{f.ig}</span> — {f.motivo}
+            {f.clase !== null && <> {" "}<span className="font-mono">{f.clase}</span></>} — {f.motivo}
           </li>
         ))}
       </ul>

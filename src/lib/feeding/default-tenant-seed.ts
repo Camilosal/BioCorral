@@ -5,10 +5,11 @@ import { withDerivedPercentages } from "@/lib/feeding/program-validation";
 import { inferFeedCatalogGroup } from "@/lib/feed-classification";
 import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
+import { fusionarFichaRecien } from "@/lib/feeding/fusion-catalogo";
 import { resolveStandardFeedEnrichment } from "@/lib/feeding/standard-feed-catalog";
 import type { FeedingSpecies } from "@/lib/species";
 
-type SeedDbClient = Pick<typeof db, "select" | "insert" | "transaction">;
+type SeedDbClient = Pick<typeof db, "select" | "insert" | "update" | "transaction">;
 
 export interface StarterFeedDef {
   key: string;
@@ -679,6 +680,9 @@ export async function seedStarterFeedsAndPrograms(
 
     for (const row of insertedFeeds) {
       feedIdByName.set(row.name.trim().toLowerCase(), row.id);
+      // El inquilino nuevo no puede depender de una tanda que no ha corrido: cada fila sembrada nace con el tope
+      // del maestro y la procedencia de sus números escritos en la propia fila.
+      await fusionarFichaRecien(client, row.id, farmId);
     }
     createdFeeds = insertedFeeds.length;
   }

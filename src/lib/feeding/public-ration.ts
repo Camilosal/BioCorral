@@ -15,8 +15,12 @@ import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-o
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 
-/** Sin precios de bodega y sin parámetros confirmados: el LP solo conoce el precio único que escribe el visitante. */
-const FUENTES_PUBLICAS: FuentesCalculadora = { precios: {}, valoresConfirmados: {} };
+/**
+ * Sin parámetros confirmados y sin despensa: el LP del visitante solo conoce el precio único que él escribe y las
+ * clases publicadas del catálogo. `despensa: []` es lo que impide que una consulta anónima formule con los números
+ * —y los costos de compra— de la granja por defecto.
+ */
+const FUENTES_PUBLICAS: FuentesCalculadora = { valoresConfirmados: {}, despensa: [] };
 
 /** El precio se lee en prosa, no en una consola: "$2.800/kg" como en cualquier otra parte de la pantalla. */
 const MONEDA = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
@@ -205,7 +209,9 @@ export async function calcularRacionPublica(args: {
     ingesta: r.ingesta,
     precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg ?? null,
-    filasDelMaestro: r.filasMaestro,
+    // Sin despensa inyectada, las candidatas son las clases publicadas: el número que lee el visitante sigue
+    // siendo «cuántos alimentos conozco», no una cifra interna del motor.
+    filasDelMaestro: r.filasCandidatas,
     filasConsideradas: r.filasFormulables,
     filasFuera: r.descartes.length + r.formulacion.excluidas.length,
     mezcla: principal.mezcla ?? [],

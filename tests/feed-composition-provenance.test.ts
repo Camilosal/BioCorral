@@ -19,6 +19,7 @@ import {
 } from "@/lib/feeding/standard-feed-catalog";
 import { assertCsvShape, decodeCsvBuffer, parseCsv } from "@/lib/feeding/feed-master-csv";
 import { FEED_ROW_ROLE_VALUES } from "@/lib/feeding/feed-master-vocab";
+import { CALIDADES_PERFIL, PREFIJO_DE_CLAUSULA } from "@/lib/feeding/feed-master-curation-batches";
 import {
   seedFeedMasterIfEmpty,
   invalidateFeedMasterCache,
@@ -205,6 +206,15 @@ const CAMPOS_NUTRICIONALES = [
   "crude_fiber_dm_pct",
 ] as const;
 
+/**
+ * Las columnas del maestro son los campos camelCase de `CELDA_NUTRICIONAL` snake-cased, así que el prefijo con
+ * el que el veredicto nombra cada celda se deriva en vez de repetirse: si `PREFIJO_DE_CLAUSULA` cambia de
+ * palabra, esta prueba sigue leyendo el veredicto real en lugar de un mapa paralelo que se quedó viejo.
+ */
+function camelDe(columna: string): keyof typeof PREFIJO_DE_CLAUSULA {
+  return columna.replace(/_([a-z])/g, (_, letra: string) => letra.toUpperCase()) as keyof typeof PREFIJO_DE_CLAUSULA;
+}
+
 // URL que es solo la raíz del dominio: no es una ficha, así que no publica ningún número. Anclado
 // para que «feedtables.com/content/maize» cuente como fuente real y «feedtables.com/» no.
 const URL_RAIZ = String.raw`^https?://(www\.)?(feedtables\.com|feedipedia\.org|www\.fao\.org)/?$`;
@@ -266,18 +276,56 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
     }
   });
 
-  it("la procedencia de un tope de uso vive en el veredicto, no en una clave nueva", async () => {
-    // El vocabulario cerrado no admite `max_inclusion`: la tanda C6 lo intentó y ese fue el defecto que rompió la
-    // prueba anterior. La cita de la práctica de inclusión tiene que viajar en la cláusula `Uso:` de `field_verdict`,
-    // que es la prosa que la ficha sí sabe pintar, hasta que `max_inclusion_pct` entre en `CAMPOS_EDITABLES`.
+  /**
+   * Con `drizzle/0072` el maestro trae tope en todas sus filas alimento, así que la promesa ya no puede ser
+   * «las cinco minerales citan su práctica» —cinco sobre 126 no probaban nada— sino las tres formas de
+   * procedencia y cuántas filas caen en cada una:
+   *  - `Uso: tope X % … — práctica citada en <dominio>`: el techo salió de una fuente pública (105 filas) y es
+   *    un techo real, menor que 100. El formulador reporta solo estos.
+   *  - `Uso: sin tope funcional` con la columna en 100: los doce balanceados son el alimento completo de su
+   *    propia etiqueta, el límite lo ponen la especie y la etapa. Guardar 100 explícito, y no null, es lo que
+   *    distingue «curado sin límite» de «sin curar».
+   *  - `Uso: sin tope numérico` con la columna null: las nueve filas condición/referencia no son ingredientes
+   *    formulables; no tienen techo porque no entran a la fórmula.
+   * El número de la cláusula se compara con la columna como números: `max_inclusion_pct` es numeric(5,2), así
+   * que 59,5 se lee 59.50 y una comparación de cadenas fallaría por el cero escrito de más.
+   */
+  it("todo tope curado vive en la cláusula Uso: del veredicto y dice lo mismo que la columna", async () => {
     const { rows } = await pool.query(
-      "SELECT id, field_verdict FROM public.feed_master_items WHERE max_inclusion_pct IS NOT NULL ORDER BY id",
+      `SELECT id, row_role, max_inclusion_pct, field_verdict
+         FROM public.feed_master_items
+        WHERE id <> 'IG-901' -- el fixture de columnas nuevas de este describe: fila sin curar, se excluye como en :148
+        ORDER BY id`,
     );
-    expect(rows).toHaveLength(5); // conchilla, carbonato, cáscara, fosfato dicálcico y sal
-    for (const fila of rows) {
+    expect(rows).toHaveLength(126);
+
+    const citados = rows.filter((f) => /(?:^|; )Uso: tope /.test(f.field_verdict));
+    const sinLimite = rows.filter((f) => /(?:^|; )Uso: sin tope funcional\b/.test(f.field_verdict));
+    const noFormulables = rows.filter((f) => /(?:^|; )Uso: sin tope numérico\b/.test(f.field_verdict));
+    expect([citados.length, sinLimite.length, noFormulables.length, rows.length - citados.length - sinLimite.length - noFormulables.length])
+      .toEqual([105, 12, 9, 0]); // el último cero es la partición: ninguna fila se quedó sin cláusula
+
+    // La columna y el rol tienen que contar el mismo lado de la misma decisión.
+    expect(rows.filter((f) => (f.row_role === "alimento") !== (f.max_inclusion_pct !== null)).map((f) => f.id))
+      .toEqual([]);
+
+    for (const fila of citados) {
       expect(fila.field_verdict, `${fila.id} fija un tope sin citar su práctica`)
-        .toContain("práctica citada en");
+        .toMatch(/práctica citada en \S+\.\S+/);
+      const dicho = Number(fila.field_verdict.match(/(?:^|; )Uso: tope ([0-9]+(?:,[0-9]+)?) %/)?.[1]?.replace(",", "."));
+      expect(dicho, `${fila.id} no publicó el número del tope en su cláusula`).toBe(Number(fila.max_inclusion_pct));
+      // Un tope de 100 declarado como cifra sería un techo vacuo: el formulador lo corta del reporte.
+      expect(Number(fila.max_inclusion_pct), `${fila.id} cita un tope que no acota nada`).toBeLessThan(100);
     }
+    for (const fila of sinLimite) {
+      expect(Number(fila.max_inclusion_pct), `${fila.id} dice «sin tope funcional» con otro número`).toBe(100);
+      expect(fila.row_role, `${fila.id} guarda un tope vacuo en una fila que no es alimento`).toBe("alimento");
+    }
+    for (const fila of noFormulables) {
+      expect(fila.max_inclusion_pct, `${fila.id} es condición/referencia y aun así trajo tope`).toBeNull();
+    }
+    // Las doce filas sin tope funcional son exactamente el grupo de los balanceados comerciales.
+    expect(citados.concat(sinLimite).length).toBe(117);
   });
 });
 
@@ -297,9 +345,19 @@ describe("Pin de honestidad de los concentrados comerciales (spec §7.4)", () =>
     "IG-126",
   ];
 
-  it("los 12 conservan veredicto no_generalizable y ninguna celda nutricional rellena", async () => {
+  /**
+   * El pin original (§7.4) exigía las diez celdas NULAS. Ese era el control correcto mientras la única forma de
+   * publicar un número era publicarlo como si fuera el análisis del saco: un típico sin nivel de confianza era
+   * peor que un hueco. La curaduría ahora es una escalera de tiers (`GARANTÍA DE ETIQUETA` > `TÍPICO
+   * MULTI-FUENTE` > `PROXY`), así que la promesa de honestidad se muda de «no hay número» a «todo número nombra
+   * su tier y todo hueco sigue diciendo por qué está vacío». Un `no_generalizable` que se convierte en celda
+   * rellena sin cláusula, o una celda rellena cuyo veredicto viejo sobrevive, es exactamente la afirmación que
+   * este catálogo no puede hacer.
+   */
+  it("los 12 publican un tier, y ningún número entra sin su cláusula ni ningún hueco sin su razón", async () => {
     const { rows } = await pool.query(
-      `SELECT id, field_verdict, ${CAMPOS_NUTRICIONALES.join(", ")}
+      `SELECT id, evidence_quality, field_verdict, composition_notes, source_url,
+              ${CAMPOS_NUTRICIONALES.join(", ")}
          FROM public.feed_master_items
         WHERE id = ANY($1)
         ORDER BY id`,
@@ -307,9 +365,29 @@ describe("Pin de honestidad de los concentrados comerciales (spec §7.4)", () =>
     );
     expect(rows).toHaveLength(12);
     for (const fila of rows) {
-      expect(fila.field_verdict, `${fila.id} sin veredicto`).toMatch(/no_generalizable/);
+      expect([...CALIDADES_PERFIL], `${fila.id} quedó en un estado sin tier: ${fila.evidence_quality}`)
+        .toContain(fila.evidence_quality);
+      // Ninguna etiqueta de saco colombiano fue leída y verificada: jurar el tier más alto sería el fraude que
+      // este catálogo existe para evitar. La fila más fuerte posible hoy es TÍPICO MULTI-FUENTE.
+      expect(fila.evidence_quality, `${fila.id} jura una garantía de etiqueta`).not.toBe("GARANTÍA DE ETIQUETA");
+      expect(fila.source_url, `${fila.id} publica sin ruta citable`).toMatch(/^https?:\/\//);
+      expect(fila.composition_notes, `${fila.id} no aclara de dónde viene su perfil`)
+        .toMatch(/no es (la (garantía|etiqueta)|el análisis)/i);
+
+      // Los cuatro que el validador exige: la promesa del incremento es que la fila entre al formulador.
+      for (const campo of ["dry_matter_pct", "crude_protein_dm_pct", "energy_kcal_kg_dm", "calcium_dm_pct"]) {
+        expect(Number(fila[campo]), `${fila.id} no tiene ${campo}, sigue fuera del LP`).toBeGreaterThan(0);
+      }
       for (const campo of CAMPOS_NUTRICIONALES) {
-        expect(fila[campo], `${fila.id} tiene ${campo} relleno contra el pin de honestidad`).toBeNull();
+        const prefijo = PREFIJO_DE_CLAUSULA[camelDe(campo)];
+        const declarado = String(fila.field_verdict).includes(`${prefijo}: no_generalizable`);
+        if (fila[campo] === null) {
+          expect(declarado, `${fila.id} dejó ${campo} vacío sin su cláusula de ausencia`).toBe(true);
+        } else {
+          expect(declarado, `${fila.id} llenó ${campo} pero su veredicto sigue diciendo no_generalizable`).toBe(false);
+          expect(String(fila.field_verdict), `${fila.id} llenó ${campo} sin escribir su cláusula`)
+            .toContain(`${prefijo}: `);
+        }
       }
     }
   });
@@ -341,25 +419,39 @@ describe("Catálogo completo con veredicto (spec §8, cierre de A)", () => {
 });
 
 /**
- * Piso de cobertura por campo, medido al cerrar la oleada D3. Está aquí para que la
- * cobertura no pueda retroceder sin romper un test: cualquier curaduría futura que
- * vacíe celdas tiene que actualizar estos números a sabiendas y decirlo en el commit.
+ * Piso de cobertura por campo, medido al cerrar la oleada del 28-dic-2026. Está aquí para que la
+ * cobertura no pueda retroceder sin romper un test: cualquier curaduría futura que vacíe celdas tiene
+ * que actualizar estos números a sabiendas y decirlo en el commit.
  */
 const PISO_DE_COBERTURA: Record<string, number> = {
-  dry_matter_pct: 61,
-  crude_protein_dm_pct: 62,
+  // +12 en MS, PB, EM y Ca: `TANDAS.concentrados` curó los doce balanceados del pin de honestidad, que
+  // estaban enteramente vacíos. Los demás campos suben solo en las filas donde su familia publica el dato:
+  // nueve aviares aportan fósforo disponible y seis lisina / Met+Cys (las guías de codorniz, pato y
+  // reproductora que no lo declaran se quedaron vacías a propósito), y las tres de mamífero aportan
+  // fósforo total, tres fibra y dos grasa.
+  dry_matter_pct: 77,
+  crude_protein_dm_pct: 78,
   // 23 → 41 medido el 27-dic-2026: la tanda de energía por familia (`TANDAS.energia`) curó 13 filas con cita
   // sobre las 28 que ya había. Subirlo es a sabiendas: si una curaduría futura vacía una de esas celdas, esta
   // prueba obliga a decir por qué se retrocede. (Pasó por 43: IG-061 e IG-069 se revirtieron porque anclaban en
-  // energía de cerdo, prohibida por el ruling A-9, y su reversion quedó en `feed_master_edits`.)
-  energy_kcal_kg_dm: 41,
-  calcium_dm_pct: 58,
-  available_phosphorus_dm_pct: 8,
-  total_phosphorus_dm_pct: 58,
-  lysine_dig_dm_pct: 8,
-  met_cys_dig_dm_pct: 8,
-  fat_dm_pct: 60,
-  crude_fiber_dm_pct: 55,
+  // energía de cerdo, prohibida por el ruling A-9; `drizzle/0067` les devolvió número desde un estudio aviar.)
+  // 53 → 80 medido el 29-dic-2026 con `drizzle/0071` aplicado, idéntico en `gallinero_ci` y `el_gallinero_test`.
+  // El piso se había quedado cinco tanda atrás: la cobertura real ya era 74 antes de 0071, que llenó los seis
+  // huecos que 0068 declaró abiertos (IG-070, IG-072, IG-073, IG-074, IG-082 e IG-101). Un piso 21 filas por
+  // debajo de la base no protegía nada; ahora la prueba ve el retroceso.
+  energy_kcal_kg_dm: 80,
+  calcium_dm_pct: 72,
+  available_phosphorus_dm_pct: 31,
+  total_phosphorus_dm_pct: 67,
+  // 30 → 36 y 29 → 33 medido con `drizzle/0072` aplicado, idéntico en `gallinero_ci`, `el_gallinero` y
+  // `el_gallinero_test`. Seis son lisina de tabla SID aviar o requerimiento publicado (larvas BSF, Tenebrio y
+  // los cuatro balanceados de codorniz, pato y conejo) y cuatro Met+Cys; los huecos que quedaron abiertos son
+  // los que la fuente no permite afirmar y lo dicen en su cláusula (IG-121/123/124 M+C, IG-125/126 Lis,
+  // IG-009/012/013/014 Lis).
+  lysine_dig_dm_pct: 36,
+  met_cys_dig_dm_pct: 33,
+  fat_dm_pct: 66,
+  crude_fiber_dm_pct: 62,
 };
 
 /** La base medida antes de empezar (spec §1): ningún campo puede quedar por debajo. */

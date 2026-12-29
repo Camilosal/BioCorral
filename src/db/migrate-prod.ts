@@ -57,6 +57,34 @@ export const FEED_MASTER_LIFECYCLE_HISTORY_MIGRATION_FILE =
   "drizzle/0061_feed_master_lifecycle_and_history.sql";
 export const FEED_MASTER_MAX_INCLUSION_MIGRATION_FILE =
   "drizzle/0062_feed_master_max_inclusion.sql";
+export const FEED_INVENTORY_FUENTE_UNICA_MIGRATION_FILE =
+  "drizzle/0063_feed_inventory_fuente_unica.sql";
+export const FEED_MASTER_PUBLISHED_ENERGY_MIGRATION_FILE =
+  "drizzle/0064_feed_master_energia_publicada.sql";
+export const FEED_MASTER_PARENT_ENERGY_MIGRATION_FILE =
+  "drizzle/0065_energia_de_las_fichas_padre.sql";
+export const FEED_MASTER_CITED_TABLE_MIGRATION_FILE =
+  "drizzle/0066_energia_y_minerales_de_las_fichas_citadas.sql";
+export const FEED_MASTER_POULTRY_STUDY_ENERGY_MIGRATION_FILE =
+  "drizzle/0067_energia_de_estudios_de_aves.sql";
+export const FEED_MASTER_GARDEN_ENERGY_MIGRATION_FILE =
+  "drizzle/0068_energia_de_hortalizas_y_frutos.sql";
+
+/** Lleva a cada instancia el estado curado del maestro medido en la base de curación. */
+export const FEED_MASTER_FUSION_MIGRATION_FILE =
+  "drizzle/0069_maestro_curado_fusionado.sql";
+
+/** Saca la zanahoria deshidratada de la categoría que le daba precio de forraje y tope de fresco. */
+export const FEED_MASTER_DRIED_CARROT_CATEGORY_MIGRATION_FILE =
+  "drizzle/0070_zanahoria_seca_no_es_alimento_de_finca.sql";
+
+/** Llena los seis huecos que dejó 0068 con la ecuación aviar de Wiseman y alinea el veredicto con la columna. */
+export const FEED_MASTER_ENERGY_VERDICT_COHERENCE_MIGRATION_FILE =
+  "drizzle/0071_energia_completada_y_veredicto_coherente.sql";
+
+/** Da tope de uso a las 121 filas que no lo traían y lisina/Met+Cys digestibles a las nueve con tabla citable. */
+export const FEED_MASTER_TOPES_AND_AMINOACIDS_MIGRATION_FILE =
+  "drizzle/0072_topes_y_aminoacidos_del_maestro.sql";
 
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
@@ -132,6 +160,16 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_GROUPING_PROVENANCE_MIGRATION_FILE,
   FEED_MASTER_LIFECYCLE_HISTORY_MIGRATION_FILE,
   FEED_MASTER_MAX_INCLUSION_MIGRATION_FILE,
+  FEED_INVENTORY_FUENTE_UNICA_MIGRATION_FILE,
+  FEED_MASTER_PUBLISHED_ENERGY_MIGRATION_FILE,
+  FEED_MASTER_PARENT_ENERGY_MIGRATION_FILE,
+  FEED_MASTER_CITED_TABLE_MIGRATION_FILE,
+  FEED_MASTER_POULTRY_STUDY_ENERGY_MIGRATION_FILE,
+  FEED_MASTER_GARDEN_ENERGY_MIGRATION_FILE,
+  FEED_MASTER_FUSION_MIGRATION_FILE,
+  FEED_MASTER_DRIED_CARROT_CATEGORY_MIGRATION_FILE,
+  FEED_MASTER_ENERGY_VERDICT_COHERENCE_MIGRATION_FILE,
+  FEED_MASTER_TOPES_AND_AMINOACIDS_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

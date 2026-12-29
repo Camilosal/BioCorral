@@ -26,8 +26,11 @@ import { isFreshFeedCategory } from "@/lib/feed-classification";
 
 /** Fila del maestro ya convertida a lo que el LP necesita. `precioKgTalCual` sale de `feed_inventory.cost_per_unit`. */
 export interface IngredienteFormulable {
+  /** Clave con la que el LP nombra la fila: `feed_inventory.id` en la despensa, `IG-###` en el catálogo. */
   ig: string;
   nombre: string;
+  /** Clase del catálogo de esa fila, o `null` si el productor registra un producto sin clase. Solo etiqueta. */
+  clase?: string | null;
   categoria: string | null;
   materiaSecaPct: number;
   proteinaDmPct: number;
@@ -39,8 +42,15 @@ export interface IngredienteFormulable {
   lisinaDmPct: number | null;
   metCistinaDmPct: number | null;
   precioKgTalCual: number;
-  /** Tope de uso (fracción de la MS). Sin tope documentado en el repo se deja a 1 y se reporta en `supuestos`. */
+  /** Tope de uso (% de la MS). El maestro lo trae curado en todas sus filas alimento desde `drizzle/0072`; una
+   *  fila sin tope es propia de la finca: se deja a 1 y se reporta en `supuestos`. */
   maximoInclusionPct?: number;
+  /**
+   * Números que la fila no traía en columna y se sacaron de un rango publicado, con el documento que los
+   * publicó. Viajan junto al ingrediente para que la pantalla pueda decir de dónde salió cada cifra en vez de
+   * presentarlos como datos de la finca. Vacío = todos los números ya estaban en la fila.
+   */
+  valoresDeFuente?: Array<{ campo: string; valor: number; fuente: string }>;
 }
 
 /** Los rangos que el LP impone. Todo opcional: lo que la etapa no declara, no se restringe. */
@@ -77,6 +87,8 @@ export interface PerfilRacion {
 export interface LineaRacion {
   ig: string;
   nombre: string;
+  /** Clase del catálogo de la fila (`IG-###`) o `null`: se muestra al lado del nombre, nunca decide el cálculo. */
+  clase: string | null;
   categoria: string | null;
   /** kg de MS del ingrediente por kg de MS de dieta (×100 = % de la mezcla en seco). */
   fraccionMateriaSecaPct: number;
@@ -101,8 +113,8 @@ export type ResultadoFormulacion = {
    *  etapa solo exige mínimo y alguna fila del plato no tiene el dato, `obtenido` es la **cota pesimista**
    *  (huecos contados en 0), no el valor de la ración — ese vive en `perfil` y puede ser `null`. */
   restricciones: Array<{ metrica: string; min: number | null; max: number | null; obtenido: number | null }>;
-  /** Filas que el maestro tiene pero no entraron al LP, con motivo legible. */
-  excluidas: Array<{ ig: string; nombre: string; motivo: string }>;
+  /** Filas candidatas que el LP no pudo usar, con motivo legible. `ig` es la clave de fila; `clase`, el código visible. */
+  excluidas: Array<{ ig: string; nombre: string; clase: string | null; motivo: string }>;
   motivo: string | null;
   /** Reglas que el resultado asume y el usuario tiene derecho a leer. */
   supuestos: string[];
@@ -119,6 +131,13 @@ const UMBRAL_FILA = 1e-4;
 
 /** Hueco del maestro: `null` o un valor no finito. No es cero — ver el bloque «Qué NO hace» del módulo. */
 const esHueco = (v: number | null): boolean => v === null || !Number.isFinite(v);
+
+/**
+ * Nombre legible de una fila para el texto que lee una persona: la clase del catálogo si la tiene, si no el
+ * nombre que el productor le puso a su saco. `ig` es la clave con la que el LP nombra la fila —un
+ * `feed_inventory.id` cuando viene de la despensa— y un uuid en una frase de pantalla no le sirve a nadie.
+ */
+const etiquetaDe = (f: IngredienteFormulable): string => f.clase ?? f.nombre;
 
 type Sentido = "le" | "ge" | "eq";
 interface Fila { coefs: number[]; sentido: Sentido; limite: number }
@@ -256,7 +275,10 @@ function motivoDeInviabilidad(
   const cuellos: string[] = [];
   for (const m of exigidas) {
     const leer = (f: IngredienteFormulable) => (esHueco(m.leer(f)) ? 0 : (m.leer(f) as number));
-    const dona = (v: number) => candidatos.find((f) => leer(f) === v)?.ig ?? "—";
+    const dona = (v: number) => {
+      const f = candidatos.find((c) => leer(c) === v);
+      return f ? etiquetaDe(f) : "—";
+    };
     const mejor = Math.max(...candidatos.map(leer));
     const peor = Math.min(...candidatos.map(leer));
     if (m.min !== undefined && mejor < m.min) {
@@ -287,15 +309,15 @@ export function formularDieta(args: {
 }): ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> } {
   const { ingredientes, rangos } = args;
   const supuestos: string[] = [];
-  const excluidas: Array<{ ig: string; nombre: string; motivo: string }> = [];
+  const excluidas: Array<{ ig: string; nombre: string; clase: string | null; motivo: string }> = [];
 
   const candidatosBase = ingredientes.filter((f) => {
     if (!(f.materiaSecaPct > 0) || !Number.isFinite(f.precioKgTalCual) || f.precioKgTalCual <= 0) {
-      excluidas.push({ ig: f.ig, nombre: f.nombre, motivo: "sin %MS o sin precio de bodega" });
+      excluidas.push({ ig: f.ig, nombre: f.nombre, clase: f.clase ?? null, motivo: "sin %MS o sin precio de bodega" });
       return false;
     }
     if (f.proteinaDmPct < 0 || f.energiaKcalKgDm < 0 || f.calcioDmPct < 0) {
-      excluidas.push({ ig: f.ig, nombre: f.nombre, motivo: "nutriente base negativo" });
+      excluidas.push({ ig: f.ig, nombre: f.nombre, clase: f.clase ?? null, motivo: "nutriente base negativo" });
       return false;
     }
     return true;
@@ -303,7 +325,8 @@ export function formularDieta(args: {
   if (candidatosBase.length === 0) {
     return {
       estado: "sin_candidatos", lineas: [], perfil: null, restricciones: [], excluidas,
-      motivo: "Ningún ingrediente del maestro tiene a la vez %MS, proteína, energía, calcio y precio.",
+      motivo: "Ningún ingrediente tiene a la vez %MS, proteína, energía, calcio y precio: sin precio de"
+        + " bodega registrado, o sin un precio de referencia declarado, no hay mezcla que calcular.",
       supuestos,
     };
   }
@@ -334,7 +357,7 @@ export function formularDieta(args: {
     const faltan = topesSinDato.get(f.ig);
     if (!faltan) return;
     excluidas.push({
-      ig: f.ig, nombre: f.nombre,
+      ig: f.ig, nombre: f.nombre, clase: f.clase ?? null,
       motivo: `sin ${faltan.join(" y ")} registrado, y la etapa le impone tope: no se puede acotar lo que no se conoce`,
     });
   });
@@ -371,7 +394,7 @@ export function formularDieta(args: {
     if (min !== undefined && max === undefined) {
       const sinDato = candidatos.filter((f) => esHueco(leer(f)));
       if (sinDato.length > 0) {
-        const cortos = sinDato.slice(0, 4).map((f) => f.ig).join(", ") + (sinDato.length > 4 ? "…" : "");
+        const cortos = sinDato.slice(0, 4).map(etiquetaDe).join(", ") + (sinDato.length > 4 ? "…" : "");
         supuestos.push(
           `${metrica}: ${sinDato.length} fila(s) sin el dato siguieron en la lista y se contaron en 0 para el ` +
           `mínimo (${cortos}). El «cumple» es cota pesimista —la ración real aporta igual o más—, pero el valor ` +
@@ -393,14 +416,26 @@ export function formularDieta(args: {
     exigidas.push({ metrica: "fresco", min: null, max: rangos.frescoMaxPct, obtenido: () => frescoPctTalCual });
   }
 
-  const conTope = candidatos.filter((f) => f.maximoInclusionPct !== undefined);
-  if (conTope.length === 0) supuestos.push("Ningún ingrediente trae tope de uso registrado: el LP pudo usar hasta el 100 % de cualquiera.");
+  // Cada tope entra al LP, incluso el de 100: la restricción es la cota de la fila y una curaduría futura
+  // puede bajarla sin tocar el formulador. Al reporte solo van los topes que acotan algo —un tope de 100 es
+  // redundante con Σx = 1 y, con el maestro de `drizzle/0072`, llenaría la tabla de restricciones del
+  // formulador con 40 filas vacías en lugar de mostrar los rangos de la etapa.
+  const sinTope = candidatos.filter((f) => f.maximoInclusionPct === undefined);
+  if (sinTope.length > 0) {
+    const cortos = sinTope.slice(0, 4).map(etiquetaDe).join(", ") + (sinTope.length > 4 ? "…" : "");
+    supuestos.push(
+      `${sinTope.length} fila(s) sin tope de uso curado (${cortos}): el LP las pudo llevar hasta el 100 % de ` +
+      `la MS. El maestro trae tope en todas sus filas alimento desde drizzle/0072, así que una fila sin tope ` +
+      `es una fila propia de esta finca o una condición de proceso, no un descuido de la fórmula.`,
+    );
+  }
   candidatos.forEach((f, i) => {
     if (f.maximoInclusionPct === undefined) return;
     const coefs = new Array<number>(n).fill(0);
     coefs[i] = 1;
     filasLP.push({ coefs, sentido: "le", limite: f.maximoInclusionPct / 100 });
-    exigidas.push({ metrica: `tope de ${f.ig}`, min: null, max: f.maximoInclusionPct, obtenido: () => (x?.[i] ?? 0) * 100 });
+    if (f.maximoInclusionPct >= 100) return;
+    exigidas.push({ metrica: `tope de ${etiquetaDe(f)}`, min: null, max: f.maximoInclusionPct, obtenido: () => (x?.[i] ?? 0) * 100 });
   });
 
   // Piso de lo forzado («Todos entran»): la fila entra con al menos `piso` del peso tal cual y el catálogo la
@@ -436,9 +471,10 @@ export function formularDieta(args: {
    * Σ x·valor sobre las filas que de verdad entran en el plato, o `null` si a alguna de ellas le falta el
    * dato: la suma no se puede afirmar sobre un hueco. Se omite lo que el LP no usó —el mismo corte con que se
    * lista la ración— porque su aporte es cero: pedirle un número a una fila que no está en la mezcla borraba
-   * el perfil entero. Medido en `gallinero_ci` tras la tanda de energía: de las 40 candidatas, 16 no publican
-   * lisina, y la mezcla de cuy lleva una de ellas (IG-055) → lisina no afirmable; la única sin fibra (IG-010)
-   * queda fuera del plato, así que la fibra sí se puede sumar.
+   * el perfil entero. Medido en el maestro tras `drizzle/0072`: de las 117 filas alimento, 81 no publican
+   * lisina digestible y 57 no publican fibra (IG-055 moringa e IG-010 Tenebrio entre ellas), así que una mezcla
+   * que lleve al plato una fila con hueco declara ese nutriente como no afirmable aunque los demás campos de la
+   * misma mezcla sí se puedan sumar.
    */
   const sumaMetrica = (leer: (f: IngredienteFormulable) => number | null): number | null => {
     let suma = 0;
@@ -485,6 +521,7 @@ export function formularDieta(args: {
     .map((f, i) => ({
       ig: f.ig,
       nombre: f.nombre,
+      clase: f.clase ?? null,
       categoria: f.categoria,
       fraccionMateriaSecaPct: (x[i] ?? 0) * 100,
       kilosTalCualPorKgMateriaSeca: (x[i] ?? 0) * (100 / f.materiaSecaPct),

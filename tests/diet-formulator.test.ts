@@ -58,3 +58,30 @@ describe("el piso de inclusión forzada", () => {
     expect(x!.participacionTalCualPct).toBeLessThan(5);
   });
 });
+
+// Con `drizzle/0072` cada fila alimento del maestro trae tope, así que la lista de restricciones dejaría de
+// ser una lectura de la etapa para convertirse en un inventario. El corte es el tope vacuo, no el no activo.
+describe("el reporte de topes con un maestro que ya los trae todos", () => {
+  it("el tope de 100 no se anuncia: es redundante con Σx = 1, y el de 99,5 sí", () => {
+    const llena = formularDieta({
+      ingredientes: [MAIZ, PASTA, { ...CARA, maximoInclusionPct: 100 }], rangos: RANGOS,
+    });
+    expect(llena.estado, `motivo: ${llena.motivo ?? "—"}`).toBe("optimada");
+    expect(llena.restricciones.some((x) => x.metrica === "tope de Mezcla cara")).toBe(false);
+
+    const casi = formularDieta({
+      ingredientes: [MAIZ, PASTA, { ...CARA, maximoInclusionPct: 99.5 }], rangos: RANGOS,
+    });
+    expect(casi.restricciones.find((x) => x.metrica === "tope de Mezcla cara")?.max).toBe(99.5);
+  });
+
+  it("la fila sin tope curado se nombra en los supuestos", () => {
+    const r = formularDieta({
+      ingredientes: [{ ...MAIZ, maximoInclusionPct: 60 }, { ...PASTA, maximoInclusionPct: 60 }, CARA],
+      rangos: RANGOS,
+    });
+    const dicho = r.supuestos.join(" ");
+    expect(dicho).toContain("Mezcla cara");
+    expect(dicho).toContain("sin tope de uso curado");
+  });
+});

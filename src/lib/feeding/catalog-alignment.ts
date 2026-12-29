@@ -10,6 +10,7 @@ import {
   leerCamposDerivados,
 } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
+import { fusionarFichaRecien } from "@/lib/feeding/fusion-catalogo";
 import { inferDefaultImageByFeed, inferDefaultSpeciesByFeed } from "@/lib/feeding/standard-feed-catalog";
 
 type DbClient = Pick<typeof db, "select" | "update" | "insert">;
@@ -343,7 +344,7 @@ export async function alignFarmFeedsToStandardCatalog(
       const stdSeed = findByIdInCatalog(feedCatalog, def.standardCatalogId);
       // La misma regla que arriba: una fila sembrada no puede quedar apuntando a una `condicion`.
       if (stdSeed && stdSeed.rowRole !== "alimento") continue;
-      await client.insert(feedInventory).values({
+      const [sembrada] = await client.insert(feedInventory).values({
         farmId,
         name: def.name,
         category: def.category,
@@ -366,7 +367,10 @@ export async function alignFarmFeedsToStandardCatalog(
         imageUrl: stdSeed?.imageUrl ?? inferDefaultImageByFeed({ standardCatalogId: def.standardCatalogId, name: def.name }),
         description: stdSeed?.description ?? null,
         regionalNames: stdSeed?.regionalNames ?? [],
-      });
+      }).returning({ id: feedInventory.id });
+      // Fila sembrada = fila con los mismos números que vería la tanda: el tope del maestro y la procedencia
+      // nacen escritos, no quedan esperando a que alguien corra el CLI.
+      await fusionarFichaRecien(client, sembrada.id, farmId);
       seededMissingStandards++;
     }
   }

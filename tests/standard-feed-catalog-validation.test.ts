@@ -117,10 +117,22 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       "P disp % MS",
     ];
 
-    // IG-001 no trae ningún valor nutricional: faltan los siete.
-    expect((await findStandardFeedByIdAsync("IG-001"))?.missingCriticalFields).toEqual(
-      criticosEnOrdenDelCsv,
-    );
+    // Las tres de relleno: el hueco que queda cuando la fila ya trae los cuatro números que lee el LP pero la
+    // ficha no publica aminoácidos ni fósforo disponible.
+    const tresDeRelleno = ["Lis dig % MS", "Met+Cys dig % MS", "P disp % MS"];
+
+    // IG-001 dejó de ser el ejemplo de fila vacía: `TANDAS.concentrados` la curó con los siete campos citados.
+    // IG-009 (prepupas secas de BSF) tampoco es ya el hueco total que era el 28-dic: la fila trae MS 91,7 ·
+    // PB 41,1 · EM 4 804,02 · Ca 3,3, medido 29-dic-2026 igual en `gallinero_ci`, `el_gallinero_test` y la base
+    // de producción, así que le falta exactamente el trío de relleno. El hueco total lo clava ahora IG-030
+    // (semillas de calabaza), primera fila publicada de rol `alimento` con los siete campos vacíos —41 así,
+    // reproducir con `SELECT count(*) FROM feed_master_items WHERE dry_matter_pct IS NULL AND
+    // crude_protein_dm_pct IS NULL AND energy_kcal_kg_dm IS NULL AND calcium_dm_pct IS NULL AND
+    // lysine_dig_dm_pct IS NULL AND met_cys_dig_dm_pct IS NULL AND available_phosphorus_dm_pct IS NULL`—.
+    expect((await findStandardFeedByIdAsync("IG-030"))?.missingCriticalFields).toEqual(criticosEnOrdenDelCsv);
+    expect((await findStandardFeedByIdAsync("IG-009"))?.missingCriticalFields).toEqual(tresDeRelleno);
+    expect((await findStandardFeedByIdAsync("IG-001"))?.missingCriticalFields,
+      "el concentrado curado sigue sin entrar al formulador").toEqual([]);
     // IG-015/IG-021/IG-024 traen los siete medidos: no falta ninguno.
     for (const id of ["IG-015", "IG-021", "IG-024"]) {
       expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([]);
@@ -130,7 +142,6 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     // mismo dump el 2026-12-26—. Lo que se prueba acá no es cuántos faltan (eso es dato, cambia al curar) sino
     // que el hueco se reporta y en el orden del CSV: IG-011 deja el hueco en el medio de la lista y sigue
     // devolviendo la etiqueta exacta de `Met+Cys`, no las de al lado.
-    const tresDeRelleno = ["Lis dig % MS", "Met+Cys dig % MS", "P disp % MS"];
     for (const id of ["IG-007", "IG-008"]) {
       expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([]);
     }
@@ -191,7 +202,8 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     const createdSoya = await soyaRes.json();
     createdFeedIds.push(createdSoya.id);
 
-    // Concentrado IG-001 trae ETIQUETA PENDIENTE pero el productor completa la etiqueta real
+    // IG-001 ya no llega vacía: `TANDAS.concentrados` publicó su perfil TÍPICO y aun así el productor
+    // completa la etiqueta real de su saco, que es lo que el validador debe terminar usando.
     const concRes = await feedPost(
       new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
         method: "POST",
@@ -322,7 +334,7 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(blockedConfigProg.status).toBe(400);
   });
 
-  it("evalúa dietas de conejos/cuyes por fibra mínima y reporta datos faltantes en concentrados sin etiqueta", async () => {
+  it("evalúa dietas de conejos/cuyes por fibra mínima y reporta el campo que un perfil típico no publica", async () => {
     const { items: catalog } = await getFeedMasterSnapshot();
     const stdConc = (await findStandardFeedByIdAsync("IG-001"))!;
     const resolvedIncomplete = resolveEffectiveFeedProfile({ standardCatalogId: stdConc.id }, catalog);
@@ -347,7 +359,11 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       ],
     });
     expect(incompleteValidation.status).toBe("advertencia");
-    expect(incompleteValidation.missingNutrients.length).toBeGreaterThanOrEqual(4);
+    // El hueco que queda es el que la fila NO declara: la guía aviar no publica fibra de un concentrado, así
+    // que el validador la sigue reportando ausente aunque los otros cinco números ya estén. Antes eran cuatro
+    // porque IG-001 venía vacía; medir uno solo es la prueba de que el perfil típico entró al validador sin
+    // borrar el aviso del campo que falta.
+    expect(incompleteValidation.missingNutrients).toEqual(["Fibra % MS"]);
     // Conejo con fibra demasiado baja (2.6% MS) dispara advertencia de fibra mínima
     const lowFiberRabbit = validateFeedingProgram({
       species: "conejo",

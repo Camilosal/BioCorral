@@ -1,12 +1,14 @@
 // tests/diet-calculator.test.ts
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import crypto from "node:crypto";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { controlDb } from "@/db/control";
-import { feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
+import { farms, feedInventory, feedMasterItems, feedMovements } from "@/db/schema";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
-import { TANDAS } from "@/lib/feeding/feed-master-curation-batches";
+import { leerDespensa, type FilaDespensa } from "@/lib/feeding/ficha-repository";
+import { TANDA_ENERGIA } from "@/lib/feeding/feed-master-curation-batches";
 import { NUTRITION_SETTINGS } from "@/lib/configuration/nutrition-master";
 import type { StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import type { PerfilRacion } from "@/lib/feeding/diet-formulator";
@@ -17,7 +19,7 @@ import {
 import { kcalPorKilogramoTalCual } from "@/lib/feeding/diet-conversion";
 
 const suffix = Math.random().toString(36).slice(2, 8);
-const creados = { feeds: [] as string[] };
+const creados = { feeds: [] as string[], farmId: "" };
 
 beforeAll(async () => {
   await runPendingMigrations(pool);
@@ -28,6 +30,7 @@ afterAll(async () => {
     await db.delete(feedMovements).where(inArray(feedMovements.feedId, creados.feeds));
     await db.delete(feedInventory).where(inArray(feedInventory.id, creados.feeds));
   }
+  if (creados.farmId) await db.delete(farms).where(eq(farms.id, creados.farmId));
 });
 
 /** Fila del maestro como la entrega `getFeedMasterSnapshot`: lo que interesa acá son los filtros, no el enriquecimiento. */
@@ -45,11 +48,26 @@ const fila = (p: Partial<StandardFeedItem> & { id: string; name: string }): Stan
   ...p,
 } as StandardFeedItem);
 
+/** Perfil completo: sin los cuatro números que deciden la mezcla, la fila se descarta antes del LP. */
+const PERFIL = {
+  dryMatterPct: 88, crudeProteinDmPct: 20, energyKcalKgDm: 2900, calciumDmPct: 0.4,
+  availablePhosphorusDmPct: 0.65, crudeFiberDmPct: 5, lysineDigDmPct: 2.5, metCysDigDmPct: 0.7,
+};
+
+/**
+ * Saco de la despensa escrito a mano. Desde la fusión, el precio de bodega y los nutrientes viven en la fila de
+ * `feed_inventory` y no en el maestro: una prueba que necesita «fila con precio de bodega» tiene que escribir el
+ * saco, que es justamente el contrato que se fija acá.
+ */
+const saco = (p: Partial<FilaDespensa> & { clave: string; nombre: string }): FilaDespensa => ({
+  ig: null, categoria: "Concentrado", perfil: PERFIL, maximoInclusionPct: null, precioKgTalCual: null,
+  escala: "ms", proteinaConvertida: false, especies: [], bloqueada: false, procedencia: null, ...p,
+});
+
 describe("qué filas deja entrar la calculadora", () => {
   it("descarta por rol, sanidad, especie y nutrientes faltantes —y lo dice—", () => {
     const { ingredientes, descartes } = prepararCandidatos({
-      especie: "gallina",
-      precios: { "IG-OK": 1500, "IG-SIN-PRECIO": 0 },
+      especie: "gallina", despensa: [],
       items: [
         fila({ id: "IG-OK", name: "Pasta proteica" }),
         fila({ id: "IG-ROL", name: "Fila de comparación", rowRole: "referencia" }),
@@ -78,7 +96,7 @@ describe("qué filas deja entrar la calculadora", () => {
 
   it("arrastra al LP los nutrientes opcionales sin convertirlos en cero", () => {
     const { ingredientes } = prepararCandidatos({
-      especie: "gallina", precios: { "IG-FIB": 1200 },
+      especie: "gallina", despensa: [],
       items: [fila({ id: "IG-FIB", name: "Afrecho", crudeFiberDmPct: null, availablePhosphorusDmPct: null })],
     });
     expect(ingredientes[0].fibraDmPct).toBeNull();
@@ -93,18 +111,18 @@ describe("qué filas deja entrar la calculadora", () => {
    * filas reales del maestro desbloquea cada tanda se mide en la base, no en esta prueba.
    */
   it("la energía curada por familia convierte el descarte en ingrediente, sin tocar lo demás", () => {
-    for (const entrada of TANDAS.energia) {
+    for (const entrada of TANDA_ENERGIA) {
       const antes = fila({
         id: entrada.ig, name: entrada.nombre, energyKcalKgDm: null,
         dryMatterPct: 25,
       });
-      const sinEnergia = prepararCandidatos({ items: [antes], precios: { [entrada.ig]: 900 }, especie: "gallina" });
+      const sinEnergia = prepararCandidatos({ items: [antes], despensa: [], especie: "gallina" });
       expect(sinEnergia.descartes.map((d) => d.ig), `${entrada.ig} ya entraba sin energía`).toEqual([entrada.ig]);
       expect(sinEnergia.descartes[0].motivo).toContain("energía");
 
       const despues = prepararCandidatos({
         items: [{ ...antes, energyKcalKgDm: entrada.kcalKgDm }],
-        precios: { [entrada.ig]: 900 },
+        despensa: [],
         especie: "gallina",
       });
       expect(despues.descartes, `${entrada.ig} sigue fuera con energía curada`).toEqual([]);
@@ -124,51 +142,125 @@ describe("qué filas deja entrar la calculadora", () => {
     const conc = fila({ id: "IG-CONC", name: "Maíz", defaultCategory: "Concentrado", dryMatterPct: 88 });
     const items = [fresco, conc];
 
-    const soloReferencia = prepararCandidatos({ items, precios: {}, especie: "gallina", precioReferenciaKg: 2800 });
+    const soloReferencia = prepararCandidatos({ items, despensa: [], especie: "gallina", precioReferenciaKg: 2800 });
     expect(soloReferencia.ingredientes.map((f) => f.precioKgTalCual)).toEqual([2800, 2800]);
 
     const conFinca = prepararCandidatos({
-      items, precios: {}, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
     });
     expect(conFinca.ingredientes.map((f) => f.precioKgTalCual)).toEqual([400, 2800]);
 
-    // La bodega manda: el precio declarado es el último recurso, no una corrección de lo registrado.
+    // La bodega manda: el precio declarado es el último recurso, no una corrección de lo registrado. Y el saco
+    // registrado eclipsa a su clase: la fila que entra es la del productor, con su nombre.
     const conBodega = prepararCandidatos({
-      items, precios: { "IG-FRESCO": 1900 }, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+      items, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+      despensa: [saco({
+        clave: "saco-morera", ig: "IG-FRESCO", nombre: "Morera del patio", categoria: "En Fresco",
+        perfil: { ...PERFIL, dryMatterPct: 25 }, precioKgTalCual: 1900,
+      })],
     });
     expect(conBodega.ingredientes.map((f) => f.precioKgTalCual)).toEqual([1900, 2800]);
+    expect(conBodega.ingredientes[0].nombre).toBe("Morera del patio");
+    expect([...conBodega.conPrecioDeBodega]).toEqual(["saco-morera"]);
 
     // Sin precio de referencia, el de finca no compra concentrado: la fila comprada queda sin precio y el LP la
     // excluye con su propio motivo, que es el comportamiento viejo.
-    const sinReferencia = prepararCandidatos({ items, precios: {}, especie: "gallina", precioFincaKg: 400 });
+    const sinReferencia = prepararCandidatos({ items, despensa: [], especie: "gallina", precioFincaKg: 400 });
     expect(sinReferencia.ingredientes.map((f) => f.precioKgTalCual)).toEqual([400, 0]);
+  });
+});
+
+/**
+ * La pantalla tiene que decir de dónde salió cada número, no solo cuál es. Sin esto, un dato rescatado de un
+ * rango publicado de NRC se ve idéntico a uno digitado del garante del saco, y el productor no puede juzgar
+ * cuánto fiarse. Los valores NO se duplican acá: viven en `formulacion.lineas`; esto solo nombra al dueño y
+ * cita el documento.
+ */
+describe("quién afirmó cada número de la mezcla", () => {
+  it("una fila del catálogo sale con sus citas y su rango publicado", () => {
+    const { procedencia } = prepararCandidatos({
+      items: [fila({
+        id: "IG-CITA", name: "Torta de soya",
+        publishedRange: "PB 44-48 % MS — NRC 1994; EM 3.400 kcal/kg MS — FedNA 2021",
+        fieldSources: {
+          crude_protein: "docs/Catalogos/torta-soya.pdf#p12 (NRC 1994, tabla 5.1)",
+          energy: "docs/Catalogos/fedna-2021.pdf#p9 (FedNA 2021)",
+        },
+      })],
+      despensa: [], especie: "gallina", precioReferenciaKg: 2800,
+    });
+    const p = procedencia.get("IG-CITA");
+    expect(p, "la fila del catálogo quedó sin procedencia").toBeDefined();
+    expect(p!.origen).toBe("catalogo");
+    expect(p!.nombre).toBe("Torta de soya");
+    expect(p!.rangoPublicado).toContain("NRC 1994");
+    expect(p!.campos.crudeProteinDmPct).toBe("catalogo");
+    expect(p!.citas.crudeProteinDmPct).toBe("docs/Catalogos/torta-soya.pdf#p12 (NRC 1994, tabla 5.1)");
+    // Un campo afirmado pero sin documento escrito sale sin cláusula: la pantalla muestra «sin fuente», no
+    // inventa una.
+    expect(p!.campos.calciumDmPct).toBe("catalogo");
+    expect(p!.citas.calciumDmPct).toBeUndefined();
+  });
+
+  it("un saco mezcla dueños: lo que declaró es ficha y lo que copió del maestro sigue siendo catálogo", () => {
+    const { procedencia, origenes } = prepararCandidatos({
+      items: [fila({ id: "IG-MIX", name: "Maíz del catálogo", publishedRange: "MS 86-88 % de la MS" })],
+      especie: "gallina", precioReferenciaKg: 2800,
+      despensa: [saco({
+        clave: "saco-maiz", ig: "IG-MIX", nombre: "Maíz comprado",
+        // `profile_source` dice que el %MS se copió del catálogo al fusionar; la proteína sí la puso el productor.
+        procedencia: { dryMatterPct: "catalogo" },
+        perfil: { ...PERFIL, crudeFiberDmPct: null },
+      })],
+    });
+    const p = procedencia.get("saco-maiz");
+    expect(p, "el saco quedó sin procedencia").toBeDefined();
+    expect(p!.origen).toBe("ficha");
+    // El nombre que se muestra es el del saco, no el de la clase.
+    expect(p!.nombre).toBe("Maíz comprado");
+    expect(p!.campos.crudeProteinDmPct).toBe("ficha");
+    expect(p!.campos.dryMatterPct).toBe("catalogo");
+    // Ni el saco ni el maestro afirman la fibra: no aparece, para que la pantalla no muestre un dueño falso.
+    expect(p!.campos.crudeFiberDmPct).toBeUndefined();
+    // La cita del campo copiado sigue siendo la del maestro, aunque el número viaje en el saco.
+    expect(p!.citas.dryMatterPct).toBeUndefined();
+    expect(p!.rangoPublicado).toContain("MS 86-88");
+    // `origenes` no cambia de contrato: sigue nombrando solo las filas con ficha.
+    expect([...origenes.keys()]).toEqual(["saco-maiz"]);
   });
 });
 
 describe("la densidad de lo consumido se pesa en kilos, no en filas", () => {
   /**
-   * Fixture determinístico: dos ingredientes con %MS y EM puestos por la prueba, consumidos 10 kg y 30 kg.
+   * Fixture determinístico: dos ingredientes consumidos 10 kg y 30 kg, con %MS y energía escritos EN LA PROPIA
+   * FICHA. Desde la fusión `densidadDeLoConsumido` ya no consulta el maestro —la dieta de referencia es lo que
+   * había en el comedero—, así que los números que se promedian son los de la fila registrada.
    * A: 10 kg al 50 % de MS → 5 kg secos, a 2000 kcal/kg MS → 10 000 kcal.
    * B: 30 kg al 100 % de MS → 30 kg secos, a 4000 kcal/kg MS → 120 000 kcal.
    * Mezcla: 40 kg tal cual con 35 kg de MS → 87.5 % de MS; (10 000 + 120 000) ÷ 35 = 3714.2857142857 kcal/kg MS.
+   *
+   * Va en una granja aparte porque las fichas de despensa son ahora la fuente del cálculo: dejarlas en la granja
+   * por defecto contaminaría el embudo que se mide más abajo, igual que contaminaba el `updated_at` del resolutor.
    */
   const IG_A = "IG-900";
   const IG_B = "IG-901";
-  const items = [
-    fila({ id: IG_A, name: "Ingrediente A", dryMatterPct: 50, energyKcalKgDm: 2000 }),
-    fila({ id: IG_B, name: "Ingrediente B", dryMatterPct: 100, energyKcalKgDm: 4000 }),
-  ];
+  let granja = "";
   let desde = "";
   let hasta = "";
 
   beforeAll(async () => {
+    granja = crypto.randomUUID();
+    creados.farmId = granja;
+    await db.insert(farms).values({ id: granja, slug: `densidad-${granja.slice(0, 8)}`, name: "Granja de densidad" });
     // Fecha histórica fija: `feed_movements` de hoy tiene consumos de otras suites y contaminaría el promedio.
     desde = "2019-05-01";
     hasta = "2019-05-31";
-    for (const [ig, cantidad] of [[IG_A, "10"], [IG_B, "30"]] as const) {
+    for (const [ig, ms, kcal, cantidad] of [
+      [IG_A, "50", "2000", "10"], [IG_B, "100", "4000", "30"],
+    ] as const) {
       const [feed] = await db.insert(feedInventory).values({
-        name: `Fixture ${ig} ${suffix}`, category: "Concentrado", feedType: "Otro", unit: "kg",
-        currentStock: "100", costPerUnit: "1000", standardCatalogId: ig,
+        farmId: granja, name: `Fixture ${ig} ${suffix}`, category: "Concentrado", feedType: "Otro",
+        unit: "kg", currentStock: "100", costPerUnit: "1000", dryMatterPct: ms, energyKcalKgDm: kcal,
       }).returning();
       creados.feeds.push(feed.id);
       await db.insert(feedMovements).values({
@@ -179,7 +271,7 @@ describe("la densidad de lo consumido se pesa en kilos, no en filas", () => {
   }, 120_000);
 
   it("promedia por materia seca y no por peso comprado", async () => {
-    const r = await densidadDeLoConsumido({ desde, hasta, items, especie: "gallina" });
+    const r = await densidadDeLoConsumido({ desde, hasta, farmId: granja, especie: "gallina" });
     expect(r.motivo, r.motivo ?? "—").toBeNull();
     expect(r.densidad!.materiaSecaPct).toBeCloseTo(87.5, 6);
     expect(r.densidad!.energiaKcalKgDm).toBeCloseTo(3714.2857142857, 6);
@@ -187,55 +279,120 @@ describe("la densidad de lo consumido se pesa en kilos, no en filas", () => {
     expect(r.densidad!.energiaKcalKgDm).toBeGreaterThan(3000);
   });
 
-  it("un consumo sin vínculo al maestro anula la afirmación, no se ignora en silencio", async () => {
-    const [huerfano] = await db.insert(feedInventory).values({
-      name: `Fixture huérfano ${suffix}`, category: "Concentrado", feedType: "Otro", unit: "kg",
-      currentStock: "10", costPerUnit: "1000",
+  it("un consumo cuya ficha no trae %MS o energía anula la afirmación, no se ignora en silencio", async () => {
+    const [sinNumeros] = await db.insert(feedInventory).values({
+      farmId: granja, name: `Fixture sin números ${suffix}`, category: "Concentrado", feedType: "Otro",
+      unit: "kg", currentStock: "10", costPerUnit: "1000",
     }).returning();
-    creados.feeds.push(huerfano.id);
+    creados.feeds.push(sinNumeros.id);
     await db.insert(feedMovements).values({
-      feedId: huerfano.id, quantity: "5", isEntry: false, movementType: "consumo_manual",
+      feedId: sinNumeros.id, quantity: "5", isEntry: false, movementType: "consumo_manual",
       autoGenerated: false, species: "gallina", date: hasta,
     });
-    const r = await densidadDeLoConsumido({ desde, hasta, items, especie: "gallina" });
-    // No se puede afirmar la dieta de referencia si parte de lo comido no está curado: mejor «—» que un número mentiroso.
+    const r = await densidadDeLoConsumido({ desde, hasta, farmId: granja, especie: "gallina" });
+    // No se puede afirmar la dieta de referencia si parte de lo comido no tiene números: mejor «—» que un
+    // promedio calculado sobre un hueco, que después se vendería como la ración de la finca.
     expect(r.densidad).toBeNull();
     expect(r.motivo).toContain("no traen %MS o energía");
+    expect(r.motivo).toContain("en su ficha");
   });
 });
 
 describe("la calculadora arma la ración con la BD real", () => {
   /**
-   * Embudo re-medido en `gallinero_ci` tras la tanda de energía por familia del 27-dic-2026
-   * (`TANDAS.energia`, 13 filas con cita): 126 filas del maestro → 39 candidatas (alimento, no bloqueadas,
-   * compatibles con gallina, con %MS/proteína/energía/calcio) → solo 2 con precio real de bodega. Eran 27
-   * candidatas: +12 son exactamente las filas curadas que ya tenían los otros tres nutrientes y les faltaba
-   * energía (IG-099 no subió porque sigue sin calcio, tal como lo avisaba su propia cláusula). El salto que
-   * sigue haciendo infeasible la mezcla sin precio declarado no es el nutricional, es el de 39 → 2: no falta
-   * algoritmo, falta precio de bodega.
+   * Embudo medido 29-dic-2026 sobre la despensa de la granja por defecto. La despensa NO se pincha por número de
+   * sacos: `feed_inventory` de la granja sembrada es estado acumulado por otras pruebas y no es igual entre
+   * instancias. Medido con `SELECT count(*), count(DISTINCT standard_catalog_id) FROM feed_inventory WHERE
+   * farm_id='00000000-0000-0000-0000-000000000001'`: 22 sacos / 19 clases en `gallinero_ci` y 24 / 19 en
+   * `el_gallinero_test`. Los dos sacos extra son solapas de nombres antiguos del propio sembrado (IG-121
+   * «Cría y Postura», IG-126 «(Peletizado)», ambos con stock 0 y creados el 15-nov). Cubren clase, así que
+   * sacan del pool la fila del catálogo que tapaban: `filasFormulables` pasa de 70 a 69 en gallina y
+   * `origenes.aplicadas` de 9 a 10 en conejo/cuy. Lo mismo con los números materializados: la fila IG-015
+   * «Maíz en grano» de `el_gallinero_test` trae %MS 88 y proteína 8,8 y la de `gallinero_ci` 86,3 y 7,59 —la
+   * copia que el sembrado materializó en su día, no lo que hoy publica el maestro fusionado—.
+   *
+   * Lo que sí es idéntico en las dos bases, y por eso va pinchado acá: la puerta del catálogo (126 publicadas,
+   * 59 candidatas para gallina), la mezcla resultante (`IG-001, IG-007, IG-015`) y el perfil completo
+   * (DM 89,307795 · proteína 20,902682 · 3300 kcal · Ca 3,6 · fibra 4,860741). O sea que la deriva es de
+   * contabilidad del embudo, no de ración. Queda pendiente declarar la despensa del sembrado como fixture
+   * del repositorio; mientras tanto las cuentas del embudo se verifican como identidad, no como constante.
+   *
+   * Con despensa —lo que ve quien formula—: las 126 clases del maestro menos las que la finca ya cubre con un
+   * saco, más los sacos. La mezcla cierra `optimada` con IG-001, IG-007 e IG-015, las tres fichas de la finca:
+   * `filasConPrecioIndicado` 0, o sea que nadie declaró un precio para que saliera el cálculo.
+   *
+   * Sin despensa (`despensa: []`): las 126 clases y `sin_candidatos`, porque el precio dejó de ser una columna
+   * del maestro. Esta columna formulaba con los sacos de la granja por defecto —IG-001..IG-004 tenían factura en
+   * `feed_inventory`—; eso era la segunda fuente, y se cerró. El catálogo aporta números, topes y vetas de
+   * plataforma; la factura es de la finca que formula.
+   *
+   * Las dos columnas se conservan a propósito: si alguien vuelve a mezclar precios de otra granja en el pool, la
+   * columna sin despensa deja de estar `sin_candidatos` y esta prueba lo ve.
    */
   let sinPrecio: Awaited<ReturnType<typeof calcularRacion>>;
+  let soloCatalogo: Awaited<ReturnType<typeof calcularRacion>>;
   let noAlimento: string[] = [];
+  /** La despensa que la calculadora va a leer, contada por separado para poder exigir la identidad del pool. */
+  let sacos = 0;
+  let clasesCubiertas = 0;
+  let publicadas = 0;
   beforeAll(async () => {
-    sinPrecio = await calcularRacion({ especie: "gallina", stageKey: "gallina_postura", sinReferencia: true });
+    const leidos = await leerDespensa();
+    sacos = leidos.length;
+    clasesCubiertas = new Set(leidos.map((f) => f.ig).filter((ig): ig is string => ig !== null)).size;
+    [sinPrecio, soloCatalogo] = await Promise.all([
+      calcularRacion({ especie: "gallina", stageKey: "gallina_postura", sinReferencia: true }),
+      // `despensa: []` = la columna sin fichas: el mismo maestro, pero sin una sola factura de bodega.
+      calcularRacion({ especie: "gallina", stageKey: "gallina_postura", sinReferencia: true, fuentes: { despensa: [] } }),
+    ]);
     const crudas = await controlDb.select({ id: feedMasterItems.id, rol: feedMasterItems.rowRole })
       .from(feedMasterItems).where(and(eq(feedMasterItems.status, "published"), ne(feedMasterItems.rowRole, "alimento")));
     noAlimento = crudas.map((f) => f.id);
+    publicadas = (await controlDb.select({ id: feedMasterItems.id }).from(feedMasterItems)
+      .where(eq(feedMasterItems.status, "published"))).length;
   }, 180_000);
 
-  it("las 126 filas se reparten entre candidatas y descartes, sin que se pierda ninguna", () => {
-    expect(sinPrecio.filasMaestro).toBe(126);
-    expect(sinPrecio.descartes.length + sinPrecio.filasFormulables).toBe(126);
-    expect(sinPrecio.filasFormulables).toBe(39);
-    expect(sinPrecio.filasConPrecioDeBodega).toBe(2);
-    // Cada descarte tiene que ser legible: «no entra» sin razón no sirve para curar la fila.
-    for (const d of sinPrecio.descartes) expect(d.motivo.trim().length).toBeGreaterThan(3);
-    // Las filas que el maestro no ofrece como alimento (1 referencia + 8 condición) están todas en descartes:
-    // verificadas contra `feed_master_items`, no contra la lista que yo mismo escribí en el test.
-    expect(noAlimento).toHaveLength(9);
-    for (const ig of noAlimento) {
-      expect(sinPrecio.descartes.some((d) => d.ig === ig && d.motivo.length > 3), `${ig} descartada`).toBe(true);
+  it("cada fila se reparte entre candidatas y descartes, sin que se pierda ninguna", () => {
+    // El pool es «los sacos, más las clases que ningún saco cubre» —`prepararCandidatos`— y se verifica como
+    // identidad contra la misma lectura, no contra un número de sacos que cambia según la instancia.
+    expect(soloCatalogo.filasCandidatas).toBe(publicadas);
+    expect(sinPrecio.filasCandidatas).toBe(sacos + (publicadas - clasesCubiertas));
+    for (const [r, filas] of [[sinPrecio, sinPrecio.filasCandidatas], [soloCatalogo, publicadas]] as const) {
+      expect(r.filasCandidatas).toBe(filas);
+      expect(r.descartes.length + r.filasFormulables).toBe(filas);
+      // Cada descarte tiene que ser legible: «no entra» sin razón no sirve para curar la fila.
+      for (const d of r.descartes) expect(d.motivo.trim().length).toBeGreaterThan(3);
+      // Las filas que el maestro no ofrece como alimento (1 referencia + 8 condición) están todas en descartes:
+      // verificadas contra `feed_master_items`, no contra la lista que yo mismo escribí en el test. Se nombra la
+      // CLASE porque en la columna con despensa la clave de cálculo puede ser el id de un saco.
+      expect(noAlimento).toHaveLength(9);
+      for (const ig of noAlimento) {
+        expect(r.descartes.some((d) => d.clase === ig && d.motivo.length > 3), `${ig} descartada`).toBe(true);
+      }
     }
+    // Candidatas del maestro con los cuatro números: 65 para gallina. Reproducible contra la base:
+    // `SELECT count(*) FROM feed_master_items WHERE status='published' AND row_role='alimento'
+    //    AND sanitary_status<>'NO USAR' AND dry_matter_pct IS NOT NULL AND crude_protein_dm_pct IS NOT NULL
+    //    AND calcium_dm_pct IS NOT NULL AND energy_kcal_kg_dm IS NOT NULL
+    //    AND target_species_json::jsonb ? 'gallina'` → 65, y 72 sin el filtro de especie. Las dos cifras son
+    //    estado de la base después de la tanda de energía (drizzle/0064 a 0068 y 0071) llevada a todas las
+    //    instancias por `drizzle/0069`; antes de esa fusión cada base veía un número distinto. Si una
+    //    curaduría futura llena o vacía una fila, se vuelve a medir acá contra la misma consulta.
+    expect(soloCatalogo.filasFormulables).toBe(65);
+    // El catálogo no tiene bodega: sin un solo saco registrado, cero filas llegan al LP con precio real.
+    expect(soloCatalogo.filasConPrecioDeBodega).toBe(0);
+    expect(soloCatalogo.origenes.aplicadas).toBe(0);
+    expect(Object.keys(soloCatalogo.origenes.porIngrediente)).toHaveLength(0);
+    // Con la despensa de la granja: 69-70 filas pueden entrar (las 65 del catálogo más las fichas que traen lo
+    // que el maestro no publica), 7-8 traen precio de bodega y 13-14 deben números a su ficha. Se exige
+    // la cota inferior —la que solo depende del catálogo fusionado— y la consistencia interna del recuento.
+    expect(sinPrecio.filasDespensa).toBe(sacos);
+    expect(sinPrecio.filasFormulables).toBeGreaterThanOrEqual(soloCatalogo.filasFormulables);
+    expect(sinPrecio.filasConPrecioDeBodega).toBeGreaterThanOrEqual(7);
+    expect(sinPrecio.filasConPrecioDeBodega).toBeLessThanOrEqual(sacos);
+    expect(sinPrecio.origenes.aplicadas).toBeGreaterThanOrEqual(13);
+    // `porIngrediente` va indexado por la clave con la que el LP nombra la fila, y cubre a `aplicadas`.
+    expect(Object.keys(sinPrecio.origenes.porIngrediente)).toHaveLength(sinPrecio.origenes.aplicadas);
   });
 
   it("toma la etapa declarada y su ingesta por defecto, no un número inventado", () => {
@@ -249,16 +406,58 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(sinPrecio.ingesta?.texto).toContain("105–145");
   });
 
-  it("sin precio de bodega no formula: dice que no existe combinación y nombra las métricas", () => {
-    expect(sinPrecio.formulacion.estado).toBe("infeasible");
-    expect(sinPrecio.formulacion.perfil).toBeNull();
-    expect(sinPrecio.formulacion.motivo).toContain("No existe combinación de las 2 filas candidatas");
-    for (const metrica of ["proteína", "energía", "calcio"]) {
-      expect(sinPrecio.formulacion.motivo).toContain(metrica);
+  it("sin despensa no hay con qué comprar: el catálogo pone los números, nunca la factura", () => {
+    expect(soloCatalogo.formulacion.estado).toBe("sin_candidatos");
+    expect(soloCatalogo.formulacion.perfil).toBeNull();
+    expect(soloCatalogo.formulacion.motivo).toContain("Ningún ingrediente tiene a la vez");
+    for (const metrica of ["%MS", "proteína", "energía", "calcio", "precio"]) {
+      expect(soloCatalogo.formulacion.motivo).toContain(metrica);
     }
-    // El faltante queda en cifras: 37 de las 39 candidatas no tienen precio (39 − 2 de bodega). Esa lista es la
-    // de quehacer comercial, no nutricional, y subió con la tanda porque las filas nuevas ya son candidatas.
-    expect(sinPrecio.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(37);
+    // El faltante queda en cifras y nombra la fila: las 65 candidatas del maestro se cayeron todas por precio.
+    // No es una falta nutricional sino comercial, y la pantalla tiene que decirlo con las mismas palabras.
+    expect(soloCatalogo.formulacion.excluidas).toHaveLength(65);
+    expect(soloCatalogo.formulacion.excluidas.every((e) => e.motivo.includes("precio"))).toBe(true);
+    // Toda exclusión se muestra con su clase, jamás con la clave de cálculo.
+    for (const e of soloCatalogo.formulacion.excluidas) expect(e.clase).toMatch(/^IG-\d{3}$/);
+  });
+
+  /**
+   * El caso del productor real: las fichas de SU despensa traen la fibra y la energía que el maestro no publicó,
+   * así que la mezcla cierra con precios de bodega y sin que nadie declare un precio de referencia. Si la
+   * despensa se desconectara del LP, esta prueba vuelve a `sin_candidatos` —que es el defecto que se cerró.
+   */
+  it("con las fichas de la granja la mezcla cierra sin declarar un precio de referencia", () => {
+    const f = sinPrecio.formulacion;
+    expect(f.estado, `motivo: ${f.motivo ?? "—"}`).toBe("optimada");
+    expect(sinPrecio.filasConPrecioIndicado).toBe(0);
+    // El corte que queda es solo de precio: las filas que topaban por fibra ya traen el dato de su ficha.
+    expect(f.excluidas.filter((e) => e.motivo.includes("fibra"))).toHaveLength(0);
+    // 62 = las filas formulables menos las que llegan con precio de su saco: 70−8 en `gallinero_ci` y 69−7 en
+    // `el_gallinero_test`. La resta es igual en las dos bases por eso mismo, no por casualidad.
+    expect(f.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(62);
+    // La mezcla se nombra con la clase del catálogo, pero se calcula con la fila: `ig` es el id del saco, así que
+    // dos sacos de IG-004 nunca se reducen a uno. Ninguna pantalla imprime esa clave.
+    expect(f.lineas.map((l) => l.clase)).toEqual(["IG-001", "IG-007", "IG-015"]);
+    for (const linea of f.lineas) {
+      // Existe ficha que nombrar ⇒ la fila salió de la despensa y no del catálogo: es el id del saco lo que
+      // indexa `porIngrediente`, y por eso dos sacos de la misma clase no se reducen a una línea.
+      const origen = sinPrecio.origenes.porIngrediente[linea.ig];
+      expect(origen, `${linea.clase} sin origen declarado`).toBeDefined();
+      expect(origen.nombreFicha.length, `${linea.clase} sin nombre de ficha`).toBeGreaterThan(3);
+      expect(origen.deFicha.length, `${linea.clase} entró sin dato de ficha`).toBeGreaterThan(0);
+    }
+    // El supuesto dice dónde corregir, que es lo que convierte la pantalla en herramienta y no en veredicto.
+    expect(f.supuestos.join(" ")).toContain("corrige el número en la ficha");
+    expect(f.supuestos.join(" ")).toContain("3 fila(s) de la mezcla llevan los números de tus fichas");
+    // Cada fila que se va a pesar tiene dueño declarado por campo: es lo que la pantalla muestra como origen.
+    for (const linea of f.lineas) {
+      const p = sinPrecio.origenes.procedencia[linea.ig];
+      expect(p, `${linea.clase} sin procedencia`).toBeDefined();
+      expect(["ficha", "catalogo"]).toContain(p!.origen);
+      for (const campo of ["dryMatterPct", "crudeProteinDmPct", "energyKcalKgDm", "calciumDmPct"] as const) {
+        expect(p!.campos[campo], `${linea.clase} · ${campo} sin dueño`).toBeTruthy();
+      }
+    }
   });
 
   it("con un precio de referencia declarado, la mezcla sale y el supuesto queda escrito", async () => {
@@ -274,8 +473,10 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(perfil.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
     expect(r.formulacion.lineas.length).toBeGreaterThan(1);
     expect((r.formulacion.gramosPorAnimal ?? []).reduce((sum, g) => sum + g.gramosTalCual, 0)).toBeCloseTo(125, 3);
-    // El costo no es de compra: 37 filas se valoraron con el número del usuario y eso tiene que decirse.
-    expect(r.filasConPrecioIndicado).toBe(37);
+    // El costo no es de compra: 62 filas se valoraron con el número del usuario y eso tiene que decirse. Son
+    // las filas formulables menos las que ya tenían precio de bodega (70−8 en `gallinero_ci`, 69−7 en
+    // `el_gallinero_test`), medida 29-dic con `drizzle/0071` aplicado en las dos instancias.
+    expect(r.filasConPrecioIndicado).toBe(62);
     expect(r.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
     expect(r.formulacion.supuestos.join(" ")).toContain("2.800");
     // Fósforo: la etapa exige mínimo y hay filas candidatas sin el dato, así que la restricción se certifica
@@ -309,8 +510,13 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(sinPrecio.conversion.huevo).not.toBeNull();
     expect(sinPrecio.conversion.huevo!.estimada).toBeNull();
     expect(sinPrecio.conversion.huevo!.costoKiloProducto).toBeNull();
-    // Acá la falta previa es la ración: sin mezcla no hay nada que convertir, y eso se dice antes que lo otro.
-    expect(sinPrecio.conversion.huevo!.motivo).toBe("no hay ración formulada que convertir");
+    // Con las fichas ya hay mezcla, así que la falta que queda es la medición: la conversión sigue sin cifra y
+    // el motivo nombra qué hay que registrar (pesajes y consumos), no un número supuesto.
+    expect(sinPrecio.formulacion.perfil).not.toBeNull();
+    expect(sinPrecio.conversion.huevo!.motivo).toContain("no hay conversión huevo/alimento medida");
+    // La otra falta, que sigue existiendo en la columna sin fichas, se dice antes que esta: sin ración no hay
+    // nada que convertir, y ese orden es el que evita culpar al productor de un hueco que es de catálogo.
+    expect(soloCatalogo.conversion.huevo!.motivo).toBe("no hay ración formulada que convertir");
   });
 
   it("la etapa de engorde no ofrece bloque de huevo y declara su referencia cárnica", async () => {
@@ -352,10 +558,20 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
    * porque el forraje curado ya aporta parte del mineral. O sea que la energía dejó de ser falta en esas familias
    * sin que eso moviera la estructura de la mezcla.
    *
-   * Queda abierto curar más filas de esta columna, no se hizo más acá: el ruling A-9
-   * (`docs/plan-formulador-dietas-a-rulings.md`) la declara AMEn de gallo, y por eso salieron de la tanda
-   * IG-061 y IG-069, cuya única cifra publicada era DE/MEn de cerdo. Siguen 48 filas compatibles con
-   * conejo/cuy sin energía.
+   * `TANDAS.concentrados` (28-dic) subió la barra a 28: a IG-124 y IG-126 les cambió la candidatura de conejo y
+   * a IG-125 e IG-126 la de cuy, porque un pellet de mamífero entra al LP desde que trae %MS, proteína, energía y
+   * calcio —incluida la fibra, que en estas filas sí está publicada y por eso no repiten el corte que sufren
+   * IG-001..IG-004 en la columna de gallina—. Las cuatro etapas siguen `optimada`, ahora con un concentrado
+   * dentro del pool en vez de solo forraje y fosfato.
+   *
+   * Queda abierto curar más filas de esta columna, no se hizo más acá: siguen 27 filas compatibles con conejo/cuy
+   * sin energía (medido 29-dic con `drizzle/0071` aplicado, idéntico en `gallinero_ci` y `el_gallinero_test`:
+   * `SELECT count(*) FROM feed_master_items WHERE (target_species_json::jsonb ? 'conejo' OR
+   *    target_species_json::jsonb ? 'cuy') AND energy_kcal_kg_dm IS NULL` → 27 sobre 75 compatibles; 0071 cerró
+   *    cinco de las 32 que había). El ruling A-9 (`docs/plan-formulador-dietas-a-rulings.md`) prohíbe anclar la
+   *    columna en DE/MEn de cerdo, así que las filas cuya única cifra publicada era esa quedaron como
+   *    `EM: proxy`: IG-069 (2 310,00, en `drizzle/0067`) e IG-061 (2 672,44, en `drizzle/0068`) recibieron número
+   *    de un ensayo aviar, no de Wiseman, y ya no están dentro de los 27 huecos.
    */
   const ETAPAS = [
     { stageKey: "conejo_gazapo", especie: "conejo" },
@@ -364,8 +580,15 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
     { stageKey: "cuy_engorde", especie: "cuy" },
   ] as const;
   const raciones: Record<string, Awaited<ReturnType<typeof calcularRacion>>> = {};
+  /** Identidad del pool, no un conteo fijo: ver el docblock del bloque de gallina para la deriva medida. */
+  let pool = 0;
 
   beforeAll(async () => {
+    const leidos = await leerDespensa();
+    const cubiertas = new Set(leidos.map((f) => f.ig).filter((ig): ig is string => ig !== null)).size;
+    const publicadas = (await controlDb.select({ id: feedMasterItems.id }).from(feedMasterItems)
+      .where(eq(feedMasterItems.status, "published"))).length;
+    pool = leidos.length + (publicadas - cubiertas);
     for (const e of ETAPAS) {
       // Precio de referencia declarado: ninguna de estas filas tiene bodega, y sin precio el LP excluye todo.
       raciones[e.stageKey] = await calcularRacion({
@@ -374,24 +597,33 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
     }
   }, 180_000);
 
-  it("las cuatro etapas optiman y el fosfato dicálcico sigue entrando, ahora por debajo de su tope", () => {
+  it("las cuatro etapas optiman y el fosfato dicálcico sigue entrando, sin pasar de su tope", () => {
     for (const e of ETAPAS) {
       const r = raciones[e.stageKey];
       // Sin etapa resuelta el LP se formula con mínimos de 0 y «optimada» no diría nada: se exige la etapa.
       expect(r.etapa?.stageKey, `etapa no resuelta para ${e.stageKey}`).toBe(e.stageKey);
-      // Embudo medido tras la tanda de energía: 126 filas del maestro → 26 candidatas para mamíferos menores
-      // (vs. 27 antes de la tanda y 39 de gallina). La diferencia entre ambas columnas es de especie declarada
-      // en la fila, no de nutrientes: 9 de las 13 filas curadas son compatibles con conejo o cuy.
-      expect(r.filasFormulables).toBe(26);
+      // Embudo medido 29-dic con `drizzle/0071` aplicado en las dos instancias: 129 filas en `gallinero_ci` y 131
+      // en `el_gallinero_test` (la diferencia son los dos sacos solapa de la granja sembrada, contados arriba),
+      // de las que 47 y 48 respectivamente pasan para mamíferos menores, contra 65 de gallina. Reproducible en
+      // SQL: la puerta de los cuatro números con `target_species_json::jsonb ? 'cuy'` da 43 filas del maestro,
+      // y 4-5 sacos más traen en su ficha lo que el catálogo no publica.
+      expect(r.filasCandidatas).toBe(pool);
+      expect(r.descartes.length + r.filasFormulables).toBe(pool);
+      expect(r.filasFormulables).toBeGreaterThanOrEqual(47);
+      expect(r.filasFormulables).toBeLessThanOrEqual(48);
       expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
-      const dcp = r.formulacion.lineas.find((l) => l.ig === "IG-117");
+      const dcp = r.formulacion.lineas.find((l) => l.clase === "IG-117");
       expect(dcp, "IG-117 ausente de la mezcla").toBeDefined();
-      // Medido 27-dic: 1,81 % (conejo_gazapo), 2,02 % (conejo_engorde), 2,28 % (cuy_cria), 1,93 % (cuy_engorde).
-      // Antes de la tanda clavaba los 3 % exactos en las cuatro etapas: el forraje curado ya trae calcio y
-      // fósforo, así que el fosfato comprado dejó de ser la única salida mineral. Que siga por debajo del tope y
-      // no en cero es el punto —si una curaduría futura lo sacara de la mezcla, esta prueba lo ve.
+      // Medido 29-dic con `drizzle/0072` aplicado: 2,75 % (conejo_gazapo) y 3,00 % en las otras tres. El tope de
+      // la fila es 3, así que en tres etapas el mineral queda clavado en su cota —con el maestro topado ya no
+      // hay holgura libre, las demás filas llegan a su techo y el fósforo se cierra usando todo el fosfato
+      // permitido—. Que entre y que no pase del tope es el punto: si una curaduría futura lo sacara de la
+      // mezcla (0 %) o le diera más de su techo, esta prueba lo ve.
       expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} fuera de la ventana medida`).toBeGreaterThan(1.5);
-      expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} volvió a clavar el tope`).toBeLessThan(3);
+      expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} superó su tope curado`).toBeLessThanOrEqual(3);
+      // Nueve o diez filas de la despensa alimentan estas etapas (los dos sacos solapa mueven uno) y ninguna
+      // perdió viabilidad con el cambio de base.
+      expect(r.origenes.aplicadas, `${e.stageKey} sin fichas aplicadas`).toBeGreaterThanOrEqual(9);
       // El techo sigue declarado como restricción del LP aunque ya no esté activo: es la cota de la fila.
       expect(r.formulacion.restricciones.find((x) => x.metrica === "tope de IG-117")?.max).toBe(3);
       for (const metrica of ["calcio", "fósforo disponible"]) {
@@ -416,13 +648,13 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
     const maestro = (await getFeedMasterSnapshot()).items;
     for (const especie of ["conejo", "cuy"] as const) {
       // Con el maestro tal como está, la fila es candidata: no aparece en descartes.
-      const curado = prepararCandidatos({ items: maestro, precios: {}, especie });
+      const curado = prepararCandidatos({ items: maestro, despensa: [], especie });
       expect(curado.descartes.some((d) => d.ig === "IG-117"), `IG-117 descartada para ${especie}`).toBe(false);
 
       // Rollback simulado de la etiqueta: la misma fila, solo con las aves que traía el nombre comercial. Si
       // este descarte desaparece, la factibilidad dejó de depender de la curación y hay que re-escribir la tanda.
       const sinCurar = maestro.map((i) => (i.id === "IG-117" ? { ...i, targetSpecies: aves } : i));
-      const viejo = prepararCandidatos({ items: sinCurar, precios: {}, especie });
+      const viejo = prepararCandidatos({ items: sinCurar, despensa: [], especie });
       const descarte = viejo.descartes.find((d) => d.ig === "IG-117");
       expect(descarte, `IG-117 coló sin la etiqueta de especies`).toBeDefined();
       expect(descarte!.motivo).toContain("no aplica a");
@@ -576,7 +808,7 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
     const r = await calcularRacion({
       especie: "gallina", stageKey: "gallina_postura", consumoDiarioGTalCual: 108, frescoMaxPct: 40,
       precioReferenciaKg: 2800, precioFincaKg: 200, sinReferencia: true,
-      fuentes: { precios: {}, valoresConfirmados: confirmados },
+      fuentes: { valoresConfirmados: confirmados, despensa: [] },
     });
 
     expect(r.etapa?.source, "la ventana no se está tomando de la configuración").toBe("Configuración de la granja");
@@ -608,16 +840,17 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
   it("lo que se agrega es agua, no alimento: la materia seca del día casi no se mueve", () => {
     /**
      * La garantía que le importa al productor: compensar los gramos no es "dar de comer más balanceado". Si la
-     * ración pasa de 125 a 142 g, los 142 deben seguir trayendo la misma materia seca y la misma energía que
-     * los 125 de la mezcla concentrada. Medido en CI el 28-dic: 115,5 g de MS sin forraje contra 115,1 g con
-     * 20 % de forraje —el 0,4 % de diferencia es redondeo a gramo entero y un intercambio de filas, no comida
-     * extra—. Sin esta invariante, "compensar" habría sido simplemente inflar la ración.
+     * ración pasa de 125 a 147 g, los 147 deben seguir trayendo casi la misma materia seca que los 125 de la
+     * mezcla concentrada. Medido 29-dic con `drizzle/0072`: 114,1 g de MS sin forraje contra 117,0 g con el 20 %
+     * de forraje pedido —2,6 % de diferencia, que es intercambio de filas, no comida extra: el forraje entra
+     * clavado en su techo (19,999 %) y las filas que lo rodean ya no son libres, cada una llega al suyo—. Sin
+     * esta invariante, "compensar" habría sido simplemente inflar la ración.
      */
     const msAntes = sinForraje.materiaSecaDiaG!;
     const msDespues = conForraje.materiaSecaDiaG!;
     expect(conForraje.consumoDiarioGTalCual / conForraje.consumoDeclaradoGTalCual).toBeGreaterThan(1.05);
     expect(msDespues / msAntes).toBeGreaterThan(0.98);
-    expect(msDespues / msAntes).toBeLessThan(1.02);
+    expect(msDespues / msAntes).toBeLessThan(1.03);
   });
 
   it("la conversión estimada se ancla a lo declarado: pasarle gramos ya compensados duplicaría el agua", () => {
