@@ -142,6 +142,22 @@ function getVerificationBadge(
   return { label: "Pendiente de verificación", color: "yellow" };
 }
 
+function normChecksKey(): string {
+  return `gallinero:norm_checks:v1:${readCachedActiveFarmMeta()?.id || "default"}`;
+}
+
+function leerNormChecksCacheados(): Record<string, number[]> {
+  try {
+    const raw = window.localStorage.getItem(normChecksKey());
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, number[]>) : {};
+  } catch {
+    // Sin una caché legible la lista arranca vacía.
+    return {};
+  }
+}
+
 export default function NormativeCatalogBrowser({
   catalog,
   meta,
@@ -159,18 +175,21 @@ export default function NormativeCatalogBrowser({
   const [kindFilter, setKindFilter] = useState<"" | NormativeDocumentKind>("");
   const [speciesFilter, setSpeciesFilter] = useState("");
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
-  const [normChecks, setNormChecks] = useState<Record<string, number[]>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const farmId = readCachedActiveFarmMeta()?.id || "default";
-      const raw = window.localStorage.getItem(`gallinero:norm_checks:v1:${farmId}`);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? (parsed as Record<string, number[]>) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [normChecks, setNormChecks] = useState<Record<string, number[]>>({});
+
+  useEffect(() => {
+    let activo = true;
+    // Misma razón que useAppRole: el servidor no ve esta caché, así que el primer render pinta
+    // lo del HTML y los cheques guardados en el teléfono se aplican al terminar de montar.
+    void Promise.resolve().then(() => {
+      if (!activo) return;
+      const cheques = leerNormChecksCacheados();
+      if (Object.keys(cheques).length > 0) setNormChecks(cheques);
+    });
+    return () => {
+      activo = false;
+    };
+  }, []);
 
   const toggleNormCheckItem = (normId: string, idx: number) => {
     setNormChecks((prev) => {
@@ -180,8 +199,7 @@ export default function NormativeCatalogBrowser({
         : [...existing, idx].sort((a, b) => a - b);
       const next = { ...prev, [normId]: nextForItem };
       try {
-        const farmId = readCachedActiveFarmMeta()?.id || "default";
-        window.localStorage.setItem(`gallinero:norm_checks:v1:${farmId}`, JSON.stringify(next));
+        window.localStorage.setItem(normChecksKey(), JSON.stringify(next));
       } catch {
         // Ignore storage quota errors
       }

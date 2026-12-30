@@ -1,20 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { normalizeRole, type AppRole } from "@/lib/rbac";
 
 const ROLE_STORAGE_KEY = "galli-user-role";
+const DEFAULT_ROLE: AppRole = "operario";
+
+export function readCachedAppRole(): AppRole {
+  try {
+    return normalizeRole(window.localStorage.getItem(ROLE_STORAGE_KEY));
+  } catch {
+    // Storage is unavailable (private mode, SSR) or holds a role we no longer recognise.
+    return DEFAULT_ROLE;
+  }
+}
+
+function suscribirCache(notificar: () => void): () => void {
+  window.addEventListener("storage", notificar);
+  return () => window.removeEventListener("storage", notificar);
+}
 
 /** Keeps role-aware navigation usable offline using the last authenticated role. */
 export function useAppRole(recoveryRole?: string): AppRole {
-  const [role, setRole] = useState<AppRole>(() => {
-    if (typeof window === "undefined") return "operario";
-    try {
-      return normalizeRole(window.localStorage.getItem(ROLE_STORAGE_KEY));
-    } catch {
-      return "operario";
-    }
-  });
+  // El servidor no ve el almacenamiento: la caché entra por useSyncExternalStore, que hidrata
+  // con el snapshot del servidor y corrige después de montar. Un read directo en el primer
+  // render pintaría otro árbol y React descartaría el HTML (el error intermitente de <Sidebar>).
+  const cached = useSyncExternalStore(suscribirCache, readCachedAppRole, () => DEFAULT_ROLE);
+  const [rolDeSesion, setRolDeSesion] = useState<AppRole | null>(null);
 
   useEffect(() => {
     if (recoveryRole) return;
@@ -24,7 +36,7 @@ export function useAppRole(recoveryRole?: string): AppRole {
       .then((user: { role?: string } | null) => {
         if (!active || !user?.role) return;
         const nextRole = normalizeRole(user.role);
-        setRole(nextRole);
+        setRolDeSesion(nextRole);
         try {
           window.localStorage.setItem(ROLE_STORAGE_KEY, nextRole);
         } catch {
@@ -37,7 +49,7 @@ export function useAppRole(recoveryRole?: string): AppRole {
     };
   }, [recoveryRole]);
 
-  return recoveryRole ? normalizeRole(recoveryRole) : role;
+  return recoveryRole ? normalizeRole(recoveryRole) : (rolDeSesion ?? cached);
 }
 
 export function clearCachedAppRole(): void {
