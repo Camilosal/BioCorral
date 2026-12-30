@@ -5,6 +5,9 @@
  * de 40 kg, así que el kilo es la única unidad de compra que este módulo conoce.
  */
 
+/** «Al mes» en toda la copia es mes de 30 días, no el calendario. Una sola vez, para que ninguna pantalla lo re-invente. */
+export const DIAS_DEL_MES = 30;
+
 export function resumenRebano(args: {
   /** CostoReferencial.animalDia de la ración calculada. */
   costoAnimalDia: number;
@@ -23,7 +26,7 @@ export function resumenRebano(args: {
   const costoDia = args.costoAnimalDia * animales;
   return {
     costoDia,
-    costoMes: costoDia * 30, // «al mes» en la copia es mes de 30 días, no el calendario.
-    kilosAlMes: (gramosDelRebano * 30) / 1000,
+    costoMes: costoDia * DIAS_DEL_MES,
+    kilosAlMes: (gramosDelRebano * DIAS_DEL_MES) / 1000,
   };
 }

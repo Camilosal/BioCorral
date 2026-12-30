@@ -7,33 +7,43 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const racionSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/RacionCalculator.tsx", "utf8");
+const panelSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/PanelResultado.tsx", "utf8");
 const pageSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/page.tsx", "utf8");
 const opcionesSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/OpcionesPanel.tsx", "utf8");
 const pickerSource = readFileSync("src/components/FeedPicker.tsx", "utf8");
+const clienteSource = readFileSync("src/lib/feeding/catalogo-alimentos-client.ts", "utf8");
 
 describe("pantalla pública: los 5 campos y su copia", () => {
-  it("el camino feliz: especie, etapa, tu lista y el precio del kilo; lo fino vive en «Ajustes»", () => {
-    for (const campo of ["¿Qué crías?", "¿Para qué las tienes o qué edad tienen?", "¿Qué les das?", "¿Cuánto te cuesta el kilo?"]) {
+  it("el camino feliz son cinco pasos a la vista, en orden, sin ajustes escondidos", () => {
+    const pasos = [
+      "¿Qué crías?",
+      "¿En qué etapa está?",
+      "Alimentos y precios",
+      "¿Cuántos tienes?",
+      "Ración y tope de tu finca",
+    ];
+    for (const campo of pasos) {
       expect(racionSource, campo).toContain(campo);
     }
-    // La captura mínima no pregunta por las aves ni por el precio de finca en el camino feliz.
-    const posAjustes = racionSource.indexOf("Ajustes");
-    expect(posAjustes).toBeGreaterThan(-1);
-    expect(racionSource.indexOf("¿Qué les das?")).toBeLessThan(posAjustes);
-    expect(racionSource.indexOf("¿Cuánto te cuesta el kilo?")).toBeLessThan(posAjustes);
-    expect(racionSource.indexOf("¿Cuántos tienes?")).toBeGreaterThan(posAjustes);
-    expect(racionSource.indexOf("¿A cuánto te sale el kilo de lo que crías?")).toBeGreaterThan(posAjustes);
+    // El orden numerado es la promesa de la pantalla: si los pasos se reordenan, el 1-2-3-4-5 deja de ser cierto.
+    const posiciones = pasos.map((p) => racionSource.indexOf(p));
+    expect(posiciones).toEqual([...posiciones].sort((a, b) => a - b));
+    // Ya no hay `<details>` que esconda la captura de animales ni el precio de finca: los dos están en el paso 3 y 4.
+    expect(racionSource).not.toContain(">Ajustes<");
+    expect(racionSource).toContain("¿Cuánto te sale el kilo de lo que crías?");
   });
 
   it("el precio se captura por kilo sin aritmética de bulto, y el dinero del rebaño usa el helper", () => {
-    expect(racionSource).toContain('from "@/lib/feeding/racion-rebano"');
-    expect(racionSource).toContain("resumenRebano");
-    // La cifra de ejemplo estática de dinero quedó prohibida: la cabecera se calcula con las aves.
-    expect(racionSource).not.toContain("40_000");
+    expect(panelSource).toContain('from "@/lib/feeding/racion-rebano"');
+    expect(panelSource).toContain("resumenRebano");
+    // El mes de 30 días tiene una sola fuente: ninguna pantalla lo vuelve a escribir como literal.
+    expect(panelSource).not.toMatch(/\*\s*30\b/);
+    // La cifra de ejemplo estática de dinero quedó prohibida: la cabecera se calcula con los animales.
+    expect(racionSource + panelSource).not.toContain("40_000");
     // No todo se compra en saco de 40 kg: ni la constante del bulto ni su aritmética viven en el cliente.
-    expect(racionSource).not.toContain("KILOS_POR_BULTO");
-    // La FAQ de la lectura acompaña al campo: el saco de 40 kg dejó de ser la unidad de captura.
-    expect(pageSource).toContain("¿Cuánto te cuesta el kilo?");
+    expect(racionSource + panelSource).not.toContain("KILOS_POR_BULTO");
+    // La lectura acompaña al campo: el saco de 40 kg dejó de ser la unidad de captura.
+    expect(pageSource).toContain("cuánto te cuesta el kilo comprado");
     expect(pageSource).not.toContain("saco de 40 kg");
   });
 
@@ -65,8 +75,11 @@ describe("pantalla pública: los 5 campos y su copia", () => {
   it("el buscador agrega uno por uno y «Tu lista» siempre está a la vista, sin listado gigante", () => {
     expect(pickerSource).toContain("Tu lista");
     expect(pickerSource).toContain("Escribe");
-    // Máximo ocho resultados a la vez: el buscador no vuelve a ser el listado gigante de siempre.
-    expect(pickerSource).toContain("slice(0, 8)");
+    // Máximo ocho resultados a la vez: el buscador no vuelve a ser el listado gigante de siempre. El tope vive
+    // en el cliente compartido del catálogo, que es lo que recorta tanto al picker de la app como al paso 3.
+    expect(pickerSource).toContain("filtrarAlimentos");
+    expect(clienteSource).toContain("slice(0, limite)");
+    expect(clienteSource).toContain("limite = 8");
     // Quitar y el sello viven por producto, sobre la lista que no se va al buscar otra palabra.
     expect(pickerSource).toContain("Quitar");
     // La copia vieja mentía: con el pool abierto el catálogo también entra a la mezcla.
@@ -74,16 +87,21 @@ describe("pantalla pública: los 5 campos y su copia", () => {
   });
 
   it("las sugerencias ofrecen el remedio probado como botón de un toque, por igualdad con el motor", () => {
-    expect(opcionesSource).toContain("Marcar como «a veces»");
-    expect(opcionesSource).toContain("Quitar de mi lista");
+    expect(panelSource).toContain("Darlo solo a veces");
+    expect(panelSource).toContain("Quitar de mi lista");
     // Los textos del remedio viven en un módulo puro y se comparan por igualdad, nunca por olfato.
-    expect(opcionesSource).toContain('from "@/lib/feeding/remedios"');
+    expect(panelSource).toContain('from "@/lib/feeding/remedios"');
     expect(racionSource).toContain("aplicarRemedio");
   });
 
-  it("lo del equipo no se cae: la tabla de la mezcla conserva sus literales", () => {
-    expect(racionSource).toContain('headers={["Ingrediente", "% mezcla", "g/día"]} densa');
-    expect(racionSource).toMatch(/<td className="px-2 py-2\.5 font-medium sm:px-4">/);
+  it("la lista de ingredientes se pesa en el galpón sin desplazamiento horizontal", () => {
+    // La columna de gramos es la que se pesa: si queda detrás de un scroll horizontal, no sirve a 360 px.
+    expect(panelSource).toContain("Ingrediente");
+    expect(panelSource).toContain("1 {unidad.singular}");
+    expect(panelSource).toContain("Lote");
+    expect(panelSource).not.toContain("overflow-x-auto");
+    // Sin cifra no se afirma un cero: la tarjeta dice «Sin dato» y por qué.
+    expect(panelSource).toContain("Sin dato");
   });
 });
 

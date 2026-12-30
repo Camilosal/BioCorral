@@ -4,16 +4,20 @@
  * «¿Qué les das?» — el buscador-agrega de la despensa, compartido por la calculadora pública y el formulador. El
  * productor escribe, agrega uno por uno y ve «Tu lista» siempre a la vista: lo agregado se fuerza dentro de la
  * mezcla y el catálogo la completa. Trae del picker público solo identidad y sellos; el sello «a veces» vive en
- * `estacionales ⊆ marcados`. Máximo 40 marcadas, el mismo tope que valida la frontera de entrada. La pregunta del
- * campo la renderiza el formulario sobre `picker-buscar`.
+ * `estacionales ⊆ marcados`. La bajada del catálogo, la búsqueda sin acentos y el tope de 40 viven en
+ * `catalogo-alimentos-client.ts`, que es lo mismo que usa la ventana «Mis alimentos» de la calculadora. La
+ * pregunta del campo la renderiza el formulario sobre `picker-buscar`.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import {
+  MAX_ALIMENTOS_MARCADOS,
+  filtrarAlimentos,
+  useCatalogoAlimentos,
+  type FilaAlimento,
+} from "@/lib/feeding/catalogo-alimentos-client";
 import type { FeedingSpecies } from "@/lib/species";
 
-export type FilaAlimento = { id: string; nombre: string; alias: string[]; deLaFinca: boolean; pendiente: boolean };
-
-const sinAcentos = (v: string) =>
-  v.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+export type { FilaAlimento };
 
 export function FeedPicker(props: {
   especie: FeedingSpecies;
@@ -23,32 +27,11 @@ export function FeedPicker(props: {
 }) {
   const { especie, marcados, estacionales, onCambiar } = props;
   const [q, setQ] = useState("");
-  /** Catálogo de la especie ya traído: mientras no coincida con la especie de arriba, está cargando. */
-  const [catalogo, setCatalogo] = useState<{ especie: FeedingSpecies; filas: FilaAlimento[] } | null>(null);
+  const { filas, cargando } = useCatalogoAlimentos(especie);
   const [aviso, setAviso] = useState("");
-  const filas = useMemo(() => (catalogo?.especie === especie ? catalogo.filas : []), [catalogo, especie]);
-  const cargando = catalogo?.especie !== especie;
   // El sello «de la finca» de una fila marcada no puede depender de la búsqueda actual, o el campo de precio de
   // finca desaparece al buscar otra palabra.
   const porId = useMemo(() => new Map(filas.map((f) => [f.id, f])), [filas]);
-
-  // El catálogo se trae UNA vez por especie y se busca sobre la copia local: respuesta instantánea al escribir y
-  // nombre garantizado para «Tu lista», aunque el producto se haya precargado sin buscarlo nunca.
-  useEffect(() => {
-    const controlador = new AbortController();
-    fetch(`/api/public/alimentos?especie=${encodeURIComponent(especie)}`, { signal: controlador.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`El catálogo no respondió (HTTP ${res.status}).`);
-        const cuerpo = (await res.json()) as { alimentos: FilaAlimento[] };
-        setCatalogo({ especie, filas: cuerpo.alimentos });
-      })
-      .catch((e: Error) => {
-        if (e.name === "AbortError") return; // el abort es el cambio de especie, no un fallo.
-        // Sin red no hay catálogo nuevo; lo que ya está en tu lista sigue a la vista.
-        setCatalogo({ especie, filas: [] });
-      });
-    return () => controlador.abort();
-  }, [especie]);
 
   const informar = useCallback((siguientes: string[], estacionalesSiguientes: string[]) => {
     const deFinca = siguientes.filter((id) => porId.get(id)?.deLaFinca);
@@ -57,8 +40,8 @@ export function FeedPicker(props: {
 
   const agregar = (id: string) => {
     if (marcados.includes(id)) return;
-    if (marcados.length >= 40) {
-      setAviso("Puedes marcar hasta 40 alimentos.");
+    if (marcados.length >= MAX_ALIMENTOS_MARCADOS) {
+      setAviso(`Puedes marcar hasta ${MAX_ALIMENTOS_MARCADOS} alimentos.`);
       return; // el validador lo rechazaría con 400
     }
     setAviso("");
@@ -77,12 +60,7 @@ export function FeedPicker(props: {
     informar(marcados, estacionalesSiguientes);
   };
 
-  const busqueda = q.trim();
-  const coincidentes = filas.filter(
-    (f) => sinAcentos(f.nombre).includes(sinAcentos(busqueda)) || f.alias.some((n) => sinAcentos(n).includes(sinAcentos(busqueda))),
-  );
-  // Ocho a la vez: suficiente para escoger, corto para que el buscador nunca vuelva a ser el listado gigante.
-  const resultados = busqueda === "" ? [] : coincidentes.slice(0, 8);
+  const resultados = filtrarAlimentos(filas, q);
 
   return (
     <div>
@@ -98,7 +76,7 @@ export function FeedPicker(props: {
         placeholder="Escribe: maíz, ahuyama, hoja…"
         className="mt-2 min-h-[48px] w-full rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] px-3"
       />
-      {busqueda !== "" ? (
+      {q.trim() !== "" ? (
         resultados.length === 0 ? (
           <p className="mt-1 text-xs">Nada con ese nombre. Prueba con otra palabra.</p>
         ) : (

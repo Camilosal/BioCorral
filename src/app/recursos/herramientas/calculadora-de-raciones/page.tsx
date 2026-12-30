@@ -7,38 +7,39 @@ const path = "/recursos/herramientas/calculadora-de-raciones";
 const heading = "Calculadora de raciones por etapa, abierta y sin cuenta";
 const title = `${heading} · ${SITE_NAME}`;
 const description =
-  "Elige la especie y la etapa, agrega uno por uno los alimentos que tienes o produces y escribe cuánto te cuesta el kilo. " +
+  "Elige el animal y la etapa, agrega uno por uno los alimentos que tienes o produces y escribe cuánto te cuesta el kilo " +
+  "comprado y cuánto te sale el kilo de lo que crías. " +
   "La calculadora arma la mezcla de menor costo que incluye todo lo que agregaste —el catálogo la completa— y, si algo " +
-  "no cupo, lo dice con su remedio en un botón. Con las aves que digas, también cuánto cuesta alimentarlas al día y al mes. " +
+  "no cupo, lo dice con su remedio en un botón. Con los animales que digas, también cuánto cuesta alimentarlos al día y al mes. " +
   "Sin registro y sin guardar nada.";
 
 export const metadata = buildPageMetadata({ title, description, path });
 
 const STEPS = [
   {
-    name: "Elige especie y etapa",
+    name: "Elige el animal y la etapa",
     detail:
-      "pollita de cría, levante, postura activa, engorde o postura de codorniz: cada etapa trae su ventana de ingesta y sus rangos de nutriente, leídos de las referencias que cita la plataforma (FEDNA, NRC, Hy-Line y Aviagen).",
+      "gallinas, gallos, pollos de engorde, codornices, patos, conejos o cuyes, y dentro de cada uno las etapas publicadas en el catálogo: cría, levante, prepostura, postura activa o engorde. Cada etapa trae su ventana de ingesta y sus rangos de nutriente, leídos de las referencias que cita la plataforma (FEDNA, NRC, Hy-Line y Aviagen).",
   },
   {
-    name: "¿Cuánto te cuesta el kilo?",
+    name: "Agrega lo que tienes",
     detail:
-      "el costo del kilo que compras, sin importar la presentación. Con ese precio se valora la mezcla y tu rebaño. Tú lo escribes: BioCorral no publica precios de alimento.",
+      "busca el alimento por su nombre de la región —maíz, choclo, elote— y agrégalo; en «Mis alimentos» dices cada cuánto se lo das y, si quieres, cuántos kilos te quedan para saber cuánto te alcanza. Todo lo que agregues se fuerza dentro de la mezcla y el catálogo la completa al menor costo. Si algo no cupo se dice con su motivo y con el remedio que el motor probó, en un botón.",
   },
   {
-    name: "Agrega lo que tienes y el catálogo completa la mezcla",
+    name: "Escribe los dos precios",
     detail:
-      "todo lo que agregues se fuerza dentro de la mezcla y el catálogo la completa al menor costo. Si algo no cupo se dice con su motivo y con el remedio que el motor probó, en un botón.",
+      "cuánto te cuesta el kilo comprado y cuánto te sale el kilo de lo que crías. El kilo es la unidad: da igual si compras saco, bulto, quintal o granel. Tú los escribes —BioCorral no publica precios de alimento— y con ellos se valora la mezcla y todo el lote.",
   },
   {
-    name: "Lee la mezcla",
+    name: "Di cuántos tienes",
     detail:
-      "qué alimentos, en qué proporción y cuántos gramos por animal, con su peso fresco y su peso seco. Es el mismo optimizador de la app: mezcla de mínimo costo que no se sale de los rangos de la etapa ni de los topes de uso del maestro.",
+      "el número multiplica, no cambia la mezcla: con él salen los gramos del lote, lo que cuesta alimentarlo al día y al mes y los kilos que hay que comprar. Se queda en tu navegador.",
   },
   {
-    name: "Sabrás qué falta",
+    name: "Ajusta la ración y el tope de tu finca",
     detail:
-      "cuándo una fila del maestro no tiene un nutriente cargado, la calculadora lo dice y no afirma la cifra que no puede calcular. Con cuenta, esa falta se ve en la pantalla de curación de tu granja.",
+      "los gramos por animal y el porcentaje máximo de lo que crías. Vacíos, usan la ventana de la etapa; llenos, obligan a la mezcla a respetar lo que tú mandas. Los gramos que ves son los que pesas al mezclar: si el alimento de tu finca trae agua, la calculadora corrige el peso hacia arriba para que la ración alimente lo mismo que la tabla de la etapa, y separa cuánto es materia seca y cuánto agua.",
   },
 ];
 
@@ -164,8 +165,14 @@ export default function CalculadoraDeRacionesPage() {
         </details>
         <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
           <li>
-            El costo usa un solo precio por kilo para todos los alimentos, el que tú declaras. Con precios distintos
-            por ingrediente —los de tu bodega— la mezcla cambia: esta respuesta es el método, no tu factura.
+            El costo usa dos precios que tú declaras: el kilo de lo comprado y el kilo de lo que crías. Sigue sin ser
+            un precio por ingrediente —con los precios reales de tu bodega la mezcla puede cambiar—: esta respuesta es
+            el método, no tu factura.
+          </li>
+          <li>
+            Cuando falta un dato, la pantalla dice «Sin dato» y su motivo. Si una fila del maestro no tiene un
+            nutriente cargado, la calculadora lo anuncia y no afirma la cifra que no puede calcular. Con cuenta, esa
+            falta se ve en la pantalla de curación de tu granja.
           </li>
           <li>
             La tabla nutricional queda del lado de la cuenta: aquí ves la mezcla y su costo; la concentración de
