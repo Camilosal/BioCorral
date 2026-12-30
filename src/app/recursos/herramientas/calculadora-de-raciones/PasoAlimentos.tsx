@@ -51,8 +51,8 @@ export function PasoAlimentos(props: {
         <Tooltip
           text={marcados.length === 0
             ? "Sin agregar nada, la mezcla la arma solo el catálogo, al menor costo."
-            : "Lo que agregues intenta entrar a la mezcla y se fuerza dentro; el catálogo completa lo que falta al "
-              + "menor costo. En «Mis alimentos» dices cada cuánto lo das, cuánto te queda y cuánto te cuesta."}
+            : "Lo que agregues intenta entrar a la mezcla y se fuerza dentro; el catálogo completa lo que falta al"
+              + " menor costo."}
         />
       </div>
       <input
@@ -116,8 +116,8 @@ export function PasoAlimentos(props: {
         </button>
         {/* Se dice acá y no dentro de la píldora: un tooltip no puede vivir dentro de un botón. */}
         {filas.some((f) => f.pendiente && marcados.includes(f.id)) ? (
-          <Tooltip text={'«Dato pendiente» quiere decir que al catálogo le falta un nutriente obligatorio de esa fila: '
-            + "no entra a la mezcla y queda contada entre las que quedaron fuera. En «Mis alimentos» se ve cuál falta."}>
+          <Tooltip text={"Al catálogo le falta un nutriente obligatorio: la fila está en tu lista pero no puede"
+            + " entrar a la mezcla."}>
             <span className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)] underline decoration-dotted underline-offset-2">
               qué significa «dato pendiente»
             </span>

@@ -45,56 +45,48 @@ export function PerfilMezcla(props: {
       "Materia seca",
       `${decimal(perfil.secosPct)} %`
         + (materiaSecaDiaG === null ? "" : ` · ${entero(materiaSecaDiaG)} g/${unidad.singular}/día`),
-      "Lo que queda del balde si le sacas todo el agua: es la parte que alimenta. El segundo número son los gramos "
-        + `secos que de verdad come 1 ${unidad.singular} al día, ya descontada el agua del forraje.`,
+      "Lo que queda del balde sin agua: es la parte que alimenta. El segundo número son los gramos secos que come"
+        + ` 1 ${unidad.singular} al día.`,
     ],
     [
       "Proteína",
       seco(perfil.proteinaPct),
-      "Proteína cruda sobre materia seca. La etapa pide un rango: por debajo de él el animal no crece ni pone lo "
-        + "que debería, por encima estás regalando la fuente más cara de la mezcla.",
+      "Proteína cruda sobre materia seca. La etapa pide un rango, y por encima de él regalas el ingrediente más caro.",
     ],
     [
       "Energía",
       `${entero(perfil.energiaKcalKg)} kcal/kg MS`,
-      "Energía metabolizable: las kilocalorías que el animal aprovecha por cada kilo de materia seca. Es lo que hace "
-        + "andar al animal y lo que el forraje baja, porque llega llena de agua y de fibra.",
+      "Kilocalorías aprovechables por kilo de materia seca. El forraje la baja: llega con agua y con fibra.",
     ],
     [
       "Calcio",
       seco(perfil.calcioPct),
-      "Calcio sobre materia seca: es concha, hueso y la cáscara del huevo. La etapa de postura es la que más pide, "
-        + "y un faltante se ve primero en la cáscara.",
+      "Calcio sobre materia seca: concha, hueso y cáscara de huevo. La postura es la etapa que más pide.",
     ],
     [
       "Fósforo disponible",
       seco(perfil.fosforoDisponiblePct),
-      "El fósforo que el animal absorbe, no el que trae el grano: el del maíz y el de la soya está en gran medida "
-        + "bloqueado. Camina junto con el calcio.",
+      "El fósforo que el animal absorbe, no el que trae el grano: buena parte del de maíz y soya está bloqueado.",
     ],
     [
       "Fibra",
       seco(perfil.fibraPct),
-      "Lo estructural de la hoja. Sirve para el buche y el movimiento del intestino, pero de más baja la energía del "
-        + "plato: el animal se llena sin alimentarse.",
+      "Lo estructural de la hoja. Sirve al buche, pero de más llena sin alimentar: baja la energía del plato.",
     ],
     [
       "Lisina",
       seco(perfil.lisinaPct),
-      "Aminoácido que el animal no fabrica: sin lisina no hay músculo ni pluma, aunque la proteína total se vea "
-        + "bien. El maíz solo se queda corto.",
+      "Aminoácido esencial: sin lisina no hay músculo ni pluma, aunque la proteína total se vea bien.",
     ],
     [
       "Metionina + cistina",
       seco(perfil.metCistinaPct),
-      "Los otros aminoácidos que casi siempre faltan en una mezcla de maíz. Con la lisina son los que vuelven útil "
-        + "la proteína que pagaste.",
+      "Los aminoácidos que faltan en una mezcla de maíz; con la lisina hacen útil la proteína que pagaste.",
     ],
     [
       "Fresco en la mezcla",
       frescoPct === null ? "—" : `${decimal(frescoPct)} %`,
-      "Cuánto del peso del plato sale de lo que crías o produjiste en vez de comprarlo. Buenas noticias para el "
-        + "costo y malas para el balde: es agua y volumen, no lo mismo que la plata.",
+      "Cuánto del peso del plato sale de tu finca en vez de comprarse. Es agua y volumen, no la misma plata.",
     ],
   ];
   if (costoKgTalCual !== undefined && costoKgTalCual !== null) {

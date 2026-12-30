@@ -43,15 +43,12 @@ export function BarraPromedios(props: {
   const { costoKgAlimento, producto, motivoSinProducto } = props;
   const ayudaAlimento = costoKgAlimento === null
     ? "Aún no hay mezcla: sin mezcla no hay kilo que promediar."
-    : "Es el precio promedio de TU mezcla: cada alimento pesa según la participación que salió en la fórmula y"
-      + " se tasa al precio que declaraste (o al de tu bodega, dentro de la cuenta). No es el precio de la tienda"
-      + " ni el del saco: es lo que te cuesta a ti echar un kilo de esta mezcla al comedero.";
+    : "El promedio de TU mezcla: cada alimento pesa según su participación en la fórmula, al precio que"
+      + " declaraste. No es el precio de la tienda ni del saco.";
 
   const ayudaProducto = producto
-    ? `Cuánto cuesta un ${producto.etiqueta} con esta ración.\n\n${producto.formula}\n\n`
-      + `Ese kilo de alimento vale ${moneda(costoKgAlimento)}.\n\nDato: ${producto.fuente}. En la calculadora`
-      + " abierta es la curva de la raza publicada, no la conversión medida de tu lote: pesa tus animales y verás"
-      + " el tuyo."
+    ? `Cuánto cuesta un ${producto.etiqueta} con esta ración.\n\n${producto.formula}\n\nFuente: `
+      + `${producto.fuente}. Es la curva publicada de la raza, no la conversión medida de tu lote.`
     : motivoSinProducto
       ?? "Sin mezcla calculada no hay ración que convertir en kilos de producto.";
 

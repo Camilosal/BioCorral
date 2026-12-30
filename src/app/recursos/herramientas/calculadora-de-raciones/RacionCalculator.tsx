@@ -123,8 +123,6 @@ export function RacionCalculator() {
   } | null>(null);
   const [esEjemplo, setEsEjemplo] = useState(true);
   const [modalAbierto, setModalAbierto] = useState(false);
-  /** Kilos declarados por fila: no viajan a ningún lado, solo alcanzan para los días de cobertura. */
-  const [kilos, setKilos] = useState<Record<string, number | null>>({});
   /** Bump al volver al ejemplo: fuerza el remontaje de los campos, que guardan su borrador escrito por dentro. */
   const [revision, setRevision] = useState(0);
   const ultimo = useRef<Formulario>(INICIAL);
@@ -181,7 +179,7 @@ export function RacionCalculator() {
     return () => control.abort();
   }, [consulta]);
 
-  /** Agregar abre «Mis alimentos»: la frecuencia y los kilos se responden con la fila todavía fresca. */
+  /** Agregar abre «Mis alimentos»: el precio y la frecuencia se responden con la fila todavía fresca. */
   const agregar = (fila: FilaAlimento) => {
     if (borrador.marcados.some((m) => m.id === fila.id)) return;
     // Si la fila estaba quitada de la mezcla, volver a agregarla la devuelve: lo contrario sería una casilla
@@ -284,7 +282,6 @@ export function RacionCalculator() {
   const volverAlEjemplo = () => {
     setEsEjemplo(true);
     setVerOpciones(false);
-    setKilos({});
     setRevision((r) => r + 1);
     ultimo.current = INICIAL;
     setBorrador(INICIAL);
@@ -301,13 +298,12 @@ export function RacionCalculator() {
       borrador.marcados.map((m) => ({
         id: m.id,
         nombre: m.nombre,
-        kg: kilos[m.id] ?? null,
         precioKg: borrador.precios[m.id] ?? null,
         aVeces: borrador.estacionales.includes(m.id),
         gramosPorAnimal: datos ? gramosPorNombre.get(m.nombre) ?? null : null,
         pendiente: m.pendiente,
       })),
-    [borrador.marcados, borrador.estacionales, borrador.precios, datos, gramosPorNombre, kilos],
+    [borrador.marcados, borrador.estacionales, borrador.precios, datos, gramosPorNombre],
   );
 
   return (
@@ -530,15 +526,13 @@ export function RacionCalculator() {
       ) : null}
 
       <MisAlimentosModal
-        // Misma razón que la grilla: los kilos guardan su borrador dentro del campo y «Volver al ejemplo» tiene
-        // que borrar lo escrito, no solo el estado.
+        // Misma razón que la grilla: cada campo guarda su borrador escrito por dentro y «Volver al ejemplo»
+        // tiene que borrar lo escrito, no solo el estado.
         key={revision}
         abierto={modalAbierto}
         onCerrar={() => setModalAbierto(false)}
         items={items}
-        animales={borrador.animales}
         especie={borrador.especie}
-        onKg={(id, kg) => setKilos((k) => ({ ...k, [id]: kg }))}
         onPrecio={fijarPrecio}
         onFrecuencia={marcarFrecuencia}
         onQuitar={quitar}

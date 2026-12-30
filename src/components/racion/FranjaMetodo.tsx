@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * La franja al pie: cómo se llegó al número y con qué supuestos.
+ * La franja al pie: lo que ESTA consulta afirmó, no el método.
  *
- * Vivía dentro de la columna del resultado, debajo de la lista de ingredientes, así que leer el método exigía
- * bajar y subir entre los cambios de la mezcla. Aquí queda aparte, a lo ancho, una sola vez por pantalla: la
- * mezcla se mira arriba y el porqué se consulta abajo.
+ * El método («cómo se calcula») se dice una sola vez, en la página. Acá vivía duplicado en un `<details>` con los
+ * mismos cuatro pasos, y era la tercera vez que la pantalla explicaba lo mismo con otras palabras. Lo que sí
+ * pertenece a este pie es lo que cambia con cada consulta: con qué precio se tasó, cuántos gramos de los que pesas
+ * son materia seca y cuántas filas del maestro tenían derecho a entrar.
  *
- * Va cerrado porque la primera lectura es la ración, no la explicación —pero el supuesto del precio sí queda a
- * la vista: es la diferencia entre «tu mezcla costaría esto» y «esto cuesta en la tienda», y nadie debe leer la
- * cifra sin leer de dónde salió.
+ * Los supuestos van abiertos, no escondidos: son la diferencia entre «tu mezcla costaría esto» y «esto cuesta en la
+ * tienda», y nadie debe leer la cifra sin leer de dónde salió.
  */
 import { entero } from "@/lib/numeros-es-co";
 
@@ -23,17 +23,10 @@ export function FranjaMetodo(props: {
   conteo?: { delMaestro: number; consideradas: number; especie: string };
 }) {
   const { tasacion, gramos, secos, supuestos, conteo } = props;
-  const pasos = [
-    ["Mira qué necesitan", "Proteína, energía, calcio, fósforo y fibra según la etapa, con los rangos que cita la plataforma."],
-    ["Revisa lo que tienes", "Todo lo que agregaste intenta entrar; el tope de uso de cada alimento y el máximo de lo criado siguen mandando."],
-    ["Busca lo más barato", `Completa con el catálogo al menor costo, ${tasacion}.`],
-    [
-      "Ajusta el peso",
-      secos === null || secos === gramos
-        ? "Si la mezcla es seca, lo que pesa el balde es lo que dice la tabla de la etapa."
-        : `Si hay forraje con agua, suma gramos para que alimente lo mismo: de ${entero(gramos)} g, ${entero(secos)} g alimentan.`,
-    ],
-  ] as const;
+  const ajuste =
+    secos === null || secos === gramos
+      ? "Lo que pesa el balde es lo que dice la tabla de la etapa."
+      : `De ${entero(gramos)} g que pesas, ${entero(secos)} g alimentan: el resto es agua del forraje.`;
 
   return (
     <footer className="mt-6 border-t border-[var(--iw-semantic-border-default)] pt-4">
@@ -64,36 +57,12 @@ export function FranjaMetodo(props: {
         </section>
       ) : null}
 
-      <details className="mt-3">
-        <summary className="min-h-[var(--iw-size-touch-min)] cursor-pointer font-display text-lg font-bold text-[var(--iw-semantic-text-primary)]">
-          ¿Cómo se calculó?
-        </summary>
-        <p className="mt-2 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-          Como armar un mercado: que no falte nada y que salga lo más económico.
-        </p>
-        <ol className="mt-2 flex list-none flex-col gap-1.5 p-0 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-          {pasos.map(([titulo, detalle], i) => (
-            <li key={titulo} className="flex gap-2">
-              <b className="shrink-0 tabular-nums text-[var(--iw-semantic-action-primary)]" aria-hidden="true">
-                {i + 1}.
-              </b>
-              <span className="min-w-0">
-                <b>{titulo}</b> — {detalle}
-              </span>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-3 text-sm text-[var(--iw-semantic-text-secondary)]">
-          No reemplaza la asesoría veterinaria ni la cuenta de tu bodega.
-        </p>
-      </details>
-
-      {conteo ? (
-        <p className="mt-3 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
-          De {entero(conteo.delMaestro)} alimentos del maestro, {entero(conteo.consideradas)} pueden entrar a la
-          mezcla de {conteo.especie}.
-        </p>
-      ) : null}
+      <p className="mt-3 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+        <b className="text-[var(--iw-semantic-text-primary)]">De dónde sale este número:</b> {tasacion} {ajuste}
+        {conteo
+          ? ` De ${entero(conteo.delMaestro)} alimentos del maestro, ${entero(conteo.consideradas)} pueden entrar a la mezcla de ${conteo.especie}.`
+          : ""}
+      </p>
     </footer>
   );
 }

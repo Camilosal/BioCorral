@@ -67,15 +67,24 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     }
   });
 
-  it("herramienta arriba, lectura abajo; el texto técnico va tras un disclosure", () => {
+  it("el cuerpo va en orden: los pasos, la herramienta y UN solo bloque de método", () => {
+    // Item 1 y 5 del pedido sobre lo ya publicado: la franja de pasos salió del encabezado (se peleaba con la
+    // descripción), el cuerpo quedó en orden de lectura y el método se dijo una sola vez.
+    const posPasos = pageSource.indexOf("<PasosVisibles />");
     const posHerramienta = pageSource.indexOf("<RacionCalculator />");
-    const posLectura = pageSource.indexOf("Cómo se llega a la mezcla");
-    expect(posHerramienta).toBeGreaterThan(-1);
-    expect(posLectura).toBeGreaterThan(posHerramienta);
-    expect(pageSource).toContain("Cómo se calcula (versión técnica)");
+    const posMetodo = pageSource.indexOf('id="metodo-titulo"');
+    const posLimites = pageSource.indexOf('id="limites-titulo"');
+    expect(posPasos).toBeGreaterThan(-1);
+    expect(posHerramienta).toBeGreaterThan(posPasos);
+    expect(posMetodo).toBeGreaterThan(posHerramienta);
+    expect(posLimites).toBeGreaterThan(posMetodo);
+    // Los tres bloques que contaban lo mismo: el del cuerpo, el disclosure técnico y el del pie del resultado.
+    // Ninguno vuelve; la página no puede volver a tener dos métodos.
+    for (const prohibido of ["Cómo se llega a la mezcla", "Cómo se calcula (versión técnica)", "¿Cómo se calculó?"]) {
+      expect(pageSource, prohibido).not.toContain(prohibido);
+    }
+    expect(pageSource).toContain("Cómo se calcula");
     expect(pageSource).not.toContain("Cuatro datos y una mezcla");
-    // Los cinco pasos ya no se repiten en la página: están numerados dentro de la calculadora y, acá, solo en el
-    // JSON-LD, que es donde le sirven a quien busca y no son un muro de texto antes del resultado.
     expect(pageSource).not.toContain("Cinco datos y una mezcla");
     expect(pageSource).toContain("STEPS.map");
     // La lectura acompaña la semántica nueva: lo que agregas entra y el catálogo completa.
@@ -117,37 +126,80 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     // La columna de gramos es la que se pesa: si queda detrás de un scroll horizontal, no sirve a 360 px.
     expect(listaSource).toContain("Ingrediente");
     expect(listaSource).toContain("g por {unidad.singular}");
-    expect(listaSource).toContain("lote {entero(fila.gramos * animales)} g");
+    expect(listaSource).toContain("lote son ${entero(fila.gramos * animales)} g");
     expect(listaSource).not.toContain("overflow-x-auto");
     // Sin cifra no se afirma un cero: la tarjeta dice «Sin dato» y por qué.
     expect(tarjetasSource).toContain("Sin dato");
   });
 
   /**
-   * Items 1, 2, 3 y 5 del pedido de limpieza: la tarjeta del alimento cabe en dos líneas y las notas se leen en
-   * el tooltip, no escritas. Se comprueba sobre el fuente porque no hay arnés de render en la repo: lo que se
-   * protege es que la nota siga existiendo (accesible, dicha por el motor) y de que ya no ocupe pantalla.
+   * Items 3 y 4 del pedido sobre lo ya publicado: una sola línea por alimento y el precio fuera de la mezcla.
+   *
+   * Se comprueba sobre el fuente porque no hay arnés de render en la repo. Lo que se protege no es el grosor de la
+   * fila sino las dos decisiones que lo producen: que el precio editable sea opt-in (la pública no lo usa porque ya
+   * lo captura en el paso 3) y que la fila quepan sin envolver en dos columnas.
    */
-  it("la tarjeta del ingrediente son dos líneas y sus notas son tooltip", () => {
-    // Dos líneas: nombre + gramos arriba, porcentaje + precio + lote + quitar abajo. La nota larga escrita
-    // debajo del nombre fue lo que infló la tarjeta; el disparador de una palabra queda visible.
+  it("cada ingrediente es UNA línea y su precio solo se edita donde no hay paso 3", () => {
+    // Una fila `flex` por alimento, sin rejilla de dos ni de tres columnas: a diez renglones la grilla duplicaba
+    // la altura de la tarjeta.
+    expect(listaSource).toContain('className="flex items-center gap-2 py-1"');
+    expect(listaSource).not.toMatch(/grid gap-2 @xl:grid-cols-2/);
+    // El nombre, el porcentaje, el origen y el precio van en la misma línea; en 360 px solo sobra el nombre y los
+    // gramos, así que el resto depende del contenedor, no de la ventana.
+    expect(listaSource).toContain("@md:inline");
     expect(listaSource).toContain("truncate");
+    // El precio de la fila sigue dicho (es el que usó el motor) pero ya no es un campo en la pública.
+    expect(listaSource).toContain("· ${moneda(fila.precioKg)}/kg");
+    expect(listaSource).toContain("editarPrecio?: boolean");
+    expect(listaSource).toContain("editarPrecio = false");
+    expect(racionSource).not.toContain("editarPrecio");
+    expect(panelSource).not.toMatch(/<ListaIngredientes[\s\S]{0,400}editarPrecio/);
+    // Quitar es un icono con etiqueta accesible, no un botón de texto que ensanchaba la fila.
+    expect(listaSource).toContain("<Trash2");
+    expect(listaSource).toContain("Quitar ${fila.nombre} de la mezcla");
+    // Las notas del renglón siguen vivas, dentro del tooltip y con su número.
     expect(listaSource).not.toContain("NotasDelRenglón");
     expect(listaSource).toContain("notaDelRenglón");
-    // Las tres notas siguen dichas, ahora dentro del tooltip con su número.
     expect(listaSource).toMatch(/1 \$\{unidad\.singular\} por día/);
     expect(listaSource).toContain("<Tooltip");
-    // El precio de la fila también viaja con su explicación: es el campo que cambia la mezcla.
-    expect(listaSource).toContain("ayuda={`Cuánto te cuesta a ti un kilo de ${fila.nombre}");
   });
 
-  it("las tres tarjetas del encabezado van en una sola fila en PC", () => {
+  /**
+   * Item 2 del pedido: la casilla de cantidad y su promesa de «te dice cuántos días alcanzan» salieron de la
+   * ventana. No se arregló la cifra, se cortó —los gramos por ave de hoy cambian con cada tecla, así que un
+   * «alcanza para 7 716 días» no era una lectura errónea del dato sino un dato sin sentido. Se prueba que no
+   * queda ni el campo ni su estado ni su aritmética, para que nadie los reviva a medias.
+   */
+  it("«Mis alimentos» no promete cobertura: solo precio, frecuencia y quitar", () => {
+    expect(modalSource).not.toContain("Alcanza");
+    expect(modalSource).not.toContain("Cantidad");
+    expect(modalSource).not.toContain("diasDeCobertura");
+    expect(modalSource).not.toContain("onKg");
+    expect(modalSource).not.toContain("animales");
+    expect(modalSource).not.toContain("kg:");
+    expect(racionSource).not.toMatch(/useState<Record<string, number \| null>>\(\{\}\)/);
+    // Lo que sí cambia la mezcla sigue acá: el precio por kilo y cada cuánto se da.
+    expect(modalSource).toContain("Precio por kilo");
+    expect(modalSource).toContain("¿Cada cuánto se lo da?");
+    // Quitar es un icono y baja hasta el pie de la fila, alineado con los otros tres controles.
+    expect(modalSource).toContain("sm:items-end");
+    expect(modalSource).toContain("<Trash2");
+    expect(modalSource).toContain("Quitar ${item.nombre} de mi lista");
+    expect(modalSource).not.toContain(">Quitar<");
+  });
+
+  it("las tres tarjetas van en una sola fila en PC y son compactas", () => {
     // Fila de tres dentro de la columna del resultado: se ordena por el ancho de la columna, no por la ventana,
     // porque en el escritorio la columna es media pantalla y ahí tres tarjetas por viewport no caben legibles.
     // Un elemento nunca es su propio contenedor: si `@container` y la rejilla van en el mismo `div`, el
     // `@md:grid-cols-3` no coincide jamás y la fila de tres se cae silenciosamente en una columna.
-    expect(tarjetasSource).toMatch(/className="@container">\s*<div className="grid gap-3 @md:grid-cols-3">/);
-    // La tarjeta de origen se llama «Origen»: «De tu finca / comprado» era un título de dos palabras ajenas.
+    expect(tarjetasSource).toMatch(/className="@container">\s*<div className="grid gap-2 @md:grid-cols-3">/);
+    // Item 6: se veían bien pero ocupaban media pantalla. La fila entera bajó de tamaño —relleno, título, cifra y
+    // notas— y la explicación larga se fue al tooltip; si alguien vuelve a inflarla, este par lo atrapa.
+    expect(tarjetasSource).toContain('rounded-[var(--iw-radius-card)] p-3');
+    expect(tarjetasSource).toContain("text-lg font-bold tabular-nums");
+    expect(tarjetasSource).not.toMatch(/text-2xl|text-3xl/);
+    // El título se llama «Origen»: «De tu finca / comprado» era un título de dos palabras ajenas.
     expect(tarjetasSource).toContain('const TITULO_ORIGEN = "Origen"');
     expect(tarjetasSource).not.toContain("De tu finca / comprado");
     // El kilo comprado al mes salió de «Todo el lote»: esa tarjeta ya no habla de origen.
@@ -171,18 +223,22 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     expect(barraSource).toContain("producto.fuente");
   });
 
-  it("el método dejó la columna del resultado y es una franja al pie", () => {
+  it("la franja del pie dice ESTA consulta, no repite el método", () => {
     // La columna del resultado ya no esconde nada tras un disclosure: esa marca es lo que se fue a la franja.
     expect(panelSource).not.toMatch(/<details|<summary/);
-    expect(franjaSource).toContain("¿Cómo se calculó?");
     expect(racionSource).toContain("<FranjaMetodo");
     // La franja describe los precios que produjeron la mezcla mostrada, no los que se están digitando.
     expect(racionSource).toContain("kiloDe(confirmado.precioComprado");
-    // Item 7: las notas del resultado eran un bloque sin título y con viñetas invisibles. Subtítulo y punto real.
+    // Item 5: el método genérico vive en la página. La franja se queda con lo que solo puede decir la respuesta —
+    // a cuánto se tasó, cuántos gramos del plato son secos y cuántos alimentos del maestro competían.
+    expect(franjaSource).toContain("De dónde sale este número:");
+    expect(franjaSource).toContain("g alimentan: el resto es agua del forraje");
+    expect(franjaSource).not.toContain("¿Cómo se calculó?");
+    expect(franjaSource).not.toContain("programador lineal");
+    // Item 7 del pedido anterior: las notas eran un bloque sin título y con viñetas invisibles.
     expect(franjaSource).toContain("Lo que se tuvo en cuenta");
     expect(franjaSource).toContain("h-1.5 w-1.5 shrink-0 rounded-full");
     expect(franjaSource).not.toContain('<span aria-hidden="true" className="text-[var(--iw-semantic-accent-ochre)]">');
-    // Corte duro aprobado: una nota arriba, no una caja de dos párrafos.
     expect(racionSource).not.toContain("mb-5 flex flex-wrap items-center gap-3");
   });
 
@@ -230,23 +286,46 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     expect(excluidosFuente).toContain("<Tooltip");
   });
 
-  it("las nueve cifras del perfil se explican solas", () => {
+  it("las nueve cifras del perfil se explican solas, en una nota corta", () => {
     // «Fósforo disponible» o «Metionina + cistina» no se leen solos: la etiqueta es el disparador del tooltip y
     // el subrayado punteado avisa que ahí hay nota, sin llenar la fila de `?`.
     expect(perfilSource).toContain("<Tooltip text={nota}>");
     expect(perfilSource).toContain("decoration-dotted");
-    expect(perfilSource).toContain("Aminoácido que el animal no fabrica");
+    expect(perfilSource).toContain("sin lisina no hay músculo ni pluma");
     expect(perfilSource).toContain("no el que trae el grano");
     // Y el bloque tiene de qué colgar: sin título eran nueve cifras sueltas pegadas a la lista.
     expect(panelSource).toContain("Cómo quedó el plato");
   });
 
-  it("los cinco pasos se explican al inicio y no se repiten abajo", () => {
-    // Antes había que adivinar qué pedía la página. La franja del encabezado los dice en una línea cada uno, con
-    // los mismos títulos de las tarjetas, y la explicación larga queda solo en el JSON-LD.
+  it("las notas largas volvieron a su tamaño: se acortó la copia, no se borró", () => {
+    // Item 7 del pedido: varios tooltips decían lo mismo dos veces y ocupaban más que la cifra que explicaban.
+    // No hay arnés de render, así que se fija la frase que quedó —corta y suficiente— y se prohíben las dos
+    // redundancias que se cortaron. El `whitespace-pre-line` de la burbuja sigue permitiendo el segundo párrafo
+    // cuando aporta un dato distinto (la rama de la tarjeta de origen, la fórmula del producto).
+    expect(tarjetasSource).toContain("Lo que hay que echarle a un solo animal cada día");
+    expect(tarjetasSource).toContain("un kilo de hoja es 80 % agua");
+    expect(tarjetasSource).not.toContain("y no lo que dice la tienda");
+    expect(barraSource).toContain("El promedio de TU mezcla");
+    // La repetición cortada: el precio del kilo ya se explica en su propia tarjeta, no dentro del FCR.
+    expect(barraSource).not.toContain("Ese kilo de alimento vale");
+    // El buscador prometía adminitrar tres cosas en «Mis alimentos»; la de cantidad ya no existe.
+    expect(pasoFuente).not.toContain("cuánto te queda");
+    expect(pasoFuente).toContain("la mezcla la arma solo el catálogo");
+  });
+
+  it("los pasos van en una fila debajo de la descripción, no en el encabezado", () => {
+    // Item 1 del pedido: los cinco renglones competían con la promesa de la página desde la columna del
+    // encabezado. Ahora el hueco lo llena la ilustración y los pasos son un índice de una sola fila: cinco
+    // columnas desde 1024 px, apilados uno debajo del otro en el celular. Que sea índice y no contenido se
+    // comprueba por clases, porque el orden `1-2-3-4-5` es la promesa de la pantalla.
+    expect(pageSource).toContain("headerAside={<FiguraIntro />}");
     expect(pageSource).toContain("Cinco pasos, en orden");
-    expect(pageSource).toContain("headerAside={<PasosVisibles />}");
+    expect(pageSource).toContain("grid gap-2 sm:grid-cols-2 lg:grid-cols-5");
+    expect(pageSource).not.toContain("headerAside={<PasosVisibles />}");
     expect(pageSource).toContain("{step.corto}");
+    // La figura no es adorno mudo: dice qué hace la herramienta antes del primer campo.
+    expect(pageSource).toContain("<figcaption");
+    expect(pageSource).toContain("se recalcula sola");
     for (const paso of [
       "¿Qué crías?",
       "¿En qué etapa está?",
@@ -272,9 +351,10 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     expect(pageSource).toContain("<b>{titulo}</b> — {detalle}");
     // Las siglas del oficio no le dicen nada a quien llega: el FCR salió del texto abierto.
     expect(pageSource).not.toContain("FCR");
-    // La versión técnica sigue siendo técnica, pero estructurada: la lista de términos reemplazó a los párrafos.
-    expect(pageSource).toContain("<dl");
-    expect(pageSource).toContain("<dt");
+    // Item 5 del rediseño: el disclosure técnico se unificó con el método de la página, así que no queda ninguna
+    // lista de términos escondida tras un `<details>`.
+    expect(pageSource).not.toContain("<details");
+    expect(pageSource).not.toContain("<summary");
   });
 
   it("el título es un gancho y el hueco del encabezado se llena", () => {
@@ -363,7 +443,7 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     expect(listaSource).toContain("factor !== null && factor > 1");
     expect(listaSource).toContain("dan la misma materia seca");
     // Y el caso que el productor no hace en finca —secar— sube de tono y nombra el remedio que está al lado.
-    expect(listaSource).toContain("te ahorras el secado");
+    expect(listaSource).toContain("secar cuesta tiempo y riesgo de molde");
     expect(listaSource).toContain("iw-semantic-status-warning");
     // El plato se cuenta en alimentos, no en filas: lo que se paga en trabajo son los costales que hay que abrir.
     expect(listaSource).toContain(")} alimentos · ");

@@ -63,6 +63,46 @@ const STEPS = [
   },
 ];
 
+/**
+ * El método, dicho UNA sola vez. Antes vivía en tres sitios de la página y los tres contaban lo mismo con otras
+ * palabras: cuatro pasos en voz baja y las mismas cuatro afirmaciones en voz técnica, en dos bloques aparte más
+ * uno al pie del resultado. Acá cada paso lleva su frase cotidiana y debajo la precisión que le corresponde, sin
+ * repetir el paso vecino.
+ */
+const METODO = [
+  {
+    titulo: "Mira qué necesitan",
+    llano: "Proteína, energía, calcio, fósforo y fibra según la etapa, con los rangos que cita la plataforma.",
+    tecnica:
+      "Cada etapa publicada trae su ventana de ingesta y sus rangos, leídos de FEDNA, NRC, Hy-Line y Aviagen. Una " +
+      "fila del maestro a la que le falta materia seca, proteína, energía o calcio no entra a la mezcla y se cuenta " +
+      "entre las que quedaron fuera.",
+  },
+  {
+    titulo: "Revisa lo que tienes",
+    llano: "Todo lo que agregaste intenta entrar; el tope de uso de cada alimento y el máximo de lo criado mandan.",
+    tecnica:
+      "Un programador lineal prueba combinaciones del maestro de alimentos en dos fases. Las variables son kilos de " +
+      "materia seca de cada alimento, suman uno, y las restricciones son el rango de la etapa y el tope de uso cuando " +
+      "el maestro lo tiene documentado.",
+  },
+  {
+    titulo: "Busca lo más barato",
+    llano: "Completa con el catálogo al menor costo, con los precios que tú escribiste.",
+    tecnica:
+      "Se minimiza el costo por kilo de materia seca —precio por kilo tal cual dividido entre el porcentaje de " +
+      "materia seca—, que es la única unidad con la que un grano se compara de verdad con una hoja.",
+  },
+  {
+    titulo: "Ajusta el peso",
+    llano: "Si el plato lleva forraje con agua, son más gramos en el balde para alimentar lo mismo.",
+    tecnica:
+      "La ventana de ingesta de la etapa está medida con dieta concentrada. Una hoja al 20 % de materia seca es " +
+      "cuatro quintas partes agua, así que hay que subir el peso para llevar la misma energía. Cuesta gramos y " +
+      "volumen de comedero, no nutrición.",
+  },
+];
+
 /** Cada paso, con su número dicho por el DOM y no por un contenedor: se lee suelto en un lector de pantalla. */
 const VIÑETA = "mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--iw-color-terracotta)]";
 
@@ -70,22 +110,22 @@ const CARD =
   "rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-4 py-3 sm:px-5";
 
 /**
- * La franja al lado de la introducción: dice qué tiene que hacer la persona antes de tocar nada, en cinco renglones.
+ * La fila de los cinco pasos, debajo de la introducción y a lo ancho de la página.
  *
- * Vive acá y no debajo del resultado porque es la pregunta de quien llega («¿y esto qué me pide?») y porque el
- * encabezado del shell es una columna de lectura dentro de un contenedor el doble de ancho: sin este bloque el
- * espacio sobrante se veía como un error de maquetación y solo empujaba scroll.
+ * Vivía al lado del párrafo del encabezado: cinco renglones en una columna de 22 rem competían con la promesa de
+ * la página y desordenaban la pantalla. En una fila se lee como lo que es —un índice, no el contenido—, y en el
+ * celular se apila sin perder el número.
  */
 function PasosVisibles() {
   return (
-    <section
-      aria-labelledby="pasos-titulo"
-      className="rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3.5"
-    >
-      <h2 id="pasos-titulo" className="font-display text-base font-bold text-[var(--iw-semantic-text-primary)]">
+    <section aria-labelledby="pasos-titulo" className={`${CARD} mb-6`}>
+      <h2
+        id="pasos-titulo"
+        className="font-display text-base font-bold text-[var(--iw-semantic-text-primary)]"
+      >
         Cinco pasos, en orden
       </h2>
-      <ol className="mt-2 flex flex-col gap-1.5">
+      <ol className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         {STEPS.map((step, i) => (
           <li key={step.name} className="flex gap-2">
             <b
@@ -104,6 +144,24 @@ function PasosVisibles() {
   );
 }
 
+/** La ilustración de la herramienta, ahora en el hueco del encabezado: adorna menos que un bloque de texto. */
+function FiguraIntro() {
+  return (
+    <figure className="rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3">
+      <img
+        src="/images/herramientas/calculadora-de-raciones.svg"
+        alt=""
+        width={240}
+        height={160}
+        className="mx-auto h-auto w-full max-w-[15rem]"
+      />
+      <figcaption className="mt-2 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+        Nada se guarda: escribes tus precios, sale una mezcla y se recalcula sola cuando cambias uno.
+      </figcaption>
+    </figure>
+  );
+}
+
 export default function CalculadoraDeRacionesPage() {
   const canonical = canonicalUrlFor(path);
 
@@ -111,7 +169,7 @@ export default function CalculadoraDeRacionesPage() {
     <PublicPageShell
       title={heading}
       intro={description}
-      headerAside={<PasosVisibles />}
+      headerAside={<FiguraIntro />}
       path={path}
       description={description}
       breadcrumbs={[
@@ -134,73 +192,44 @@ export default function CalculadoraDeRacionesPage() {
         },
       ]}
     >
+      <PasosVisibles />
+
       <RacionCalculator />
 
-      {/* Los pasos ya están numerados arriba y en las tarjetas, así que acá no se repiten: queda lo que ninguna otra
-          parte dice —la matemática fina tras el disclosure y los límites que hay que conocer antes de confiar la
-          cifra— y el método corto vive en la franja del pie del resultado. */}
-      <section aria-label="Cómo se calcula y sus límites" className="mt-6 space-y-3">
-        <div className={`${CARD} flex flex-col items-start gap-4 sm:flex-row sm:items-center`}>
-          <div className="min-w-0 flex-1">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">
-              Cómo se llega a la mezcla
-            </h2>
-            <p className="mt-1 max-w-prose text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-              No es una receta guardada: la respuesta se calcula en el momento buscando la combinación más barata que
-              cumple los rangos de tu etapa. Debajo del resultado quedan escritos los supuestos con los que se
-              calculó y, si algún alimento no pudo entrar, su motivo junto al botón que lo soluciona.
-            </p>
-          </div>
-          <img
-            src="/images/herramientas/calculadora-de-raciones.svg"
-            alt=""
-            width={240}
-            height={160}
-            className="h-[124px] w-auto shrink-0"
-          />
-        </div>
-        <details className={CARD}>
-          <summary className="cursor-pointer font-semibold text-[var(--iw-semantic-text-primary)]">
-            Cómo se calcula (versión técnica)
-          </summary>
-          <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-            {[
-              [
-                "La búsqueda",
-                "Un programador lineal prueba combinaciones del maestro de alimentos. Las variables son kilos de " +
-                  "materia seca de cada alimento y suman uno; la restricción es el rango de la etapa y el tope de uso " +
-                  "de cada alimento cuando el maestro lo tiene documentado.",
-              ],
-              [
-                "Lo que se minimiza",
-                "El costo por kilo de materia seca de la mezcla: precio por kilo tal cual dividido entre el " +
-                  "porcentaje de materia seca. Así se compara de verdad un maíz contra una pasta sojera.",
-              ],
-              [
-                "De dónde salen los nutrientes",
-                "Del maestro de alimentos de la plataforma —filas revisadas y publicadas, con su fuente citada—, no " +
-                  "de un catálogo genérico. Una fila sin materia seca, proteína, energía o calcio no entra a la " +
-                  "mezcla y se cuenta entre las que quedaron fuera.",
-              ],
-              [
-                "Por qué los gramos suben con el forraje",
-                "La ventana de ingesta de cada etapa está medida con dieta concentrada. Una hoja al 20 % de materia " +
-                  "seca es cuatro quintas partes agua, así que hay que echar más peso para llevar la misma energía. " +
-                  "Cambiar parte del concentrado por lo que crías cuesta poco, pero no es gratis: el precio es ese " +
-                  "peso extra y el volumen del comedero.",
-              ],
-            ].map(([termino, explicacion]) => (
-              <div key={termino}>
-                <dt className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">{termino}</dt>
-                <dd className="mt-0.5 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-                  {explicacion}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </details>
+      {/* Un solo bloque dice cómo se llega al número. La lista de límites sigue debajo porque no es método: es lo
+          que hay que saber antes de usar la cifra, y ninguna otra parte de la página lo afirma. */}
+      <section aria-labelledby="metodo-titulo" className={`${CARD} mt-6`}>
+        <h2 id="metodo-titulo" className="font-display text-lg font-bold text-[var(--iw-semantic-text-primary)]">
+          Cómo se calcula
+        </h2>
+        <p className="mt-1 max-w-prose text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+          No es una receta guardada: la mezcla se calcula en el momento, buscando la combinación más barata que cumple
+          los rangos de tu etapa.
+        </p>
+        <ol className="mt-3 grid gap-3 sm:grid-cols-2">
+          {METODO.map((paso, i) => (
+            <li key={paso.titulo} className="flex gap-2">
+              <b
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 tabular-nums text-sm font-bold text-[var(--iw-semantic-action-primary)]"
+              >
+                {i + 1}.
+              </b>
+              <span className="min-w-0">
+                <b className="text-sm text-[var(--iw-semantic-text-primary)]">{paso.titulo}</b>
+                <span className="block text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+                  {paso.llano}
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+                  {paso.tecnica}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-        <section aria-labelledby="limites-titulo" className={CARD}>
+      <section aria-labelledby="limites-titulo" className={`${CARD} mt-3`}>
           <h2 id="limites-titulo" className="font-display text-lg font-bold text-[var(--iw-semantic-text-primary)]">
             Lo que hay que saber antes de usar la cifra
           </h2>
@@ -245,7 +274,6 @@ export default function CalculadoraDeRacionesPage() {
               </li>
             ))}
           </ul>
-        </section>
       </section>
     </PublicPageShell>
   );

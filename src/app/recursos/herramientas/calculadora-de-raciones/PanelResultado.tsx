@@ -5,8 +5,9 @@
  *
  * Tres cosas tienen que quedar a la vez en la pantalla sin que haya que bajar y subir: cuánto echa un animal,
  * cuánto es eso para el lote completo, y cuánto del peso y de la plata sale de la finca. Las tres tarjetas van
- * arriba, la barra debajo da la proporción de un vistazo, y las tarjetas por ingrediente son lo que se pesa —con
- * su precio editable y su botón de quitar, porque el productor itera la mezcla, no la lee una vez—.
+ * arriba, la barra debajo da la proporción de un vistazo, y una línea por ingrediente dice lo que se pesa —con su
+ * botón de quitar, porque el productor itera la mezcla, no la lee una vez—. El precio no se repite acá: ya se
+ * escribió en el paso 3.
  *
  * El método («¿Cómo se calculó?») y los supuestos ya no viven acá: se van a la franja del pie
  * (`components/racion/FranjaMetodo`), a lo ancho, para que esta columna se lea de arriba abajo sin toparse con
@@ -84,7 +85,7 @@ export function PanelResultado(props: {
         <p className="text-sm text-[var(--iw-semantic-text-secondary)]">Calculando la mezcla…</p>
         <div className="grid gap-3 sm:grid-cols-3">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-subtle)]" />
+            <div key={i} className="h-24 animate-pulse rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-subtle)]" />
           ))}
         </div>
       </div>
@@ -96,7 +97,7 @@ export function PanelResultado(props: {
   const hayMezcla = datos.estado === "optimada";
   const grams = Math.round(datos.consumoDiarioGTalCual);
   const costo = datos.costo;
-  // Fuera de la cuenta no hay bodega que le gane al campo: toda fila publicada es editable por precio.
+  // Toda fila publicada admite precio; la pantalla simplemente no lo vuelve a pedir: se escribió en el paso 3.
   const filas: FilaIngrediente[] = datos.mezcla.map((l) => ({
     id: l.id,
     precioId: l.id,
@@ -130,7 +131,7 @@ export function PanelResultado(props: {
     <div className="space-y-4">
       <Encabezado />
 
-      <div className="flex flex-col gap-4 rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-5">
+      <div className="flex flex-col gap-3 rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-display text-xl font-bold text-[var(--iw-semantic-text-primary)]">
             Tu mezcla para: {datos.etapa ?? etapaLabel}

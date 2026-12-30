@@ -9,7 +9,7 @@
  * maestro de alimentos, donde sí se corrige.
  *
  * La interfaz es la de la calculadora pública (`src/components/racion`): las tres tarjetas del resultado, la
- * barra de proporción, el ingrediente como tarjeta condensada con su precio editable y su botón quitar, y la
+ * barra de proporción, el ingrediente en una línea con su precio editable y su botón quitar, y la
  * franja del método al pie. Lo que solo tiene la cuenta —el perfil nutricional, qué conseguir,
  * cuánto rinde— va debajo, y ningún número de la pantalla se formatea por su lado.
  */
@@ -522,6 +522,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                     animales={form.animales}
                     onPrecio={fijarPrecio}
                     onQuitar={quitarFila}
+                    editarPrecio
                   />
                 </>
               )}

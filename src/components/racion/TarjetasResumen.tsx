@@ -27,23 +27,23 @@ export interface CostoPorAnimal {
   animalDia: number;
 }
 
-/** Título, cifra grande y las líneas de contexto; la nota del título viaja en el tooltip compartido de la app. */
+/** Título, cifra y las líneas de contexto. Compacta a propósito: la fila se mira, no se lee. */
 function Tarjeta(props: { titulo: string; ayuda: string; grande: string; lineas: string[]; oscura?: boolean }) {
   const { titulo, ayuda, grande, lineas, oscura } = props;
   return (
     <div
-      className={`rounded-[var(--iw-radius-card)] p-4 ${
+      className={`rounded-[var(--iw-radius-card)] p-3 ${
         oscura
           ? "bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
           : "bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-text-primary)]"
       }`}
     >
-      <p className="flex items-center gap-1 text-sm font-bold">
+      <p className="flex items-center gap-1 text-xs font-bold">
         {titulo}
         <Tooltip text={ayuda} />
       </p>
-      <p className="mt-1 text-xl font-bold tabular-nums @lg:text-2xl">{grande}</p>
-      <ul className="mt-1 space-y-0.5 text-sm tabular-nums">
+      <p className="mt-0.5 text-lg font-bold tabular-nums">{grande}</p>
+      <ul className="mt-0.5 space-y-0 text-xs tabular-nums">
         {lineas.map((l) => (
           <li key={l}>{l}</li>
         ))}
@@ -56,8 +56,8 @@ function Tarjeta(props: { titulo: string; ayuda: string; grande: string; lineas:
 const TITULO_ORIGEN = "Origen";
 
 /** Lo que la tarjeta de origen siempre afirma; cada rama le añade su propia nota. */
-const AYUDA_ORIGEN = "Cuánto del peso y cuánto de la plata de esta ración sale de lo que crías, y cuánto hay que"
-  + " comprar. No van juntas: un kilo de hoja es 80 % agua, ocupa mucho en el balde y poco en el costo.";
+const AYUDA_ORIGEN = "Cuánto del peso y cuánto de la plata sale de lo que crías, y cuánto hay que comprar. No van"
+  + " parejas: un kilo de hoja es 80 % agua —ocupa mucho en el balde y poco en el costo.";
 
 /**
  * La tercera tarjeta: el reparto entre lo criado y lo comprado. Se muestran las dos magnitudes porque la única
@@ -99,9 +99,8 @@ function TarjetaOrigen(props: {
         titulo={TITULO_ORIGEN}
         ayuda={`${AYUDA_ORIGEN}\n\n${
           fincaNoDeclarada
-            ? "No dijiste cuánto te sale criar un kilo, así que se valoró como comprado: escríbelo y verás qué parte"
-              + " te ahorras."
-            : "En esta mezcla no cabe lo que crías: el tope de la etapa o el precio que declaraste lo dejan fuera."
+            ? "No dijiste cuánto te sale criar un kilo, así que se valoró como comprado."
+            : "En esta mezcla no cabe lo que crías: el tope de la etapa o tu precio lo dejan fuera."
         }`}
         grande="Todo comprado"
         lineas={[plataMes]}
@@ -112,22 +111,22 @@ function TarjetaOrigen(props: {
     return (
       <Tarjeta
         titulo={TITULO_ORIGEN}
-        ayuda={`${AYUDA_ORIGEN}\n\nSale todo de la finca: no hay alimento que comprar en estos 30 días.`}
+        ayuda={`${AYUDA_ORIGEN}\n\nSale todo de la finca: no hay nada que comprar en 30 días.`}
         grande="Todo de tu finca"
         lineas={[plataMes]}
       />
     );
   }
   return (
-    <div className="rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-surface)] p-4 ring-1 ring-[var(--iw-semantic-border-default)]">
-      <p className="flex items-center gap-1 text-sm font-bold text-[var(--iw-semantic-text-primary)]">
+    <div className="rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-surface)] p-3 ring-1 ring-[var(--iw-semantic-border-default)]">
+      <p className="flex items-center gap-1 text-xs font-bold text-[var(--iw-semantic-text-primary)]">
         {TITULO_ORIGEN}
         <Tooltip
-          text={`${AYUDA_ORIGEN}\n\nKilos${lote.plataFincaMes === null ? "" : " y plata"} del mes`
-            + ` (${entero(DIAS_DEL_MES)} días) para el lote completo.`}
+          text={`${AYUDA_ORIGEN}\n\nKilos${lote.plataFincaMes === null ? "" : " y plata"} del mes para el lote`
+            + ` completo (${entero(DIAS_DEL_MES)} días).`}
         />
       </p>
-      <p className="mt-1 text-xl font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">
+      <p className="mt-0.5 text-lg font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">
         {decimal(cuota * 100)} % tuyo
       </p>
       {/* La barra pinta peso y la lista pesa y plata: la descripción dice las dos cosas, en el mismo orden. */}
@@ -138,12 +137,12 @@ function TarjetaOrigen(props: {
             ? ""
             : `; de la plata del mes, ${moneda(lote.plataFincaMes)} es tuya y ${moneda(lote.plataCompraMes)} hay que comprarla`
         }`}
-        className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-[var(--iw-radius-xs)]"
+        className="mt-1.5 flex h-1.5 gap-0.5 overflow-hidden rounded-[var(--iw-radius-xs)]"
       >
         <div style={{ width: `${cuota * 100}%`, background: "var(--iw-color-forest)" }} />
         <div style={{ width: `${(1 - cuota) * 100}%`, background: "var(--iw-color-ochre)" }} />
       </div>
-      <dl className="mt-2 space-y-1 text-sm tabular-nums text-[var(--iw-semantic-text-secondary)]">
+      <dl className="mt-1.5 space-y-0.5 text-xs tabular-nums text-[var(--iw-semantic-text-secondary)]">
         <div className="flex items-baseline justify-between gap-2">
           <dt>De tu finca</dt>
           <dd className="[overflow-wrap:anywhere] text-[var(--iw-semantic-text-primary)]">
@@ -183,12 +182,11 @@ export function TarjetasResumen(props: {
     // apilaran de una en una incluso en PC. Se ordenan por el ancho de la columna donde caen, no por la ventana
     // —en la pantalla partida al medio, `sm:` ya iba a prometer tres columnas ilegibles.
     <div className="@container">
-      <div className="grid gap-3 @md:grid-cols-3">
+      <div className="grid gap-2 @md:grid-cols-3">
         <Tarjeta
           titulo={`Por 1 ${unidad.singular}`}
-          ayuda={`Lo que hay que echarle a un solo ${unidad.singular} cada día, ya con el agua del forraje`
-            + " contado: si la mezcla lleva hoja fresca son más gramos en el balde, pero la misma materia seca."
-            + " El costo es el de esta mezcla, al precio que tú declaraste."}
+          ayuda={"Lo que hay que echarle a un solo animal cada día, con el agua del forraje contado, al precio que"
+            + " tú declaraste."}
           grande={hayMezcla ? `${entero(gramos)} g` : "Sin dato"}
           lineas={
             !hayMezcla
@@ -201,9 +199,8 @@ export function TarjetasResumen(props: {
         <Tarjeta
           oscura
           titulo={`Todo el lote${animales ? ` (${entero(animales)} ${unidad.plural})` : ""}`}
-          ayuda={`Lo mismo del animal, multiplicado por la cantidad que escribiste y supuesto un lote quieto:`
-            + ` 30 días de ración para esos mismos ${unidad.plural}. No cuenta reemplazos, animales que entran ni`
-            + " los que mueren."}
+          ayuda={"Lo del animal, multiplicado por la cantidad que escribiste: 30 días de ración para ese lote"
+            + " quieto. No cuenta reemplazos ni muertes."}
           grande={hayMezcla && animales ? `${entero(gramos * animales)} g` : "Sin dato"}
           lineas={
             !animales
