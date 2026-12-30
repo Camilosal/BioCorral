@@ -19,13 +19,13 @@ import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import { trackAnalyticsEvent } from "@/components/AnalyticsTracker";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
-import { SPECIES_LABELS, FEEDING_SPECIES, type FeedingSpecies } from "@/lib/species";
+import { SPECIES_LABELS, FEEDING_SPECIES, unidadDe, type FeedingSpecies } from "@/lib/species";
 import { useCatalogoAlimentos, type FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 import { CampoNumero, Chip, ENFOQUE, Paso } from "@/components/racion/Campo";
 import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
 import { moneda } from "@/lib/numeros-es-co";
-import { IconoAnimal, unidadDe } from "./iconos-animales";
+import { IconoAnimal } from "./iconos-animales";
 import { PasoAlimentos } from "./PasoAlimentos";
 import { MisAlimentosModal, type ItemAlimento } from "./MisAlimentosModal";
 import { PanelResultado, PanelSinDato } from "./PanelResultado";
@@ -498,8 +498,8 @@ export function RacionCalculator() {
           abajo, sin toparse con cuatro párrafos entre el resultado y el botón de opciones. */}
       {datos ? (
         <FranjaMetodo
-          precioComprado={kiloDe(confirmado.precioComprado, "Sin dato")}
-          precioProducido={kiloDe(confirmado.precioProducido, "sin declarar")}
+          tasacion={`con ${kiloDe(confirmado.precioComprado, "Sin dato")} de lo comprado y `
+            + `${kiloDe(confirmado.precioProducido, "sin declarar")} de lo que crías`}
           gramos={Math.round(datos.consumoDiarioGTalCual)}
           secos={datos.materiaSecaDiaG === null ? null : Math.round(datos.materiaSecaDiaG)}
           supuestos={datos.supuestos}

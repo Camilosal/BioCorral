@@ -89,22 +89,5 @@ export function IconoAnimal({ especie, size = 44 }: { especie: FeedingSpecies; s
   );
 }
 
-/**
- * Cómo se le dice a lo que uno cría. «Ave» es la palabra natural de las cinco especies de pluma; en conejos y
- * cuyes sería falsa —y el texto corre por toda la pantalla: «por 1 ave», «tus 30 aves»—, así que la palabra la
- * decide la especie y no cada rótulo suelto.
- */
-const UNIDADES: Record<FeedingSpecies, { singular: string; plural: string }> = {
-  gallina: { singular: "ave", plural: "aves" },
-  gallo: { singular: "ave", plural: "aves" },
-  pollo: { singular: "ave", plural: "aves" },
-  codorniz: { singular: "ave", plural: "aves" },
-  pato: { singular: "ave", plural: "aves" },
-  conejo: { singular: "animal", plural: "animales" },
-  cuy: { singular: "animal", plural: "animales" },
-};
-
-export const unidadDe = (especie: FeedingSpecies) => UNIDADES[especie];
-
 /** El orden del selector: mismo orden del catálogo de especies, para no tener una lista paralela que mantener. */
 export const ANIMALES = FEEDING_SPECIES;

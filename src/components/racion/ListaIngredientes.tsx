@@ -48,6 +48,11 @@ export interface FilaIngrediente {
   editable: boolean;
   /** El precio que el productor escribió para esta fila; `null` si nunca escribió uno. */
   declarado: number | null;
+  /**
+   * Costo por kilo de materia seca con el que comparó el optimador. Solo lo trae la cuenta: es el número fino
+   * con el que se audita por qué entró un alimento y no otro, y fuera de la app no hay bodega que auditar.
+   */
+  costoKgMs?: number | null;
 }
 
 /**
@@ -141,6 +146,11 @@ function TarjetaIngrediente(props: {
         {animales ? (
           <span className="tabular-nums text-[var(--iw-semantic-text-secondary)]">
             lote: {entero(fila.gramos * animales)} g
+          </span>
+        ) : null}
+        {fila.costoKgMs !== undefined && fila.costoKgMs !== null ? (
+          <span className="tabular-nums text-[var(--iw-semantic-text-secondary)]">
+            {moneda(fila.costoKgMs)}/kg MS
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-1">

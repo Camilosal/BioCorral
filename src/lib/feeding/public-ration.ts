@@ -12,6 +12,7 @@
  */
 import { calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
+import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 
@@ -207,7 +208,7 @@ export async function calcularRacionPublica(args: {
   const proyectar = (fuente: typeof r) => {
     const g = new Map((fuente.formulacion.gramosPorAnimal ?? []).map((x) => [x.ig, x.gramosTalCual]));
     const p = fuente.formulacion.perfil;
-    const animalDia = p ? (p.costoKgTalCual * fuente.consumoDiarioGTalCual) / 1000 : null;
+    const animalDia = p ? costoAnimalDia(p.costoKgTalCual, fuente.consumoDiarioGTalCual) : null;
     // La cuota la afirma el motor (`cuotaFrescaCosto`), sobre el mismo `costoKgMateriaSeca` que se publica: la
     // pantalla no vuelve a sumar filas, así que no puede descuadrarse del costo que muestra arriba.
     const frescoDia = p && animalDia !== null ? Math.round(animalDia * p.cuotaFrescaCosto) : 0;

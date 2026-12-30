@@ -20,8 +20,7 @@ import { X } from "lucide-react";
 import { entero, decimal } from "@/lib/numeros-es-co";
 import { CampoCifra } from "@/components/racion/Campo";
 import { DIAS_DEL_MES } from "@/lib/feeding/racion-rebano";
-import { unidadDe } from "./iconos-animales";
-import type { FeedingSpecies } from "@/lib/species";
+import { unidadDe, type FeedingSpecies } from "@/lib/species";
 
 export interface ItemAlimento {
   id: string;

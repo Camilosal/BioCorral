@@ -34,9 +34,20 @@ describe("resumenRebano", () => {
 
   it("las dos mitades de la plata suman el total que muestra la tarjeta", () => {
     const r = resumenRebano({ costoAnimalDia: 251, gramos: { compra: 118, finca: 40 }, cuotaFrescaCosto: 0.6617, animales: 30 });
-    expect(r.plataFincaMes + r.plataCompraMes).toBe(Math.round(r.costoMes));
+    expect(r.plataFincaMes! + r.plataCompraMes!).toBe(Math.round(r.costoMes!));
     // Cuota afirmada abajo en la tarjeta: la plata de finca es la fracción del costo, no la del peso.
     expect(r.plataFincaMes).toBe(Math.round(251 * 30 * 30 * 0.6617));
+  });
+
+  /** El veterinario y el operario leen la mezcla sin precios (`FINANCE_ONLY_FIELDS`): el peso del lote sí les sirve. */
+  it("sin dinero a la vista, los kilos se escalan igual y la plata queda nula, no en cero", () => {
+    const r = resumenRebano({ costoAnimalDia: null, gramos: { compra: 118, finca: 40 }, cuotaFrescaCosto: 0.2, animales: 30 });
+    expect(r.costoDia).toBeNull();
+    expect(r.costoMes).toBeNull();
+    expect(r.plataFincaMes).toBeNull();
+    expect(r.plataCompraMes).toBeNull();
+    expect(r.kilosAlMes).toBeCloseTo((118 * 30 * 30) / 1000, 9);
+    expect(r.kilosFincaAlMes).toBeCloseTo((40 * 30 * 30) / 1000, 9);
   });
 
   it("sin cuota de finca no hay reparto que afirmar: todo se le carga a la compra", () => {

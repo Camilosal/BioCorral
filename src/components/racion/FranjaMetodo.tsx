@@ -14,19 +14,19 @@
 import { entero } from "@/lib/numeros-es-co";
 
 export function FranjaMetodo(props: {
-  precioComprado: string;
-  precioProducido: string;
+  /** Cómo se tasó la mezcla, en una frase: el gancho público declara dos precios, la cuenta lee su bodega. */
+  tasacion: string;
   gramos: number;
   secos: number | null;
   /** Lo que el motor afirmó sobre los datos: viaja en texto, no en cifras internas. */
   supuestos: string[];
   conteo?: { delMaestro: number; consideradas: number; especie: string };
 }) {
-  const { precioComprado, precioProducido, gramos, secos, supuestos, conteo } = props;
+  const { tasacion, gramos, secos, supuestos, conteo } = props;
   const pasos = [
     ["Mira qué necesitan", "Proteína, energía, calcio, fósforo y fibra según la etapa, con los rangos que cita la plataforma."],
     ["Revisa lo que tienes", "Todo lo que agregaste intenta entrar; el tope de uso de cada alimento y el máximo de lo criado siguen mandando."],
-    ["Busca lo más barato", `Completa con el catálogo al menor costo, con ${precioComprado} de lo comprado y ${precioProducido} de lo que crías.`],
+    ["Busca lo más barato", `Completa con el catálogo al menor costo, ${tasacion}.`],
     [
       "Ajusta el peso",
       secos === null || secos === gramos

@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Las piezas de formulario de la calculadora: un paso numerado, una píldora de elección y un número que se
- * escribe, se toca y se lee en español de Colombia. Viven en `components/racion` porque las consumen las dos
- * calculadoras —la pública y el formulador de la cuenta— y la interfaz tiene que ser la misma.
+ * Las piezas de formulario de la calculadora: un paso numerado, una píldora de elección, el sello del estado de
+ * la mezcla y un número que se escribe, se toca y se lee en español de Colombia. Viven en `components/racion`
+ * porque las consumen las dos calculadoras —la pública y el formulador de la cuenta— y la interfaz tiene que ser
+ * la misma.
  *
  * Viven separadas del cuerpo de la calculadora porque los cinco pasos son la misma tarjeta con otro contenido y
  * los mismos controles, y porque el comportamiento delicado —el separador de miles dentro del campo, el ± que
@@ -17,6 +18,30 @@ import { escribirEntero, leerEntero } from "@/lib/numeros-es-co";
 /** El mismo anillo de foco en toda la calculadora: quien navega con teclado tiene que ver dónde está. */
 export const ENFOQUE =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)] focus-visible:ring-offset-1";
+
+/** Botón del remedio de un toque: mismo tacto y mismo foco en las dos pantallas que lo ofrecen. */
+export const BOTON_REMEDIO =
+  `min-h-[var(--iw-size-touch-min)] shrink-0 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-strong)] ` +
+  `bg-[var(--iw-semantic-bg-surface)] px-3 text-sm font-semibold text-[var(--iw-semantic-action-primary)] ${ENFOQUE}`;
+
+/**
+ * El sello del estado de la mezcla. Va dicho por el motor y no por la pantalla: «no hay mezcla posible» y «sin
+ * filas valorables» son respuestas distintas y ninguna de las dos debería pintarse de verde.
+ */
+const SELLO = {
+  optimada: { texto: "mezcla encontrada", clase: "bg-[var(--iw-semantic-status-success)]" },
+  infeasible: { texto: "no hay mezcla posible", clase: "bg-[var(--iw-semantic-status-danger)]" },
+  sin_candidatos: { texto: "sin filas valorables", clase: "bg-[var(--iw-semantic-status-warning)]" },
+} as const;
+
+export function SelloMezcla({ estado }: { estado: keyof typeof SELLO }) {
+  const { texto, clase } = SELLO[estado];
+  return (
+    <span className={`rounded-full px-3 py-1 text-xs font-bold text-[var(--iw-semantic-text-inverse)] ${clase}`}>
+      {texto}
+    </span>
+  );
+}
 
 /** Tarjeta del paso: el número dice en cuál vas, el título se repite en el resultado para poder leerlos sueltos. */
 export function Paso({

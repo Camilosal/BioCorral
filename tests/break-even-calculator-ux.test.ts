@@ -43,6 +43,7 @@ const resourcesSource = read("src/app/recursos/page.tsx");
 const cardSource = read("src/components/ResourceVisualCard.tsx");
 const racionSource = read("src/app/recursos/herramientas/calculadora-de-raciones/RacionCalculator.tsx");
 const panelSource = read("src/app/recursos/herramientas/calculadora-de-raciones/PanelResultado.tsx");
+const listaSource = read("src/components/racion/ListaIngredientes.tsx");
 const uiSource = read("src/components/ui.tsx");
 const navSource = read("src/lib/navigation.ts");
 const appCalculadoraSource = read("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx");
@@ -771,12 +772,12 @@ describe("la tabla de la mezcla cabe en un teléfono", () => {
   it("muestra los gramos sin desplazamiento horizontal a 320 px", () => {
     // Medido en el navegador: con "g por animal/día" y px-4 la tabla pedía 338 px dentro de 252 px de tarjeta,
     // así que la columna que se pesa en el galpón quedaba fuera de la pantalla sin señal de existir.
-    // La mezcla pública ya no usa `<Table>`: son filas con las dos columnas de peso fijadas por su ancho.
-    // El ancho es por tramo (360 px y 768 px) y `shrink-0` es lo que impide que el nombre largo las aplaste.
-    expect(racionSource).not.toContain("overflow-x-auto");
-    expect(panelSource).toContain('className="w-14 shrink-0 text-right sm:w-16');
-    expect(panelSource).toContain('className="w-16 shrink-0 text-right sm:w-20');
-    expect(panelSource).not.toContain("overflow-x-auto");
+    // La tabla de cuatro columnas ya no existe: es una tarjeta por alimento, y lo que impide el desborde es que
+    // el nombre se parta en cualquier carácter (`anywhere`, no `break-words`, que ignora palabras sin guiones)
+    // mientras la columna del peso se niega a aplastarse (`shrink-0`).
+    expect(racionSource + panelSource + listaSource).not.toContain("overflow-x-auto");
+    expect(listaSource).toContain("[overflow-wrap:anywhere]");
+    expect(listaSource).toContain('className="shrink-0 text-right"');
   });
 
   it("el encabezado denso es opcional y no mueve las otras tablas", () => {

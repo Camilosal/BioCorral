@@ -21,7 +21,7 @@ import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 import type { FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
 import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
 import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
-import { ENFOQUE } from "@/components/racion/Campo";
+import { BOTON_REMEDIO, SelloMezcla } from "@/components/racion/Campo";
 import { OpcionesPanel } from "./OpcionesPanel";
 
 function Encabezado() {
@@ -137,15 +137,7 @@ export function PanelResultado(props: {
           <h3 className="font-display text-xl font-bold text-[var(--iw-semantic-text-primary)]">
             Tu mezcla para: {datos.etapa ?? etapaLabel}
           </h3>
-          {hayMezcla ? (
-            <span className="rounded-full bg-[var(--iw-semantic-status-success)] px-3 py-1 text-xs font-bold text-[var(--iw-semantic-text-inverse)]">
-              mezcla encontrada
-            </span>
-          ) : (
-            <span className="rounded-full bg-[var(--iw-semantic-status-danger)] px-3 py-1 text-xs font-bold text-[var(--iw-semantic-text-inverse)]">
-              {datos.estado === "sin_candidatos" ? "sin filas valorables" : "no hay mezcla posible"}
-            </span>
-          )}
+          <SelloMezcla estado={datos.estado} />
         </div>
 
         {datos.motivo ? (
@@ -161,6 +153,7 @@ export function PanelResultado(props: {
           lote={lote}
           sinMezcla="Falta la mezcla para poder pesarla."
           sinLote="Escribe cuántos tienes en el paso 4."
+          sinCosto="Sin dato de costo."
           fincaSinDeclarar={precioProducido === null}
         />
 
@@ -197,10 +190,6 @@ export function PanelResultado(props: {
     </div>
   );
 }
-
-const BOTON_REMEDIO =
-  `min-h-[var(--iw-size-touch-min)] shrink-0 rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-strong)] ` +
-  `bg-[var(--iw-semantic-bg-surface)] px-3 text-sm font-semibold text-[var(--iw-semantic-action-primary)] ${ENFOQUE}`;
 
 /**
  * «Todo lo que agregaste quedó en la mezcla» solo se afirma cuando es verdad. Si algo no cupo, el panel cambia

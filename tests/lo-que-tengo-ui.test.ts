@@ -17,6 +17,12 @@ const listaSource = readFileSync("src/components/racion/ListaIngredientes.tsx", 
 const franjaSource = readFileSync("src/components/racion/FranjaMetodo.tsx", "utf8");
 const campoSource = readFileSync("src/components/racion/Campo.tsx", "utf8");
 const clienteSource = readFileSync("src/lib/feeding/catalogo-alimentos-client.ts", "utf8");
+const rebanoSource = readFileSync("src/lib/feeding/racion-rebano.ts", "utf8");
+const especiesSource = readFileSync("src/lib/species.ts", "utf8");
+const animalesSource = readFileSync(
+  "src/app/recursos/herramientas/calculadora-de-raciones/iconos-animales.tsx",
+  "utf8",
+);
 
 describe("pantalla pública: los 5 campos y su copia", () => {
   it("el camino feliz son cinco pasos a la vista, en orden, sin ajustes escondidos", () => {
@@ -182,9 +188,33 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     expect(posAjustes).toBeGreaterThan(-1);
     expect(appSource.indexOf("Ración por ave (g/día)")).toBeGreaterThan(posAjustes);
     expect(appSource.indexOf("Precio de referencia (kg)")).toBeGreaterThan(posAjustes);
-    // El remedio de un toque también vive en esta pantalla.
+    // El remedio de un toque también vive en esta pantalla, con la misma redacción que en la pública.
     expect(appSource).toContain("aplicarRemedio");
-    expect(appSource).toContain("Marcar como «a veces»");
+    expect(appSource).toContain("Darlo solo a veces");
+  });
+
+  it("el resultado de la cuenta se arma con la espina compartida, no con una tabla propia", () => {
+    for (const compartida of ["<TarjetasResumen", "<BarraMezcla", "<ListaIngredientes", "<FranjaMetodo", "<SelloMezcla"]) {
+      expect(appSource, compartida).toContain(compartida);
+    }
+    // La `<Table>` de la mezcla se fue; la que queda es la comparación contra la etapa, que sí es de números.
+    expect(appSource).not.toContain("encabezados");
+    // Ninguna pantalla vuelve a armarse su propio formateador ni a multiplicar el día de costo por su lado.
+    expect(appSource).not.toContain("Intl.NumberFormat");
+    expect(appSource).toContain("costoAnimalDia");
+    expect(appSource).toContain("resumenRebano({");
+    // El lote del que habla el rol sin permiso de finanzas se escala igual: el helper acepta `costoAnimalDia: null`.
+    expect(rebanoSource).toContain("costoAnimalDia: number | null");
+    // La palabra «ave» / «animal» la dice una sola tabla, compartida con la pública (no vive junto a los SVG).
+    expect(appSource).toContain('unidadDe');
+    expect(especiesSource).toContain("export const unidadDe");
+    expect(animalesSource).not.toContain("unidadDe");
+    // El precio por fila y el quitar/reemplazar también llegaron a la cuenta.
+    expect(appSource).toContain('q.set("precios"');
+    expect(appSource).toContain('q.set("excluidos"');
+    expect(appSource).toContain("editable:");
+    // El método vive en la franja del pie: la cuenta ya no repite los supuestos en su propia card.
+    expect(appSource).not.toContain("Supuestos que usamos");
   });
 
   it("la página es servidor y precarga lo de la bodega, y el título no se renombra", () => {

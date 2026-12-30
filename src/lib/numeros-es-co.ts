@@ -10,6 +10,7 @@
 
 const ENTEROS = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 const UN_DECIMAL = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const DOS_DECIMALES = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const MONEDA = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 
 const finito = (v: number | null | undefined): v is number => v !== null && Number.isFinite(v);
@@ -19,6 +20,9 @@ export const entero = (v: number | null | undefined): string => (finito(v) ? ENT
 
 /** `94.77` → `94,8`. Un decimal: es lo que la balanza y el maestro distinguen. */
 export const decimal = (v: number | null | undefined): string => (finito(v) ? UN_DECIMAL.format(v) : "—");
+
+/** `18.534` → `18,53`. Dos decimales: la precisión con la que el maestro declara proteína, calcio o aminoácidos. */
+export const concentracion = (v: number | null | undefined): string => (finito(v) ? DOS_DECIMALES.format(v) : "—");
 
 /** `2600` → `$ 2.600` (con el espacio fino que publica `es-CO`, no con el `$2.600` de `en-US`). */
 export const moneda = (v: number | null | undefined): string => (finito(v) ? MONEDA.format(v) : "—");
