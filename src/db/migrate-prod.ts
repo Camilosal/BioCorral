@@ -106,6 +106,10 @@ export const FEED_MASTER_HORTALIZAS_FDC_MIGRATION_FILE =
 export const FEED_MASTER_AGROSAVIA_MIGRATION_FILE =
   "drizzle/0077_maestro_desde_agrosavia.sql";
 
+/** Publica la TMEn medida en gallos de los restos alimentarios (IG-108) y cierra el barrido de energía aviar. */
+export const FEED_MASTER_ROOSTER_MEASURED_LEFTOVERS_MIGRATION_FILE =
+  "drizzle/0078_energia_aviar_restos_alimentarios.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -195,6 +199,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_GATE_COMPLETION_MIGRATION_FILE,
   FEED_MASTER_HORTALIZAS_FDC_MIGRATION_FILE,
   FEED_MASTER_AGROSAVIA_MIGRATION_FILE,
+  FEED_MASTER_ROOSTER_MEASURED_LEFTOVERS_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
