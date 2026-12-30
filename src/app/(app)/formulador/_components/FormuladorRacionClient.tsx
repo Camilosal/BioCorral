@@ -9,11 +9,11 @@
  * maestro de alimentos, donde sí se corrige.
  *
  * La interfaz es la de la calculadora pública (`src/components/racion`): las tres tarjetas del resultado, la
- * barra de proporción, el ingrediente como tarjeta condensada con su precio editable y sus botones quitar /
- * reemplazar, y la franja del método al pie. Lo que solo tiene la cuenta —el perfil nutricional, qué conseguir,
+ * barra de proporción, el ingrediente como tarjeta condensada con su precio editable y su botón quitar, y la
+ * franja del método al pie. Lo que solo tiene la cuenta —el perfil nutricional, qué conseguir,
  * cuánto rinde— va debajo, y ningún número de la pantalla se formatea por su lado.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Calculator, Drumstick, Egg, TriangleAlert, Wheat } from "lucide-react";
 import { Badge, Button, Card, EmptyState, PageHeader, Select, Table } from "@/components/ui";
@@ -33,7 +33,9 @@ import { leerParesDePrecio, levantarExclusiones } from "@/lib/feeding/diet-query
 import { FeedPicker } from "@/components/FeedPicker";
 import { BOTON_REMEDIO, CampoNumero, SelloMezcla } from "@/components/racion/Campo";
 import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
+import { OpcionesModal, type VariantePresentable } from "@/components/racion/OpcionesModal";
 import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
+import { ListaExcluidos } from "@/components/racion/ListaExcluidos";
 import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
 import { PerfilMezcla } from "@/components/racion/PerfilMezcla";
 import { cifrasDelPerfil } from "@/lib/feeding/perfil-mezcla";
@@ -117,6 +119,10 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
 
   const [form, setForm] = useState<Formulario>(() => desdeUrl(new URLSearchParams(searchParams.toString()), idsDeBodega));
   const [verOpciones, setVerOpciones] = useState(false);
+  // Las variantes se presentan en ventana aparte, con la explicación de qué son: en línea se perdían entre los
+  // párrafos del resultado y nadie las confrontaba con la mezcla principal.
+  const [opcionesAbiertas, setOpcionesAbiertas] = useState(false);
+  const variantesPrevias = useRef(0);
   const [consulta, setConsulta] = useState<string | null>(() => {
     const inicial = new URLSearchParams(searchParams.toString());
     // La consulta inicial se arma desde el formulario para que la despensa precargada de bodega entre desde el
@@ -128,7 +134,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
   const [cargando, setCargando] = useState(() => Boolean(consulta));
   const [error, setError] = useState<string | null>(null);
 
-  /** Candidatas del maestro para «Reemplazar por…»: ya están en caché porque el buscador las pidió igual. */
+  /** Nombres del maestro para «Quitados de la mezcla»: ya están en caché porque el buscador las pidió igual. */
   const { filas: candidatas } = useCatalogoAlimentos(form.especie);
   const unidad = unidadDe(form.especie);
 
@@ -168,7 +174,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     setConsulta(q);
   }, [router, consulta]);
 
-  /** Cambia lo que haga falta y recalcula: el precio, el quitar y el reemplazar son acciones deliberadas. */
+  /** Cambia lo que haga falta y recalcula: el precio, el quitar y el devolver son acciones deliberadas. */
   const lanzarCon = (changes: Partial<Formulario>) => {
     const siguiente = { ...form, ...changes };
     setForm(siguiente);
@@ -232,11 +238,9 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
 
   const quitarFila = (clave: string) => lanzarCon({ excluidos: [...new Set([...form.excluidos, clave])] });
 
-  /** Reemplazar = sacar esta fila y marcar el reemplazo: el productor no tiene que ir al buscador a buscarlo. */
-  const reemplazarFila = (clave: string, nuevaId: string) => lanzarCon({
-    excluidos: [...new Set([...form.excluidos, clave])],
-    marcados: form.marcados.includes(nuevaId) ? form.marcados : [...form.marcados, nuevaId],
-  });
+  /** Devolver una fila quitada de la tarjeta. Sin este camino la exclusión era invisible y sin vuelta. */
+  const devolverFila = (clave: string) => lanzarCon({ excluidos: form.excluidos.filter((x) => x !== clave) });
+  const devolverTodas = () => lanzarCon({ excluidos: [] });
 
   const etapaElegida = ETAPAS_DE(form.especie).find((s) => s.stageKey === form.etapa) ?? null;
   const gramos = Math.round(datos?.consumoDiarioGTalCual ?? 0);
@@ -245,6 +249,32 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     const mapa = new Map<string, number>();
     for (const g of datos?.formulacion.gramosPorAnimal ?? []) mapa.set(g.ig, g.gramosTalCual);
     return mapa;
+  }, [datos]);
+
+  /** Las variantes ya calculadas, reducidas a lo que la ventana muestra: renglones, plato y costo. */
+  const variantes = useMemo<VariantePresentable[]>(
+    () => (datos?.opciones ?? []).map((o) => ({
+      clave: o.clave,
+      titulo: o.titulo,
+      motivo: o.motivo,
+      mezcla: o.resultado
+        ? o.resultado.formulacion.lineas.map(({ nombre, participacionTalCualPct }) => ({
+          nombre,
+          participacionTalCualPct,
+        }))
+        : null,
+      costoKilo: o.resultado ? opt(o.resultado.formulacion.perfil?.costoKgTalCual) : null,
+      costoAnimalDia: null,
+    })),
+    [datos],
+  );
+
+  useEffect(() => {
+    // Se abre la primera vez que llegan —el productor acaba de pedir «Ver otras mezclas»— y después queda el
+    // botón: cerrarla y seguir editando no debe volver a abrirla encima.
+    const n = datos?.opciones.length ?? 0;
+    if (n > 0 && variantesPrevias.current === 0) setOpcionesAbiertas(true);
+    variantesPrevias.current = n;
   }, [datos]);
 
   /**
@@ -262,6 +292,12 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
   const formulacion = datos?.formulacion;
   const ingesta = datos?.ingesta ?? null;
 
+  /** El puente fresco/seco y los datos prestados, indexados por fila: la tarjeta los muestra junto al nombre. */
+  const conversiones = new Map((formulacion?.conversiones ?? []).map((c) => [c.ig, c]));
+  const imputados = new Map<string, string[]>();
+  for (const e of formulacion?.estimados ?? []) {
+    imputados.set(e.ig, [...(imputados.get(e.ig) ?? []), e.campo]);
+  }
   /**
    * La mezcla como la consume la espina compartida. `id` es la clave real de la fila —dos sacos de la misma
    * clase son dos filas—; `precioId` es la clase del maestro, lo único que admite `precios=`.
@@ -278,7 +314,28 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     editable: puedeVerCostos && l.clase !== null && origenes[l.ig]?.precioDeBodega !== true,
     declarado: l.clase === null ? null : preciosEnPantalla[l.clase] ?? null,
     costoKgMs: opt(l.costoPorKilogramoMateriaSeca),
+    frescoKgPorKgTalCual: conversiones.get(l.ig)?.frescoKgPorKgTalCual ?? null,
+    nombreFresco: conversiones.get(l.ig)?.nombreFresco ?? null,
+    requiereProceso: conversiones.get(l.ig)?.requiereProceso ?? false,
+    camposEstimados: imputados.get(l.ig) ?? [],
   }));
+
+  /**
+   * Los quitados de las tarjetas, con nombre: la exclusión puede estar escrita como clave de saco o como código
+   * del maestro, y el mapa se arma con las cuatro listas que la respuesta ya trae para no prometer un nombre que
+   * el motor nunca vio. Sin nombre propio se mostraría el código, que al productor no le dice qué devolvió.
+   */
+  const quitados = useMemo(() => {
+    const nombreDe = new Map<string, string>();
+    const poner = (clave: string | null | undefined, nombre: string) => {
+      if (clave && !nombreDe.has(clave)) nombreDe.set(clave, nombre);
+    };
+    for (const c of candidatas) poner(c.id, c.nombre);
+    for (const l of formulacion?.lineas ?? []) { poner(l.ig, l.nombre); poner(l.clase, l.nombre); }
+    for (const e of formulacion?.excluidas ?? []) { poner(e.ig, e.nombre); poner(e.clase, e.nombre); }
+    for (const d of datos?.descartes ?? []) { poner(d.ig, d.nombre); poner(d.clase, d.nombre); }
+    return form.excluidos.map((id) => ({ id, nombre: nombreDe.get(id) ?? id }));
+  }, [form.excluidos, candidatas, formulacion, datos]);
 
   const kilo = perfil ? opt(perfil.costoKgTalCual) : null;
   const costo = !hayMezcla || kilo === null ? null : { kilo, animalDia: costoAnimalDia(kilo, gramos) };
@@ -453,7 +510,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                 sinMezcla="Falta la mezcla para poder pesarla."
                 sinLote="Escribe cuántos tienes, arriba junto a la etapa."
                 sinCosto={puedeVerCostos ? "Sin dato de costo." : "Tu rol no ve los precios de compra."}
-                fincaSinDeclarar={false}
+                fincaNoDeclarada={false}
               />
 
               {hayMezcla && filas.length > 0 && (
@@ -463,13 +520,15 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                     filas={filas}
                     unidad={unidad}
                     animales={form.animales}
-                    candidatos={candidatas}
                     onPrecio={fijarPrecio}
                     onQuitar={quitarFila}
-                    onReemplazar={reemplazarFila}
                   />
                 </>
               )}
+
+              {/* Fuera del condicional del plato: si el productor quitó la última fila, la lista es lo único que
+                  le queda para deshacer el quite. */}
+              <ListaExcluidos filas={quitados} onDevolver={devolverFila} onDevolverTodos={devolverTodas} />
 
               {ingesta && (
                 <p
@@ -607,44 +666,17 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                 <Button variant="secondary" onClick={pedirOpciones} disabled={datos.opciones.length > 0}>
                   Ver otras mezclas
                 </Button>
-                {datos.opciones.length > 0 && (
-                  <div className="mt-3 space-y-3">
-                    {datos.opciones.map((o) => (
-                      <div
-                        key={o.clave}
-                        className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
-                      >
-                        <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">{o.titulo}</p>
-                        <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">{o.motivo}</p>
-                        {o.resultado ? (
-                          <>
-                            <ul className="mt-2 space-y-1 text-sm text-[var(--iw-semantic-text-secondary)]">
-                              {o.resultado.formulacion.lineas.map((l) => (
-                                <li key={l.ig}>
-                                  <span className="font-medium text-[var(--iw-semantic-text-primary)]">{l.nombre}</span>
-                                  {" — "}{decimal(l.participacionTalCualPct)} %
-                                </li>
-                              ))}
-                            </ul>
-                            {puedeVerCostos && o.resultado.formulacion.perfil && (
-                              <p className="mt-2 text-sm text-[var(--iw-semantic-text-secondary)]">
-                                Costo de la mezcla:{" "}
-                                <span className="font-semibold text-[var(--iw-semantic-text-primary)]">
-                                  {moneda(opt(o.resultado.formulacion.perfil.costoKgTalCual))}
-                                </span>{" "}
-                                por kilo tal cual.
-                              </p>
-                            )}
-                          </>
-                        ) : (
-                          <p className="mt-1 text-sm text-[var(--iw-semantic-status-warning)]">
-                            Sin mezcla posible con esta restricción.
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                {datos.opciones.length > 0 ? (
+                  <Button variant="secondary" className="ml-2" onClick={() => setOpcionesAbiertas(true)}>
+                    Ver las {datos.opciones.length} alternativas
+                  </Button>
+                ) : null}
+                <OpcionesModal
+                  abierto={opcionesAbiertas}
+                  onCerrar={() => setOpcionesAbiertas(false)}
+                  opciones={variantes}
+                  puedeVerCostos={puedeVerCostos}
+                />
               </div>
             </Card>
           )}

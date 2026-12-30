@@ -37,16 +37,32 @@ export function FranjaMetodo(props: {
 
   return (
     <footer className="mt-6 border-t border-[var(--iw-semantic-border-default)] pt-4">
-      <ul className="flex flex-col gap-1.5 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-        {supuestos.map((s) => (
-          <li key={s} className="flex gap-2">
-            <span aria-hidden="true" className="text-[var(--iw-semantic-accent-ochre)]">
-              ·
-            </span>
-            <span className="min-w-0 flex-1">{s}</span>
-          </li>
-        ))}
-      </ul>
+      {/* Subítulo y viñetas reales: sin cabecera las notas se leían como un solo párrafo pegado al resto, y el
+          punto medio era invisible a tamaño de letra. Van dichas por el motor, no resumidas por la pantalla. */}
+      {supuestos.length > 0 ? (
+        <section
+          aria-labelledby="supuestos-titulo"
+          className="rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-feature)] p-3"
+        >
+          <h3
+            id="supuestos-titulo"
+            className="font-display text-base font-bold text-[var(--iw-semantic-text-primary)]"
+          >
+            Lo que se tuvo en cuenta
+          </h3>
+          <ul className="mt-1.5 flex flex-col gap-1.5 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+            {supuestos.map((s) => (
+              <li key={s} className="flex gap-2">
+                <span
+                  aria-hidden="true"
+                  className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--iw-color-terracotta)]"
+                />
+                <span className="min-w-0 flex-1">{s}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <details className="mt-3">
         <summary className="min-h-[var(--iw-size-touch-min)] cursor-pointer font-display text-lg font-bold text-[var(--iw-semantic-text-primary)]">

@@ -26,7 +26,7 @@ import { CampoNumero, Chip, ENFOQUE, Paso } from "@/components/racion/Campo";
 import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
 import { moneda } from "@/lib/numeros-es-co";
 import { IconoAnimal } from "./iconos-animales";
-import { PasoAlimentos } from "./PasoAlimentos";
+import { ID_BUSCADOR, PasoAlimentos } from "./PasoAlimentos";
 import { MisAlimentosModal, type ItemAlimento } from "./MisAlimentosModal";
 import { PanelResultado, PanelSinDato } from "./PanelResultado";
 
@@ -222,16 +222,36 @@ export function RacionCalculator() {
   const quitarFila = (id: string) =>
     escribir({ excluidos: [...new Set([...ultimo.current.excluidos, id])] }, true);
 
-  /** Reemplazar = sacar esta fila y poner la otra entre lo que tienes: la cuenta sale al revés. */
-  const reemplazarFila = (id: string, nuevaId: string) => {
-    const actual = ultimo.current;
-    const nueva = filas.find((f) => f.id === nuevaId);
-    const marcados =
-      nueva && !actual.marcados.some((m) => m.id === nuevaId)
-        ? [...actual.marcados, { id: nueva.id, nombre: nueva.nombre, pendiente: nueva.pendiente }]
-        : actual.marcados;
-    escribir({ excluidos: [...new Set([...actual.excluidos, id])], marcados }, true);
+  /** Devolver una fila quitada: sin este camino, la exclusión solo se deshacía re-agregando desde el buscador. */
+  const devolverFila = (id: string) =>
+    escribir({ excluidos: ultimo.current.excluidos.filter((x) => x !== id) }, true);
+  const devolverTodas = () => escribir({ excluidos: [] }, true);
+
+  /**
+   * «Agregar otro alimento»: cierra la ventana y deja el cursor en el buscador del paso 3. La ventana administra
+   * lo que ya está en la lista; agregar vive arriba, y sin este puente quien llegaba acá se quedaba sin cómo.
+   */
+  const agregarOtro = () => {
+    setModalAbierto(false);
+    document.getElementById(ID_BUSCADOR)?.focus();
   };
+
+  /**
+   * El nombre de cada fila quitada. Ya no está en el plato cuando la mezcla se recalcula, así que se busca en los
+   * tres sitios que lo conocen: el catálogo cargado, la mezcla que lo mostraba y la lista agregada —esta última
+   * manda, porque guarda el nombre que el visitante escribió aunque cambie de animal—.
+   */
+  const nombres = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of filas) m.set(f.id, f.nombre);
+    for (const l of datos?.mezcla ?? []) m.set(l.id, l.nombre);
+    for (const s of borrador.marcados) m.set(s.id, s.nombre);
+    return m;
+  }, [filas, datos, borrador.marcados]);
+  const quitados = useMemo(
+    () => borrador.excluidos.map((id) => ({ id, nombre: nombres.get(id) ?? id })),
+    [borrador.excluidos, nombres],
+  );
 
   const marcarFrecuencia = (id: string, aVeces: boolean) => {
     const actuales = ultimo.current.estacionales;
@@ -282,11 +302,12 @@ export function RacionCalculator() {
         id: m.id,
         nombre: m.nombre,
         kg: kilos[m.id] ?? null,
+        precioKg: borrador.precios[m.id] ?? null,
         aVeces: borrador.estacionales.includes(m.id),
         gramosPorAnimal: datos ? gramosPorNombre.get(m.nombre) ?? null : null,
         pendiente: m.pendiente,
       })),
-    [borrador.marcados, borrador.estacionales, datos, gramosPorNombre, kilos],
+    [borrador.marcados, borrador.estacionales, borrador.precios, datos, gramosPorNombre, kilos],
   );
 
   return (
@@ -362,14 +383,18 @@ export function RacionCalculator() {
           <Paso
             n={3}
             titulo="Alimentos y precios"
-            ayuda="Marca lo que ya tienes o das; lo que falta lo completa el catálogo al menor costo."
+            ayuda="Marca lo que ya tienes o das y escríbele el precio en la lista; lo que falta lo completa el catálogo al menor costo."
           >
             <PasoAlimentos
               filas={filas}
               cargando={catalogoCargando}
               marcados={borrador.marcados.map((m) => m.id)}
+              precios={borrador.precios}
               onAgregar={agregar}
               onAbrirLista={() => setModalAbierto(true)}
+              quitados={quitados}
+              onDevolver={devolverFila}
+              onDevolverTodos={devolverTodas}
             />
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -478,10 +503,8 @@ export function RacionCalculator() {
               animales={borrador.animales}
               precioProducido={confirmado.precioProducido}
               precios={confirmado.precios}
-              candidatos={filas}
               onPrecio={fijarPrecio}
               onQuitarFila={quitarFila}
-              onReemplazarFila={reemplazarFila}
               onRemedio={aplicarRemedio}
               onPedirOpciones={pedirOpciones}
             />
@@ -516,26 +539,42 @@ export function RacionCalculator() {
         animales={borrador.animales}
         especie={borrador.especie}
         onKg={(id, kg) => setKilos((k) => ({ ...k, [id]: kg }))}
+        onPrecio={fijarPrecio}
         onFrecuencia={marcarFrecuencia}
         onQuitar={quitar}
+        onAgregarOtro={agregarOtro}
       />
 
+      {/* La invitación dicho en dos frases: qué usó esta página y qué usaría la tuya. Sin títulos crípticos ni
+          términos de sistema, porque el lector ya tiene la mezcla en pantalla y decide con el bolsillo. */}
       <div className="mt-6 rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] px-4 py-4 sm:px-5">
-        <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
-          Lo que falta aquí es lo que hace la cuenta
-        </p>
+        <h2 className="font-display text-lg font-bold text-[var(--iw-semantic-text-primary)]">
+          ¿Y esto con tus números?
+        </h2>
         <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-          Esta página es abierta: cualquiera calcula una mezcla. La tabla nutricional —proteína, energía, calcio y
-          fósforo por ingrediente y de la ración completa, contra el rango de la etapa— y los precios reales de tu
-          bodega están dentro de la cuenta, porque son datos de tu granja.
+          La mezcla que acabas de ver se calculó con el precio que tú escribiste y con las razas promedio del
+          catálogo. Crea tu granja y la misma cuenta se hace con los sacos que compraste y los pesos de tus
+          animales.
         </p>
-        <ul className="mt-3 grid gap-2 text-sm text-[var(--iw-semantic-text-primary)] sm:grid-cols-2">
-          <li>· Costo con los precios de tu bodega, no con un promedio que tú declaras.</li>
-          <li>· Tabla nutricional por alimento y el contraste contra la etapa.</li>
-          <li>· Conversión realmente medida en tus lotes (carne y huevo) escalada a esta ración.</li>
-          <li>· Guardar el programa y seguir el consumo de la parvada.</li>
+        <ul className="mt-3 grid gap-2 text-sm leading-snug text-[var(--iw-semantic-text-primary)] sm:grid-cols-2">
+          {[
+            ["Cuánto te cuesta un kilo", "De huevo o de carne, con lo que comieron tus animales y lo que pagaste."],
+            ["Lo que dice tu bodega", "El costo sale de tus sacos registrados, no de un promedio que tienes que estimar."],
+            ["Por qué entró cada alimento", "Proteína, energía y calcio de cada ingrediente y de la mezcla completa, contra la etapa."],
+            ["Se queda guardado", "El programa queda en el lote y el consumo de la parvada se sigue día a día."],
+          ].map(([titulo, detalle]) => (
+            <li key={titulo} className="flex gap-2">
+              <span
+                aria-hidden="true"
+                className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--iw-color-terracotta)]"
+              />
+              <span className="min-w-0 flex-1">
+                <b>{titulo}</b> — {detalle}
+              </span>
+            </li>
+          ))}
         </ul>
-        <div className="mt-4 flex flex-wrap gap-3">
+        <div className="mt-4 flex flex-wrap items-center gap-3">
           <Link
             href="/registro"
             className="inline-flex min-h-[var(--iw-size-touch-min)] items-center rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] hover:bg-[var(--iw-semantic-action-primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"

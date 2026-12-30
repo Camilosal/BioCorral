@@ -16,6 +16,7 @@ export function PublicPageShell({
   breadcrumbs,
   extraJsonLdNodes,
   headerAction,
+  headerAside,
   children,
 }: {
   title: string;
@@ -26,6 +27,11 @@ export function PublicPageShell({
   breadcrumbs?: BreadcrumbItem[];
   extraJsonLdNodes?: Record<string, unknown>[];
   headerAction?: { href: string; label: string } | null;
+  /**
+   * Lo que acompaña a la introducción en pantalla ancha. La intro es una columna de lectura y el contenedor tiene
+   * el doble de ancho: sin este hueco se rellenaba con una franja vacía que solo sumaba scroll.
+   */
+  headerAside?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const resolvedHeaderAction = headerAction === undefined
@@ -52,7 +58,7 @@ export function PublicPageShell({
     <div className="min-h-screen bg-[var(--iw-semantic-bg-page)] text-[var(--iw-semantic-text-primary)] flex flex-col">
       {jsonLd && <JsonLd data={jsonLd} />}
       <PublicNavigation action={resolvedHeaderAction} />
-      <main className="flex-1 max-w-[var(--iw-size-container,1160px)] w-full mx-auto px-4 sm:px-7 py-8 sm:py-12">
+      <main className="flex-1 max-w-[var(--iw-size-container,1400px)] w-full mx-auto px-4 sm:px-7 py-8 sm:py-12">
         {resolvedBreadcrumbs && resolvedBreadcrumbs.length > 0 && (
           <nav
             aria-label="Migas de pan"
@@ -89,11 +95,16 @@ export function PublicPageShell({
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--iw-semantic-text-primary)] tracking-tight">
           {title}
         </h1>
-        {intro && (
-          <p className="mt-2 max-w-[var(--iw-size-reading,720px)] text-[var(--iw-semantic-text-secondary)] leading-relaxed">
-            {intro}
-          </p>
-        )}
+        {intro || headerAside ? (
+          <div className="mt-2 grid items-start gap-5 xl:grid-cols-[minmax(0,44rem)_minmax(0,22rem)]">
+            {intro && (
+              <p className="max-w-[var(--iw-size-reading,720px)] text-[var(--iw-semantic-text-secondary)] leading-relaxed">
+                {intro}
+              </p>
+            )}
+            {headerAside}
+          </div>
+        ) : null}
         <div className="mt-8">{children}</div>
       </main>
       <LegalFooter />

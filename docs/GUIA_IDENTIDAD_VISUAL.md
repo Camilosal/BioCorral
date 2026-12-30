@@ -97,7 +97,7 @@ Es una **brújula creativa**, no un cálculo por pantalla. En la app operativa, 
 ## 6. Composición y espaciado
 
 - Escala espacial de base **4 px**, aplicada mediante tokens: 4, 8, 12, 16, 24, 32, 48, 64, 96.
-- Contenedor público máximo `1160 px`; párrafo editorial máximo `720 px`; en app usar layout funcional, no forzar grandes márgenes editoriales.
+- Contenedor público máximo `1400 px` (pantalla de referencia 1440 px); párrafo editorial máximo `720 px`; en app usar layout funcional, no forzar grandes márgenes editoriales.
 - Landing: ritmo de secciones generoso, clara separación temática, una acción principal por contexto.
 - App: densidad moderada, acceso inmediato a la operación principal, filtros próximos a tablas/gráficos y jerarquía estable.
 - Radios: controles 10 px, tarjetas 16 px; uso de cápsula solo en chips. No redondear absolutamente todo.

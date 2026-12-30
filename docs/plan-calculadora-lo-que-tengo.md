@@ -407,13 +407,25 @@ resultado); entre tareas, solo tests focales.
 
 ## 9. Diferido (explícito, no olvidado)
 
-1. **Cantidades de inventario y duración real:** «te alcanza para N días» con lo que hay en bodega, no
-   solo con la ración calculada.
-2. **Inclusión forzada** («que lleve plátano sí o sí»): hoy la despensa restringe pero no impone un mínimo
-   por fila; el LP solo sabe `maximoInclusionPct`.
+Revisado el 2026-12-30 contra lo que quedó después de §11 y §12; dos renglones cambiaron de estado y se dice
+cuánto:
+
+1. **Cantidades de inventario y duración real — PARCIAL.** La mecánica existe y está a la vista:
+   `diasDeCobertura` (`MisAlimentosModal.tsx:44`) cruza los kilos escritos por fila con los gramos de la mezcla y
+   el número de animales, y dice «alcanza para N días» o qué falta. Lo que **no** se cerró es el origen del dato:
+   en la cuenta sigue sin leerse el stock real del saco (`feed_inventory`), así que los días se calculan sobre lo
+   que el productor escribe en la sesión, no sobre lo que hay en bodega.
+2. **Inclusión forzada — CERRADO.** El chip `Permanente` de la ventana «Mis alimentos» fuerza la fila dentro del
+   plato (`diet-calculator.ts:839-846`, `forzadas = marcadas.filter((m) => !estacional.has(m))`); `A veces` se
+   prefiere sin exigirla, y si esta mezcla no lo necesitó se dice con su motivo en vez de reclamarse. Lo que sigue
+   sin existir es un **mínimo por fila** (`el LP solo conoce maximoInclusionPct`): forzar la entrada no fija cuánto.
 3. **Estacionalidad regional curada** en el maestro (hoy es declaración del productor, §2.6).
 4. **Chips de etapa en jerga** («recría», «pico de postura»): la etapa sigue siendo el selector de hoy.
 5. **Aplicar una variante con un botón** (ajustar `disponibles` automáticamente para «usar este plan»).
+6. **El tope de 10 alimentos no es un campo del formulario**: vive en `MAXIMO_ALIMENTOS_POR_MEZCLA`. Subirlo no
+   es un preference del productor —la mezcla sigue cerrando igual de barata con más renglones—, y el motivo del
+   tope es que el plato se pueda pesar en el galpón: más de diez filas vuelve el reparto lento y propenso a error.
+   Si alguna vez se ofrece, tiene que ser con esa advertencia, no como un número suelto.
 
 ## 10. Decisiones tomadas en nombre del usuario (para vetar)
 
@@ -429,3 +441,39 @@ resultado); entre tareas, solo tests focales.
    riesgo de empate de nombres.
 6. **El dinero de rebaño es aritmética de pantalla sobre el DTO recortado** (§7.6): el número de aves no se
    envía al servidor, así que la consulta pública sigue sin guardar nada del rebaño.
+
+## 11. Criterio de aceptación reemplazado por las seis correcciones (2026-12-30)
+
+§8 pedía «resultado idéntico al de hoy» como prueba de no regresión. Ese criterio queda **sin efecto** para las
+mezclas: cinco de las seis correcciones cambian el plato deliberadamente, y un test que exija igualdad con la
+mezcla anterior congelaría exactamente el defecto que el productor reportó. Lo que se verifica ahora son
+invariantes estructurales, más el antes/después dicho con número en los casos guardados.
+
+1. **Un solo balanceado por etapa** — la mezcla contiene cero o una fila de clase concentrada, y si el productor
+   marcó alguna válida para la etapa, esa (y solo esa) entra. Escalera de elección: marcado > declarado para la
+   etapa > universal; un marcado «a veces» no bloquea el de la etapa, y un marcado excluido no deja el plato sin
+   balanceado: entra otro válido. (`tests/concentrado-por-etapa.test.ts`)
+2. **Tope de 10 alimentos por mezcla** — `mezcla.length <= MAXIMO_ALIMENTOS_POR_MEZCLA`, no igualdad. El tope no
+   es lineal, así que se poda y se resolvió de nuevo; medir «igual que antes» era imposible por construcción.
+   (`tests/public-racion-tool.test.ts`)
+3. **Cero familias repetidas en dos presentaciones** — la fresca gana: si la misma familia llega fresca y seca,
+   la fresca se calcula en fresco y la conversión a materia seca queda dicha en la nota, no silenciada.
+4. **El kilo fresco no se tasa como deshidratado** — nunca por encima del 50 % del precio de su hermana seca; el
+   dato que le falta a una presentación se estima desde la otra y se publica como supuesto. Sin ancla afirmada no
+   se infla un costo: se baja el que estaba mal tasado.
+5. **Toda candidata nombrada** — cada fila que el motor recibió está en la mezcla o en `excluidas` con su motivo,
+   incluidas las que llegaron al optimizador y salieron en cero o no cerraron. El panel promete eso y antes se
+   rompía en silencio.
+6. **Lo que el productor quita se ve y se devuelve** — la exclusión manual es reversible desde la misma pantalla
+   (fila por fila y en bloque) en las dos interfaces; antes era estado invisible.
+
+**Se retiró «Reemplazar por…» de la tarjeta del ingrediente** (decisión del productor, 2026-12-30): elegía un
+alimento a ciegas —sin decir a cuánto ni qué cambia en el plato— y dejaba la exclusión de la fila original detrás,
+así que confundía más de lo que aportaba. El mismo caso se cubre con «Quitar» + agregar desde el buscador, que ya
+tiene el precio y la nota a la vista; `ReemplazarPor.tsx` se borró y ninguna de las dos pantallas ofrece el botón.
+
+Pruebas de las invariantes: `tests/concentrado-por-etapa.test.ts`, `tests/diet-calculator.test.ts` (el puente de
+precio por escalera completa, no solo la función pura), `tests/formulador-dieta.test.ts`,
+`tests/public-racion-tool.test.ts`, `tests/lo-que-tengo-ui.test.ts`. Las expectativas que §8 fijaba sobre cifras
+de mezcla concretas se reescribieron como invariantes (gramos compensados, etiqueta dinámica de consumo, tolerancia
+numérica) y cada una dice en el comentario la fecha y el número medido.

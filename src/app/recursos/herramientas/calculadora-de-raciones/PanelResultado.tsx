@@ -6,7 +6,7 @@
  * Tres cosas tienen que quedar a la vez en la pantalla sin que haya que bajar y subir: cuánto echa un animal,
  * cuánto es eso para el lote completo, y cuánto del peso y de la plata sale de la finca. Las tres tarjetas van
  * arriba, la barra debajo da la proporción de un vistazo, y las tarjetas por ingrediente son lo que se pesa —con
- * su precio editable y sus botones de quitar/reemplazar, porque el productor itera la mezcla, no la lee una vez—.
+ * su precio editable y su botón de quitar, porque el productor itera la mezcla, no la lee una vez—.
  *
  * El método («¿Cómo se calculó?») y los supuestos ya no viven acá: se van a la franja del pie
  * (`components/racion/FranjaMetodo`), a lo ancho, para que esta columna se lea de arriba abajo sin toparse con
@@ -18,9 +18,9 @@
 import { resumenRebano } from "@/lib/feeding/racion-rebano";
 import { remediosProbados } from "@/lib/feeding/remedios";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
-import type { FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
 import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
 import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
+import { BarraPromedios } from "@/components/racion/BarraPromedios";
 import { PerfilMezcla } from "@/components/racion/PerfilMezcla";
 import { BOTON_REMEDIO, SelloMezcla } from "@/components/racion/Campo";
 import { OpcionesPanel } from "./OpcionesPanel";
@@ -59,10 +59,8 @@ export function PanelResultado(props: {
   precioProducido: number | null;
   /** Precio por fila escrito en las tarjetas (`IG-### → 1.900`): lo que la pantalla vuelve a mostrar escrito. */
   precios: Record<string, number>;
-  candidatos: FilaAlimento[];
   onPrecio: (id: string, valor: number | null) => void;
   onQuitarFila: (id: string) => void;
-  onReemplazarFila: (id: string, nuevaId: string) => void;
   onRemedio: (id: string, accion: "a_veces" | "quitar") => void;
   onPedirOpciones: () => void;
 }) {
@@ -74,10 +72,8 @@ export function PanelResultado(props: {
     animales,
     precioProducido,
     precios,
-    candidatos,
     onPrecio,
     onQuitarFila,
-    onReemplazarFila,
     onRemedio,
     onPedirOpciones,
   } = props;
@@ -111,6 +107,10 @@ export function PanelResultado(props: {
     precioKg: l.precioKgAplicado,
     editable: true,
     declarado: precios[l.id] ?? null,
+    frescoKgPorKgTalCual: l.frescoKgPorKgTalCual,
+    nombreFresco: l.nombreFresco,
+    requiereProceso: l.requiereProceso,
+    camposEstimados: l.camposEstimados,
   }));
   /** El dinero del lote lo arma el mismo helper puro que usa la app: el mes de 30 días no se vuelve a inventar aquí. */
   const lote =
@@ -152,7 +152,14 @@ export function PanelResultado(props: {
           sinMezcla="Falta la mezcla para poder pesarla."
           sinLote="Escribe cuántos tienes en el paso 4."
           sinCosto="Sin dato de costo."
-          fincaSinDeclarar={precioProducido === null}
+          fincaNoDeclarada={precioProducido === null}
+        />
+
+        {/* Los dos promedios que deciden el negocio: qué cuesta el kilo que entra y qué cuesta el kilo que sale. */}
+        <BarraPromedios
+          costoKgAlimento={costo ? costo.kilo : null}
+          producto={datos.producto}
+          motivoSinProducto={datos.motivoSinProducto}
         />
 
         {hayMezcla && filas.length > 0 ? (
@@ -162,12 +169,12 @@ export function PanelResultado(props: {
               filas={filas}
               unidad={unidad}
               animales={animales}
-              candidatos={candidatos}
               onPrecio={onPrecio}
               onQuitar={onQuitarFila}
-              onReemplazar={onReemplazarFila}
             />
-            {/* Va después de la lista porque es lo que la lista sumó: primero qué echar, después cómo quedó. */}
+            {/* Va después de la lista porque es lo que la lista sumó: primero qué echar, después cómo quedó. El
+                título no es adorno: sin él las nueve cifras eran texto suelto pegado a la lista de ingredientes. */}
+            <h4 className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">Cómo quedó el plato</h4>
             <PerfilMezcla
               perfil={datos.perfil}
               unidad={unidad}

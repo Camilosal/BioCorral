@@ -92,6 +92,12 @@ export function getAllSpeciesParams(species: string): SpeciesProductionParams[] 
 }
 
 /**
+ * Peso de huevo de referencia por especie, en gramos. Es un valor de referencia zootécnica, no una medición de
+ * la granja: se usa solo cuando la finca no ha pesado ningún huevo de esa especie, y viaja como supuesto.
+ */
+export const PESO_HUEVO_REFERENCIA_G: Record<string, number> = { gallina: 60, codorniz: 10, pato: 70 };
+
+/**
  * Calculadora de rentabilidad de un lote
  */
 export interface LoteProfitCalc {

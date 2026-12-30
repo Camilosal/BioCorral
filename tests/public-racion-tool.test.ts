@@ -16,6 +16,7 @@ import { proxy } from "@/proxy";
 import { calcularRacionPublica } from "@/lib/feeding/public-ration";
 import { calcularRacion } from "@/lib/feeding/diet-calculator";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
+import { MAXIMO_ALIMENTOS_POR_MEZCLA } from "@/lib/feeding/pool-raciones";
 import { GET as racionPublicaGET } from "@/app/api/public/racion/route";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 
@@ -37,10 +38,24 @@ const PROHIBIDAS = [
 ] as const;
 
 /**
+ * La forma de una fila de mezcla —la misma para la mezcla principal y para cada variante, porque las proyecta la
+ * misma función—. Las cuatro claves del puente (`frescoKgPorKgTalCual`, `nombreFresco`, `requiereProceso`,
+ * `camposEstimados`) son lo que le permite a la pantalla decir «esto corresponde a 230 g verdes» y «este número
+ * es un préstamo de la hermana de familia» sin volver a preguntar al motor. Ninguna lleva una concentración:
+ * el factor compara materia seca contra materia seca de una familia que ya es pública, y `camposEstimados`
+ * nombra el campo, no el valor.
+ */
+const CLAVES_FILA = [
+  "camposEstimados", "deLaFinca", "frescoKgPorKgTalCual", "gramosPorAnimalDia", "id", "nombre", "nombreFresco",
+  "participacionTalCualPct", "precioKgAplicado", "requiereProceso",
+] as const;
+
+/**
  * El payload como texto, sin las ids que el contrato sí publica (`mezcla[].id`, `noEntraron[].id`,
  * `sugerencias[].id` y las de las variantes). Se exceptúan por una razón medida: `/api/public/alimentos` ya entrega esos códigos al picker, así
- * que la fila de la mezcla no divulga nada nuevo y la pantalla los necesita para «Quitar» y «Reemplazar por…».
- * La lista negra se aplica sobre el resto del cuerpo, que es donde vive lo que pertenece a la cuenta.
+ * que la fila de la mezcla no divulga nada nuevo y la pantalla los necesita para «Quitar» y para devolver un
+ * quitado desde «Mis alimentos». La lista negra se aplica sobre el resto del cuerpo, que es donde vive lo que
+ * pertenece a la cuenta.
  */
 const sinIds = (cuerpo: unknown): string => JSON.stringify(cuerpo, (clave, v) => (clave === "id" ? undefined : v));
 
@@ -110,11 +125,9 @@ describe("el núcleo público formula sin tocar la granja", () => {
 });
 
 describe("qué viaja en el resultado público", () => {
-  it("cada fila de la mezcla tiene id, nombre, porcentaje, gramos y precio aplicado: ni ig ni nutrientes", async () => {
+  it("cada fila tiene id, nombre, porcentaje, gramos, precio y su puente en fresco: ni ig ni nutrientes", async () => {
     const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
-    expect(Object.keys(r.mezcla[0]).sort()).toEqual(
-      ["deLaFinca", "gramosPorAnimalDia", "id", "nombre", "participacionTalCualPct", "precioKgAplicado"],
-    );
+    expect(Object.keys(r.mezcla[0]).sort()).toEqual([...CLAVES_FILA]);
     // La id viaja con la forma que esperan los controles de fila; `ig` —la clave interna del motor— sigue sin viajar.
     for (const l of r.mezcla) expect(l.id).toMatch(/^IG-\d{3}$/);
     const payload = sinIds(r);
@@ -193,8 +206,11 @@ describe("declarar lo que uno cría cambia la mezcla", () => {
     expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
     expect(r.precioFincaKg).toBe(400);
     expect(r.mezcla.some((l) => l.deLaFinca)).toBe(true);
-    // El tope pedido se cumple y se alcanza: con forraje más barato que el saco, el LP lo usa hasta el techo.
-    expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
+    // El tope pedido se respeta; lo que ya NO se afirma es que se toque. Las filas que llenaban el 20 % eran la
+    // presentación deshidratada de alimentos que hoy tienen una sola línea en el plato (regla de presentación,
+    // `pool-raciones.ts`), y contra el precio de finca la versión verde de esa misma materia seca cuesta más por
+    // kilo seco de lo que rinde: el LP se detiene antes del techo y la pantalla muestra la conversión en fresco.
+    expect(r.frescoPctTalCual!).toBeGreaterThan(0);
     expect(r.frescoPctTalCual!).toBeLessThanOrEqual(20 + 1e-6);
     const porFilas = r.mezcla.reduce((s, l) => s + (l.deLaFinca ? l.participacionTalCualPct : 0), 0);
     expect(Math.abs(r.frescoPctTalCual! - porFilas)).toBeLessThan(0.05);
@@ -283,7 +299,7 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
     const r = await calcularRacionPublica({
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
     });
-    expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
+    expect(r.frescoPctTalCual!).toBeGreaterThan(0);
     expect(r.costoPorOrigen!.frescoDia / r.costo!.animalDia).toBeLessThan(r.frescoPctTalCual! / 100);
   });
 
@@ -365,7 +381,12 @@ describe("el precio escrito por alimento entra al optimizador", () => {
     // Sacar una opción del espacio factible nunca abarata el óptimo. Se compara con margen porque el simplex
     // acumula ruido de 1e-12 en el objetivo y, con un solo promedio, un sustituto cuesta exactamente lo mismo.
     expect(sin.costo!.kilo).toBeGreaterThanOrEqual(unico.costo!.kilo - 1e-6);
-    expect(sin.filasFuera).toBeGreaterThan(unico.filasFuera);
+    // El hueco se llena con lo que estaba fuera: medido, al sacar «Soya entera tostada» entran trigo, arroz
+    // partido, torta de girasol, salvado de trigo y lombriz roja fresca. Con el techo de 10 filas la cuenta ya no
+    // se conserva —sacar una fila barata permite reponerla con dos más baratas aún (30-dic: 9 → 10)—, así que lo
+    // afirmable es que el plato sigue cerrado, que entró algo nuevo y que respeta el techo.
+    expect(sin.mezcla.length).toBeLessThanOrEqual(MAXIMO_ALIMENTOS_POR_MEZCLA);
+    expect(sin.mezcla.filter((l) => !unico.mezcla.some((u) => u.id === l.id)).length).toBeGreaterThan(0);
   });
 });
 
@@ -376,12 +397,12 @@ describe("el precio escrito por alimento entra al optimizador", () => {
  */
 describe("la calculadora pública pesa lo que hay que echar, no lo que dice la tabla", () => {
   /**
-   * Seca de verdad: omitir `frescoMaxPct` hereda el techo de la etapa (`diet-calculator.ts:747`), que en postura
-   * es 20 %. Hoy el escenario sin precio de finca sale seco también sin declararlo (medido 30-dic con
-   * `drizzle/0079`: 125 g servidos y 0 % de fresco con y sin la bandera), pero eso es un favor de la despensa, no
-   * una garantía del motor: en cuanto el visitante declara `precioFincaKg`, el mismo techo heredado llena el
-   * plato de forraje y pesan 147 g por cada 125 declarados. La premisa se escribe, no se deduce de lo que el
-   * optimador eligió esta semana.
+   * Seca de verdad: omitir `frescoMaxPct` hereda el techo de la etapa (`diet-calculator.ts`), que en postura es
+   * 20 %. El escenario sin precio de finca sale seco también sin declararlo (medido 30-dic con `drizzle/0082`:
+   * 125 g servidos y 0 % de fresco con y sin la bandera), pero eso es un favor de la despensa, no una garantía
+   * del motor: en cuanto el visitante declara `precioFincaKg` el mismo techo heredado deja entrar forraje y la
+   * ración servida pesa más que la declarada (127 g por 125 declarados). La premisa se escribe, no se deduce de
+   * lo que el optimador eligió esta semana.
    */
   const seca = () => calcularRacionPublica({
     especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 0,
@@ -399,11 +420,12 @@ describe("la calculadora pública pesa lo que hay que echar, no lo que dice la t
 
   it("con forraje, la ración publicada pesa más y la tabla reparte ese peso", async () => {
     const r = await conAgua();
-    expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
+    expect(r.frescoPctTalCual!).toBeGreaterThan(0);
     expect(r.consumoDeclaradoGTalCual).toBe(125);
-    // Medido 29-dic con `drizzle/0072`: 147 g. Se fija el orden de magnitud, porque el número exacto mueve con
-    // la curación del maestro.
-    expect(r.consumoDiarioGTalCual).toBeGreaterThan(130);
+    // Medido 30-dic con `drizzle/0082` y una sola presentación por alimento: 127 g. El agua que entra ya no es la
+    // del plato lleno hasta el techo, así que se fija la invariante (pesa más que lo declarado) y el orden de
+    // magnitud, no el gramo.
+    expect(r.consumoDiarioGTalCual).toBeGreaterThan(r.consumoDeclaradoGTalCual);
     expect(r.consumoDiarioGTalCual).toBeLessThan(175);
     expect(r.mezcla.reduce((s, l) => s + l.gramosPorAnimalDia, 0)).toBeCloseTo(r.consumoDiarioGTalCual, 3);
   });
@@ -432,27 +454,26 @@ describe("la calculadora pública pesa lo que hay que echar, no lo que dice la t
   });
 
   it("la ventana de la etapa se confronta con los gramos que hay que echar", async () => {
-    // Declarado 135 g: medido 30-dic con `drizzle/0079`, el plato mojado pide 158 g —13 g por encima del techo
-    // de la etapa, no un accidente de redondeo— y cae fuera de la ventana. Con 125 g también se sale (147 g),
-    // así que el número extra sirve para que la prueba no dependa de cuántos gramos redondee el LP hoy.
-    const r = await calcularRacionPublica({
-      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400,
-      frescoMaxPct: 20, consumoDiarioGTalCual: 135,
-    });
-    expect(r.ingesta!.texto).toContain(`${r.consumoDiarioGTalCual} g/día`);
     // La ventana la toma del maestro de etapas, no de un literal repetido acá: si `diet-formulator` empezara a
     // calcular `dentro` con los mismos números que escribe la prueba, la comparación seguiría verde sin decir
-    // nada.
+    // nada. Declarar exactamente el techo de la etapa es lo que fuerza el caso: el plato mojado siempre pasa de
+    // ese techo porque el forraje añade agua sin añadir apetito. Medido 30-dic: 145 g declarados sirven 147 g.
     const etapa = NUTRITION_STAGES.find((s) => s.stageKey === "gallina_postura")!;
+    const techo = etapa.dailyIntakeMaxG!;
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400,
+      frescoMaxPct: 20, consumoDiarioGTalCual: techo,
+    });
+    expect(r.ingesta!.texto).toContain(`${r.consumoDiarioGTalCual} g/día`);
     expect(r.ingesta!.dentro)
-      .toBe(r.consumoDiarioGTalCual >= etapa.dailyIntakeMinG! && r.consumoDiarioGTalCual <= etapa.dailyIntakeMaxG!);
+      .toBe(r.consumoDiarioGTalCual >= etapa.dailyIntakeMinG! && r.consumoDiarioGTalCual <= techo);
     expect(r.ingesta!.dentro).toBe(false);
     // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número. Se exige el
     // número de la salida y el techo de la etapa, que es lo que el lector tiene que poder confrontar.
-    expect(r.consumoDiarioGTalCual).toBeGreaterThan(145);
+    expect(r.consumoDiarioGTalCual).toBeGreaterThan(techo);
     const dichos = r.supuestos.join(" ");
     expect(dichos).toContain(`${r.consumoDiarioGTalCual} g por ave`);
-    expect(dichos).toContain("la etapa come hasta 145 g");
+    expect(dichos).toContain(`la etapa come hasta ${techo} g`);
   });
 });
 
@@ -491,7 +512,10 @@ describe("GET /api/public/racion", () => {
     const cuerpo = await res.json();
     expect(cuerpo.precioFincaKg).toBe(400);
     expect(cuerpo.frescoMaxPct).toBe(20);
-    expect(cuerpo.frescoPctTalCual).toBeGreaterThan(19.9);
+    // El techo de 20 % es una garantía, no una meta: con una sola presentación por alimento el LP ya no llena
+    // el cupo de fresco, así que se comprueba que entra algo y que respeta el tope declarado.
+    expect(cuerpo.frescoPctTalCual).toBeGreaterThan(0);
+    expect(cuerpo.frescoPctTalCual).toBeLessThanOrEqual(20);
   });
 
   it("exige el precio declarado: sin él no hay costo que afirmar", async () => {
@@ -547,9 +571,7 @@ describe("la despensa viaja recortada al público", () => {
       expect(Object.keys(o).sort()).toEqual(["clave", "costo", "mezcla", "motivo", "titulo"]);
       if (o.mezcla === null) expect(o.costo).toBeNull();
       if (o.mezcla !== null) {
-        expect(Object.keys(o.mezcla[0]).sort()).toEqual(
-          ["deLaFinca", "gramosPorAnimalDia", "id", "nombre", "participacionTalCualPct", "precioKgAplicado"],
-        );
+        expect(Object.keys(o.mezcla[0]).sort()).toEqual([...CLAVES_FILA]);
         expect(o.costo).not.toBeNull();
       }
     }

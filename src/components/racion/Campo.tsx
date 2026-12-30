@@ -14,6 +14,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
 import { escribirEntero, leerEntero } from "@/lib/numeros-es-co";
+import { Tooltip } from "@/components/ui";
 
 /** El mismo anillo de foco en toda la calculadora: quien navega con teclado tiene que ver dónde está. */
 export const ENFOQUE =
@@ -131,11 +132,13 @@ export function CampoCifra(props: {
   placeholder?: string;
   prefijo?: string;
   sufijo?: string;
+  /** La nota del campo, en el tooltip compartido: no todas las filas admiten una línea de texto debajo. */
+  ayuda?: string;
   /** Alto, ancho y tamaño de letra: el campo de una tarjeta no pesa lo mismo que el de un formulario. */
   className?: string;
 }) {
   const {
-    label, id, describedBy, value, onChange, onCommit, placeholder, prefijo, sufijo,
+    label, id, describedBy, value, onChange, onCommit, placeholder, prefijo, sufijo, ayuda,
     className = "h-9 w-20 text-sm",
   } = props;
   const [texto, setTexto] = useState(() => escribirEntero(value));
@@ -169,6 +172,7 @@ export function CampoCifra(props: {
         className={`${className} rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-1 text-center font-semibold tabular-nums text-[var(--iw-semantic-text-primary)] placeholder:font-normal placeholder:text-[var(--iw-semantic-text-secondary)] ${ENFOQUE}`}
       />
       {sufijo ? <span aria-hidden="true">{sufijo}</span> : null}
+      {ayuda ? <Tooltip text={ayuda} /> : null}
     </span>
   );
 }
@@ -235,9 +239,14 @@ export function CampoNumero(props: {
 
   return (
     <div>
-      <label htmlFor={id} className="block text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
-        {label}
-      </label>
+      {/* La nota del campo vive en el tooltip del `?`, no escrita debajo: los cinco pasos se ven parejos y la
+          explicación sigue accessible (el botón trae la misma frase en `aria-label`) para quien la quiera leer. */}
+      <div className="flex items-center gap-1">
+        <label htmlFor={id} className="block text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
+          {label}
+        </label>
+        {ayuda ? <Tooltip text={ayuda} /> : null}
+      </div>
       <div className="mt-1.5 flex items-stretch gap-2">
         <button
           type="button"
@@ -297,7 +306,6 @@ export function CampoNumero(props: {
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
-      {ayuda ? <p className="mt-1 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">{ayuda}</p> : null}
     </div>
   );
 }

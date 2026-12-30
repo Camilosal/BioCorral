@@ -83,11 +83,16 @@ describe("GET /api/formulador/dieta", () => {
     expect(seca.consumoDeclaradoGTalCual).toBe(130);
     expect(seca.materiaSecaDiaG).toBeCloseTo(130 * seca.formulacion.perfil!.materiaSecaPct / 100, 3);
 
-    expect(conFinca.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(19.9);
+    // El forraje entra y se marca, pero el techo de la etapa ya no se satura: las filas que lo llenaban eran la
+    // presentación deshidratada de alimentos que ahora tienen una sola línea en el plato (regla 4), y la fresca
+    // que gana pesa en agua, no en materia seca. Lo que se exige es que haya forraje propio y que no pase del
+    // techo pedido, no que lo toque.
+    expect(conFinca.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
+    expect(conFinca.formulacion.perfil!.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
     expect(conFinca.consumoDeclaradoGTalCual).toBe(130);
     // Se fija el orden de magnitud, no el gramo: el número exacto se mueve con cada curación del maestro
     // (con `drizzle/0072` la compensación subió, porque las filas que rodean al forraje ya no son libres).
-    expect(conFinca.consumoDiarioGTalCual).toBeGreaterThan(135);
+    expect(conFinca.consumoDiarioGTalCual).toBeGreaterThan(conFinca.consumoDeclaradoGTalCual);
     expect(conFinca.consumoDiarioGTalCual).toBeLessThan(175);
 
     const gramos = (conFinca.formulacion.gramosPorAnimal ?? []).reduce((s, g) => s + g.gramosTalCual, 0);
@@ -218,12 +223,20 @@ describe("GET /api/formulador/dieta", () => {
   it("los precios salen de la bodega de la granja", async () => {
     sesion("propietario");
     const antes = await calcular(QUERY_BASE);
-    // Una granja de prueba sin bodega no puede formular: el LP excluye a TODAS las candidatas por precio y lo dice.
+    // Una granja de prueba sin bodega no puede formular: ninguna candidata tiene precio. El LP descarta por
+    // precio las que llegaron hasta él, y las reglas de plato (`pool-raciones.ts`) ya apartaron las otras antes
+    // de resolver —medido 89 + 16 = 105—. La afirmación que importa es que TODA candidata está nombrada.
     expect(antes.filasConPrecioDeBodega).toBe(0);
-    expect(antes.formulacion.excluidas.filter((e) => e.motivo.includes("precio"))).toHaveLength(antes.filasFormulables);
+    expect(antes.formulacion.excluidas).toHaveLength(antes.filasFormulables);
+    const apartadasPorRegla = antes.formulacion.excluidas.filter((e) => e.regla !== undefined);
+    expect(apartadasPorRegla.length).toBeGreaterThan(0);
+    expect(antes.formulacion.excluidas.filter((e) => e.regla === undefined)
+      .every((e) => e.motivo.includes("precio"))).toBe(true);
     expect(antes.formulacion.estado).toBe("sin_candidatos");
     expect(antes.formulacion.motivo).toContain("precio");
-    const elegida = antes.formulacion.excluidas[0].ig;
+    // Se toma una candidata que descartó el solver, no una que apartó una regla de plato: lo que se prueba acá
+    // es que el saco le puso precio, y una fila ya retirada por presentación o por etapa no sirve para afirmarlo.
+    const elegida = antes.formulacion.excluidas.find((e) => e.regla === undefined)!.ig;
 
     await runWithFarmContext(granja, async () => {
       const [bodega] = await db.insert(feedInventory).values({
@@ -236,8 +249,12 @@ describe("GET /api/formulador/dieta", () => {
 
     const despues = await calcular(QUERY_BASE);
     expect(despues.filasConPrecioDeBodega).toBe(1);
-    expect(despues.formulacion.excluidas.filter((e) => e.motivo.includes("precio")))
-      .toHaveLength(despues.filasFormulables - 1);
+    // El mismo embudo que en la calculadora de la app: con el saco puesto, la fila sembrada sigue sin entrar al
+    // plato (le topa otra restricción de etapa), así que lo que se puede afirmar es el cierre —toda candidata
+    // está en el plato o nombrada como excluida— y que las reglas de plato apartaron antes de resolver.
+    expect(despues.formulacion.excluidas)
+      .toHaveLength(despues.filasFormulables - despues.formulacion.lineas.length);
+    expect(despues.formulacion.excluidas.filter((e) => e.regla !== undefined).length).toBeGreaterThan(0);
     // Lo que este contrato afirma es que el precio de la bodega destrabó la fila sembrada —no que la fila entre
     // a la mezcla por encima de cualquier otra restricción: si la etapa le topa una métrica que el catálogo no
     // publicó, la fila sigue excluida, y lo que se exige es que la exclusión esté nombrada y no sea de precio.

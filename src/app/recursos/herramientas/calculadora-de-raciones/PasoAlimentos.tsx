@@ -10,31 +10,53 @@
  */
 import { useState } from "react";
 import { Check, Plus } from "lucide-react";
+import { moneda } from "@/lib/numeros-es-co";
+import { Tooltip } from "@/components/ui";
+import { ListaExcluidos } from "@/components/racion/ListaExcluidos";
 import {
   MAX_ALIMENTOS_MARCADOS,
   filtrarAlimentos,
   type FilaAlimento,
 } from "@/lib/feeding/catalogo-alimentos-client";
 
+/** El buscador es el único modo de agregar: «Mis alimentos» devuelve el foco acá, y el id es el contrato entre las dos ventanas. */
+export const ID_BUSCADOR = "calculadora-buscar";
+
 export function PasoAlimentos(props: {
   filas: FilaAlimento[];
   cargando: boolean;
   marcados: string[];
+  /** $/kg escritos en «Mis alimentos»: la píldora los repite para que se vea que el precio quedó. */
+  precios: Record<string, number>;
+  /** Filas que el productor quitó del plato: acá es donde se ven y donde se deshacen. */
+  quitados: Array<{ id: string; nombre: string }>;
   onAgregar: (fila: FilaAlimento) => void;
   onAbrirLista: () => void;
+  onDevolver: (id: string) => void;
+  onDevolverTodos: () => void;
 }) {
-  const { filas, cargando, marcados, onAgregar, onAbrirLista } = props;
+  const { filas, cargando, marcados, precios, quitados, onAgregar, onAbrirLista, onDevolver, onDevolverTodos } = props;
   const [q, setQ] = useState("");
   const resultados = filtrarAlimentos(filas, q);
   const llenos = marcados.length >= MAX_ALIMENTOS_MARCADOS;
 
   return (
     <div>
-      <label htmlFor="calculadora-buscar" className="block text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
-        Busca el alimento y agrégalo
-      </label>
+      <div className="flex items-center gap-1">
+        <label htmlFor={ID_BUSCADOR} className="block text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
+          Busca el alimento y agrégalo
+        </label>
+        {/* La nota del buscador va en el tooltip, no escrita bajo el botón: la tarjeta ya tiene su frase y el
+            productor necesita el aire para la lista de píldoras. */}
+        <Tooltip
+          text={marcados.length === 0
+            ? "Sin agregar nada, la mezcla la arma solo el catálogo, al menor costo."
+            : "Lo que agregues intenta entrar a la mezcla y se fuerza dentro; el catálogo completa lo que falta al "
+              + "menor costo. En «Mis alimentos» dices cada cuánto lo das, cuánto te queda y cuánto te cuesta."}
+        />
+      </div>
       <input
-        id="calculadora-buscar"
+        id={ID_BUSCADOR}
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
@@ -70,6 +92,11 @@ export function PasoAlimentos(props: {
                   >
                     {yaEsta ? <Check className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
                     {fila.nombre}
+                    {/* El precio se escribe en «Mis alimentos» y se dice acá: sin este eco, la píldora agregada
+                        no distingue la fila tasada de la que sigue valuada al promedio. */}
+                    {yaEsta && precios[fila.id] !== undefined
+                      ? <span className="text-xs font-normal tabular-nums">· {moneda(precios[fila.id])}/kg</span>
+                      : null}
                     {fila.pendiente ? <span className="text-xs font-normal">· dato pendiente</span> : null}
                   </button>
                 </li>
@@ -87,12 +114,18 @@ export function PasoAlimentos(props: {
         >
           Ver mi lista ({marcados.length})
         </button>
-        <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
-          {marcados.length === 0
-            ? "Sin agregar nada, la mezcla la arma solo el catálogo."
-            : "Lo que agregues intenta entrar a la mezcla; el catálogo completa al menor costo."}
-        </p>
+        {/* Se dice acá y no dentro de la píldora: un tooltip no puede vivir dentro de un botón. */}
+        {filas.some((f) => f.pendiente && marcados.includes(f.id)) ? (
+          <Tooltip text={'«Dato pendiente» quiere decir que al catálogo le falta un nutriente obligatorio de esa fila: '
+            + "no entra a la mezcla y queda contada entre las que quedaron fuera. En «Mis alimentos» se ve cuál falta."}>
+            <span className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)] underline decoration-dotted underline-offset-2">
+              qué significa «dato pendiente»
+            </span>
+          </Tooltip>
+        ) : null}
       </div>
+
+      <ListaExcluidos filas={quitados} onDevolver={onDevolver} onDevolverTodos={onDevolverTodos} />
     </div>
   );
 }

@@ -164,7 +164,7 @@
   }
 }
 
-.land-wrap { max-width: var(--iw-size-container, 1160px); margin: 0 auto; padding: 0 28px; }
+.land-wrap { max-width: var(--iw-size-container, 1400px); margin: 0 auto; padding: 0 28px; }
 .land-h1, .land-h2, .land-h3 { font-family: var(--iw-font-display); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
 .land-eyebrow {
   font-family: var(--font-mono, 'IBM Plex Mono'), monospace;

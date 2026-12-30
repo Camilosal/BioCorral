@@ -23,8 +23,9 @@ import {
 } from "@/lib/feeding/ficha-perfil";
 import { leerDespensa, type FilaDespensa } from "@/lib/feeding/ficha-repository";
 import { etiquetaDeCampo, fuenteDeCampo, rescatarDePublicado, type ValorPublicado } from "@/lib/feeding/rango-publicado";
-import { isFeedCompatibleWithSpecies, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
+import { isFeedCompatibleWithSpecies, normalizeSearch, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
+import { puenteDePrecioFamiliar, type ResultadoPrecioFamiliar } from "@/lib/feeding/pool-raciones";
 import {
   formularDieta, type IngredienteFormulable, type RangoEtapa, type ResultadoFormulacion,
 } from "@/lib/feeding/diet-formulator";
@@ -269,6 +270,18 @@ function topeParaEspecie(item: StandardFeedItem, especie: FeedingSpecies): numbe
 }
 
 /**
+ * Clave del alimento padre, en la forma que lee `src/lib/feeding/pool-raciones.ts`: `base_label` + `fraction`.
+ * La fracción entra porque «batata raíz» (IG-039) y «hojas de batata» (IG-061) son dos alimentos distintos en
+ * el plato de un animal, mientras «Tenebrio fresco» (IG-010) y «Tenebrio deshidratado» (IG-011) son uno solo en
+ * dos presentaciones. Sin la fracción la regla de presentación se comía las hojas de la finca.
+ */
+function familiaDeItem(item: StandardFeedItem): string {
+  const base = normalizeSearch(item.baseLabel?.trim() || item.name);
+  const fraccion = item.fraction ? normalizeSearch(item.fraction) : "";
+  return fraccion ? `${base}·${fraccion}` : base;
+}
+
+/**
  * Candidatas a entrar en la mezcla: las filas de la despensa primero, y después las clases del catálogo que la
  * granja no registró. Una fila de `feed_inventory` reemplaza a su clase —no se suman ni se compiten— así que dos
  * sacos del mismo IG (IG-004 en Granja Iwagé: Pollitas Iniciación $3.200 y Pollo Inicio $3.100) son dos
@@ -325,6 +338,10 @@ export function prepararCandidatos(args: {
   conPrecioDeBodega: Set<string>;
   /** Claves de fila cuyo precio escribió el usuario para ESA fila, no el promedio que declaró para todo lo demás. */
   conPrecioDeclarado: Set<string>;
+  /** Claves tasadas con `precioFincaKg`: número del productor sobre lo que cría, aunque no sea fila por fila. */
+  conPrecioDeFinca: Set<string>;
+  /** Re-tasaciones por familia (fresco contra deshidratado) y las notas que hay que publicar con ellas. */
+  puentesDePrecio: ResultadoPrecioFamiliar;
 } {
   const ingredientes: IngredienteFormulable[] = [];
   const descartes: CandidaturaRechazada[] = [];
@@ -333,6 +350,7 @@ export function prepararCandidatos(args: {
   const clavesPorMarca = new Map<string, string[]>();
   const conPrecioDeBodega = new Set<string>();
   const conPrecioDeclarado = new Set<string>();
+  const conPrecioDeFinca = new Set<string>();
 
   const despensa = args.despensa ?? [];
   const excluidos = args.excluidos ?? new Set<string>();
@@ -429,10 +447,14 @@ export function prepararCandidatos(args: {
     }
     const propio = args.precioKgPorId?.get(fila.clave)
       ?? (fila.ig ? args.precioKgPorId?.get(fila.ig) : undefined);
-    const sinBodega = propio
-      ?? (isFreshFeedCategory(fila.categoria)
-        ? args.precioFincaKg ?? args.precioReferenciaKg
-        : args.precioReferenciaKg);
+    /**
+     * El «kilo de lo que crías» también es un número del productor, no un promedio: se marca para que la regla de
+     * precio por familia lo tome como ancla y nunca lo pise. Se decide acá, y no comparando al final, porque es
+     * la única forma de saber si la fila se tasó en `precioFincaKg` o cayó al precio de referencia general.
+     */
+    const deFinca = propio === undefined && fila.precioKgTalCual === null
+      && isFreshFeedCategory(fila.categoria) && (args.precioFincaKg ?? 0) > 0;
+    const sinBodega = propio ?? (deFinca ? args.precioFincaKg : args.precioReferenciaKg);
     ingredientes.push({
       ig: fila.clave, nombre: fila.nombre, clase: fila.ig, categoria: fila.categoria,
       materiaSecaPct: perfil.dryMatterPct!, proteinaDmPct: perfil.crudeProteinDmPct!,
@@ -442,6 +464,12 @@ export function prepararCandidatos(args: {
       lisinaDmPct: perfil.lysineDigDmPct ?? null, metCistinaDmPct: perfil.metCysDigDmPct ?? null,
       maximoInclusionPct: fila.maximoInclusionPct ?? undefined,
       precioKgTalCual: fila.precioKgTalCual ?? sinBodega ?? 0,
+      // Datos de familia y etapa para las reglas de pool: sin ellos, `pool-raciones.ts` no puede saber que dos
+      // renglones son el mismo alimento ni qué bolsa de balanceado corresponde a esta etapa.
+      familia: fila.maestro ? familiaDeItem(fila.maestro) : null,
+      estado: fila.maestro?.state ?? null,
+      etapasCubiertas: fila.maestro?.stageKeys ?? null,
+      deLaFinca: fila.origen !== null,
       valoresDeFuente: rescatados.length
         ? rescatados.map((r) => ({ campo: etiquetaDeCampo(r.campo), valor: r.valor, fuente: `${r.frase} — ${r.fuente}` }))
         : undefined,
@@ -469,9 +497,24 @@ export function prepararCandidatos(args: {
     // Solo cuenta como «precio declarado por fila» el que de verdad se aplicó: con saco registrado, el número
     // escrito en la calculadora quedó por debajo y afirmarlo sería mentirle al supuesto que lee el productor.
     if (propio !== undefined && fila.precioKgTalCual === null) conPrecioDeclarado.add(fila.clave);
+    if (deFinca) conPrecioDeFinca.add(fila.clave);
     if (fila.origen) origenes.set(fila.clave, fila.origen);
   }
-  return { ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega, conPrecioDeclarado };
+
+  /**
+   * Antes de devolver la lista se puentea el precio entre presentaciones del mismo alimento. Va acá y no dentro
+   * de `aplicarReglasDePool` por dos razones: necesita las tres marcas de «precio escrito por la finca» que se
+   * acaban de calcular, y tiene que correr antes de que la regla de plato aparte la presentación perdedora —si
+   * no, el puente se calcularía contra una fila que ya no está y el desempate por $/kg de MS elegiría con el
+   * supuesto inflado que se quería corregir.
+   */
+  const puente = puenteDePrecioFamiliar(ingredientes, {
+    afirmados: new Set([...conPrecioDeBodega, ...conPrecioDeclarado, ...conPrecioDeFinca]),
+  });
+  return {
+    ingredientes: puente.ingredientes, descartes, origenes, procedencia, clavesPorMarca,
+    conPrecioDeBodega, conPrecioDeclarado, conPrecioDeFinca, puentesDePrecio: puente,
+  };
 }
 
 /**
@@ -749,6 +792,8 @@ export async function calcularRacion(args: {
   estacionales?: string[];
   /** Filas sacadas del pool a propósito (las variantes «sin X» del panel de opciones). */
   excluidos?: string[];
+  /** Tope de alimentos distintos del plato; por defecto `MAXIMO_ALIMENTOS_POR_MEZCLA` (regla de preparación). */
+  maximoAlimentos?: number;
 }): Promise<ResultadoCalculadora> {
   const fecha = args.fecha ?? new Date().toISOString().slice(0, 10);
 
@@ -767,8 +812,10 @@ export async function calcularRacion(args: {
 
   const marcadas = args.disponibles ? new Set(args.disponibles) : undefined;
   const excluidos = args.excluidos ? new Set(args.excluidos) : undefined;
-  const { ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega, conPrecioDeclarado } =
-    prepararCandidatos({
+  const {
+    ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega, conPrecioDeclarado,
+    puentesDePrecio,
+  } = prepararCandidatos({
     items, despensa, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg, precioKgPorId: args.precioKgPorId, excluidos,
   });
@@ -798,7 +845,11 @@ export async function calcularRacion(args: {
     new Set([...marcas].flatMap((marca) => clavesPorMarca.get(marca) ?? [marca]));
   const forzadas = marcadas ? [...marcadas].filter((marca) => !estacional.has(marca)) : undefined;
   const forzados = forzadas ? clavesDe(forzadas) : undefined;
-  const formulacion = formularDieta({ ingredientes, rangos, forzados });
+  /** Las reglas de pool hablan con la clave de etapa (`stage_keys_json`, drizzle/0082): sin ella no se puede
+   *  elegir el balanceado de la etapa, y los sondeos de remedio anunciarían un arreglo calculado con otras
+   *  reglas que las del plato que se está explicando. */
+  const reglasDePool = { etapa: etapa?.stageKey ?? null, maximoAlimentos: args.maximoAlimentos };
+  const formulacion = formularDieta({ ingredientes, rangos, forzados, ...reglasDePool });
 
   /**
    * Ancla energética. La ventana de ingesta de la etapa (`dailyIntakeMinG`–`MaxG`) está medida sobre dieta
@@ -807,15 +858,22 @@ export async function calcularRacion(args: {
    * mezcla habría entregado. Solo cuesta una segunda resolución cuando la mezcla trajo forraje de verdad.
    */
   const ancla = formulacion.perfil && formulacion.perfil.frescoPctTalCual > 0
-    ? formularDieta({ ingredientes, rangos: { ...rangos, frescoMaxPct: 0 } })
+    ? formularDieta({ ingredientes, rangos: { ...rangos, frescoMaxPct: 0 }, ...reglasDePool })
     : null;
+
+  // Las re-tasaciones por familia se publican aunque no haya precio de referencia: el puente también dispara
+  // contra un precio de bodega, y un costo que no es el que alguien pagó tiene que decirlo la pantalla.
+  formulacion.supuestos.push(...puentesDePrecio.supuestos);
+  const puenteado = new Set(puentesDePrecio.puentes.map((p) => p.ig));
 
   if (args.precioReferenciaKg && args.precioReferenciaKg > 0) {
     const sinPrecioBodega = ingredientes.filter((f) => f.precioKgTalCual > 0 && !conPrecioDeBodega.has(f.ig));
     // Las filas con precio propio ya no son «valoradas al promedio», así que se sacan antes de contar las otras
     // dos: si no, el supuesto afirmaría un promedio que el LP no usó para esas filas.
     const conPrecioPropio = sinPrecioBodega.filter((f) => conPrecioDeclarado.has(f.ig));
-    const conPromedio = sinPrecioBodega.filter((f) => !conPrecioDeclarado.has(f.ig));
+    // Una fila re-tasada por su hermana de familia tampoco se valoró al promedio: su nota ya dijo con qué precio
+    // entró, y contarla acá afirmaría dos cifras distintas para la misma línea.
+    const conPromedio = sinPrecioBodega.filter((f) => !conPrecioDeclarado.has(f.ig) && !puenteado.has(f.ig));
     // Con dos precios declarados, un solo supuesto diría una cifra que no es la que usó el LP: se separan.
     const conPrecioFinca = args.precioFincaKg && args.precioFincaKg > 0
       ? conPromedio.filter((f) => isFreshFeedCategory(f.categoria))
@@ -979,7 +1037,7 @@ export async function calcularRacion(args: {
       // Sondeos verificados: si el catálogo solo ya cierra, se recorre lo forzado en el orden del usuario y se
       // prueba aflojar cada fila (sacarla de forzados) y quitarla del pool. Solo lo que cerró la mezcla de
       // verdad se promete como remedio.
-      const sinPisos = formularDieta({ ingredientes, rangos });
+      const sinPisos = formularDieta({ ingredientes, rangos, ...reglasDePool });
       const culpables: Array<{ ig: string; remedio: string }> = [];
       const forzadasMarcas = (forzadas ?? []).filter((marca) => sacosDe(marca)
         .some((c) => ingredientes.some((f) => f.ig === c)));
@@ -989,10 +1047,10 @@ export async function calcularRacion(args: {
           // Se prueba la marca completa —sacar todos sus sacos— porque eso es lo que hace el botón de la
           // pantalla: prometer el remedio de una bolsa cuando quitar el producto no lo reproduce sería mentir.
           const aflojando = formularDieta({
-            ingredientes, rangos, forzados: new Set([...(forzados ?? [])].filter((c) => !claves.has(c))),
+            ingredientes, rangos, forzados: new Set([...(forzados ?? [])].filter((c) => !claves.has(c))), ...reglasDePool,
           });
           const sinLaFila = formularDieta({
-            ingredientes: ingredientes.filter((f) => !claves.has(f.ig)), rangos, forzados,
+            ingredientes: ingredientes.filter((f) => !claves.has(f.ig)), rangos, forzados, ...reglasDePool,
           });
           const cierraAflojando = aflojando.estado === "optimada";
           const cierraQuitando = sinLaFila.estado === "optimada";
@@ -1056,6 +1114,7 @@ export async function calcularRacion(args: {
       ingredientes: ingredientes.map((x) => (deBodega.has(x.ig) ? x : { ...x, precioKgTalCual: nominal })),
       rangos,
       forzados,
+      ...reglasDePool,
     });
     if (prueba.estado === "optimada") {
       porConseguir = prueba.lineas

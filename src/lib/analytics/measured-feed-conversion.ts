@@ -4,6 +4,7 @@ import { getCurrentFarmId } from "@/db/tenant-context";
 import { broilerBatches, eggProduction, feedInventory, feedMovements, mortalityRecords } from "@/db/schema";
 import { FEED_ECONOMIC_CONSUMPTION_TYPES } from "@/lib/analytics/feed-consumption";
 import { normalizeFeedQuantityToKg } from "@/lib/feeding/inventory";
+import { PESO_HUEVO_REFERENCIA_G } from "@/lib/species-params";
 
 type Batch = Pick<typeof broilerBatches.$inferSelect,
   "id" | "startDate" | "initialQuantity" | "currentQuantity" | "initialLiveWeightKg" | "avgWeightKg">;
@@ -101,12 +102,6 @@ export async function loadEggFeedConversion(startDate: string, endDate: string, 
   const feedKg = [...totals.values()].reduce((sum, quantity) => sum + quantity, 0);
   return eggKg > 0 && feedKg > 0 ? Number((feedKg / eggKg).toFixed(2)) : null;
 }
-
-/**
- * Peso de huevo de referencia por especie, en gramos. Es un valor de referencia zootécnica, no una medición de
- * la granja: se usa solo cuando la finca no ha pesado ningún huevo de esa especie, y viaja como supuesto.
- */
-const PESO_HUEVO_REFERENCIA_G: Record<string, number> = { gallina: 60, codorniz: 10, pato: 70 };
 
 /**
  * Conversión de huevo con lo que haya, y la lista de supuestos que se usó para lograrla.

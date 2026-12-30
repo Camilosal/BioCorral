@@ -16,9 +16,10 @@
  * produce ninguna consecuencia.
  */
 import { useEffect, useId, useMemo, useRef } from "react";
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { entero, decimal } from "@/lib/numeros-es-co";
 import { CampoCifra } from "@/components/racion/Campo";
+import { Tooltip } from "@/components/ui";
 import { DIAS_DEL_MES } from "@/lib/feeding/racion-rebano";
 import { unidadDe, type FeedingSpecies } from "@/lib/species";
 
@@ -26,6 +27,8 @@ export interface ItemAlimento {
   id: string;
   nombre: string;
   kg: number | null;
+  /** $/kg que el productor escribió para ESTE alimento; `null` = se valora al promedio del paso 3. */
+  precioKg: number | null;
   aVeces: boolean;
   /** Gramos por animal al día dentro de la mezcla actual; `null` si la fila no entró o si no hay mezcla. */
   gramosPorAnimal: number | null;
@@ -58,10 +61,14 @@ export function MisAlimentosModal(props: {
   animales: number | null;
   especie: FeedingSpecies;
   onKg: (id: string, kg: number | null) => void;
+  /** Precio por alimento: es el único campo de la ventana que cambia la mezcla, no solo la cobertura. */
+  onPrecio: (id: string, valor: number | null) => void;
   onFrecuencia: (id: string, aVeces: boolean) => void;
   onQuitar: (id: string) => void;
+  /** Volver al buscador del paso 3: la ventana administra lo agregado, agregar es lo que no podía hacerse desde acá. */
+  onAgregarOtro: () => void;
 }) {
-  const { abierto, onCerrar, items, animales, especie, onKg, onFrecuencia, onQuitar } = props;
+  const { abierto, onCerrar, items, animales, especie, onKg, onPrecio, onFrecuencia, onQuitar, onAgregarOtro } = props;
   const caja = useRef<HTMLDialogElement>(null);
   const titulo = useId();
   const unidad = unidadDe(especie);
@@ -93,6 +100,9 @@ export function MisAlimentosModal(props: {
         : "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
     } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]`;
 
+  /** El mismo botón de «Ver mi lista»: agregar se hace en el paso 3, así que este camino lleva de vuelta allá. */
+  const botonAgregar = `inline-flex min-h-[var(--iw-size-touch-min)] items-center justify-center gap-1.5 rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]`;
+
   return (
     <dialog
       ref={caja}
@@ -101,30 +111,41 @@ export function MisAlimentosModal(props: {
       {...({ closedby: "any" } as Record<string, string>)}
       onClose={onCerrar}
       aria-labelledby={titulo}
-      className="m-auto max-h-[86dvh] w-[min(94vw,720px)] overflow-auto rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-5 text-[var(--iw-semantic-text-primary)] backdrop:bg-[var(--iw-color-ink-strong)]/60"
+      className="m-auto max-h-[86dvh] w-[min(94vw,880px)] overflow-auto rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] p-5 text-[var(--iw-semantic-text-primary)] backdrop:bg-[var(--iw-color-ink-strong)]/60"
     >
       <h2 id={titulo} className="font-display text-2xl font-bold">
         Mis alimentos
       </h2>
       <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
-        La cantidad y la frecuencia son opcionales. Sirven para saber cuánto les alcanza.
+        Escribe a cuánto te cuesta el kilo de cada uno: con tus precios se calcula la mezcla.
       </p>
 
       {items.length === 0 ? (
-        <p className="mt-4 text-sm">Todavía no agregas alimentos.</p>
+        <div className="mt-4">
+          <p className="text-sm">Todavía no agregas alimentos.</p>
+          <button type="button" onClick={onAgregarOtro} className={`${botonAgregar} mt-3`}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Agregar alimento
+          </button>
+        </div>
       ) : (
         <ul className="mt-4 flex flex-col">
           {filas.map(({ item, cobertura }, i) => (
             <li
               key={item.id}
-              className={`py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-start sm:gap-4 ${
+              className={`py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] sm:items-start sm:gap-4 ${
                 i > 0 ? "border-t border-[var(--iw-semantic-border-default)]" : ""
               }`}
             >
               <div className="min-w-0">
                 <b className="text-sm">{item.nombre}</b>
                 {item.pendiente ? (
-                  <span className="ml-1 text-xs text-[var(--iw-semantic-status-warning)]">· dato pendiente</span>
+                  <Tooltip text={"Al catálogo le falta un nutriente obligatorio de este alimento: por eso está en tu "
+                    + "lista pero no en la mezcla. Con cuenta se ve cuál falta y se cura."}>
+                    <span className="ml-1 text-xs text-[var(--iw-semantic-status-warning)] underline decoration-dotted underline-offset-2">
+                      dato pendiente
+                    </span>
+                  </Tooltip>
                 ) : null}
                 <p className="mt-0.5 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
                   {item.gramosPorAnimal === null
@@ -134,9 +155,40 @@ export function MisAlimentosModal(props: {
               </div>
 
               <div className="mt-2 sm:mt-0">
-                <label htmlFor={`kg-${item.id}`} className="block text-xs font-semibold sm:text-right">
-                  Cantidad disponible
-                </label>
+                <span className="flex items-center justify-start gap-1 sm:justify-end">
+                  <label htmlFor={`precio-${item.id}`} className="text-xs font-semibold">
+                    Precio por kilo
+                  </label>
+                  <Tooltip
+                    text={item.precioKg === null
+                      ? "Cuánto te cuesta a ti un kilo de este alimento. Vacío, la mezcla lo valora al precio de "
+                        + "referencia que escribiste en el paso 3."
+                      : "Este número es el que usa el cálculo: la mezcla se valora a tu precio y puede salir otra "
+                        + "combinación."}
+                  />
+                </span>
+                <div className="mt-1">
+                  <CampoCifra
+                    id={`precio-${item.id}`}
+                    value={item.precioKg}
+                    onCommit={(v) => onPrecio(item.id, v)}
+                    prefijo="$"
+                    sufijo="/kg"
+                    className="h-[var(--iw-size-touch-min)] w-24 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-2 sm:mt-0">
+                <span className="flex items-center justify-start gap-1 sm:justify-end">
+                  <label htmlFor={`kg-${item.id}`} className="text-xs font-semibold">
+                    Cantidad disponible
+                  </label>
+                  {/* La consecuencia va escrita debajo (es el resultado del campo), la explicación va en el
+                      tooltip: en una fila de cinco columnas no caben dos líneas por campo. */}
+                  <Tooltip text={"Cuánto te queda del alimento. No cambia la mezcla: con los gramos de la mezcla y el "
+                    + "número de animales dice cuántos días les alcanza."} />
+                </span>
                 <div className="mt-1">
                   <CampoCifra
                     id={`kg-${item.id}`}
@@ -157,7 +209,11 @@ export function MisAlimentosModal(props: {
               </div>
 
               <div className="mt-2 sm:mt-0">
-                <span className="block text-xs font-semibold sm:text-right">¿Cada cuánto se lo da?</span>
+                <span className="flex items-center justify-start gap-1 sm:justify-end">
+                  <span className="text-xs font-semibold">¿Cada cuánto se lo da?</span>
+                  <Tooltip text={'«Permanente» obliga al alimento a entrar en la mezcla. «A veces» se prefiere pero no '
+                    + "se exige: entra si le conviene al costo y, si esta mezcla no lo necesitó, no te lo reclama."} />
+                </span>
                 <div className="mt-1 flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -196,16 +252,22 @@ export function MisAlimentosModal(props: {
           debajo la nota, y en escritorio vuelven a la misma línea. */}
       <div className="mt-5 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
-          Nada de esto se envía: los kilos solo se usan para calcular cuántos días dura.
+          Nada sale de este navegador: el precio cambia cómo se valora la mezcla, los kilos solo cuentan los días.
         </p>
-        <button
-          type="button"
-          autoFocus
-          onClick={onCerrar}
-          className="min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-5 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
-        >
-          Listo
-        </button>
+        <div className="flex flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center">
+          <button type="button" onClick={onAgregarOtro} className={botonAgregar}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Agregar otro alimento
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={onCerrar}
+            className="min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-action-primary)] px-5 text-sm font-bold text-[var(--iw-semantic-action-primary-text)] sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
+          >
+            Listo
+          </button>
+        </div>
       </div>
     </dialog>
   );

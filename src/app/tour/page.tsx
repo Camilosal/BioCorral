@@ -51,7 +51,7 @@ export default function TourPage() {
                   alt={step.captura.alt}
                   width={step.captura.dims.width}
                   height={step.captura.dims.height}
-                  sizes="(max-width: 767px) 100vw, 1160px"
+                  sizes="(max-width: 767px) 100vw, 1400px"
                   className="w-full"
                 />
               </figure>

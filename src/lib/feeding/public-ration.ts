@@ -10,8 +10,11 @@
  * nutricional, ni por ingrediente ni de la ración completa, porque esa tabla —y el contraste contra el rango de la
  * etapa— es lo que la app entrega a quien registra su granja.
  */
-import { calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
+import {
+  calcularRacion, resolverEtapa, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora,
+} from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
+import { costoPorKgDeProducto, type CostoProducto } from "@/lib/feeding/costo-producto";
 import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
 import { cifrasDelPerfil, type PerfilCifras } from "@/lib/feeding/perfil-mezcla";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
@@ -52,6 +55,25 @@ export interface LineaRacionPublica {
    * de nadie —y le permite a la pantalla confrontar «$1.900» con la mezcla que salió de ese $1.900.
    */
   precioKgAplicado: number;
+  /**
+   * Cuántos kilos de la presentación fresca del mismo alimento hacen falta para conseguir un kilo tal cual de lo
+   * que entró (materia seca por materia seca). `null` cuando la familia llegó en una sola presentación al plato:
+   * no hay nada que convertir. Es un factor, no gramos, para que la pantalla lo escale al lote sin volver a
+   * preguntar al motor.
+   */
+  frescoKgPorKgTalCual: number | null;
+  /** Nombre de esa presentación fresca, para decir «esto sale de 2,3 kg de hoja fresca» y no solo un factor. */
+  nombreFresco: string | null;
+  /**
+   * La fila que entró es la procesada y su familia sí existe fresca: para servirla hay que secar o deshidratar,
+   * que es tiempo, costo y riesgo en finca —no solo picar. Sale de la regla de plato, no de la categoría.
+   */
+  requiereProceso: boolean;
+  /**
+   * Campos que el catálogo no publicaba para esta fila y se estimaron desde su hermana de familia. Van los
+   * nombres, no los números: el productor necesita saber qué dato leer con desconfianza, no una segunda tabla.
+   */
+  camposEstimados: string[];
 }
 
 export interface CostoReferencial {
@@ -107,6 +129,15 @@ export interface ResultadoRacionPublica {
    * número con que el motor lo repartió, en vez de reconstruirlo dividiendo cifras redondeadas.
    */
   cuotaFrescaCosto: number | null;
+  /**
+   * Cuánto cuesta el kilo de lo que el animal entrega —carne en canal, huevo o peso vivo— comiendo esta mezcla.
+   * Es la cifra con la que se decide si el negocio cierra, y sale de la definición de conversión alimenticia más
+   * la curva publicada de la raza (`costo-producto.ts`), no de un promedio inventado: por eso viaja con su
+   * aritmética y su fuente para que quepan en un tooltip. `null` cuando la curva no llega a la etapa.
+   */
+  producto: CostoProducto | null;
+  /** Por qué no hay kilo de producto que mostrar. `null` cuando sí lo hay. */
+  motivoSinProducto: string | null;
   /**
    * El perfil de la mezcla que salió, en nombres de lectura y sin una sola clave de columna. Es lo que el
    * visitante pesó y mezcló, no la tabla de cada alimento ni la ventana que la etapa exige: eso sigue siendo lo
@@ -218,6 +249,13 @@ export async function calcularRacionPublica(args: {
   // La MISMA proyección recortada para la mezcla principal y para cada variante: misma forma, mismo criterio.
   const proyectar = (fuente: typeof r) => {
     const g = new Map((fuente.formulacion.gramosPorAnimal ?? []).map((x) => [x.ig, x.gramosTalCual]));
+    // El puente fresco/seco lo arma la regla de plato por familia (`pool-raciones.ts`): la cifra en seco del plato
+    // no es lo que se pesa en el bulto, y sin el factor el productor no sabe cuánto tiene que cortar.
+    const conversion = new Map((fuente.formulacion.conversiones ?? []).map((c) => [c.ig, c]));
+    const imputados = new Map<string, string[]>();
+    for (const e of fuente.formulacion.estimados ?? []) {
+      imputados.set(e.ig, [...(imputados.get(e.ig) ?? []), e.campo]);
+    }
     const p = fuente.formulacion.perfil;
     const animalDia = p ? costoAnimalDia(p.costoKgTalCual, fuente.consumoDiarioGTalCual) : null;
     // La cuota la afirma el motor (`cuotaFrescaCosto`), sobre el mismo `costoKgMateriaSeca` que se publica: la
@@ -232,6 +270,10 @@ export async function calcularRacionPublica(args: {
           gramosPorAnimalDia: g.get(l.ig) ?? 0,
           deLaFinca: isFreshFeedCategory(l.categoria),
           precioKgAplicado: l.precioKgTalCual,
+          frescoKgPorKgTalCual: conversion.get(l.ig)?.frescoKgPorKgTalCual ?? null,
+          nombreFresco: conversion.get(l.ig)?.nombreFresco ?? null,
+          requiereProceso: conversion.get(l.ig)?.requiereProceso ?? false,
+          camposEstimados: imputados.get(l.ig) ?? [],
         }))
         : null,
       costo: p && animalDia !== null ? { kilo: p.costoKgTalCual, animalDia } : null,
@@ -249,6 +291,16 @@ export async function calcularRacionPublica(args: {
 
   const principal = proyectar(r);
   const estado = r.formulacion.estado;
+
+  // El kilo de producto se deriva de la mezcla que acaba de salir. La etapa es la misma que usó el LP: sin
+  // confirmados de granja, `resolverEtapa` devuelve exactamente el estándar publicado que `calcularRacion`
+  // resolvió adentro, así que la ventana de semanas no se inventa aquí por segunda vez.
+  const kiloProducto = costoPorKgDeProducto({
+    especie: r.especie,
+    etapa: resolverEtapa(args.especie, args.stageKey, {}),
+    gramosAlimentoDia: r.consumoDiarioGTalCual,
+    costoKgAlimento: principal.costo?.kilo ?? 0,
+  });
 
   // Filas cuyo precio escrito sí se aplicó —no las que el visitante digitó y el motor nunca usó porque esa fila no
   // entró al plato—. Si no hay ninguna, el supuesto del promedio sigue siendo cierto y se dice como siempre.
@@ -295,6 +347,8 @@ export async function calcularRacionPublica(args: {
     costo: principal.costo,
     costoPorOrigen: principal.costoPorOrigen,
     cuotaFrescaCosto: r.formulacion.perfil?.cuotaFrescaCosto ?? null,
+    producto: kiloProducto.producto,
+    motivoSinProducto: kiloProducto.motivo,
     perfil: cifrasDelPerfil(r.formulacion.perfil),
     supuestos: [
       supuestoDePrecio,

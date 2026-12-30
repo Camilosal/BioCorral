@@ -118,6 +118,14 @@ export const FEED_MASTER_DRIED_ARACEAE_CATEGORY_MIGRATION_FILE =
 export const FEED_INVENTORY_UNA_TABLA_MIGRATION_FILE =
   "drizzle/0080_una_sola_tabla_de_alimentos.sql";
 
+/** Fibra a los 9 concentrados aviares: sin ella, el tope de fibra de la etapa los deja fuera del plato. */
+export const FEED_MASTER_CONCENTRATE_FIBER_MIGRATION_FILE =
+  "drizzle/0081_fibra_concentrados_aviares.sql";
+
+/** `stage_keys_json`: qué etapa cubre cada balanceado, para que un plato lleve un solo concentrado. */
+export const FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE =
+  "drizzle/0082_concentrado_por_etapa.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -210,6 +218,8 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_ROOSTER_MEASURED_LEFTOVERS_MIGRATION_FILE,
   FEED_MASTER_DRIED_ARACEAE_CATEGORY_MIGRATION_FILE,
   FEED_INVENTORY_UNA_TABLA_MIGRATION_FILE,
+  FEED_MASTER_CONCENTRATE_FIBER_MIGRATION_FILE,
+  FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

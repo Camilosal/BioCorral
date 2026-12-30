@@ -48,6 +48,8 @@ export interface RawStandardFeedEntry {
   maxInclusionPct: number | null;
   /** Especies para las que se derivó ese tope. `null` = aplica a todas. Ver `drizzle/0073`. */
   maxInclusionPctSpecies?: readonly string[] | null;
+  /** Etapas que cubre este balanceado; `null` = la fila no es un concentrado. Ver `drizzle/0082`. */
+  stageKeys?: readonly string[] | null;
   evidenceQuality: string | null;
   risks: string | null;
   sourceUrl: string | null;

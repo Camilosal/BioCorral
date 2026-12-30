@@ -2036,6 +2036,9 @@ export const feedMasterItems = pgTable("feed_master_items", {
   // Especies para las que se derivó ese techo (`drizzle/0073`). El LP solo ata la fila LP cuando la especie
   // formulada está acá; `null` = el tope aplica a todas. Los techos de 0072 salieron de literatura aviar.
   maxInclusionPctSpecies: jsonb("max_inclusion_pct_species").$type<string[]>(),
+  // Etapas (`stageKey` de `src/lib/configuration/stage-nutrition-references.json`) que cubre un balanceado
+  // (`drizzle/0082`). Solo tiene valor en `default_category = 'Concentrado'`; `null` = no es balanceado.
+  stageKeys: jsonb("stage_keys_json").$type<string[]>(),
   // Agrupación (sub-proyecto A): las 126 filas son presentaciones de un mismo
   // alimento padre, agrupadas por la columna `Base` (curada el 2026-12-25; el
   // recuento de bases lo mide la app en runtime, no lo fija este comentario).

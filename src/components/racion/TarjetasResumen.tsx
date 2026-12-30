@@ -8,6 +8,9 @@
  * esa ración. La tercera tarjeta es la que el productor usa para decidir: si lo que crías cubre la mitad del
  * costo, le conviene seguir criando; si cubre 5 %, el esfuerzo no paga.
  *
+ * Cada tarjeta lleva su explicación en un tooltip junto al título y no escrita debajo del número: la fila se
+ * tiene que leer de un vistazo, y las notas largas eran lo que hacía que tres tarjetas ocuparan media pantalla.
+ *
  * Ninguna cifra se rellena cuando falta el dato. El reparto del dinero viene de `resumenRebano`, que toma la
  * cuota del motor (`PerfilRacion.cuotaFrescaCosto`), así que las dos mitades suman exactamente el total que la
  * tarjeta de al lado muestra. Dentro de la cuenta hay además una pantalla que ve la mezcla sin ver los precios
@@ -15,6 +18,7 @@
  */
 import { decimal, entero, moneda } from "@/lib/numeros-es-co";
 import { DIAS_DEL_MES, type ResumenRebano } from "@/lib/feeding/racion-rebano";
+import { Tooltip } from "@/components/ui";
 
 export interface CostoPorAnimal {
   /** Lo que cuesta un kilo de esta mezcla tal cual. */
@@ -23,8 +27,9 @@ export interface CostoPorAnimal {
   animalDia: number;
 }
 
-function Tarjeta(props: { titulo: string; grande: string; lineas: string[]; oscura?: boolean }) {
-  const { titulo, grande, lineas, oscura } = props;
+/** Título, cifra grande y las líneas de contexto; la nota del título viaja en el tooltip compartido de la app. */
+function Tarjeta(props: { titulo: string; ayuda: string; grande: string; lineas: string[]; oscura?: boolean }) {
+  const { titulo, ayuda, grande, lineas, oscura } = props;
   return (
     <div
       className={`rounded-[var(--iw-radius-card)] p-4 ${
@@ -33,7 +38,10 @@ function Tarjeta(props: { titulo: string; grande: string; lineas: string[]; oscu
           : "bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-text-primary)]"
       }`}
     >
-      <p className="text-sm font-bold">{titulo}</p>
+      <p className="flex items-center gap-1 text-sm font-bold">
+        {titulo}
+        <Tooltip text={ayuda} />
+      </p>
       <p className="mt-1 text-xl font-bold tabular-nums @lg:text-2xl">{grande}</p>
       <ul className="mt-1 space-y-0.5 text-sm tabular-nums">
         {lineas.map((l) => (
@@ -45,11 +53,15 @@ function Tarjeta(props: { titulo: string; grande: string; lineas: string[]; oscu
 }
 
 /** El título se escribe una vez: las cuatro salidas de la tarjeta lo comparten. */
-const TITULO_ORIGEN = "De tu finca / comprado";
+const TITULO_ORIGEN = "Origen";
+
+/** Lo que la tarjeta de origen siempre afirma; cada rama le añade su propia nota. */
+const AYUDA_ORIGEN = "Cuánto del peso y cuánto de la plata de esta ración sale de lo que crías, y cuánto hay que"
+  + " comprar. No van juntas: un kilo de hoja es 80 % agua, ocupa mucho en el balde y poco en el costo.";
 
 /**
- * Cuánto del peso y cuánto de la plata salen de la finca. Se habla de las dos cosas porque no van juntas: un
- * kilo de hoja es 80 % agua, así que ocupa mucho en el balde y poco en el costo.
+ * La tercera tarjeta: el reparto entre lo criado y lo comprado. Se muestran las dos magnitudes porque la única
+ * que se veía antes (el peso) engaña —ver `AYUDA_ORIGEN`— y la que decide el bolsillo es la plata.
  */
 function TarjetaOrigen(props: {
   lote: ResumenRebano | null;
@@ -58,12 +70,21 @@ function TarjetaOrigen(props: {
   sinLote: string;
   sinCosto: string;
   /** La mezcla salió sin forraje porque no se declaró a cuánto sale criarlo. */
-  fincaSinDeclarar: boolean;
+  fincaNoDeclarada: boolean;
 }) {
-  const { lote, hayMezcla, sinMezcla, sinLote, sinCosto, fincaSinDeclarar } = props;
+  const { lote, hayMezcla, sinMezcla, sinLote, sinCosto, fincaNoDeclarada } = props;
   // Sin mezcla falta la solución; con mezcla y sin lote falta un dato de la pantalla (los animales o el permiso
   // de precios). Decir «falta la mezcla» sobre una respuesta que sí llegó sería mentir.
-  if (!lote) return <Tarjeta titulo={TITULO_ORIGEN} grande="Sin dato" lineas={[hayMezcla ? sinLote : sinMezcla]} />;
+  if (!lote) {
+    return (
+      <Tarjeta
+        titulo={TITULO_ORIGEN}
+        ayuda={AYUDA_ORIGEN}
+        grande="Sin dato"
+        lineas={[hayMezcla ? sinLote : sinMezcla]}
+      />
+    );
+  }
 
   const kilos = lote.kilosFincaAlMes + lote.kilosAlMes;
   const cuota = kilos > 0 ? lote.kilosFincaAlMes / kilos : 0;
@@ -76,22 +97,36 @@ function TarjetaOrigen(props: {
     return (
       <Tarjeta
         titulo={TITULO_ORIGEN}
+        ayuda={`${AYUDA_ORIGEN}\n\n${
+          fincaNoDeclarada
+            ? "No dijiste cuánto te sale criar un kilo, así que se valoró como comprado: escríbelo y verás qué parte"
+              + " te ahorras."
+            : "En esta mezcla no cabe lo que crías: el tope de la etapa o el precio que declaraste lo dejan fuera."
+        }`}
         grande="Todo comprado"
-        lineas={[
-          fincaSinDeclarar
-            ? "No dijiste cuánto te sale criar un kilo, así que se valoró como comprado: escríbelo y verás qué parte te ahorras."
-            : "En esta mezcla no cabe lo que crías: el tope de la etapa o el precio que declaraste lo dejan fuera.",
-          plataMes,
-        ]}
+        lineas={[plataMes]}
       />
     );
   }
   if (lote.kilosAlMes === 0) {
-    return <Tarjeta titulo={TITULO_ORIGEN} grande="Todo de tu finca" lineas={[plataMes, "No hay que comprar alimento."]} />;
+    return (
+      <Tarjeta
+        titulo={TITULO_ORIGEN}
+        ayuda={`${AYUDA_ORIGEN}\n\nSale todo de la finca: no hay alimento que comprar en estos 30 días.`}
+        grande="Todo de tu finca"
+        lineas={[plataMes]}
+      />
+    );
   }
   return (
     <div className="rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-surface)] p-4 ring-1 ring-[var(--iw-semantic-border-default)]">
-      <p className="text-sm font-bold text-[var(--iw-semantic-text-primary)]">{TITULO_ORIGEN}</p>
+      <p className="flex items-center gap-1 text-sm font-bold text-[var(--iw-semantic-text-primary)]">
+        {TITULO_ORIGEN}
+        <Tooltip
+          text={`${AYUDA_ORIGEN}\n\nKilos${lote.plataFincaMes === null ? "" : " y plata"} del mes`
+            + ` (${entero(DIAS_DEL_MES)} días) para el lote completo.`}
+        />
+      </p>
       <p className="mt-1 text-xl font-bold tabular-nums text-[var(--iw-semantic-text-primary)]">
         {decimal(cuota * 100)} % tuyo
       </p>
@@ -122,10 +157,6 @@ function TarjetaOrigen(props: {
           </dd>
         </div>
       </dl>
-      <p className="mt-1 text-xs text-[var(--iw-semantic-text-secondary)]">
-        {lote.plataFincaMes === null ? "Kilos" : "Kilos y plata"} del mes ({entero(DIAS_DEL_MES)} días) para el lote
-        completo.
-      </p>
     </div>
   );
 }
@@ -143,46 +174,56 @@ export function TarjetasResumen(props: {
   sinLote: string;
   /** Mezcla que cerró pero sin dinero a la vista: el rol no lee los precios de compra. */
   sinCosto: string;
-  fincaSinDeclarar: boolean;
+  fincaNoDeclarada: boolean;
 }) {
-  const { hayMezcla, unidad, gramos, animales, costo, lote, sinMezcla, sinLote, sinCosto, fincaSinDeclarar } = props;
+  const { hayMezcla, unidad, gramos, animales, costo, lote, sinMezcla, sinLote, sinCosto, fincaNoDeclarada } = props;
   return (
-    // `@container`: las tres tarjetas se ordenan por el ancho de la columna donde caen, no por el ancho de
-    // la ventana —en la pantalla partida al medio, `sm:` ya iba a prometer tres columnas ilegibles.
-    <div className="@container grid gap-3 @md:grid-cols-3">
-      <Tarjeta
-        titulo={`Por 1 ${unidad.singular}`}
-        grande={hayMezcla ? `${entero(gramos)} g` : "Sin dato"}
-        lineas={
-          !hayMezcla
-            ? [sinMezcla]
-            : costo
-              ? [`${moneda(costo.animalDia)} al día`, `${moneda(costo.animalDia * DIAS_DEL_MES)} al mes`]
-              : [sinCosto]
-        }
-      />
-      <Tarjeta
-        oscura
-        titulo={`Todo el lote${animales ? ` (${entero(animales)} ${unidad.plural})` : ""}`}
-        grande={hayMezcla && animales ? `${entero(gramos * animales)} g` : "Sin dato"}
-        lineas={
-          !animales
-            ? [sinLote]
-            : !lote
-              ? ["La mezcla no cerró, así que no hay costo."]
-              : lote.costoDia === null
-                ? [sinCosto]
-                : [`${moneda(lote.costoDia)} al día`, `${moneda(lote.costoMes)} al mes`]
-        }
-      />
-      <TarjetaOrigen
-        lote={hayMezcla ? lote : null}
-        hayMezcla={hayMezcla}
-        sinMezcla={sinMezcla}
-        sinLote={sinLote}
-        sinCosto={sinCosto}
-        fincaSinDeclarar={fincaSinDeclarar}
-      />
+    // `@container` va en el envoltorio y `@md:` en la rejilla: un elemento nunca es su propio contenedor, así que
+    // las dos clases juntas en el mismo div hacían que la condición no se cumpliera jamás y las tarjetas se
+    // apilaran de una en una incluso en PC. Se ordenan por el ancho de la columna donde caen, no por la ventana
+    // —en la pantalla partida al medio, `sm:` ya iba a prometer tres columnas ilegibles.
+    <div className="@container">
+      <div className="grid gap-3 @md:grid-cols-3">
+        <Tarjeta
+          titulo={`Por 1 ${unidad.singular}`}
+          ayuda={`Lo que hay que echarle a un solo ${unidad.singular} cada día, ya con el agua del forraje`
+            + " contado: si la mezcla lleva hoja fresca son más gramos en el balde, pero la misma materia seca."
+            + " El costo es el de esta mezcla, al precio que tú declaraste."}
+          grande={hayMezcla ? `${entero(gramos)} g` : "Sin dato"}
+          lineas={
+            !hayMezcla
+              ? [sinMezcla]
+              : costo
+                ? [`${moneda(costo.animalDia)} al día`, `${moneda(costo.animalDia * DIAS_DEL_MES)} al mes`]
+                : [sinCosto]
+          }
+        />
+        <Tarjeta
+          oscura
+          titulo={`Todo el lote${animales ? ` (${entero(animales)} ${unidad.plural})` : ""}`}
+          ayuda={`Lo mismo del animal, multiplicado por la cantidad que escribiste y supuesto un lote quieto:`
+            + ` 30 días de ración para esos mismos ${unidad.plural}. No cuenta reemplazos, animales que entran ni`
+            + " los que mueren."}
+          grande={hayMezcla && animales ? `${entero(gramos * animales)} g` : "Sin dato"}
+          lineas={
+            !animales
+              ? [sinLote]
+              : !lote
+                ? ["La mezcla no cerró, así que no hay costo."]
+                : lote.costoDia === null
+                  ? [sinCosto]
+                  : [`${moneda(lote.costoDia)} al día`, `${moneda(lote.costoMes)} al mes`]
+          }
+        />
+        <TarjetaOrigen
+          lote={hayMezcla ? lote : null}
+          hayMezcla={hayMezcla}
+          sinMezcla={sinMezcla}
+          sinLote={sinLote}
+          sinCosto={sinCosto}
+          fincaNoDeclarada={fincaNoDeclarada}
+        />
+      </div>
     </div>
   );
 }

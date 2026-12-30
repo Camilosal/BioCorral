@@ -38,7 +38,7 @@ export function SurfacePageBody({
             alt={page.captura.alt}
             width={page.captura.dims.width}
             height={page.captura.dims.height}
-            sizes="(max-width: 767px) 100vw, 1160px"
+            sizes="(max-width: 767px) 100vw, 1400px"
             className="w-full"
           />
         </figure>

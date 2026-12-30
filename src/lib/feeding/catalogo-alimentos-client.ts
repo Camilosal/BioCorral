@@ -70,10 +70,12 @@ export function useCatalogoAlimentos(especie: FeedingSpecies): {
 }
 
 /** Búsqueda local sobre nombre y alias, con el tope corto de siempre: suficiente para escoger, nunca el listado gigante. */
-export function filtrarAlimentos(filas: readonly FilaAlimento[], texto: string, limite = 8): FilaAlimento[] {
+export const RESULTADOS_A_LA_VISTA = 8;
+
+export function filtrarAlimentos(filas: readonly FilaAlimento[], texto: string): FilaAlimento[] {
   const busqueda = sinAcentos(texto);
   if (busqueda === "") return [];
   return filas
     .filter((f) => sinAcentos(f.nombre).includes(busqueda) || f.alias.some((n) => sinAcentos(n).includes(busqueda)))
-    .slice(0, limite);
+    .slice(0, RESULTADOS_A_LA_VISTA);
 }

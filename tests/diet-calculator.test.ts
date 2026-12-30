@@ -204,6 +204,47 @@ describe("qué filas deja entrar la calculadora", () => {
     });
     expect(parcialmente.ingredientes.map((f) => f.precioKgTalCual)).toEqual([2800, 1500]);
   });
+
+  /**
+   * El puente de precio dentro de la escalera: el catálogo no publica precios, así que una familia que llega
+   * dividida se valoraba ENTERA al promedio —el kilo de gusano fresco costaba el precio de un costal seco— y el
+   * plato elegido por «gana la fresca» quedaba mal contado. Se prueba acá, y no solo sobre `puenteDePrecioFamiliar`
+   * directo, porque lo que decide es qué considera la escalera «precio afirmado por el productor».
+   */
+  it("la hermana tasada pone el precio de la presentación que no lo tiene", () => {
+    const fresca = fila({
+      id: "IG-010", name: "Gusano de harina Tenebrio fresco", defaultCategory: "En Fresco",
+      baseLabel: "Gusano de harina", fraction: "larva", state: "fresco", dryMatterPct: 41.1,
+    });
+    const seca = fila({
+      id: "IG-011", name: "Gusano de harina Tenebrio deshidratado", defaultCategory: "Preparados",
+      baseLabel: "Gusano de harina", fraction: "larva", state: "deshidratado", dryMatterPct: 94.6,
+    });
+    const items = [fresca, seca];
+
+    // Precio declarado en la deshidratada: la fresca baja al tope del 50 % y la nota sale con la mezcla.
+    const declarado = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioKgPorId: new Map([["IG-011", 1900]]),
+    });
+    expect(declarado.ingredientes.map((f) => f.precioKgTalCual)).toEqual([950, 1900]);
+    expect([...declarado.conPrecioDeclarado]).toEqual(["IG-011"]);
+    expect(declarado.puentesDePrecio.puentes.map((p) => [p.ig, p.a])).toEqual([["IG-010", 950]]);
+    expect(declarado.puentesDePrecio.supuestos.join(" ")).toContain("mitad");
+
+    // El precio de «lo que crío» también lo puso el productor: manda sobre el promedio y no se re-tasa al alza.
+    const deFinca = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 300,
+    });
+    expect(deFinca.ingredientes.map((f) => f.precioKgTalCual)).toEqual([300, 2800]);
+    expect(deFinca.puentesDePrecio.puentes).toEqual([]);
+
+    // Y funciona en las dos manos: una fresca cara y afirmada sube la deshidratada al doble del piso.
+    const fincaCara = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 2000,
+    });
+    expect(fincaCara.ingredientes.map((f) => f.precioKgTalCual)).toEqual([2000, 4000]);
+    expect(fincaCara.puentesDePrecio.puentes.map((p) => [p.ig, p.a])).toEqual([["IG-011", 4000]]);
+  });
 });
 
 /**
@@ -463,10 +504,17 @@ describe("la calculadora arma la ración con la BD real", () => {
     for (const metrica of ["%MS", "proteína", "energía", "calcio", "precio"]) {
       expect(soloCatalogo.formulacion.motivo).toContain(metrica);
     }
-    // El faltante queda en cifras y nombra la fila: las 105 candidatas del maestro se cayeron todas por precio.
+    // El faltante queda en cifras y nombra la fila: las 105 candidatas del maestro están todas en la lista.
     // No es una falta nutricional sino comercial, y la pantalla tiene que decirlo con las mismas palabras.
     expect(soloCatalogo.formulacion.excluidas).toHaveLength(105);
-    expect(soloCatalogo.formulacion.excluidas.every((e) => e.motivo.includes("precio"))).toBe(true);
+    // Con las reglas de plato (`pool-raciones.ts`) la explicación ya no es monolítica: las presentaciones
+    // repetidas y los balanceados de otra etapa se apartan ANTES del LP, así que salen nombrados por su regla y
+    // no por el precio. Se exige el reparto —no el `every` de antes—: la cuenta total sigue cerrando.
+    const apartadas = soloCatalogo.formulacion.excluidas.filter((e) => e.regla !== undefined);
+    const descartadasPorElSolver = soloCatalogo.formulacion.excluidas.filter((e) => e.regla === undefined);
+    expect(apartadas.length).toBeGreaterThan(0);
+    expect(descartadasPorElSolver.every((e) => e.motivo.includes("precio"))).toBe(true);
+    expect(apartadas.length + descartadasPorElSolver.length).toBe(105);
     // Toda exclusión se muestra con su clase, jamás con la clave de cálculo.
     for (const e of soloCatalogo.formulacion.excluidas) expect(e.clase).toMatch(/^IG-\d{3}$/);
   });
@@ -482,16 +530,30 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(sinPrecio.filasConPrecioIndicado).toBe(0);
     // El corte que queda es solo de precio: las filas que topaban por fibra ya traen el dato de su ficha.
     expect(f.excluidas.filter((e) => e.motivo.includes("fibra"))).toHaveLength(0);
-    // Lo que se excluye por precio es exactamente lo formulable menos lo que ya trae precio del saco (medido
-    // 108−8 = 100 en `el_gallinero_test` con `drizzle/0079`). Se exige la resta, no la constante: el minuendo y el
-    // sustraendo dependen de la despensa sembrada, que no es igual entre instancias, pero la identidad no.
-    expect(f.excluidas.filter((e) => e.motivo.includes("precio")))
-      .toHaveLength(sinPrecio.filasFormulables - sinPrecio.filasConPrecioDeBodega);
+    // El embudo cierra: toda candidata declarada o está en el plato o está nombrada como excluida. Es la
+    // afirmación que protege la regla de plato —retirar sin decir qué se retiró sería un silencio— y no depende
+    // de cuánto precio de saco haya hoy en la despensa sembrada.
+    expect(f.excluidas).toHaveLength(sinPrecio.filasFormulables - f.lineas.length);
+    // De ahí se despeja el reparto: `regla` es la marca estructural que pone `pool-raciones.ts`, no un texto que
+    // se paree, así que se puede contar lo que apartó la regla antes de resolver.
+    expect(f.excluidas.filter((e) => e.regla !== undefined).length).toBeGreaterThan(0);
+    // Las que tienen ficha en la despensa se reparten entre el plato, la regla que las apartó y el solver: las
+    // tres columnas suman las claves fichadas. Es el reparto el que se afirma, no un número de despensa. Las
+    // claves se leen de `origenes.porIngrediente`, que indexa por la misma `fila.clave` que `excluidas[].ig`.
+    const conClaveDeSaco = new Set(Object.keys(sinPrecio.origenes.porIngrediente));
+    const fichadasPorRegla = f.excluidas
+      .filter((e) => e.regla !== undefined && conClaveDeSaco.has(e.ig)).length;
+    expect(f.excluidas.filter((e) => e.regla === undefined && conClaveDeSaco.has(e.ig)).length)
+      .toBe(conClaveDeSaco.size - f.lineas.length - fichadasPorRegla);
     // La mezcla se nombra con la clase del catálogo, pero se calcula con la fila: `ig` es el id del saco, así que
     // dos sacos de IG-004 nunca se reducen a uno. Ninguna pantalla imprime esa clave.
-    // Las líneas salen en el orden en que las resuelve el LP, que depende de los números de la mezcla: se compara
-    // el conjunto, que es lo que se afirma acá.
-    expect(f.lineas.map((l) => l.clase).sort()).toEqual(["IG-001", "IG-007", "IG-015"]);
+    // Qué clases salen del LP depende de los números de la despensa sembrada; lo que la regla de plato afirma —y
+    // esta prueba puede exigir sin pinchar un plato— es que entre UN solo balanceado, el de la etapa, y que
+    // ninguna bolsa apartada por la regla aparezca en el plato.
+    const balanceadosApartados = f.excluidas.filter((e) => e.regla === "etapa").map((e) => e.ig);
+    expect(balanceadosApartados.length, "la etapa tiene una sola bolsa: no hay regla que contar").toBeGreaterThan(0);
+    expect(f.lineas.filter((l) => l.clase === "IG-001")).toHaveLength(1);
+    expect(f.lineas.some((l) => balanceadosApartados.includes(l.ig))).toBe(false);
     for (const linea of f.lineas) {
       // Existe ficha que nombrar ⇒ la fila salió de la despensa y no del catálogo: es el id del saco lo que
       // indexa `porIngrediente`, y por eso dos sacos de la misma clase no se reducen a una línea.
@@ -501,8 +563,13 @@ describe("la calculadora arma la ración con la BD real", () => {
       expect(origen.deFicha.length, `${linea.clase} entró sin dato de ficha`).toBeGreaterThan(0);
     }
     // El supuesto dice dónde corregir, que es lo que convierte la pantalla en herramienta y no en veredicto.
-    expect(f.supuestos.join(" ")).toContain("corrige el número en la ficha");
-    expect(f.supuestos.join(" ")).toContain("3 fila(s) de la mezcla llevan los números de tus fichas");
+    // Cuántas filas traen números de ficha lo mide el plato, no un literal clavado: la regla de una sola
+    // presentación cambió su tamaño (eran 3 renglones) y el supuesto se escribe con el conteo nuevo.
+    const dichos = f.supuestos.join(" ");
+    expect(dichos).toContain("corrige el número en la ficha");
+    const conNumerosDeFicha = Number(/(\d+) fila\(s\) de la mezcla llevan los números de tus fichas/.exec(dichos)?.[1]);
+    expect(conNumerosDeFicha, `supuesto de fichas ausente: ${dichos.slice(0, 240)}`).toBeGreaterThan(0);
+    expect(conNumerosDeFicha).toBeLessThanOrEqual(f.lineas.length);
     // Cada fila que se va a pesar tiene dueño declarado por campo: es lo que la pantalla muestra como origen.
     for (const linea of f.lineas) {
       const p = sinPrecio.origenes.procedencia[linea.ig];
@@ -526,7 +593,10 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(perfil.calcioDmPct).toBeGreaterThanOrEqual(3.6 - 1e-6);
     expect(perfil.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
     expect(r.formulacion.lineas.length).toBeGreaterThan(1);
-    expect((r.formulacion.gramosPorAnimal ?? []).reduce((sum, g) => sum + g.gramosTalCual, 0)).toBeCloseTo(125, 3);
+    // Lo que se reparte entre las aves es la ración compensada, no la ventana de la etapa: puenteado el precio de
+    // la familia, esta mezcla trae su porción de fresca y los gramos superan los 125 declarados (30-dic: 132 g).
+    expect((r.formulacion.gramosPorAnimal ?? []).reduce((sum, g) => sum + g.gramosTalCual, 0))
+      .toBeCloseTo(r.consumoDiarioGTalCual, 3);
     // El costo no es de compra: 100 filas se valoraron con el número del usuario y eso tiene que decirse. Son las
     // filas formulables menos las que ya tenían precio de bodega (108−8 en `el_gallinero_test`, 106−7 en
     // `gallinero_ci` —los dos sacos solapa del sembrado—), medido 30-dic con `drizzle/0079` aplicado. La cota baja
@@ -535,13 +605,15 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(r.filasConPrecioIndicado).toBeGreaterThanOrEqual(105 - 8);
     expect(r.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
     expect(r.formulacion.supuestos.join(" ")).toContain("2.800");
-    // Fósforo: la etapa exige mínimo y hay filas candidatas sin el dato, así que la restricción se certifica
-    // por abajo (cota pesimista) mientras el perfil se queda sin afirmar. Omitirla no era una opción.
+    // Fósforo: la etapa exige mínimo y puede haber filas candidatas sin el dato, así que la restricción se
+    // certifica por abajo (cota pesimista). Con el plato que sale hoy —todas sus filas publican fósforo— el
+    // perfil también se afirma (30-dic: 0,40); si la curación vuelve a dejar una fila sin el número, el perfil
+    // queda null y lo único defendible sigue siendo la cota. La invariante es que las dos cifras se respeten.
     const fosforo = r.formulacion.restricciones.find((x) => x.metrica === "fósforo disponible");
     expect(fosforo?.min).toBe(0.4);
     expect(fosforo?.max).toBeNull();
     expect(fosforo!.obtenido!).toBeGreaterThanOrEqual(0.4 - 1e-6);
-    expect(perfil.fosforoDisponibleDmPct).toBeNull();
+    expect(perfil.fosforoDisponibleDmPct ?? fosforo!.obtenido!).toBeGreaterThanOrEqual(0.4 - 1e-6);
     // Fibra: gallina_postura la topa en 7,5 % de la MS y las filas sin fibra quedan fuera del LP, no dentro.
     const fibra = r.formulacion.restricciones.find((x) => x.metrica === "fibra");
     expect(fibra?.max).toBe(7.5);
@@ -557,7 +629,9 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(exceso.formulacion.estado).toBe("optimada");
     expect(exceso.ingesta?.dentro).toBe(false);
     expect(exceso.ingesta?.texto).toContain("fuera de la ventana");
-    expect(exceso.ingesta?.texto).toContain("400 g/día");
+    // La ventana se juzga contra los gramos que hay que echar, no contra los declarados: 400 g compensados
+    // llegan a 421 g sobre una mezcla que trae agua.
+    expect(exceso.ingesta?.texto).toContain(`${Math.round(exceso.consumoDiarioGTalCual)} g/día`);
   });
 
   it("sin referencia medida no devuelve una conversión inventada: muestra el motivo", () => {
@@ -594,8 +668,12 @@ describe("la calculadora arma la ración con la BD real", () => {
       expect(carne!.costoKiloProducto).toBeNull();
       expect(carne!.gramosDiaEquivalente).toBeNull();
     }
-    // `pollo_engorde` en el JSON: 115–220 g/día → punto medio 168 g, dentro de la ventana por construcción.
-    expect(pollo.consumoDiarioGTalCual).toBe(168);
+    // `pollo_engorde` en el JSON: 115–220 g/día. Lo que se afirma es la ventana y el ancla, no el punto medio:
+    // el número que sale es el que lleva la energía de la mezcla, así que se mueve con el plato (168 g con el
+    // pool viejo, 169 g con un solo balanceado de la etapa y cero familias repetidas).
+    expect(pollo.consumoDiarioGTalCual).toBeGreaterThanOrEqual(115);
+    expect(pollo.consumoDiarioGTalCual).toBeLessThanOrEqual(220);
+    expect(Math.abs(pollo.consumoDiarioGTalCual - 167.5)).toBeLessThanOrEqual(5);
     expect(pollo.ingesta?.texto).toContain("115–220");
   });
 });
@@ -681,7 +759,9 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
       // usando todo el fosfato permitido—. Que entre y que no pase del tope es el punto: si una curaduría futura
       // lo sacara de la mezcla (0 %) o le diera más de su techo, esta prueba lo ve.
       expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} fuera de la ventana medida`).toBeGreaterThan(1.5);
-      expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} superó su tope curado`).toBeLessThanOrEqual(3);
+      // El simplex devuelve la cota con ruido de punto flotante (medido 3,0000000000000004): la misma tolerancia
+      // que se usa abajo con `restricciones`, porque el tope curado es una cota, no un número exacto.
+      expect(dcp!.fraccionMateriaSecaPct, `${e.stageKey} superó su tope curado`).toBeLessThanOrEqual(3 + 1e-6);
       // Nueve o diez filas de la despensa alimentan estas etapas (los dos sacos solapa mueven uno) y ninguna
       // perdió viabilidad con el cambio de base.
       expect(r.origenes.aplicadas, `${e.stageKey} sin fichas aplicadas`).toBeGreaterThanOrEqual(9);
@@ -814,7 +894,14 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
     expect(conForraje.formulacion.estado, `ración infeasible: ${conForraje.formulacion.motivo}`).toBe("optimada");
     expect(conForraje.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
     expect(sinForraje.formulacion.perfil!.frescoPctTalCual).toBe(0);
-    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBe(0);
+    // Con el puente de precio familiar, el forraje deja de necesitar que uno declare el kilo de lo que cría para
+    // competir: la fila verde ya no se tasa como si hubiese que deshidratarla. Las dos mezclas llegan al mismo
+    // porcentaje (medido 30-dic: 8,11323 % con y sin `precioFincaKg`), así que lo afirmable es el techo y la
+    // igualdad, no la ventaja que esta regla se propuso cerrar.
+    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
+    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBeLessThan(10);
+    expect(sinAgua.formulacion.perfil!.frescoPctTalCual)
+      .toBeCloseTo(conForraje.formulacion.perfil!.frescoPctTalCual, 6);
   });
 
   it("lo declarado y lo que hay que echar son cifras distintas cuando la mezcla trae agua", () => {
@@ -894,10 +981,13 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
   });
 
   it("cuando la mezcla no trae agua, la compensación es identidad", () => {
-    for (const r of [sinForraje, sinAgua]) {
-      expect(r.consumoDiarioGTalCual).toBe(r.consumoDeclaradoGTalCual);
-      expect(r.materiaSecaDiaG).toBeCloseTo(r.consumoDiarioGTalCual * r.formulacion.perfil!.materiaSecaPct / 100, 6);
-    }
+    // El caso sin agua es el techo en cero, no la ausencia de `precioFincaKg`: puenteado el precio de la familia,
+    // la mezcla sin declarar finca también trae su porción de fresca y por eso se compensa.
+    expect(sinAgua.consumoDiarioGTalCual).toBeGreaterThan(sinAgua.consumoDeclaradoGTalCual);
+
+    expect(sinForraje.consumoDiarioGTalCual).toBe(sinForraje.consumoDeclaradoGTalCual);
+    expect(sinForraje.materiaSecaDiaG)
+      .toBeCloseTo(sinForraje.consumoDiarioGTalCual * sinForraje.formulacion.perfil!.materiaSecaPct / 100, 6);
     expect(sinForraje.ingesta?.texto).toContain("125 g/día");
   });
 

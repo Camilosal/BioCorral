@@ -23,6 +23,14 @@
  * devolver una ración de postura al 18,9 % de fibra contra el tope de 7,5 % que declara la propia etapa.
  */
 import { isFreshFeedCategory } from "@/lib/feed-classification";
+import {
+  aplicarReglasDePool,
+  MAXIMO_ALIMENTOS_POR_MEZCLA,
+  type ConversionPresentacion,
+  type FilaRetirada,
+  type Imputacion,
+  type ReglaDeRetiro,
+} from "@/lib/feeding/pool-raciones";
 
 /** Fila del maestro ya convertida a lo que el LP necesita. `precioKgTalCual` sale de `feed_inventory.cost_per_unit`. */
 export interface IngredienteFormulable {
@@ -51,6 +59,18 @@ export interface IngredienteFormulable {
    * presentarlos como datos de la finca. Vacío = todos los números ya estaban en la fila.
    */
   valoresDeFuente?: Array<{ campo: string; valor: number; fuente: string }>;
+  /**
+   * Alimento padre (`base_label` + `fraction` del maestro). Dos presentaciones del mismo alimento comparten
+   * clave, y esa es la unidad que cuenta la regla de no repetir ingrediente en dos formas
+   * (`src/lib/feeding/pool-raciones.ts`). `null` = la app no recibió la etiqueta.
+   */
+  familia?: string | null;
+  /** `state` del maestro (`fresco`, `deshidratado`, `molido`…). `null` = sin curar o ficha propia de la finca. */
+  estado?: string | null;
+  /** Etapas que cubre este balanceado (`stage_keys_json`, `drizzle/0082`). `null` = no es un concentrado curado. */
+  etapasCubiertas?: readonly string[] | null;
+  /** La fila viene de `feed_inventory`: existe en la bodega de esta granja, no es una sugerencia del catálogo. */
+  deLaFinca?: boolean;
 }
 
 /** Los rangos que el LP impone. Todo opcional: lo que la etapa no declara, no se restringe. */
@@ -126,11 +146,19 @@ export type ResultadoFormulacion = {
    *  etapa solo exige mínimo y alguna fila del plato no tiene el dato, `obtenido` es la **cota pesimista**
    *  (huecos contados en 0), no el valor de la ración — ese vive en `perfil` y puede ser `null`. */
   restricciones: Array<{ metrica: string; min: number | null; max: number | null; obtenido: number | null }>;
-  /** Filas candidatas que el LP no pudo usar, con motivo legible. `ig` es la clave de fila; `clase`, el código visible. */
-  excluidas: Array<{ ig: string; nombre: string; clase: string | null; motivo: string }>;
+  /** Filas candidatas que no llegaron al plato, con motivo legible. `ig` es la clave de fila; `clase`, el código
+   *  visible. `regla` solo la traen las que apartó `pool-raciones.ts`; el solver deja el campo vacío. */
+  excluidas: Array<{ ig: string; nombre: string; clase: string | null; motivo: string; regla?: ReglaDeRetiro }>;
   motivo: string | null;
   /** Reglas que el resultado asume y el usuario tiene derecho a leer. */
   supuestos: string[];
+  /**
+   * Equivalencias entre presentaciones del mismo alimento (`pool-raciones.ts`): cuántos kilos verdes aportan
+   * la misma materia seca que el renglón que entró. Solo la pone `formularDieta`, no el solver crudo.
+   */
+  conversiones?: ConversionPresentacion[];
+  /** Valores estimados desde la hermana de familia, con la fila que prestó el número. */
+  estimados?: Imputacion[];
 };
 
 const EPS = 1e-9;
@@ -310,10 +338,136 @@ function motivoDeInviabilidad(
 }
 
 /**
+ * Formulación de mínimo costo sobre el pool ya depurado, con las reglas de logística de plato aplicadas antes
+ * de resolver (`src/lib/feeding/pool-raciones.ts`) y con la mezcla cerrada a `maximoAlimentos` renglones.
+ *
+ * `consumoDiarioGTalCual` (opcional) convierte el resultado a gramos por animal y día; sin él la salida se
+ * queda en fracciones de mezcla, que es lo que el LP realmente resolvió.
+ *
+ * El orden no es cosmético: estimar, colapsar presentaciones y elegir balanceado tienen que pasar **antes** de
+ * que el LP descarte filas por huecos topados —si no, la fila fresca de un alimento cuyo dato solo publicaba su
+ * hermana seca se va del pool sin oportunidad de entrar—, y por eso tampoco se puede dejar que cada superficie
+ * (calculadora pública, formulador de la finca) arme su propio pool.
+ */
+export function formularDieta(args: {
+  ingredientes: IngredienteFormulable[];
+  rangos: RangoEtapa;
+  consumoDiarioGTalCual?: number;
+  /** Filas que el productor ya da a sus animales: entran con piso de inclusión visible, no solo como opción. */
+  forzados?: ReadonlySet<string>;
+  /** `stageKey` de la etapa formulada; sin ella la regla de un solo balanceado no puede decidir. */
+  etapa?: string | null;
+  /** Tope de renglones de la mezcla. `0` o `undefined` = el declarado por el productor (10). */
+  maximoAlimentos?: number;
+}): ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> } {
+  const pool = aplicarReglasDePool(args.ingredientes, { etapa: args.etapa, forzados: args.forzados });
+  /**
+   * El balanceado que la regla de etapa eligió entra con el mismo piso de inclusión que lo que el productor
+   * marcó: «uno solo, el que toca» no se cumple si el optimador lo deja fuera porque un grano de la finca sale
+   * más barato por kilo de materia seca. Es un piso, no una cuota —cuánto más lleva lo decide el costo— y por
+   * eso mismo la fila queda protegida de la poda al tope de renglones.
+   */
+  const forzadas = pool.concentrado === null || args.forzados?.has(pool.concentrado)
+    ? args.forzados
+    : new Set([...(args.forzados ?? []), pool.concentrado]);
+  const tope = args.maximoAlimentos ?? MAXIMO_ALIMENTOS_POR_MEZCLA;
+  const resultado = cerrarMezclaAlTope({ ...args, ingredientes: pool.ingredientes, forzados: forzadas }, tope);
+
+  // Las filas que las reglas apartaron nunca llegaron al LP, así que el solver no las puede nombrar: se
+  // declaran acá para que «no todo lo que agregaste pudo entrar» diga la verdad con su remedio.
+  resultado.excluidas.unshift(...pool.retiradas);
+  resultado.supuestos.unshift(...pool.supuestos);
+  /**
+   * El piso de inclusión fuerza la fila dentro del LP, pero solo si el LP la aceptó como candidata: a una bolsa
+   * le puede faltar un nutriente que su etapa topa y `prepararCandidatos` la descarta antes de resolver. La
+   * regla de arriba ya afirmó que ese balanceado «entra», así que la nota se corrige con el motivo que el propio
+   * solver dio; dejarla pasar sería prometer un renglón que nadie va a pesar en el corral.
+   */
+  if (resultado.estado === "optimada" && pool.concentrado !== null
+    && !resultado.lineas.some((l) => l.ig === pool.concentrado)) {
+    const nombre = pool.ingredientes.find((f) => f.ig === pool.concentrado)?.nombre ?? pool.concentrado;
+    const motivo = resultado.excluidas.find((e) => e.ig === pool.concentrado)?.motivo ?? "no quedó en el plato";
+    resultado.supuestos.unshift(
+      `«${nombre}» es el balanceado que le toca a «${args.etapa}», pero no pudo entrar: ${motivo}. Curar ese dato `
+      + `en el maestro o marcar en tu lista la bolsa que sí usas es lo que lo devuelve a la mezcla.`,
+    );
+  }
+  resultado.conversiones = pool.conversiones;
+  resultado.estimados = pool.imputaciones;
+  return resultado;
+}
+
+/**
+ * Resuelve y, si la mezcla sale con más renglones que el tope, saca el de menor aporte y vuelve a resolver
+ * (eliminación inversa). Un LP no puede expresar «como mucho N variables»: la única forma honesta de llegar a
+ * N es quitar filas y comprobar que la ración sigue cerrando.
+ *
+ * Dos cosas no se tocan: las filas que el productor marcó («todos entran» — quitarlas desobedecería el dato
+ * que él digitó, no un capricho del motor) y las que ya se probaron y **no se pudieron** quitar, porque al
+ * sacarlas la etapa dejó de cerrarse. Esas entran a `intocables` igual que las forzadas: el bucle avanza de
+ * renglón en renglón y termina porque cada iteración crece el conjunto, no porque cuente puntos.
+ */
+function cerrarMezclaAlTope(
+  args: Parameters<typeof resolverMezcla>[0],
+  tope: number,
+): ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> } {
+  const intocables = new Set<string>(args.forzados ?? []);
+  let ingredientes = args.ingredientes;
+  let resultado = resolverMezcla({ ...args, ingredientes });
+  if (!(tope > 0)) return resultado;
+
+  const salieron: FilaRetirada[] = [];
+  for (let iter = 0; iter < 40; iter += 1) {
+    if (resultado.estado !== "optimada" || resultado.lineas.length <= tope) break;
+    const victima = resultado.lineas
+      .filter((l) => !intocables.has(l.ig))
+      .sort((a, b) => a.fraccionMateriaSecaPct - b.fraccionMateriaSecaPct
+        || a.ig.localeCompare(b.ig, "es"))[0];
+    if (!victima) break;
+    intocables.add(victima.ig);
+
+    const intento = ingredientes.filter((f) => f.ig !== victima.ig);
+    const prueba = resolverMezcla({ ...args, ingredientes: intento });
+    if (prueba.estado !== "optimada") continue; // sin esa fila la etapa no cierra: no era descartable
+
+    salieron.push({
+      ig: victima.ig,
+      nombre: victima.nombre,
+      clase: victima.clase,
+      regla: "tope",
+      motivo: `la mezcla se cerró a ${tope} alimentos y este era el de menor aporte `
+        + `(${victima.fraccionMateriaSecaPct.toFixed(1)} % de la materia seca): con lo que queda la ración sigue cumpliendo`,
+    });
+    ingredientes = intento;
+    resultado = prueba;
+  }
+
+  // Las filas que el bucle sacó ya no están en el plato, se reporten como cierre o no: omitirlas sería decir
+  // que nunca estuvieron. Lo que solo se afirma cuando la mezcla sí llegó al tope es que «cerró».
+  resultado.excluidas.push(...salieron);
+  const plural = (n: number) => `${n} alimento${n === 1 ? "" : "s"}`;
+  if (salieron.length > 0 && resultado.lineas.length <= tope) {
+    resultado.supuestos.push(
+      `Mezcla cerrada a ${plural(tope)} (regla de preparación, no nutricional): salieron `
+      + `${salieron.map((s) => s.nombre).join(", ")}. Si uno de esos es lo que tienes, quita otro de tu lista y`
+      + ` vuelve a calcular.`,
+    );
+  }
+  if (resultado.estado === "optimada" && resultado.lineas.length > tope) {
+    resultado.supuestos.push(
+      `La mezcla quedó en ${resultado.lineas.length} renglones —por encima del tope de ${plural(tope)}— porque los`
+      + ` que sobran no se pueden quitar: son los que marcaste como obligados, o porque al quitarlos rompe un`
+      + ` rango de la etapa.${salieron.length > 0 ? ` Ya se sacaron ${salieron.map((s) => s.nombre).join(", ")}.` : ""}`,
+    );
+  }
+  return resultado;
+}
+
+/**
  * Formulación de mínimo costo. `consumoDiarioGTalCual` (opcional) convierte el resultado a gramos por animal y
  * día; sin él la salida se queda en fracciones de mezcla, que es lo que el LP realmente resolvió.
  */
-export function formularDieta(args: {
+function resolverMezcla(args: {
   ingredientes: IngredienteFormulable[];
   rangos: RangoEtapa;
   consumoDiarioGTalCual?: number;
@@ -465,6 +619,18 @@ export function formularDieta(args: {
 
   const x = simplex(precioKgMateriaSeca, filasLP);
   if (x === null) {
+    /**
+     * Las filas que llegaron hasta el solver tampoco están en el plato, y un `infeasible` que solo nombra a las
+     * que se descartaron antes deja candidatas sin dueño: el panel promete «todo lo que agregaste está en la
+     * mezcla o explicado», así que las que el LP no pudo usar se nombran con la verdad de su exclusión.
+     */
+    for (const f of candidatos) {
+      excluidas.push({
+        ig: f.ig, nombre: f.nombre, clase: f.clase ?? null,
+        motivo: "llegó al optimizador y la etapa no cerró con él: ninguna combinación de estas filas cumple los "
+          + "rangos a la vez",
+      });
+    }
     return {
       estado: "infeasible", lineas: [], perfil: null, restricciones: [], excluidas,
       motivo: motivoDeInviabilidad(n, metricas, candidatos),
@@ -558,6 +724,22 @@ export function formularDieta(args: {
   const gramosPorAnimal = args.consumoDiarioGTalCual === undefined
     ? undefined
     : lineas.map((l) => ({ ig: l.ig, gramosTalCual: (l.participacionTalCualPct / 100) * args.consumoDiarioGTalCual! }));
+
+  /**
+   * Una candidata puede llegar al óptimo y salir en cero —por cara, o empatada al mismo $/kg de materia seca en
+   * un vértice degenerado del simplex— y entonces no está en `lineas` pero tampoco estaba nombrada: el contrato del
+   * panel, «todo lo que agregaste está en la mezcla o explicado», se rompía en silencio. Se reportan acá con el
+   * mismo corte de umbral que usó `lineas`, así la cuenta de candidatas cierra contra plato + excluidas.
+   */
+  const enElPlato = new Set(lineas.map((l) => l.ig));
+  for (const f of candidatos) {
+    if (enElPlato.has(f.ig)) continue;
+    excluidas.push({
+      ig: f.ig, nombre: f.nombre, clase: f.clase ?? null,
+      motivo: "la mezcla óptima no le dio peso: con lo que entró la etapa cierra igual de barato o más, así que "
+        + "este alimento sobra en el balde de hoy",
+    });
+  }
 
   return { estado: "optimada", lineas, perfil, restricciones, excluidas, motivo: null, supuestos, gramosPorAnimal };
 }

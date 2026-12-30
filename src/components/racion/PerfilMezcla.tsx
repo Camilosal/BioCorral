@@ -15,10 +15,15 @@
  * Ninguna cifra se inventa cuando falta: lo que el maestro no tiene sale como «—», no como cero.
  */
 import { concentracion, decimal, entero, moneda } from "@/lib/numeros-es-co";
+import { Tooltip } from "@/components/ui";
 import type { PerfilCifras } from "@/lib/feeding/perfil-mezcla";
 
 const GRILLA = "mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-3 lg:grid-cols-5";
 const CHIPS = "mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm";
+
+/** La etiqueta es el disparador: un subrayado punteado dice «acá hay nota» sin llenar la fila de `?`. */
+const DISPARADOR =
+  "cursor-help underline decoration-dotted underline-offset-2 decoration-[var(--iw-semantic-border-strong)]";
 
 export function PerfilMezcla(props: {
   perfil: PerfilCifras | null;
@@ -35,30 +40,80 @@ export function PerfilMezcla(props: {
   if (!perfil) return null;
 
   const seco = (v: number | null): string => (v === null ? "—" : `${concentracion(v)} %`);
-  const celdas: Array<[string, string]> = [
+  const celdas: Array<[string, string, string]> = [
     [
       "Materia seca",
       `${decimal(perfil.secosPct)} %`
         + (materiaSecaDiaG === null ? "" : ` · ${entero(materiaSecaDiaG)} g/${unidad.singular}/día`),
+      "Lo que queda del balde si le sacas todo el agua: es la parte que alimenta. El segundo número son los gramos "
+        + `secos que de verdad come 1 ${unidad.singular} al día, ya descontada el agua del forraje.`,
     ],
-    ["Proteína", seco(perfil.proteinaPct)],
-    ["Energía", `${entero(perfil.energiaKcalKg)} kcal/kg MS`],
-    ["Calcio", seco(perfil.calcioPct)],
-    ["Fósforo disponible", seco(perfil.fosforoDisponiblePct)],
-    ["Fibra", seco(perfil.fibraPct)],
-    ["Lisina", seco(perfil.lisinaPct)],
-    ["Metionina + cistina", seco(perfil.metCistinaPct)],
-    ["Fresco en la mezcla", frescoPct === null ? "—" : `${decimal(frescoPct)} %`],
+    [
+      "Proteína",
+      seco(perfil.proteinaPct),
+      "Proteína cruda sobre materia seca. La etapa pide un rango: por debajo de él el animal no crece ni pone lo "
+        + "que debería, por encima estás regalando la fuente más cara de la mezcla.",
+    ],
+    [
+      "Energía",
+      `${entero(perfil.energiaKcalKg)} kcal/kg MS`,
+      "Energía metabolizable: las kilocalorías que el animal aprovecha por cada kilo de materia seca. Es lo que hace "
+        + "andar al animal y lo que el forraje baja, porque llega llena de agua y de fibra.",
+    ],
+    [
+      "Calcio",
+      seco(perfil.calcioPct),
+      "Calcio sobre materia seca: es concha, hueso y la cáscara del huevo. La etapa de postura es la que más pide, "
+        + "y un faltante se ve primero en la cáscara.",
+    ],
+    [
+      "Fósforo disponible",
+      seco(perfil.fosforoDisponiblePct),
+      "El fósforo que el animal absorbe, no el que trae el grano: el del maíz y el de la soya está en gran medida "
+        + "bloqueado. Camina junto con el calcio.",
+    ],
+    [
+      "Fibra",
+      seco(perfil.fibraPct),
+      "Lo estructural de la hoja. Sirve para el buche y el movimiento del intestino, pero de más baja la energía del "
+        + "plato: el animal se llena sin alimentarse.",
+    ],
+    [
+      "Lisina",
+      seco(perfil.lisinaPct),
+      "Aminoácido que el animal no fabrica: sin lisina no hay músculo ni pluma, aunque la proteína total se vea "
+        + "bien. El maíz solo se queda corto.",
+    ],
+    [
+      "Metionina + cistina",
+      seco(perfil.metCistinaPct),
+      "Los otros aminoácidos que casi siempre faltan en una mezcla de maíz. Con la lisina son los que vuelven útil "
+        + "la proteína que pagaste.",
+    ],
+    [
+      "Fresco en la mezcla",
+      frescoPct === null ? "—" : `${decimal(frescoPct)} %`,
+      "Cuánto del peso del plato sale de lo que crías o produjiste en vez de comprarlo. Buenas noticias para el "
+        + "costo y malas para el balde: es agua y volumen, no lo mismo que la plata.",
+    ],
   ];
   if (costoKgTalCual !== undefined && costoKgTalCual !== null) {
-    celdas.push(["Costo/kg tal cual", moneda(costoKgTalCual)]);
+    celdas.push([
+      "Costo/kg tal cual",
+      moneda(costoKgTalCual),
+      "Lo que cuesta un kilo del balde ya mezclado. Multiplícalo por los gramos que echas y ese es el costo del día.",
+    ]);
   }
 
   return (
     <dl className={densidad === "grilla" ? GRILLA : CHIPS}>
-      {celdas.map(([label, valor]) => (
+      {celdas.map(([label, valor, nota]) => (
         <div key={label} className={densidad === "grilla" ? "min-w-0" : "flex min-w-0 items-baseline gap-1.5"}>
-          <dt className="text-xs text-[var(--iw-semantic-text-secondary)]">{label}</dt>
+          <dt className="text-xs text-[var(--iw-semantic-text-secondary)]">
+            <Tooltip text={nota}>
+              <span className={DISPARADOR}>{label}</span>
+            </Tooltip>
+          </dt>
           <dd className="font-semibold tabular-nums text-[var(--iw-semantic-text-primary)]">{valor}</dd>
         </div>
       ))}
