@@ -4,7 +4,7 @@
  * rechaza en la frontera de entrada, no como fila fantasma dentro del motor (spec §2.4 y §7.1).
  */
 import { describe, expect, it } from "vitest";
-import { leerConsultaRacion, type ConsultaRacion } from "@/lib/feeding/diet-query";
+import { leerConsultaRacion, levantarExclusiones, type ConsultaRacion } from "@/lib/feeding/diet-query";
 
 const BASE = "especie=gallina&etapa=gallina_postura&precio=2800";
 const params = (qs: string) => new URLSearchParams(qs);
@@ -129,5 +129,71 @@ describe("leerConsultaRacion con alimentos excluidos", () => {
   it("rechaza más de 40 exclusiones", () => {
     const muchas = Array.from({ length: 41 }, (_, i) => `IG-${String(i + 1).padStart(3, "0")}`).join(",");
     expect(rechazo(`${BASE}&excluidos=${muchas}`)).toContain("40");
+  });
+});
+
+/**
+ * «Quitar» de la mezcla escribe la clave real de la fila en `excluidos`, y en la app esa clave es el `id` de un
+ * saco de la bodega. Cuando el productor vuelve a marcar el alimento en «Mis alimentos», la pantalla tiene que
+ * traducir esa clave a su clase para saber que ya lo quiere de nuevo —y la traducción solo existe en las tres
+ * listas que el motor devuelve: la mezcla, los descartes y las filas que el LP no pudo usar—. Cruzarla solo con
+ * `lineas` convierte la exclusión en perpetua: casilla marcada, alimento afuera, sin forma de revertirlo.
+ */
+describe("levantarExclusiones al cambiar la despensa", () => {
+  const SACO = "6f1a2b3c-4d5e-4f60-8a71-8293a4b5c6d7";
+  const SACO_MAIZ = "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9";
+
+  it("levanta la exclusión escrita con el código del maestro cuando se vuelve a marcar", () => {
+    expect(levantarExclusiones({ excluidos: ["IG-013", "IG-045"], marcados: ["IG-013"] })).toEqual(["IG-045"]);
+  });
+
+  it("levanta la fila de bodega aunque ya no esté en la mezcla: vive en `descartes`", () => {
+    // Así llega la respuesta después de un «Quitar»: la fila salió de `lineas` y quedó nombrada en `descartes`.
+    const r = levantarExclusiones({
+      excluidos: [SACO],
+      marcados: ["IG-057"],
+      lineas: [{ ig: "IG-013", clase: "IG-013" }],
+      descartes: [{ ig: SACO, clase: "IG-057" }],
+    });
+    expect(r).toEqual([]);
+  });
+
+  it("también levanta la fila que el LP dejó fuera, nombrada solo en `excluidas`", () => {
+    const r = levantarExclusiones({
+      excluidos: [SACO],
+      marcados: ["IG-057"],
+      lineas: [],
+      excluidas: [{ ig: SACO, clase: "IG-057" }],
+    });
+    expect(r).toEqual([]);
+  });
+
+  it("deja las exclusiones de lo que sigue desmarcado, saco por saco", () => {
+    // Dos sacos de la misma clase: quitar uno no puede levantar el otro, y desmarcar la clase no levanta nada.
+    const r = levantarExclusiones({
+      excluidos: [SACO, SACO_MAIZ],
+      marcados: ["IG-013"],
+      descartes: [{ ig: SACO, clase: "IG-057" }, { ig: SACO_MAIZ, clase: "IG-057" }],
+    });
+    expect(r).toEqual([SACO, SACO_MAIZ]);
+  });
+
+  it("una fila sin clase no se levanta sola: no hay código que el productor haya podido marcar", () => {
+    const r = levantarExclusiones({
+      excluidos: [SACO],
+      marcados: ["IG-057"],
+      descartes: [{ ig: SACO, clase: null }],
+    });
+    expect(r).toEqual([SACO]);
+  });
+
+  it("sin rastro en la respuesta, la exclusión se queda donde está", () => {
+    // Conservador por diseño: inventar una clase para un saco desconocido sería meter un alimento que nadie pidió.
+    expect(levantarExclusiones({ excluidos: [SACO], marcados: ["IG-057"], descartes: [] })).toEqual([SACO]);
+  });
+
+  it("no levanta una exclusión de clase sin la clase en `marcados`, aunque el saco esté nombrado", () => {
+    const r = levantarExclusiones({ excluidos: [SACO], marcados: [], descartes: [{ ig: SACO, clase: "IG-057" }] });
+    expect(r).toEqual([SACO]);
   });
 });

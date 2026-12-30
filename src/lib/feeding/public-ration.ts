@@ -13,6 +13,7 @@
 import { calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
 import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
+import { cifrasDelPerfil, type PerfilCifras } from "@/lib/feeding/perfil-mezcla";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 
@@ -106,12 +107,22 @@ export interface ResultadoRacionPublica {
    * número con que el motor lo repartió, en vez de reconstruirlo dividiendo cifras redondeadas.
    */
   cuotaFrescaCosto: number | null;
-  supuestos: string[];
-  /** Lo que marcaste y no entró a la mezcla, con el motivo en texto llano (sin códigos ni cifras). */
-  noEntraron: Array<{ nombre: string; motivo: string }>;
   /**
-   * Única identidad del maestro que viaja en el payload de ración (spec §7.5): los remedios de un toque
-   * («quítalo de tu lista» / «ponlo como a veces») necesitan la id y el picker público ya publica ids por diseño.
+   * El perfil de la mezcla que salió, en nombres de lectura y sin una sola clave de columna. Es lo que el
+   * visitante pesó y mezcló, no la tabla de cada alimento ni la ventana que la etapa exige: eso sigue siendo lo
+   * que compra quien se registra. `null` cuando no hubo mezcla —no se afirma un perfil de una respuesta que no
+   * existe.
+   */
+  perfil: PerfilCifras | null;
+  supuestos: string[];
+  /**
+   * Lo que marcaste y no entró a la mezcla: la id del maestro para poder aplicar el remedio justo, y el motivo en
+   * texto llano —sin códigos ni cifras dentro del texto, que es lo que se lee—.
+   */
+  noEntraron: Array<{ id: string; nombre: string; motivo: string }>;
+  /**
+   * Identidad del maestro que viaja en las dos listas de remedios (spec §7.5): «quítalo de tu lista» / «ponlo
+   * como a veces» necesitan saber a qué fila tocan, y el picker público ya publica ids por diseño.
    */
   sugerencias: Array<{ id: string; nombre: string; motivo: string }>;
   /** Variantes «ver opciones», pedidas con `opciones=1`. `mezcla`/`costo` son la misma forma recortada. */
@@ -284,11 +295,13 @@ export async function calcularRacionPublica(args: {
     costo: principal.costo,
     costoPorOrigen: principal.costoPorOrigen,
     cuotaFrescaCosto: r.formulacion.perfil?.cuotaFrescaCosto ?? null,
+    perfil: cifrasDelPerfil(r.formulacion.perfil),
     supuestos: [
       supuestoDePrecio,
       ...r.formulacion.supuestos.map(sinCodigosDelMaestro),
     ],
     noEntraron: r.noEntraron.map((n) => ({
+      id: n.ig,
       nombre: sinCodigosDelMaestro(n.nombre),
       motivo: sinCodigosDelMaestro(n.motivo),
     })),

@@ -29,11 +29,14 @@ import { costoAnimalDia, resumenRebano } from "@/lib/feeding/racion-rebano";
 import { remediosProbados } from "@/lib/feeding/remedios";
 import { useCatalogoAlimentos } from "@/lib/feeding/catalogo-alimentos-client";
 import { concentracion, decimal, entero, leerEntero, moneda } from "@/lib/numeros-es-co";
+import { leerParesDePrecio, levantarExclusiones } from "@/lib/feeding/diet-query";
 import { FeedPicker } from "@/components/FeedPicker";
 import { BOTON_REMEDIO, CampoNumero, SelloMezcla } from "@/components/racion/Campo";
 import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
 import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
 import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
+import { PerfilMezcla } from "@/components/racion/PerfilMezcla";
+import { cifrasDelPerfil } from "@/lib/feeding/perfil-mezcla";
 
 /**
  * El redactor por rol (`src/lib/api-handler.ts`) elimina la clave entera cuando el usuario no lee finanzas, así
@@ -42,16 +45,7 @@ import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
 const opt = (v: number | undefined): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** `IG-013:1900,ig-045:3500` → `{ "IG-013": 1900, "IG-045": 3500 }`, la misma gramática que lee la ruta. */
-const preciosDeUrl = (crudo: string | null): Record<string, number> => {
-  const salida: Record<string, number> = {};
-  for (const par of (crudo ?? "").split(",")) {
-    const [id, valor] = par.split(":");
-    const numero = leerEntero(valor);
-    // `PRECIO_MIN = 1` en `diet-query.ts`: el motor lee 0 como «sin precio registrado», no como «gratis».
-    if (id && numero !== null && numero >= 1) salida[id.toUpperCase()] = numero;
-  }
-  return salida;
-};
+const preciosDeUrl = (crudo: string | null): Record<string, number> => leerParesDePrecio(crudo) ?? {};
 
 interface Formulario {
   especie: FeedingSpecies;
@@ -198,12 +192,14 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
 
   const cambiarDespensa = (marcados: string[], estacionales: string[]) => {
     // Re-agregar una clase levanta su exclusión de fila: si no, la casilla queda marcada y el alimento sigue
-    // fuera, que es la trampa que esta pantalla no puede tener. La clave excluida puede ser un saco, por eso se
-    // cruza por clase y no por id.
-    const claseDe = new Map((datos?.formulacion.lineas ?? []).map((l) => [l.ig, l.clase]));
-    const excluidos = form.excluidos.filter((c) => {
-      const clase = claseDe.get(c) ?? (c.startsWith("IG-") ? c : null);
-      return !(clase !== null && marcados.includes(clase));
+    // fuera, que es la trampa que esta pantalla no puede tener. La clave excluida puede ser un saco, y un saco
+    // recién quitado ya no está en la mezcla: el cruce saco→clase hay que buscarlo también en los descartes.
+    const excluidos = levantarExclusiones({
+      excluidos: form.excluidos,
+      marcados,
+      lineas: datos?.formulacion.lineas,
+      descartes: datos?.descartes,
+      excluidas: datos?.formulacion.excluidas,
     });
     setForm((f) => ({ ...f, marcados, estacionales, excluidos }));
   };
@@ -501,12 +497,19 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                 </p>
               )}
 
-              {hayMezcla && (
+              {hayMezcla && formulacion.perfil && (
                 <details>
                   <summary className="cursor-pointer text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
                     Perfil de la mezcla
                   </summary>
-                  <PerfilRacion datos={datos} puedeVerCostos={puedeVerCostos} />
+                  <PerfilMezcla
+                    perfil={cifrasDelPerfil(formulacion.perfil)}
+                    unidad={unidad}
+                    materiaSecaDiaG={datos.materiaSecaDiaG}
+                    frescoPct={formulacion.perfil.frescoPctTalCual}
+                    densidad="grilla"
+                    costoKgTalCual={puedeVerCostos ? formulacion.perfil.costoKgTalCual : null}
+                  />
                 </details>
               )}
 
@@ -677,34 +680,6 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
         </>
       )}
     </div>
-  );
-}
-
-function PerfilRacion({ datos, puedeVerCostos }: { datos: ResultadoCalculadora; puedeVerCostos: boolean }) {
-  const perfil = datos.formulacion.perfil;
-  if (!perfil) return null;
-  const celdas: Array<[string, string]> = [
-    ["Materia seca", `${decimal(perfil.materiaSecaPct)} %`
-      + (datos.materiaSecaDiaG === null ? "" : ` · ${entero(datos.materiaSecaDiaG)} g/ave/día`)],
-    ["Proteína", `${concentracion(perfil.proteinaDmPct)} %`],
-    ["Energía", `${entero(perfil.energiaKcalKgDm)} kcal/kg MS`],
-    ["Calcio", `${concentracion(perfil.calcioDmPct)} %`],
-    ["Fósforo disponible", perfil.fosforoDisponibleDmPct === null ? "—" : `${concentracion(perfil.fosforoDisponibleDmPct)} %`],
-    ["Fibra", perfil.fibraDmPct === null ? "—" : `${concentracion(perfil.fibraDmPct)} %`],
-    ["Lisina", perfil.lisinaDmPct === null ? "—" : `${concentracion(perfil.lisinaDmPct)} %`],
-    ["Metionina + cistina", perfil.metCistinaDmPct === null ? "—" : `${concentracion(perfil.metCistinaDmPct)} %`],
-    ["Fresco en la mezcla", `${decimal(perfil.frescoPctTalCual)} %`],
-  ];
-  if (puedeVerCostos) celdas.push(["Costo/kg tal cual", moneda(opt(perfil.costoKgTalCual))]);
-  return (
-    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-3 lg:grid-cols-5">
-      {celdas.map(([label, valor]) => (
-        <div key={label}>
-          <dt className="text-xs text-[var(--iw-semantic-text-secondary)]">{label}</dt>
-          <dd className="font-semibold tabular-nums text-[var(--iw-semantic-text-primary)]">{valor}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 

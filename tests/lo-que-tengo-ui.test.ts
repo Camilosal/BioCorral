@@ -200,9 +200,12 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     // La `<Table>` de la mezcla se fue; la que queda es la comparación contra la etapa, que sí es de números.
     expect(appSource).not.toContain("encabezados");
     // Ninguna pantalla vuelve a armarse su propio formateador ni a multiplicar el día de costo por su lado.
+    // Se exige la llamada con sus argumentos: el `import` por sí solo pasa con la cifra calculada por otro lado.
     expect(appSource).not.toContain("Intl.NumberFormat");
-    expect(appSource).toContain("costoAnimalDia");
-    expect(appSource).toContain("resumenRebano({");
+    expect(appSource).toMatch(/costoAnimalDia\(kilo, gramos\)/);
+    expect(appSource).toMatch(/resumenRebano\(\{[\s\S]{0,320}costoAnimalDia: costo\?\.animalDia \?\? null/);
+    expect(appSource).toMatch(/gramos: \{ compra: gramosDe\(false\), finca: gramosDe\(true\) \}/);
+    expect(appSource).toMatch(/cuotaFrescaCosto: perfil\.cuotaFrescaCosto/);
     // El lote del que habla el rol sin permiso de finanzas se escala igual: el helper acepta `costoAnimalDia: null`.
     expect(rebanoSource).toContain("costoAnimalDia: number | null");
     // La palabra «ave» / «animal» la dice una sola tabla, compartida con la pública (no vive junto a los SVG).
@@ -212,9 +215,40 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     // El precio por fila y el quitar/reemplazar también llegaron a la cuenta.
     expect(appSource).toContain('q.set("precios"');
     expect(appSource).toContain('q.set("excluidos"');
-    expect(appSource).toContain("editable:");
+    // Editable lo decide el rol, la clase y si el saco ya tiene precio de bodega: cualquiera de las tres que se
+    // pierda vuelve a ofrecer editar un número que el motor no va a usar.
+    expect(appSource).toMatch(/editable: puedeVerCostos && l\.clase !== null && origenes\[l\.ig\]\?\.precioDeBodega !== true/);
     // El método vive en la franja del pie: la cuenta ya no repite los supuestos en su propia card.
     expect(appSource).not.toContain("Supuestos que usamos");
+    // Y el mes de 30 días sigue teniendo una sola fuente también del lado de la cuenta.
+    expect(appSource).not.toMatch(/\*\s*30\b/);
+  });
+
+  /**
+   * Las dos mitades del contrato de la despensa, dichas sobre el código de la pantalla:
+   *
+   * - La gramática de `precios=` se lee con la misma función de la ruta. Un parser propio en el cliente podía
+   *   pintar un precio que la ruta rechazó, o aceptar una forma que el servidor no admite.
+   * - Levantar una exclusión usa las tres listas de la respuesta. `levantarExclusiones` tiene sus propios casos
+   *   en `tests/diet-query.test.ts`; acá se prueba que la pantalla le pasa los descartes, que es justo lo que
+   *   faltaba para que «Quitar» fuera perpetuo sobre un saco de la bodega.
+   */
+  it("la cuenta comparte la gramática de precios y cruza los descartes al re-marcar", () => {
+    expect(appSource).toContain("leerParesDePrecio");
+    expect(appSource).not.toMatch(/\.split\(":"\)/);
+    expect(appSource).toContain("levantarExclusiones({");
+    expect(appSource).toContain("descartes: datos?.descartes");
+    expect(appSource).toContain("excluidas: datos?.formulacion.excluidas");
+  });
+
+  /**
+   * El botón «Quitar de mi lista» de la pública se aplica sobre la id que el motor nombró, no sobre un cruce por
+   * nombre: dos filas homónimas empataban y el remedio caía sobre la primera, que no es la que la pantalla nombró.
+   */
+  it("la pública aplica el remedio por id, no por nombre", () => {
+    expect(racionSource + panelSource).not.toContain("idDeMarca");
+    expect(panelSource).toContain('onRemedio(n.id, "quitar")');
+    expect(panelSource).toContain("noEntraron: Array<{ id: string; nombre: string; motivo: string }>;");
   });
 
   it("la página es servidor y precarga lo de la bodega, y el título no se renombra", () => {

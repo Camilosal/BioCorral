@@ -4,8 +4,9 @@
  *
  * Lo que tiene que quedar probado no es que la mezcla salga —eso lo fija `tests/diet-calculator.test.ts`— sino
  * qué viaja y desde dónde: que el núcleo público no lee bodega ni `app_settings` (por eso el costo es
- * proporcional al precio declarado, no una cifra mixta), que el DTO no trae ni una concentración nutricional,
- * y que `src/proxy.ts` deja pasar la ruta sin cookie de sesión mientras la de la app sigue bloqueada.
+ * proporcional al precio declarado, no una cifra mixta), que el DTO no trae la tabla nutricional por alimento ni
+ * las ventanas que exige la etapa, y que `src/proxy.ts` deja pasar la ruta sin cookie de sesión mientras la de la
+ * app sigue bloqueada.
  */
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -20,17 +21,24 @@ import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 
 const Q_BASE = "especie=gallina&etapa=gallina_postura";
 
-/** La lista negra del payload público: ninguna de estas cadenas puede viajar a un visitante. */
+/**
+ * La lista negra del payload público: ninguna de estas cadenas puede viajar a un visitante.
+ *
+ * `perfil` se salió de la lista el 2026-12-30 por decisión de producto: lo que sale ahora es el perfil AGREGADO de
+ * la mezcla del visitante, en claves de lectura (`proteinaPct`, `secosPct`), no las concentraciones por alimento ni
+ * los rangos de la etapa. Las claves de columna siguen prohibidas —si alguien inyecta el objeto del motor entero,
+ * este pin lo prende— y `restricciones`/`brechas` son lo que sigue comprando una cuenta.
+ */
 const PROHIBIDAS = [
-  '"ig":', "IG-", '"perfil":', '"restricciones":', '"descartes":', '"excluidas":',
+  '"ig":', "IG-", '"restricciones":', '"descartes":', '"excluidas":',
   '"proteinaDmPct":', '"energiaKcalKgDm":', '"calcioDmPct":', '"fosforoDisponibleDmPct":',
   '"lisinaDmPct":', '"metCistinaDmPct":', '"fibraDmPct":', '"materiaSecaPct":',
   '"costoKgMateriaSeca":', '"filasConPrecioDeBodega":', '"conversion":', '"kiloRacion":',
 ] as const;
 
 /**
- * El payload como texto, sin las ids que el contrato sí publica (`mezcla[].id`, `sugerencias[].id` y las de las
- * variantes). Se exceptúan por una razón medida: `/api/public/alimentos` ya entrega esos códigos al picker, así
+ * El payload como texto, sin las ids que el contrato sí publica (`mezcla[].id`, `noEntraron[].id`,
+ * `sugerencias[].id` y las de las variantes). Se exceptúan por una razón medida: `/api/public/alimentos` ya entrega esos códigos al picker, así
  * que la fila de la mezcla no divulga nada nuevo y la pantalla los necesita para «Quitar» y «Reemplazar por…».
  * La lista negra se aplica sobre el resto del cuerpo, que es donde vive lo que pertenece a la cuenta.
  */
@@ -530,7 +538,10 @@ describe("la despensa viaja recortada al público", () => {
 
   it("noEntraron, sugerencias y opciones: solo las claves que promete el contrato", async () => {
     const cuerpo = await despensa();
-    for (const n of cuerpo.noEntraron) expect(Object.keys(n).sort()).toEqual(["motivo", "nombre"]);
+    // `noEntraron` trae `id` desde el 2026-12-30: el botón «Quitar de mi lista» se aplica sobre la fila que el
+    // motor nombró. Sin la longitud afirmada, el bucle no prueba nada cuando el candado no deja filas.
+    expect(cuerpo.noEntraron.length, "sin filas no hay contrato de claves que probar").toBeGreaterThan(0);
+    for (const n of cuerpo.noEntraron) expect(Object.keys(n).sort()).toEqual(["id", "motivo", "nombre"]);
     for (const s of cuerpo.sugerencias) expect(Object.keys(s).sort()).toEqual(["id", "motivo", "nombre"]);
     for (const o of cuerpo.opciones) {
       expect(Object.keys(o).sort()).toEqual(["clave", "costo", "mezcla", "motivo", "titulo"]);
@@ -556,6 +567,7 @@ describe("la despensa viaja recortada al público", () => {
     for (const prohibida of PROHIBIDAS) expect(texto, prohibida).not.toContain(prohibida);
     // Y las ids sí viajan, con la forma que espera la pulsación.
     for (const s of cuerpo.sugerencias) expect(s.id).toMatch(/^IG-\d{3}$/);
+    for (const n of cuerpo.noEntraron) expect(n.id).toMatch(/^IG-\d{3}$/);
     for (const l of cuerpo.mezcla) expect(l.id).toMatch(/^IG-\d{3}$/);
   });
 

@@ -21,6 +21,7 @@ import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 import type { FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
 import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
 import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
+import { PerfilMezcla } from "@/components/racion/PerfilMezcla";
 import { BOTON_REMEDIO, SelloMezcla } from "@/components/racion/Campo";
 import { OpcionesPanel } from "./OpcionesPanel";
 
@@ -63,8 +64,6 @@ export function PanelResultado(props: {
   onQuitarFila: (id: string) => void;
   onReemplazarFila: (id: string, nuevaId: string) => void;
   onRemedio: (id: string, accion: "a_veces" | "quitar") => void;
-  /** El motor devuelve `noEntraron` nombrado, no con la id de la marca; sin ese cruce no hay remedio que aplicar. */
-  idDeMarca: (nombre: string) => string | null;
   onPedirOpciones: () => void;
 }) {
   const {
@@ -80,7 +79,6 @@ export function PanelResultado(props: {
     onQuitarFila,
     onReemplazarFila,
     onRemedio,
-    idDeMarca,
     onPedirOpciones,
   } = props;
 
@@ -169,6 +167,14 @@ export function PanelResultado(props: {
               onQuitar={onQuitarFila}
               onReemplazar={onReemplazarFila}
             />
+            {/* Va después de la lista porque es lo que la lista sumó: primero qué echar, después cómo quedó. */}
+            <PerfilMezcla
+              perfil={datos.perfil}
+              unidad={unidad}
+              materiaSecaDiaG={datos.materiaSecaDiaG}
+              frescoPct={datos.frescoPctTalCual}
+              densidad="chips"
+            />
           </>
         ) : null}
 
@@ -182,7 +188,6 @@ export function PanelResultado(props: {
           noEntraron={datos.noEntraron}
           sugerencias={datos.sugerencias}
           onRemedio={onRemedio}
-          idDeMarca={idDeMarca}
         />
 
         <OpcionesPanel opciones={datos.opciones} onPedir={onPedirOpciones} />
@@ -197,12 +202,11 @@ export function PanelResultado(props: {
  * no calculó.
  */
 function AvisoNoEntraron(props: {
-  noEntraron: Array<{ nombre: string; motivo: string }>;
+  noEntraron: Array<{ id: string; nombre: string; motivo: string }>;
   sugerencias: Array<{ id: string; nombre: string; motivo: string }>;
   onRemedio: (id: string, accion: "a_veces" | "quitar") => void;
-  idDeMarca: (nombre: string) => string | null;
 }) {
-  const { noEntraron, sugerencias, onRemedio, idDeMarca } = props;
+  const { noEntraron, sugerencias, onRemedio } = props;
   if (noEntraron.length === 0 && sugerencias.length === 0) {
     return (
       <p className="rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)] p-4 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
@@ -237,22 +241,17 @@ function AvisoNoEntraron(props: {
         : null}
       {noEntraron.length > 0 ? (
         <ul className="flex flex-col gap-2 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-          {noEntraron.map((n) => {
-            const id = idDeMarca(n.nombre);
-            return (
-              <li key={n.nombre} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {noEntraron.map((n) => (
+              <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="min-w-0 flex-1">
                   <b className="text-[var(--iw-semantic-text-primary)]">{n.nombre}</b>: {n.motivo}
                 </span>
                 {/* Ya quedó fuera, así que el único botón honesto es dejar de pedirlo: obliga a salir de la lista. */}
-                {id ? (
-                  <button type="button" onClick={() => onRemedio(id, "quitar")} className={BOTON_REMEDIO}>
-                    Quitar de mi lista
-                  </button>
-                ) : null}
+                <button type="button" onClick={() => onRemedio(n.id, "quitar")} className={BOTON_REMEDIO}>
+                  Quitar de mi lista
+                </button>
               </li>
-            );
-          })}
+          ))}
         </ul>
       ) : null}
     </div>

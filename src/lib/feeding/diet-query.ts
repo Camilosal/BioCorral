@@ -23,6 +23,30 @@ const PRECIO_MIN = 1;
 const PRECIO_MAX = 100_000;
 
 /**
+ * `IG-013:1900,ig-045:3500` → `{ "IG-013": 1900, "IG-045": 3500 }`. `null` cuando algún par no respeta la
+ * gramática o pasarse del tope de filas: la ruta lo traduce a rechazo y la pantalla a «no hay precio escrito».
+ *
+ * Vive acá y lo usan las dos mitades porque es una gramática, no un validador: copiada en el cliente, la
+ * pantalla podía mostrar un precio que la ruta nunca aceptó —o aceptar una forma que el servidor rechaza—.
+ * Repetida la fila gana la primera, igual que decidía el servidor desde siempre.
+ */
+export function leerParesDePrecio(crudo: string | null | undefined): Record<string, number> | null {
+  if (crudo === null || crudo === undefined || crudo.trim() === "") return null;
+  const pares = crudo.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  if (pares.length === 0 || pares.length > MAX_MARCADAS) return null;
+  const salida: Record<string, number> = {};
+  for (const par of pares) {
+    const m = PRECIO_POR_ID.exec(par);
+    if (!m) return null;
+    const valor = Number(m[2]);
+    if (valor < PRECIO_MIN || valor > PRECIO_MAX) return null;
+    const id = m[1].toUpperCase();
+    if (!(id in salida)) salida[id] = valor;
+  }
+  return salida;
+}
+
+/**
  * `"IG-013,ig-045"` → `["IG-013","IG-045"]`. `undefined` = no viene (vacío cuenta como ausente, spec §7.1);
  * `null` = viene inválida.
  */
@@ -82,18 +106,8 @@ function leerNumero(params: URLSearchParams, clave: string, min: number, max: nu
 function leerPreciosPorId(params: URLSearchParams): ReadonlyMap<string, number> | null | undefined {
   const crudo = params.get("precios");
   if (crudo === null || crudo.trim() === "") return undefined;
-  const pares = crudo.split(",").map((x) => x.trim()).filter((x) => x !== "");
-  if (pares.length === 0 || pares.length > MAX_MARCADAS) return null;
-  const salida = new Map<string, number>();
-  for (const par of pares) {
-    const m = PRECIO_POR_ID.exec(par);
-    if (!m) return null;
-    const valor = Number(m[2]);
-    if (valor < PRECIO_MIN || valor > PRECIO_MAX) return null;
-    const id = m[1].toUpperCase();
-    if (!salida.has(id)) salida.set(id, valor);
-  }
-  return salida;
+  const pares = leerParesDePrecio(crudo);
+  return pares === null ? null : new Map(Object.entries(pares));
 }
 
 export function leerConsultaRacion(
@@ -219,4 +233,39 @@ export function leerConsultaRacion(
       sinReferencia: params.get("sinReferencia") === "1",
     },
   };
+}
+
+/** Una fila de la respuesta, dicha solo por las dos claves que este cruce necesita. */
+interface FilaClasificada {
+  ig: string;
+  clase: string | null;
+}
+
+/**
+ * Qué exclusiones sobreviven a un cambio en «Mis alimentos»: la de un alimento que el productor volvió a marcar
+ * no, porque si no la casilla queda marcada y el alimento sigue fuera —la trampa que ninguna de las dos
+ * calculadoras puede tener—.
+ *
+ * `excluidos` guarda la clave real de la fila, que en la app es el `id` de un saco de la bodega; lo que el
+ * productor marca son códigos del maestro. El puente (`ig → clase`) está en las tres listas de la respuesta y no
+ * solo en la mezcla: una fila recién quitada ya no está en `lineas`, está nombrada en `descartes` o en
+ * `excluidas`. Mirar nada más que `lineas` hace la exclusión perpetua.
+ */
+export function levantarExclusiones(args: {
+  excluidos: readonly string[];
+  marcados: readonly string[];
+  lineas?: readonly FilaClasificada[];
+  descartes?: readonly FilaClasificada[];
+  excluidas?: readonly FilaClasificada[];
+}): string[] {
+  const claseDe = new Map<string, string | null>();
+  for (const f of [...(args.lineas ?? []), ...(args.descartes ?? []), ...(args.excluidas ?? [])]) {
+    if (!claseDe.has(f.ig)) claseDe.set(f.ig, f.clase);
+  }
+  const tenidos = new Set(args.marcados);
+  return args.excluidos.filter((clave) => {
+    // Una exclusión escrita como código del maestro no necesita cruce: el código ya es su propia clase.
+    const clase = claseDe.get(clave) ?? (ID_MAESTRO.test(clave) ? clave : null);
+    return clase === null || !tenidos.has(clase);
+  });
 }

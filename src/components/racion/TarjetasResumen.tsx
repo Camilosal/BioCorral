@@ -23,7 +23,7 @@ export interface CostoPorAnimal {
   animalDia: number;
 }
 
-export function Tarjeta(props: { titulo: string; grande: string; lineas: string[]; oscura?: boolean }) {
+function Tarjeta(props: { titulo: string; grande: string; lineas: string[]; oscura?: boolean }) {
   const { titulo, grande, lineas, oscura } = props;
   return (
     <div

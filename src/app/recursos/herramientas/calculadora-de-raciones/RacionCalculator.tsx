@@ -289,10 +289,6 @@ export function RacionCalculator() {
     [borrador.marcados, borrador.estacionales, datos, gramosPorNombre, kilos],
   );
 
-  /** El nombre es la única identidad que `noEntraron` trae, y la respuesta pertenece a lo confirmado: cruzar con
-   *  la marca ya mandada es lo que hace que el botón quite justo lo que la pantalla nombró. */
-  const idDeMarca = (nombre: string) => confirmado.marcados.find((m) => m.nombre === nombre)?.id ?? null;
-
   return (
     <div className="mt-6">
       {/* Una nota al margen, no un aviso en caja: el porqué completo de los números se lee en la franja del pie. */}
@@ -487,7 +483,6 @@ export function RacionCalculator() {
               onQuitarFila={quitarFila}
               onReemplazarFila={reemplazarFila}
               onRemedio={aplicarRemedio}
-              idDeMarca={idDeMarca}
               onPedirOpciones={pedirOpciones}
             />
           )}
