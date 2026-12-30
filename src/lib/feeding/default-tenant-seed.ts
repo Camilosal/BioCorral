@@ -633,6 +633,7 @@ export async function seedStarterFeedsAndPrograms(
       .values(
         missingFeeds.map((def) => {
           const std = findByIdInCatalog(feedCatalog, def.standardCatalogId);
+          // `group` solo alimenta la inferencia de especie/imagen: el saco vinculado no lo almacena.
           const group = std?.group ?? inferFeedCatalogGroup(def.feedType, def.name, def.category);
           const enrichment = resolveStandardFeedEnrichment({
             id: def.standardCatalogId || "",
@@ -650,8 +651,9 @@ export async function seedStarterFeedsAndPrograms(
           return {
             farmId,
             name: def.name,
-            category: def.category,
-            feedType: def.feedType,
+            // La clase del alimento vive en el maestro (`drizzle/0080`); un saco vinculado no guarda copia.
+            category: def.standardCatalogId ? null : def.category,
+            feedType: def.standardCatalogId ? null : def.feedType,
             unit: def.unit,
             currentStock: "0",
             minStock: def.minStock,
@@ -660,7 +662,6 @@ export async function seedStarterFeedsAndPrograms(
             dryMatterPct: def.dryMatterPct,
             crudeProteinPct: def.crudeProteinPct,
             standardCatalogId: def.standardCatalogId ?? null,
-            catalogGroup: group,
             sanitaryStatus: def.sanitaryStatus ?? null,
             energyKcalKgDm: def.energyKcalKgDm ?? null,
             calciumDmPct: def.calciumDmPct ?? null,
@@ -668,10 +669,9 @@ export async function seedStarterFeedsAndPrograms(
             lysineDigDmPct: def.lysineDigDmPct ?? null,
             metCysDigDmPct: def.metCysDigDmPct ?? null,
             crudeFiberDmPct: def.crudeFiberDmPct ?? null,
-            allowedSpecies: def.allowedSpecies ?? enrichment.targetSpecies,
-            imageUrl: def.imageUrl ?? enrichment.imageUrl,
-            description: def.description ?? enrichment.description,
-            regionalNames: def.regionalNames ?? enrichment.regionalNames,
+            allowedSpecies: def.standardCatalogId ? null : def.allowedSpecies ?? enrichment.targetSpecies,
+            imageUrl: def.standardCatalogId ? (def.imageUrl ?? null) : (def.imageUrl ?? enrichment.imageUrl),
+            description: def.standardCatalogId ? (def.description ?? null) : (def.description ?? enrichment.description),
           };
         }),
       )

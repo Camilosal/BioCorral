@@ -1,4 +1,10 @@
-import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
+import {
+  FEED_CURRENT_CATEGORIES,
+  FEED_CURRENT_TYPES,
+  currentFeedCategory,
+  currentFeedType,
+  inferFeedCatalogGroup,
+} from "@/lib/feed-classification";
 import { declaradoPorLaGranja, type FichaCampo, numeroEfectivo } from "@/lib/feeding/ficha-perfil";
 import type { FeedRowRole } from "@/lib/feeding/feed-master-vocab";
 import {
@@ -337,12 +343,22 @@ export interface StoredNutritionProfile {
   rowRole?: RowRole | null;
 }
 
+/**
+ * Un saco de la despensa reducido a lo que el formulador y las pantallas consultan.
+ *
+ * No trae `nutritionProfile` ni `regionalNames`: `drizzle/0080` borró esas columnas de `feed_inventory` porque
+ * repetían al maestro (medido: las 18 fichas JSON guardaban `origin`, `group`, `presentation`, `botanicalName`,
+ * `evidenceQuality`, `preparation`, `risks` y `sourceUrl` —todas claves que la fila del maestro publica— y
+ * ninguna diferencia era texto del productor: 25 descripciones "distintas" empezaban por `Origen/especie:` o por
+ * `Alimento registrado en inventario`, o sea que eran una versión vieja del maestro, no una nota de la granja).
+ */
 export interface FeedNutritionSourceInput {
   name?: string | null;
+  /** Clasificación del saco. `null` = fila del catálogo: la clase la define `feed_master_items`. */
   feedType?: string | null;
   category?: string | null;
-  catalogGroup?: string | null;
   standardCatalogId?: string | null;
+  /** Estado sanitario de ESTE lote (moho, retiro farmacológico), no de la receta. */
   sanitaryStatus?: string | null;
   dryMatterPct?: string | number | null;
   crudeProteinPct?: string | number | null;
@@ -355,9 +371,8 @@ export interface FeedNutritionSourceInput {
   lysineDigDmPct?: string | number | null;
   metCysDigDmPct?: string | number | null;
   crudeFiberDmPct?: string | number | null;
-  nutritionProfile?: StoredNutritionProfile | null;
+  /** Especies para las que la finca usa ESTE saco; `null` = manda `target_species_json` del maestro. */
   allowedSpecies?: string[] | null;
-  regionalNames?: string[] | null;
   description?: string | null;
   imageUrl?: string | null;
 }
@@ -382,13 +397,20 @@ export function resolveEffectiveFeedProfile(
 ) {
   const std = findByIdInCatalog(catalog, feed.standardCatalogId);
 
+  // CLASIFICACIÓN. Con `std` presente, la categoría y el tipo son del maestro: `drizzle/0079` tuvo que mover
+  // IG-041 e IG-044 de «En Fresco» a «Preparados» y ningún saco afectado se habría enterado, porque la ruta de
+  // alta copiaba `default_category` a `feed_inventory.category` en el momento de la compra. Esas dos columnas
+  // quedan para el alimento propio de la finca, que no tiene clase en el catálogo. `isFreshFeedCategory` decide
+  // con este valor el tope de forraje del plato (`diet-formulator.ts:414`), el precio de finca
+  // (`diet-calculator.ts:419`) y el chip «de la finca», así que un espejo desviado era agua fantasma en la ración.
+  const category = std?.defaultCategory ?? currentFeedCategory(feed.category) ?? null;
+  const feedType = std?.defaultFeedType ?? currentFeedType(feed.feedType) ?? null;
+
   // Una sola verdad nutricional y una sola regla para decidir de quién es un número: `numeroEfectivo`, la misma
   // que usa el formulador (`perfilEfectivoDeFila`). Manda el maestro porque el espejo de bodega no tenía camino
   // de mantenimiento —medido: las 37 filas vinculadas llevaban la copia y ninguna la declaraba, desviada desde el
   // seed (89,00 contra 90,00 de materia seca; 99,00 contra 99,90 de calcio)— y `drizzle/0074` borra esas copias.
   // Sobreviven lo que la granja declaró propio y el hueco del maestro, que es el saco que compró.
-  const perfil: Partial<StoredNutritionProfile> = std ? {} : ((feed.nutritionProfile ?? {}) as StoredNutritionProfile);
-  const espejo = (feed.nutritionProfile ?? {}) as StoredNutritionProfile;
   const numero = (campo: FichaCampo, deBodega: unknown, deMaestro: number | null | undefined): number | null =>
     numeroEfectivo(campo, toNumberOrNull(deBodega), deMaestro ?? null, feed.profileSource).valor;
 
@@ -402,8 +424,7 @@ export function resolveEffectiveFeedProfile(
   const crudeProteinDmPct =
     crudeProteinAsFedPct !== null && dryMatterPct && dryMatterPct > 0
       ? round2((crudeProteinAsFedPct / dryMatterPct) * 100)
-      : numero("crudeProteinDmPct", feed.crudeProteinDmPct ?? perfil.crudeProteinDmPct ?? espejo.crudeProteinDmPct,
-        std?.crudeProteinDmPct ?? null) ?? toNumberOrNull(perfil.crudeProteinDmPct ?? espejo.crudeProteinDmPct);
+      : numero("crudeProteinDmPct", feed.crudeProteinDmPct, std?.crudeProteinDmPct ?? null);
 
   // El estado sanitario es del lote, no de la receta: la granja bloquea lo que ella compró.
   const sanitaryStatus =
@@ -411,7 +432,9 @@ export function resolveEffectiveFeedProfile(
     std?.sanitaryStatus ??
     null;
 
-  const resolvedGroup = perfil.group ?? std?.group ?? (std ? null : feed.catalogGroup) ?? null;
+  // El grupo (9 familias de `Catalogo Alimentos.csv`) es taxonomía del catálogo: se lee de la clase o se deduce
+  // del tipo y el nombre del saco, que es lo que ya hacían `bootstrap` y las pantallas como respaldo.
+  const resolvedGroup = std?.group ?? inferFeedCatalogGroup(feedType, feed.name, category) ?? null;
   const normalizedSpecies = std ? (std.targetSpecies ?? []) : normalizeFeedSpeciesList(feed.allowedSpecies);
   const effectiveAllowedSpecies =
     normalizedSpecies.length > 0
@@ -419,26 +442,27 @@ export function resolveEffectiveFeedProfile(
       : inferDefaultSpeciesByFeed({
           standardCatalogId: feed.standardCatalogId,
           group: resolvedGroup,
-          feedType: feed.feedType,
+          feedType,
           name: feed.name,
           sanitaryStatus,
         });
-  const normalizedRegional = std ? (std.regionalNames ?? []) : normalizeRegionalNamesList(feed.regionalNames);
-  const effectiveRegionalNames = normalizedRegional;
-  const effectiveDescription = std
-    ? (std.description ?? null)
-    : ((typeof feed.description === "string" && feed.description.trim()) ||
-        perfil.compositionNotes ||
-        null);
+  // Los nombres regionales son del catálogo; el saco aporta su propio `name`, que en la base local difiere del
+  // nombre de la clase en 35 de 37 filas — alias granjeros ya no hace falta guardarlos dos veces.
+  const effectiveRegionalNames = std?.regionalNames ?? [];
+  // La nota escrita por la finca manda; si no hay nota, se muestra la ficha del maestro. `drizzle/0080` vació del
+  // saco las descripciones que eran plantilla del sistema o copia exacta de la ficha, así que un valor aquí es
+  // texto de alguien. Es la misma regla que `imageUrl`: el maestro pone la base, la granja la corrige.
+  const notaDeLaFinca = (typeof feed.description === "string" && feed.description.trim()) || null;
+  const effectiveDescription = notaDeLaFinca ?? (std?.description ?? null);
   const effectiveImageUrl = std
     ? (typeof feed.imageUrl === "string" && feed.imageUrl.trim() ? feed.imageUrl : (std.imageUrl ?? null))
-    : ((typeof feed.imageUrl === "string" && feed.imageUrl.trim()) ||
+    : (typeof feed.imageUrl === "string" && feed.imageUrl.trim()) ||
         inferDefaultImageByFeed({
           standardCatalogId: feed.standardCatalogId,
           group: resolvedGroup,
-          feedType: feed.feedType,
+          feedType,
           name: feed.name,
-        }));
+        });
 
   return {
     standardCatalogId: std?.id ?? (feed.standardCatalogId || null),
@@ -458,9 +482,12 @@ export function resolveEffectiveFeedProfile(
     crudeFiberDmPct: numero("crudeFiberDmPct", feed.crudeFiberDmPct, std?.crudeFiberDmPct),
     lysineDigDmPct: numero("lysineDigDmPct", feed.lysineDigDmPct, std?.lysineDigDmPct),
     metCysDigDmPct: numero("metCysDigDmPct", feed.metCysDigDmPct, std?.metCysDigDmPct),
-    preparation: perfil.preparation ?? std?.preparation ?? null,
-    risks: perfil.risks ?? std?.risks ?? null,
-    sourceUrl: perfil.sourceUrl ?? std?.sourceUrl ?? null,
+    category,
+    feedType,
+    group: resolvedGroup,
+    preparation: std?.preparation ?? null,
+    risks: std?.risks ?? null,
+    sourceUrl: std?.sourceUrl ?? null,
     allowedSpecies: effectiveAllowedSpecies,
     regionalNames: effectiveRegionalNames,
     description: effectiveDescription,

@@ -6,7 +6,7 @@ import { searchFarmKnowledge } from "./knowledge";
 import { jevRerankCandidates } from "./jev-routing";
 import { searchNavigation } from "@/lib/navigation";
 import { FEATURE_FLAG_CATALOG } from "@/lib/onboarding";
-import { FEED_CATALOG_GROUPS, FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
+import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
 import { findStandardFeedByIdAsync } from "@/lib/feeding/feed-master-repository";
 import { getFinanceExpenseSnapshot } from "@/lib/finance/finance-catalog-snapshot";
 
@@ -3518,11 +3518,6 @@ const gestionarAlimento: AgentTool = {
         type: "string",
         enum: [...FEED_CURRENT_TYPES],
       },
-      grupo_catalogo: {
-        type: "string",
-        enum: [...FEED_CATALOG_GROUPS],
-        description: "Grupo oficial de Catalogo Alimentos.csv (Balanceados, Cereales y semillas, Hojas y forrajes, etc.).",
-      },
       unidad: { type: "string", description: "kg, lb o litros (por defecto kg)." },
       stock_actual: { type: "number", minimum: 0 },
       stock_minimo: { type: "number", minimum: 0 },
@@ -3541,11 +3536,6 @@ const gestionarAlimento: AgentTool = {
         description: "Para qué especies aplica este alimento (ej. ['conejo', 'cuy'] o ['gallina']).",
       },
       descripcion: { type: "string", description: "Ficha descriptiva del alimento, preparación y precauciones." },
-      nombres_regionales: {
-        type: "array",
-        items: { type: "string" },
-        description: "Nombres regionales o sinónimos (ej. ['Cuido', 'Purina', 'Ahuyama', 'Zapallo']).",
-      },
     },
     required: ["nombre"],
     additionalProperties: false,
@@ -3570,7 +3560,6 @@ const gestionarAlimento: AgentTool = {
         name: String(args.nombre).trim(),
         category: args.categoria || stdFeed?.defaultCategory || existing.category,
         feedType: args.tipo_alimento || stdFeed?.defaultFeedType || existing.feedType,
-        ...(args.grupo_catalogo || stdFeed?.group ? { catalogGroup: args.grupo_catalogo || stdFeed?.group } : {}),
         unit: args.unidad || existing.unit,
         currentStock: args.stock_actual !== undefined ? Number(args.stock_actual) : Number(existing.currentStock),
         minStock: args.stock_minimo !== undefined ? String(args.stock_minimo) : existing.minStock,
@@ -3586,7 +3575,6 @@ const gestionarAlimento: AgentTool = {
         crudeFiberDmPct: args.fibra_ms_pct !== undefined ? Number(args.fibra_ms_pct) : existing.crudeFiberDmPct,
         ...(args.especies_objetivo !== undefined ? { allowedSpecies: args.especies_objetivo } : {}),
         ...(args.descripcion !== undefined ? { description: args.descripcion } : {}),
-        ...(args.nombres_regionales !== undefined ? { regionalNames: args.nombres_regionales } : {}),
       };
       return {
         args: { _method: "PUT", payload },
@@ -3598,7 +3586,6 @@ const gestionarAlimento: AgentTool = {
       name: String(args.nombre).trim(),
       category: args.categoria || stdFeed?.defaultCategory || "Concentrado",
       feedType: args.tipo_alimento || stdFeed?.defaultFeedType || "Concentrado Aves",
-      ...(args.grupo_catalogo || stdFeed?.group ? { catalogGroup: args.grupo_catalogo || stdFeed?.group } : {}),
       unit: args.unidad || stdFeed?.defaultUnit || "kg",
       currentStock: args.stock_actual !== undefined ? Number(args.stock_actual) : 0,
       minStock: args.stock_minimo !== undefined ? String(args.stock_minimo) : "0",
@@ -3620,7 +3607,6 @@ const gestionarAlimento: AgentTool = {
         args.fibra_ms_pct !== undefined ? Number(args.fibra_ms_pct) : stdFeed?.crudeFiberDmPct ?? undefined,
       ...(args.especies_objetivo !== undefined ? { allowedSpecies: args.especies_objetivo } : {}),
       ...(args.descripcion !== undefined ? { description: args.descripcion } : {}),
-      ...(args.nombres_regionales !== undefined ? { regionalNames: args.nombres_regionales } : {}),
     };
     return {
       args: { _method: "POST", payload },

@@ -112,7 +112,6 @@ interface FeedItem {
   calciumDmPct?: string | null;
   availablePhosphorusDmPct?: string | null;
   crudeFiberDmPct?: string | null;
-  nutritionProfile?: Record<string, unknown> | null;
   allowedSpecies?: string[] | null;
   imageUrl?: string | null;
   description?: string | null;

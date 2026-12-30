@@ -611,34 +611,6 @@ async function nextBatchSequentialCodes(
   return Array.from({ length: count }, (_, idx) => `${prefix}-${String(max + idx + 1).padStart(3, "0")}`);
 }
 
-function feedTypeForSpecies(
-  speciesList: string[],
-):
-  | "Concentrado Aves"
-  | "Concentrado Pollo Engorde"
-  | "Concentrado Codorniz"
-  | "Concentrado Patos"
-  | "Concentrado Conejos"
-  | "Concentrado Cuyes"
-  | "Concentrado Multiespecie" {
-  if (speciesList.length === 1) {
-    const sp = speciesList[0];
-    if (sp === "codorniz") return "Concentrado Codorniz";
-    if (sp === "conejo") return "Concentrado Conejos";
-    if (sp === "cuy") return "Concentrado Cuyes";
-    if (sp === "pato") return "Concentrado Patos";
-    if (sp === "pollo") return "Concentrado Pollo Engorde";
-    return "Concentrado Aves";
-  }
-  const hasMammals = speciesList.some((sp) => sp === "conejo" || sp === "cuy");
-  const hasBirds = speciesList.some(
-    (sp) => sp === "gallina" || sp === "gallo" || sp === "pollo" || sp === "codorniz" || sp === "pato",
-  );
-  if (hasMammals && !hasBirds) return "Concentrado Multiespecie";
-  if (!hasMammals && hasBirds) return "Concentrado Aves";
-  return "Concentrado Multiespecie";
-}
-
 function defaultStandardCatalogForSpecies(speciesList: string[]): string {
   if (speciesList.length === 1) {
     const sp = speciesList[0];
@@ -967,15 +939,12 @@ export async function executeDay1Setup(
         .insert(feedInventory)
         .values({
           name: feedName,
-          category: "Concentrado",
-          feedType: feedTypeForSpecies(speciesList),
           unit: "kg",
           currentStock: totalFeedKg.toFixed(5),
           minStock: Math.max(40, Math.round(totalFeedKg * 0.25)).toFixed(2),
           costPerUnit: costPerKg,
           supplier: "Inventario inicial en bodega",
           standardCatalogId: stdFeed?.id ?? defaultStdId,
-          catalogGroup: stdFeed?.group ?? "Balanceados",
           sanitaryStatus: stdFeed?.sanitaryStatus ?? "CONDICIONAL",
           dryMatterPct: stdFeed?.dryMatterPct != null ? stdFeed.dryMatterPct.toFixed(2) : "89.00",
           crudeProteinPct:
@@ -985,10 +954,7 @@ export async function executeDay1Setup(
           availablePhosphorusDmPct:
             stdFeed?.availablePhosphorusDmPct != null ? stdFeed.availablePhosphorusDmPct.toFixed(2) : null,
           crudeFiberDmPct: stdFeed?.crudeFiberDmPct != null ? stdFeed.crudeFiberDmPct.toFixed(2) : null,
-          allowedSpecies: speciesList.length > 0 ? speciesList : stdFeed?.targetSpecies ?? ["gallina"],
-          imageUrl: stdFeed?.imageUrl ?? "/images/alimentos/concentrado-aves.svg",
-          description: stdFeed?.description ?? null,
-          regionalNames: stdFeed?.regionalNames ?? [],
+          imageUrl: "/images/alimentos/concentrado-aves.svg",
         })
         .returning();
       await tx.insert(feedMovements).values({

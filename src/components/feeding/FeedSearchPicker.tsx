@@ -338,7 +338,6 @@ export function FeedSearchPicker({
                         {
                           name: feed.name,
                           feedType: feed.feedType,
-                          catalogGroup: feed.catalogGroup,
                           standardCatalogId: feed.standardCatalogId,
                           imageUrl: feed.imageUrl,
                         },

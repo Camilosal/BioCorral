@@ -60,7 +60,6 @@ export interface FeedFichaRecord {
   preparation?: string | null;
   risks?: string | null;
   sourceUrl?: string | null;
-  nutritionProfile?: Record<string, unknown> | null;
 }
 
 const SPECIES_ICON_MAP: Record<FeedingSpecies, string> = {
@@ -139,20 +138,15 @@ export function FeedFichaModal({
   const std = findByIdInCatalog(feedCatalog, feed.standardCatalogId);
   const base = std ? resolveFeedBase(std, feedCatalog) : null;
   const motivoAusencia = std ? reasonForMissingValue(std) : null;
-  const profile = (feed.nutritionProfile ?? {}) as Record<string, unknown>;
-  const resolvedGroup = feed.catalogGroup || (profile.group as string | undefined) || std?.group || null;
   // Enriquecimiento efectivo (especies, sinónimos, imagen, descripción) vía el
   // resolver puro del catálogo: feed guardado > item estándar IG > inferencia.
   const effective = resolveEffectiveFeedProfile(
     {
       name: feed.name,
       feedType: feed.feedType,
-      catalogGroup: resolvedGroup,
       standardCatalogId: feed.standardCatalogId,
       sanitaryStatus: feed.sanitaryStatus,
-      nutritionProfile: feed.nutritionProfile ?? null,
       allowedSpecies: feed.allowedSpecies,
-      regionalNames: feed.regionalNames,
       description: feed.description,
       imageUrl: feed.imageUrl,
     },
@@ -165,16 +159,12 @@ export function FeedFichaModal({
     effective.description ||
     "Ficha de alimento de inventario. Completa la descripción y etiqueta nutricional para mejorar las recomendaciones.";
   const resolvedImage = effective.imageUrl;
-  const preparation =
-    feed.preparation || (profile.preparation as string | undefined) || std?.preparation || null;
-  const risks = feed.risks || (profile.risks as string | undefined) || std?.risks || null;
-  const botanicalName =
-    feed.botanicalName || (profile.botanicalName as string | undefined) || std?.botanicalName || null;
-  const presentation =
-    feed.presentation || (profile.presentation as string | undefined) || std?.presentation || null;
-  const sourceUrl =
-    feed.sourceUrl || (profile.sourceUrl as string | undefined) || std?.sourceUrl || null;
-  const sanitaryStatus = feed.sanitaryStatus || std?.sanitaryStatus || null;
+  const preparation = feed.preparation || effective.preparation || null;
+  const risks = feed.risks || effective.risks || null;
+  const botanicalName = feed.botanicalName || std?.botanicalName || null;
+  const presentation = feed.presentation || std?.presentation || null;
+  const sourceUrl = feed.sourceUrl || effective.sourceUrl || null;
+  const sanitaryStatus = effective.sanitaryStatus;
 
   /**
    * Qué columnas de bodega escribió el maestro. La lista la redacta el servidor al dar de alta,
@@ -286,9 +276,9 @@ export function FeedFichaModal({
       title={feed.name}
       subtitle={[
         feed.standardCatalogId ? `Código ${feed.standardCatalogId}` : null,
-        resolvedGroup,
-        feed.category ? feedCategoryLabel(feed.category) : null,
-        feed.feedType ? feedTypeLabel(feed.feedType) : null,
+        effective.group,
+        effective.category ? feedCategoryLabel(effective.category) : null,
+        effective.feedType ? feedTypeLabel(effective.feedType) : null,
       ]
         .filter(Boolean)
         .join(" · ")}
@@ -789,7 +779,6 @@ export function FeedCatalogExplorerModal({
                   {
                     name: feed.name,
                     feedType: feed.feedType,
-                    catalogGroup: feed.catalogGroup,
                     standardCatalogId: feed.standardCatalogId,
                     imageUrl: feed.imageUrl,
                   },

@@ -29,8 +29,8 @@ import {
   weightLogs,
 } from "@/db/schema";
 import { isDateOnly, todayColombiaIso } from "@/lib/date-validation";
-import { feedTypeLabel, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
-import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
+import { feedTypeLabel } from "@/lib/feed-classification";
+import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import {
   CAPEX_CLASSIFICATION_LABELS,
@@ -515,18 +515,28 @@ async function loadAlimentoInventario(): Promise<ExportDatasetResult> {
     headers: ALIMENTO_INVENTARIO_HEADERS,
     truncated,
     rows: rows.map((row) => {
-      const std = findByIdInCatalog(feedCatalog, row.standardCatalogId);
-      const group =
-        std?.group ??
-        normalizeFeedCatalogGroup(row.catalogGroup) ??
-        inferFeedCatalogGroup(row.feedType, row.name, row.category);
+      // `drizzle/0080` deja vacía en el saco la clase que pertenece al maestro: el CSV se exporta resuelto,
+      // con la misma regla que lee la pantalla, para que descargar el inventario no devuelva filas sin categoría.
+      const clase = resolveEffectiveFeedProfile(
+        {
+          name: row.name,
+          category: row.category,
+          feedType: row.feedType,
+          standardCatalogId: row.standardCatalogId,
+          sanitaryStatus: row.sanitaryStatus,
+          allowedSpecies: row.allowedSpecies,
+          description: row.description,
+          imageUrl: row.imageUrl,
+        },
+        feedCatalog,
+      );
       return [
         row.name,
         str(row.standardCatalogId),
-        group,
-        row.category,
-        feedTypeLabel(row.feedType),
-        str(row.sanitaryStatus ?? std?.sanitaryStatus),
+        clase.group,
+        clase.category,
+        feedTypeLabel(clase.feedType),
+        str(clase.sanitaryStatus),
         row.unit,
         num(row.currentStock),
         num(row.minStock),

@@ -56,7 +56,6 @@ export default async function AlimentacionInventoryPage({
     calciumDmPct: f.calciumDmPct,
     availablePhosphorusDmPct: f.availablePhosphorusDmPct,
     crudeFiberDmPct: f.crudeFiberDmPct,
-    nutritionProfile: (f.nutritionProfile ?? null) as Record<string, unknown> | null,
     allowedSpecies: f.allowedSpecies,
     imageUrl: f.imageUrl,
     description: f.description,

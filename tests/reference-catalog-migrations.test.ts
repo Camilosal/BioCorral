@@ -213,15 +213,16 @@ describe("Migraciones de catálogos de referencia (controlDb)", () => {
     ));
     expect((tablas.rows as unknown as Array<{ relname: string }>).map((r) => r.relname)).toEqual([]);
 
-    // Y la marca que declaraba «este número es copia del maestro» ya no queda en ninguna bodega viva: lo que
-    // se borra es el duplicado, no lo que la finca digito. Se limita a granjas existentes porque ese es el
-    // alcance de la migración — el guard de ciclo de vida (drizzle/0044) no deja escribir filas huérfanas.
-    const marcados = await controlDb.execute(sql.raw(
-      `SELECT count(*)::int AS n FROM feed_inventory f
-        WHERE f.standard_catalog_id IS NOT NULL
-          AND jsonb_exists(f.nutrition_profile, 'derivedFromMaster')
-          AND EXISTS (SELECT 1 FROM farms w WHERE w.id = f.farm_id)`,
+    // Y la marca que declaraba «este número es copia del maestro» ya no puede existir: `drizzle/0080` borró la
+    // columna entera, así que la invariant pasó de «ninguna fila la usa» a «no hay dónde guardarla». Fijada por
+    // ausencia —un `ADD COLUMN` reintroducido en una migración futura vuelve a traer la duplicidad, y esta prueba
+    // es lo único que lo denuncia antes del despliegue.
+    const copias = await controlDb.execute(sql.raw(
+      `SELECT attname FROM pg_attribute
+        WHERE attrelid = 'feed_inventory'::regclass AND attnum > 0 AND NOT attisdropped
+          AND attname IN ('nutrition_profile', 'catalog_group', 'regional_names', 'max_inclusion_pct')
+        ORDER BY attname`,
     ));
-    expect(Number((marcados.rows as unknown as Array<{ n: number }>)[0].n)).toBe(0);
+    expect((copias.rows as unknown as Array<{ attname: string }>).map((r) => r.attname)).toEqual([]);
   });
 });

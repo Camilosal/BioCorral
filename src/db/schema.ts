@@ -373,8 +373,11 @@ export const feedInventory = pgTable("feed_inventory", {
   farmId: farmIdCol(),
   id: uuid("id").defaultRandom().primaryKey(),
   name: varchar("name", { length: 200 }).notNull(),
-  category: feedCategoryEnum("category").notNull(),
-  feedType: feedTypeEnum("feed_type").notNull(),
+  // Clasificación: solo para un alimento propio de la finca (`standard_catalog_id is null`). Cuando la fila
+  // pertenece a una clase del maestro, la clase vive ALLÁ y estas dos columnas quedan NULL: `drizzle/0079`
+  // movió la categoría de dos filas del maestro y ningún saco copiado se enteró. Ver `claseDelAlimento`.
+  category: feedCategoryEnum("category"),
+  feedType: feedTypeEnum("feed_type"),
   unit: varchar("unit", { length: 30 }).notNull(), // kg, lb, litros
   currentStock: decimal("current_stock", { precision: 13, scale: 5 }).default("0").notNull(),
   minStock: decimal("min_stock", { precision: 10, scale: 2 }).default("0").notNull(),
@@ -386,10 +389,8 @@ export const feedInventory = pgTable("feed_inventory", {
   // dependa de ir comparando campo por campo contra `feed_master_items` en cada petición.
   crudeProteinDmPct: decimal("crude_protein_dm_pct", { precision: 5, scale: 2 }), // % proteína ya en base materia seca
   proteinBasis: varchar("protein_basis", { length: 8 }), // ms | fresco — la escala en que se digitó `crude_protein_pct`
-  maxInclusionPct: decimal("max_inclusion_pct", { precision: 5, scale: 2 }), // tope de uso % MS (espejo del del maestro)
   profileSource: jsonb("profile_source").$type<Record<string, string>>(), // procedencia por campo: ficha | catalogo
   standardCatalogId: varchar("standard_catalog_id", { length: 20 }), // Referencia IG-xxx de Catalogo Alimentos.csv
-  catalogGroup: varchar("catalog_group", { length: 80 }), // Grupo oficial de Catalogo Alimentos.csv (9 grupos)
   sanitaryStatus: varchar("sanitary_status", { length: 24 }), // CONDICIONAL | RESTRINGIDO | NO USAR
   energyKcalKgDm: decimal("energy_kcal_kg_dm", { precision: 7, scale: 2 }), // EM kcal/kg MS
   calciumDmPct: decimal("calcium_dm_pct", { precision: 5, scale: 2 }), // Ca % MS
@@ -397,18 +398,13 @@ export const feedInventory = pgTable("feed_inventory", {
   lysineDigDmPct: decimal("lysine_dig_dm_pct", { precision: 5, scale: 2 }), // Lis dig % MS
   metCysDigDmPct: decimal("met_cys_dig_dm_pct", { precision: 5, scale: 2 }), // Met+Cys dig % MS
   crudeFiberDmPct: decimal("crude_fiber_dm_pct", { precision: 5, scale: 2 }), // Fibra bruta % MS
-  nutritionProfile: jsonb("nutrition_profile"), // Metadatos de composición, preparación, riesgos y fuente
-  allowedSpecies: jsonb("allowed_species").$type<string[]>().default([]).notNull(), // Especies compatibles (gallina, gallo, pollo, codorniz, pato, conejo, cuy)
-  imageUrl: text("image_url"), // Ilustración del catálogo o foto cargada por el productor
-  description: text("description"), // Ficha descriptiva de uso, preparación y notas regionales
-  regionalNames: jsonb("regional_names").$type<string[]>().default([]).notNull(), // Nombres comunes/regionales (cuido, purina, chonque, zapallo...)
+  allowedSpecies: jsonb("allowed_species").$type<string[]>(), // Especies de un alimento propio de la finca; NULL en una fila del catálogo (manda `target_species_json`)
+  imageUrl: text("image_url"), // Foto cargada por el productor; NULL = la ilustración del maestro
+  description: text("description"), // Nota propia de la finca; NULL = se muestra la ficha curada del maestro
+
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
-  check(
-    "feed_inventory_catalog_group_valid",
-    sql`${t.catalogGroup} IS NULL OR ${t.catalogGroup} IN ('Balanceados', 'Cereales y semillas', 'Frutas', 'Hojas y forrajes', 'Hortalizas y verduras', 'Insectos y anélidos', 'Minerales y aditivos', 'Raíces y tubérculos', 'Recuperados y subproductos')`,
-  ),
   check(
     "feed_inventory_sanitary_status_valid",
     sql`${t.sanitaryStatus} IS NULL OR ${t.sanitaryStatus} IN ('CONDICIONAL', 'RESTRINGIDO', 'NO USAR')`,

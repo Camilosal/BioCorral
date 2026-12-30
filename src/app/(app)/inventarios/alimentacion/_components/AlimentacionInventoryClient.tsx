@@ -48,7 +48,6 @@ export interface FeedInventoryRow {
   calciumDmPct?: string | null;
   availablePhosphorusDmPct?: string | null;
   crudeFiberDmPct?: string | null;
-  nutritionProfile?: Record<string, unknown> | null;
   allowedSpecies?: string[] | null;
   imageUrl?: string | null;
   description?: string | null;
@@ -215,7 +214,6 @@ export function AlimentacionInventoryClient({
               {
                 name: f.name,
                 feedType: f.feedType,
-                catalogGroup: f.catalogGroup,
                 standardCatalogId: f.standardCatalogId,
                 imageUrl: f.imageUrl,
               },

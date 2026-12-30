@@ -1,7 +1,6 @@
 import { db } from "@/db";
 import { feedInventory, feedMovements } from "@/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 import type { FeedingSpecies } from "@/lib/species";
@@ -31,7 +30,6 @@ export interface FeedInventoryProjection {
   lysineDigDmPct: string | null;
   metCysDigDmPct: string | null;
   crudeFiberDmPct: string | null;
-  nutritionProfile: unknown;
   allowedSpecies: FeedingSpecies[];
   imageUrl: string | null;
   description: string | null;
@@ -98,14 +96,10 @@ export async function getFeedInventoryProjection(
 
     const stockNormalized = normalizeFeedQuantityToKg(currentStock, f.unit);
     const consumptionNormalized = normalizeFeedQuantityToKg(dailyConsumption, f.unit);
-    const resolvedGroup =
-      normalizeFeedCatalogGroup(f.catalogGroup) ??
-      inferFeedCatalogGroup(f.feedType, f.name, f.category);
     const effectiveProfile = resolveEffectiveFeedProfile({
       name: f.name,
       feedType: f.feedType,
       category: f.category,
-      catalogGroup: resolvedGroup,
       standardCatalogId: f.standardCatalogId,
       sanitaryStatus: f.sanitaryStatus,
       dryMatterPct: f.dryMatterPct,
@@ -118,9 +112,7 @@ export async function getFeedInventoryProjection(
       lysineDigDmPct: f.lysineDigDmPct,
       metCysDigDmPct: f.metCysDigDmPct,
       crudeFiberDmPct: f.crudeFiberDmPct,
-      nutritionProfile: (f.nutritionProfile ?? null) as Record<string, unknown> | null,
       allowedSpecies: f.allowedSpecies,
-      regionalNames: f.regionalNames,
       description: f.description,
       imageUrl: f.imageUrl,
     }, feedCatalog);
@@ -128,8 +120,8 @@ export async function getFeedInventoryProjection(
     return {
       id: f.id,
       name: f.name,
-      category: f.category,
-      feedType: f.feedType,
+      category: effectiveProfile.category ?? "Preparados",
+      feedType: effectiveProfile.feedType ?? "Otro",
       unit: f.unit,
       currentStock: f.currentStock,
       minStock: f.minStock,
@@ -140,15 +132,14 @@ export async function getFeedInventoryProjection(
       crudeProteinDmPct: f.crudeProteinDmPct,
       profileSource: f.profileSource,
       standardCatalogId: f.standardCatalogId ?? null,
-      catalogGroup: resolvedGroup,
-      sanitaryStatus: f.sanitaryStatus ?? null,
+      catalogGroup: effectiveProfile.group,
+      sanitaryStatus: effectiveProfile.sanitaryStatus,
       energyKcalKgDm: f.energyKcalKgDm ?? null,
       calciumDmPct: f.calciumDmPct ?? null,
       availablePhosphorusDmPct: f.availablePhosphorusDmPct ?? null,
       lysineDigDmPct: f.lysineDigDmPct ?? null,
       metCysDigDmPct: f.metCysDigDmPct ?? null,
       crudeFiberDmPct: f.crudeFiberDmPct ?? null,
-      nutritionProfile: f.nutritionProfile ?? null,
       allowedSpecies: effectiveProfile.allowedSpecies,
       imageUrl: effectiveProfile.imageUrl,
       description: effectiveProfile.description,

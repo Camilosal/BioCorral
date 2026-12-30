@@ -38,7 +38,6 @@ export const GET = withApiHandler(async () => {
         name: feedInventory.name,
         category: feedInventory.category,
         feedType: feedInventory.feedType,
-        catalogGroup: feedInventory.catalogGroup,
         standardCatalogId: feedInventory.standardCatalogId,
         sanitaryStatus: feedInventory.sanitaryStatus,
         dryMatterPct: feedInventory.dryMatterPct,
@@ -51,15 +50,11 @@ export const GET = withApiHandler(async () => {
         lysineDigDmPct: feedInventory.lysineDigDmPct,
         metCysDigDmPct: feedInventory.metCysDigDmPct,
         crudeFiberDmPct: feedInventory.crudeFiberDmPct,
-        nutritionProfile: feedInventory.nutritionProfile,
         allowedSpecies: feedInventory.allowedSpecies,
       })
       .from(feedInventory),
   ]);
-  const availableFeeds = allInventoryFeeds.map((f) => ({
-    ...f,
-    nutritionProfile: (f.nutritionProfile ?? null) as Record<string, unknown> | null,
-  }));
+  const availableFeeds = allInventoryFeeds;
   // Snapshot del maestro de alimentos: una vez por request, se reutiliza en todas las etapas.
   const { items: feedCatalog } = await getFeedMasterSnapshot();
   const result = [];
@@ -78,7 +73,6 @@ export const GET = withApiHandler(async () => {
         percentage: feedPrograms.percentage,
         dailyAmountPerHen: feedPrograms.dailyAmountPerHen,
         feedCategory: feedInventory.category,
-        catalogGroup: feedInventory.catalogGroup,
         dryMatterPct: feedInventory.dryMatterPct,
         crudeProteinPct: feedInventory.crudeProteinPct,
         crudeProteinDmPct: feedInventory.crudeProteinDmPct,
@@ -91,7 +85,6 @@ export const GET = withApiHandler(async () => {
         lysineDigDmPct: feedInventory.lysineDigDmPct,
         metCysDigDmPct: feedInventory.metCysDigDmPct,
         crudeFiberDmPct: feedInventory.crudeFiberDmPct,
-        nutritionProfile: feedInventory.nutritionProfile,
         allowedSpecies: feedInventory.allowedSpecies,
         imageUrl: feedInventory.imageUrl,
       })
@@ -104,7 +97,6 @@ export const GET = withApiHandler(async () => {
         name: p.feedName,
         feedType: p.feedType,
         category: p.feedCategory,
-        catalogGroup: p.catalogGroup,
         standardCatalogId: p.standardCatalogId,
         sanitaryStatus: p.sanitaryStatus,
         dryMatterPct: p.dryMatterPct,
@@ -117,14 +109,13 @@ export const GET = withApiHandler(async () => {
         lysineDigDmPct: p.lysineDigDmPct,
         metCysDigDmPct: p.metCysDigDmPct,
         crudeFiberDmPct: p.crudeFiberDmPct,
-        nutritionProfile: p.nutritionProfile as Record<string, unknown> | null,
         allowedSpecies: p.allowedSpecies,
       }, feedCatalog);
       return {
         grams: Number(p.dailyAmountPerHen),
         dryMatterPct: resolved.dryMatterPct,
         crudeProteinPct: resolved.crudeProteinAsFedPct,
-        category: p.feedCategory,
+        category: resolved.category,
         energyKcalKgDm: resolved.energyKcalKgDm,
         calciumDmPct: resolved.calciumDmPct,
         availablePhosphorusDmPct: resolved.availablePhosphorusDmPct,

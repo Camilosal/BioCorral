@@ -2,7 +2,9 @@ import { gte } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { feedInventory, supplyInventory } from "@/db/schema";
-import { feedTypeLabel, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
+import { feedTypeLabel } from "@/lib/feed-classification";
+import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
+import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
 import { parseIntegrationPagination, withIntegrationContext } from "@/lib/integrations/auth-guard";
 import { formatInventoryItemForProfile, type CanonicalInventoryItem } from "@/lib/integrations/profiles";
 
@@ -29,7 +31,7 @@ export async function GET(req: NextRequest) {
       const includeSupplies = kind === "all" || kind === "insumo" || kind === "supply";
       const sinceDate = updatedSince ? new Date(updatedSince) : null;
 
-      const [feeds, supplies] = await Promise.all([
+      const [feeds, supplies, feedMaster] = await Promise.all([
         includeFeeds
           ? db
               .select()
@@ -42,24 +44,38 @@ export async function GET(req: NextRequest) {
               .from(supplyInventory)
               .where(sinceDate ? gte(supplyInventory.updatedAt, sinceDate) : undefined)
           : Promise.resolve([]),
+        includeFeeds ? getFeedMasterSnapshot() : Promise.resolve({ items: [] }),
       ]);
 
       const canonical: CanonicalInventoryItem[] = [
         ...feeds.map((f) => {
           const stock = Number(f.currentStock);
           const cost = Number(f.costPerUnit);
+          // Desde `drizzle/0080` la clase de un saco vinculado vive solo en el maestro, así que el contrato
+          // externo la recibe del resolver: es la misma regla que usa la pantalla, no una segunda versión.
+          const clase = resolveEffectiveFeedProfile(
+            {
+              name: f.name,
+              category: f.category,
+              feedType: f.feedType,
+              standardCatalogId: f.standardCatalogId,
+              sanitaryStatus: f.sanitaryStatus,
+              allowedSpecies: f.allowedSpecies,
+              description: f.description,
+              imageUrl: f.imageUrl,
+            },
+            feedMaster.items,
+          );
           return {
             id: f.id,
             sku: f.standardCatalogId ? `${f.standardCatalogId}-FEED-${f.id.slice(0, 6).toUpperCase()}` : `FEED-${f.id.slice(0, 8).toUpperCase()}`,
             itemType: "alimento" as const,
             name: f.name,
-            category: f.category,
-            subCategory: feedTypeLabel(f.feedType),
+            category: clase.category ?? "Preparados",
+            subCategory: feedTypeLabel(clase.feedType),
             standardCatalogId: f.standardCatalogId ?? null,
-            catalogGroup:
-              normalizeFeedCatalogGroup(f.catalogGroup) ??
-              inferFeedCatalogGroup(f.feedType, f.name, f.category),
-            sanitaryStatus: f.sanitaryStatus ?? null,
+            catalogGroup: clase.group,
+            sanitaryStatus: clase.sanitaryStatus,
             dryMatterPct: f.dryMatterPct != null ? Number(f.dryMatterPct) : null,
             crudeProteinPct: f.crudeProteinPct != null ? Number(f.crudeProteinPct) : null,
             unit: f.unit,

@@ -24,6 +24,7 @@ import {
   FEED_CURRENT_TYPES,
   currentFeedCategory,
   currentFeedType,
+  feedCategoryLabel,
   feedTypeLabel,
   inferFeedCatalogGroup,
   isPurchasedFeedCategory,
@@ -87,7 +88,6 @@ interface Feed {
   lysineDigDmPct?: string | null;
   metCysDigDmPct?: string | null;
   crudeFiberDmPct?: string | null;
-  nutritionProfile?: Record<string, unknown> | null;
   profileSource?: Record<string, string> | null;
   allowedSpecies?: string[] | null;
   imageUrl?: string | null;
@@ -152,7 +152,6 @@ function nutricionEfectiva(f: Feed | undefined, catalog: ReadonlyArray<StandardF
       lysineDigDmPct: f?.lysineDigDmPct,
       metCysDigDmPct: f?.metCysDigDmPct,
       crudeFiberDmPct: f?.crudeFiberDmPct,
-      nutritionProfile: f?.nutritionProfile ?? null,
     },
     catalog,
   );
@@ -446,7 +445,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     name: "",
     category: "En Fresco",
     feedType: "Pastos y gramíneas",
-    catalogGroup: "Hojas y forrajes",
     unit: "kg",
     currentStock: "0",
     minStock: "0",
@@ -465,7 +463,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     allowedSpecies: ["gallina", "gallo", "pollo", "pato", "conejo", "cuy"] as FeedingSpecies[],
     imageUrl: "/images/alimentos/forrajes-hojas.svg",
     description: "",
-    regionalNamesText: "",
   };
   const [form, setForm] = useState(emptyFeedForm);
   /**
@@ -708,7 +705,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     setForm((prev) => ({
       ...prev,
       standardCatalogId: item.id,
-      catalogGroup: item.group,
       sanitaryStatus: item.sanitaryStatus,
       name: editing ? prev.name : item.name,
       category: item.defaultCategory,
@@ -718,7 +714,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       allowedSpecies: item.targetSpecies,
       imageUrl: item.imageUrl,
       description: editing && prev.description ? prev.description : item.description,
-      regionalNamesText: editing && prev.regionalNamesText ? prev.regionalNamesText : item.regionalNames.join(", "),
     }));
   };
 
@@ -746,7 +741,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     setForm({
       ...emptyFeedForm,
       standardCatalogId: item.id,
-      catalogGroup: item.group,
       sanitaryStatus: item.sanitaryStatus,
       name: item.name,
       category: item.defaultCategory,
@@ -755,29 +749,23 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       allowedSpecies: item.targetSpecies,
       imageUrl: item.imageUrl,
       description: item.description,
-      regionalNamesText: item.regionalNames.join(", "),
     });
     setModalOpen(true);
   };
 
   const openEditFeed = (f: Feed) => {
     const std = findByIdInCatalog(feedCatalog, f.standardCatalogId);
-    const resolvedGroup =
-      normalizeFeedCatalogGroup(f.catalogGroup) ??
-      std?.group ??
-      inferFeedCatalogGroup(f.feedType, f.name, f.category);
-    // Enriquecimiento efectivo (especies, sinónimos, imagen) vía el resolver
-    // puro del catálogo: feed guardado > item estándar IG > inferencia.
+    // Especies e imagen efectivo vía el resolver puro: saco de la finca > clase del maestro. Clasificación,
+    // grupo y sinónimos ya no se copian al saco (`drizzle/0080`), así que no entran por acá.
     const profile = resolveEffectiveFeedProfile(
       {
         name: f.name,
         feedType: f.feedType,
-        catalogGroup: resolvedGroup,
+        category: f.category,
         standardCatalogId: f.standardCatalogId,
         sanitaryStatus: f.sanitaryStatus,
-        nutritionProfile: f.nutritionProfile ?? null,
         allowedSpecies: f.allowedSpecies,
-        regionalNames: f.regionalNames,
+        description: f.description,
         imageUrl: f.imageUrl,
       },
       feedCatalog,
@@ -802,7 +790,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       name: f.name,
       category: currentFeedCategory(f.category) || f.category,
       feedType: currentFeedType(f.feedType) || f.feedType,
-      catalogGroup: resolvedGroup,
       unit: f.unit,
       currentStock: f.currentStock,
       minStock: f.minStock,
@@ -821,7 +808,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
       allowedSpecies: profile.allowedSpecies,
       imageUrl: profile.imageUrl,
       description: f.description || std?.description || "",
-      regionalNamesText: profile.regionalNames.join(", "),
     });
     setModalOpen(true);
   };
@@ -838,7 +824,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
 
   const saveFeed = async () => {
     const method = editing ? "PUT" : "POST";
-    const { regionalNamesText, ...restForm } = form;
     if (/^bulto /i.test(form.unit)) {
       const match = /^bulto ([0-9]+(?:\.[0-9]+)?) kg$/i.exec(form.unit);
       if (!match || Number(match[1]) <= 0 || Number(match[1]) > 100000 || form.unit.length > 30) {
@@ -848,18 +833,17 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
     }
     /** Casillas que siguen mostrando el número del maestro porque la finca no las escribio. */
     const sinTocar = Object.entries(copiadoDelMaestro)
-      .filter(([campo, texto]) => String((restForm as Record<string, unknown>)[campo] ?? "").trim() === texto)
+      .filter(([campo, texto]) => String((form as Record<string, unknown>)[campo] ?? "").trim() === texto)
       .map(([campo]) => campo);
     /**
      * Se envían vacías. Guardarlas sería duplicar otra vez la cifra —lo que `drizzle/0074` borró— y, peor, el
      * servidor las marcaría como declaración de la finca, de modo que dejarían de seguir al catálogo.
      */
     const payload = {
-      ...restForm,
+      ...form,
       ...Object.fromEntries(sinTocar.map((campo) => [campo, ""])),
-      currentStock: catalogView === "feeds" ? undefined : restForm.currentStock,
-      unit: catalogView === "feeds" && editing ? undefined : restForm.unit,
-      regionalNames: normalizeRegionalNamesList(regionalNamesText),
+      currentStock: catalogView === "feeds" ? undefined : form.currentStock,
+      unit: catalogView === "feeds" && editing ? undefined : form.unit,
     };
     const body = editing ? { ...payload, id: editing.id } : payload;
     setFeedError("");
@@ -1627,7 +1611,6 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
                   {
                     name: f.name,
                     feedType: f.feedType,
-                    catalogGroup: feedGroup,
                     standardCatalogId: f.standardCatalogId,
                     imageUrl: f.imageUrl,
                   },
@@ -2503,70 +2486,83 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
 
           <Input label="Nombre del Alimento" help="Nombre descriptivo del alimento. Ej: 'Larvas de BSF', 'Concentrado Conejos', 'Maíz molido'." value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ej: Concentrado Peletizado Cuyes" required />
 
-          {/* Para qué animales aplica */}
-          <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                <span className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">
-                  Para qué animales aplica
-                </span>
-                <FieldTooltip text="Marca una o varias especies que pueden consumir este alimento con seguridad." />
-              </div>
+          {/* Para qué animales aplica: si el saco es una clase del maestro, la especie la define esa clase. */}
+          {form.standardCatalogId ? (
+            <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3 space-y-1.5">
+              <span className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">Para qué animales aplica</span>
               <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setForm((p) => ({ ...p, allowedSpecies: ["gallina", "gallo", "pollo", "codorniz", "pato"] }))}
-                  className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-                >
-                  Solo aves
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm((p) => ({ ...p, allowedSpecies: ["conejo", "cuy"] }))}
-                  className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-                >
-                  Conejos y cuyes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm((p) => ({ ...p, allowedSpecies: ["gallina", "gallo", "pollo", "codorniz", "pato", "conejo", "cuy"] }))}
-                  className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
-                >
-                  Todas
-                </button>
+                {form.allowedSpecies.map((sp) => (
+                  <span
+                    key={sp}
+                    className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--iw-semantic-text-primary)]"
+                  >
+                    {FEED_SPECIES_SELECTOR_OPTIONS.find((o) => o.value === sp)?.shortLabel ?? sp}
+                  </span>
+                ))}
+              </div>
+              <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
+                Lo define la ficha {form.standardCatalogId} del maestro de alimentos. Quítale el código de ficha base
+                para marcar tú las especies de este saco.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  <span className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">
+                    Para qué animales aplica
+                  </span>
+                  <FieldTooltip text="Marca una o varias especies que pueden consumir este alimento con seguridad." />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, allowedSpecies: ["gallina", "gallo", "pollo", "codorniz", "pato"] }))}
+                    className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+                  >
+                    Solo aves
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, allowedSpecies: ["conejo", "cuy"] }))}
+                    className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+                  >
+                    Conejos y cuyes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, allowedSpecies: ["gallina", "gallo", "pollo", "codorniz", "pato", "conejo", "cuy"] }))}
+                    className="rounded-md border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--iw-semantic-text-secondary)] hover:text-[var(--iw-semantic-text-primary)]"
+                  >
+                    Todas
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {FEED_SPECIES_SELECTOR_OPTIONS.map((sp) => {
+                  const checked = form.allowedSpecies.includes(sp.value);
+                  return (
+                    <label
+                      key={sp.value}
+                      className={`flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[var(--iw-radius-control)] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${checked
+                        ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)]"
+                        : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)]"
+                        }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleFormSpecies(sp.value)}
+                        className="rounded border-slate-300 text-green-700 focus:ring-green-600"
+                      />
+                      <span>{sp.shortLabel}</span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {FEED_SPECIES_SELECTOR_OPTIONS.map((sp) => {
-                const checked = form.allowedSpecies.includes(sp.value);
-                return (
-                  <label
-                    key={sp.value}
-                    className={`flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[var(--iw-radius-control)] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${checked
-                      ? "border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-action-primary)]"
-                      : "border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-secondary)]"
-                      }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleFormSpecies(sp.value)}
-                      className="rounded border-slate-300 text-green-700 focus:ring-green-600"
-                    />
-                    <span>{sp.shortLabel}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
 
-          <Input
-            label="Nombres regionales / sinónimos"
-            help="Otros nombres con que se conoce este alimento en distintas regiones (separados por coma)."
-            value={form.regionalNamesText}
-            onChange={(e) => setForm({ ...form, regionalNamesText: e.target.value })}
-            placeholder="Ej: Cuido postura, Purina, Cuyina, Zapallo, Chonque"
-          />
+          )}
 
           <Textarea
             label="Descripción del alimento"
@@ -2644,15 +2640,30 @@ export default function AlimentacionPage({ catalogView }: { catalogView?: "progr
             </div>
           </div>
 
-          <Select label="Grupo del Catálogo (CSV)" help="Grupo oficial del Catálogo de Alimentos (IG-001..IG-126)." value={form.catalogGroup} onChange={(e) => setForm({ ...form, catalogGroup: e.target.value })}>
-            {FEED_CATALOG_GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
-          </Select>
-          <Select label="Categoría" help="Clasificación del alimento: de granja (producido por ti) o suplementario (comprado)." value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-            {categorySelectOptions.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </Select>
-          <Select label="Tipo de Alimento" help="Tipo específico de alimento según su origen o composición." value={form.feedType} onChange={(e) => setForm({ ...form, feedType: e.target.value })}>
-            {feedTypeSelectOptions.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </Select>
+          {/* La clase del alimento vive en el maestro; el saco vinculado solo la muestra. */}
+          {form.standardCatalogId ? (
+            <div className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3 space-y-1.5">
+              <span className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">Clasificación</span>
+              <p className="text-xs font-semibold text-[var(--iw-semantic-text-primary)]">
+                {findByIdInCatalog(feedCatalog, form.standardCatalogId)?.group ??
+                  inferFeedCatalogGroup(form.feedType, form.name, form.category)}{" "}
+                · {feedCategoryLabel(form.category)} · {feedTypeLabel(form.feedType)}
+              </p>
+              <p className="text-[11px] text-[var(--iw-semantic-text-secondary)]">
+                La define la ficha {form.standardCatalogId} del maestro de alimentos. Quítale el código de ficha base
+                para clasificar este saco tú mismo.
+              </p>
+            </div>
+          ) : (
+            <>
+              <Select label="Categoría" help="Clasificación del alimento: de granja (producido por ti) o suplementario (comprado)." value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                {categorySelectOptions.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </Select>
+              <Select label="Tipo de Alimento" help="Tipo específico de alimento según su origen o composición." value={form.feedType} onChange={(e) => setForm({ ...form, feedType: e.target.value })}>
+                {feedTypeSelectOptions.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </Select>
+            </>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Select label="Unidad de medida" help="Unidad en que se mide este alimento (kg, libras, litros, etc.)." value={/^bulto /i.test(form.unit) ? "__bulto__" : form.unit} disabled={Boolean(editing && /^bulto /i.test(editing.unit))} onChange={(e) => setForm({ ...form, unit: e.target.value === "__bulto__" ? "Bulto 40 kg" : e.target.value })}>
               {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}

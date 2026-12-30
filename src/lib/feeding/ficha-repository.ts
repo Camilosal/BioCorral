@@ -10,6 +10,9 @@
  * porque `drizzle/0074` borró las copias que se guardaban acá; así se puede responder qué saco se usó sin que una
  * casilla vacía dependa de la hora en que se leyó.
  *
+ * Desde `drizzle/0080` la fila tampoco guarda clase: categoría, tipo, grupo, tope y sinónimos de un saco vinculado
+ * se leen de `feed_master_items` al resolver, así que curar el maestro mueve la despensa sin escribirla.
+ *
  * Va aparte de `ficha-perfil.ts` para que ese módulo siga importable desde la pantalla: el componente del
  * formulador necesita los tipos y la regla de origen, nunca un `import` que arrastre el pool de PostgreSQL.
  *
@@ -20,7 +23,7 @@
  */
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { feedInventory } from "@/db/schema";
+import { feedInventory, feedMasterItems } from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
 import { normalizeFeedQuantityToKg } from "@/lib/feeding/units";
 import {
@@ -61,7 +64,13 @@ export async function leerDespensa(farmId: string = getCurrentFarmId()): Promise
     clave: feedInventory.id,
     ig: feedInventory.standardCatalogId,
     nombre: feedInventory.name,
+    /** Clasificación del saco: solo dice algo cuando `ig` es `null` (alimento propio de la finca). */
     categoria: feedInventory.category,
+    categoriaDelMaestro: feedMasterItems.defaultCategory,
+    especiesDelSaco: feedInventory.allowedSpecies,
+    especiesDelMaestro: feedMasterItems.targetSpeciesJson,
+    sanitarioDelSaco: feedInventory.sanitaryStatus,
+    sanitarioDelMaestro: feedMasterItems.sanitaryStatus,
     unidad: feedInventory.unit,
     costPerUnit: feedInventory.costPerUnit,
     dryMatterPct: feedInventory.dryMatterPct,
@@ -74,11 +83,12 @@ export async function leerDespensa(farmId: string = getCurrentFarmId()): Promise
     crudeFiberDmPct: feedInventory.crudeFiberDmPct,
     lysineDigDmPct: feedInventory.lysineDigDmPct,
     metCysDigDmPct: feedInventory.metCysDigDmPct,
-    maxInclusionPct: feedInventory.maxInclusionPct,
-    sanitaryStatus: feedInventory.sanitaryStatus,
-    allowedSpecies: feedInventory.allowedSpecies,
     profileSource: feedInventory.profileSource,
-  }).from(feedInventory).where(eq(feedInventory.farmId, farmId)).orderBy(feedInventory.name, feedInventory.id);
+  })
+    .from(feedInventory)
+    .leftJoin(feedMasterItems, eq(feedMasterItems.id, feedInventory.standardCatalogId))
+    .where(eq(feedInventory.farmId, farmId))
+    .orderBy(feedInventory.name, feedInventory.id);
 
   return filas.map((fila) => {
     const materiaSeca = numeroLegible(fila.dryMatterPct);
@@ -95,7 +105,10 @@ export async function leerDespensa(farmId: string = getCurrentFarmId()): Promise
       clave: fila.clave,
       ig: fila.ig,
       nombre: fila.nombre,
-      categoria: fila.categoria,
+      // `drizzle/0080` deja `category` en NULL para toda fila vinculada: la clase es del maestro. Esta es la
+      // línea por la que `isFreshFeedCategory` —tope de forraje del plato, precio de finca, chip «de la finca»—
+      // pasa a seguir al catálogo sin que haya que tocar un solo saco.
+      categoria: fila.ig ? (fila.categoriaDelMaestro ?? "Preparados") : (fila.categoria ?? "Preparados"),
       perfil: {
         dryMatterPct: materiaSeca,
         crudeProteinDmPct: proteina,
@@ -106,12 +119,15 @@ export async function leerDespensa(farmId: string = getCurrentFarmId()): Promise
         lysineDigDmPct: numeroLegible(fila.lysineDigDmPct),
         metCysDigDmPct: numeroLegible(fila.metCysDigDmPct),
       },
-      maximoInclusionPct: numeroLegible(fila.maxInclusionPct),
+      // `drizzle/0080` borra `max_inclusion_pct` del saco: 0 de 37 filas lo traían y ninguna ruta lo escribía.
+      // El tope con el que se formula llega del maestro en `prepararCandidatos` (`topeParaEspecie`).
+      maximoInclusionPct: null,
       precioKgTalCual: costo !== null && costo > 0 && kg !== null && kg > 0 ? costo / kg : null,
       escala: digitada.escala,
       proteinaConvertida: digitada.convertida,
-      especies: fila.allowedSpecies ?? [],
-      bloqueada: fila.sanitaryStatus === "NO USAR",
+      especies: fila.ig ? (fila.especiesDelMaestro ?? []) : (fila.especiesDelSaco ?? []),
+      // El estado sanitario sí es del lote: la granja bloquea su bolsa aunque la clase esté publicada.
+      bloqueada: (fila.sanitarioDelSaco ?? fila.sanitarioDelMaestro) === "NO USAR",
       procedencia: (fila.profileSource as Record<string, string> | null) ?? null,
     };
   });

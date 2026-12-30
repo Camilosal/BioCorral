@@ -391,7 +391,11 @@ describe("Catálogo estandarizado de egresos (maestro canónico en BD)", () => {
     const feedTool = toolDefs.find((t) => t.function.name === "gestionar_alimento");
     const budgetTool = toolDefs.find((t) => t.function.name === "registrar_presupuesto");
     expect((gastoTool?.function.parameters as any)?.properties?.familia?.enum).toHaveLength(25);
-    expect((feedTool?.function.parameters as any)?.properties?.grupo_catalogo?.enum).toHaveLength(9);
+    // El grupo y los alias ya no son parámetros del agente: `drizzle/0080` borra las copias del saco y la clase
+    // se lee del maestro, así que ofrecerlos sería prometer un campo que el servidor descarta.
+    expect((feedTool?.function.parameters as any)?.properties?.grupo_catalogo).toBeUndefined();
+    expect((feedTool?.function.parameters as any)?.properties?.nombres_regionales).toBeUndefined();
+    expect((feedTool?.function.parameters as any)?.properties?.categoria?.enum).toHaveLength(3);
     expect((budgetTool?.function.parameters as any)?.properties?.rubros?.items?.properties?.familia?.enum).toHaveLength(25);
   });
 });

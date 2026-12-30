@@ -33,8 +33,29 @@ import {
   STARTER_STAGE_PROGRAMS,
 } from "@/lib/feeding/default-tenant-seed";
 
+type SacoEnDespensa = {
+  id: string;
+  category?: string | null;
+  feedType?: string | null;
+  sanitaryStatus?: string | null;
+  allowedSpecies?: string[] | null;
+  regionalNames?: string[] | null;
+  imageUrl?: string | null;
+  description?: string | null;
+};
+
 describe("Catálogo estandarizado de alimentos y validación nutricional de dietas", () => {
   const createdFeedIds: string[] = [];
+  /**
+   * Saco leído por el endpoint de la despensa. `drizzle/0080` dejó la clasificación en el maestro, así que la
+   * fila cruda no la trae: lo que el productor y el formulador ven es la proyección.
+   */
+  const sacoEnDespensa = async (id: string): Promise<SacoEnDespensa | undefined> => {
+    const items: SacoEnDespensa[] = await (
+      await feedGet(new NextRequest("http://localhost:3000/api/produccion/alimentacion"))
+    ).json();
+    return items.find((f) => f.id === id);
+  };
   const createdStageIds: string[] = [];
 
   beforeAll(async () => {
@@ -184,7 +205,9 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     createdFeedIds.push(createdMaize.id);
 
     expect(createdMaize.standardCatalogId).toBe("IG-015");
-    expect(createdMaize.sanitaryStatus).toBe("CONDICIONAL");
+    expect(createdMaize.sanitaryStatus, "un alta vinculada no copia el estado sanitario de la ficha").toBeNull();
+    expect((await sacoEnDespensa(createdMaize.id))?.sanitaryStatus, "la despensa sí reporta el de la ficha")
+      .toBe("CONDICIONAL");
     // Alta vinculada sin números digitados: la fila queda limpia. Copiar el maestro acá era tener dos tablas
     // con el mismo dato y un solo dueño; `drizzle/0074` borró las copias que ya existían. Que el vacío no
     // cuesta nada lo prueba este mismo test más abajo, cuando el maíz solo produce déficit severo de proteína
@@ -531,10 +554,21 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       .from(feedInventory)
       .where(eq(feedInventory.id, legacyRow.id));
 
-    expect(reloaded.category).toBe("Concentrado");
-    expect(reloaded.feedType).toBe("Maiz en Grano");
     expect(reloaded.standardCatalogId).toBe("IG-015");
-    expect(reloaded.sanitaryStatus).toBe("CONDICIONAL");
+    // Alinear VINCULA, y un saco vinculado no guarda copia de la clase (`drizzle/0080`): las dos columnas quedan
+    // vacías y `IG-015` las llena al leer. Con copia, curar la ficha no habría llegado a este saco.
+    expect(reloaded.category, "alinear no copia la categoría del maestro").toBeNull();
+    expect(reloaded.feedType, "alinear no copia el tipo del maestro").toBeNull();
+    expect(reloaded.allowedSpecies, "alinear no copia las especies del maestro").toBeNull();
+    // La clase que ve la despensa es la de la ficha, no la que el saco creía tener: `IG-015` es «Preparados»
+    // (grano seco en saco), y normalizar el `suplementario` histórico a «Concentrado» solo sirve en un saco sin
+    // ficha base. Copiar la clase al vincular era justamente el defecto que corta `drizzle/0080`.
+    const { items: maestroAlineado } = await getFeedMasterSnapshot();
+    const ficha15 = maestroAlineado.find((i) => i.id === "IG-015")!;
+    const claseAlineada = await sacoEnDespensa(legacyRow.id);
+    expect(claseAlineada?.category).toBe(ficha15.defaultCategory);
+    expect(claseAlineada?.feedType).toBe(ficha15.defaultFeedType);
+    expect(claseAlineada?.sanitaryStatus).toBe("CONDICIONAL");
     // Alinear = vincular, y un saco vinculado no guarda copia: la energía la pone el maestro al calcular.
     // Era `"3660.00"` hasta que una sola fuente dejó de admitir dos dueños del mismo número.
     expect(reloaded.energyKcalKgDm, "alinear no copia la energía del maestro en la fila de la finca").toBeNull();
@@ -585,10 +619,20 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(postRes.status).toBe(201);
     const created = await postRes.json();
     createdFeedIds.push(created.id);
-    expect(created.allowedSpecies).toEqual(["conejo", "cuy"]);
-    expect(created.regionalNames).toEqual(["Conejina", "Cuyina", "Pellet curí"]);
-    expect(created.imageUrl).toBe("/images/alimentos/concentrado-multiespecie.svg");
-    expect(created.description).toContain("conejos y cuyes");
+
+    /**
+     * Un saco vinculado a una ficha no almacena clase (`drizzle/0080`), así que los sinónimos que envió el
+     * cliente se descartan y mandan los de IG-126 curados en el maestro —un solo lugar donde administering los
+     * alias de un alimento. La nota y la foto sí son de la granja: el maestro no sabe qué saco llegó.
+     */
+    const { items: maestroVivo } = await getFeedMasterSnapshot();
+    const ficha126 = maestroVivo.find((i) => i.id === "IG-126")!;
+    const saco126 = await sacoEnDespensa(created.id);
+    expect(saco126?.regionalNames).toEqual(ficha126.regionalNames);
+    expect(saco126?.regionalNames).not.toEqual(["Conejina", "Cuyina", "Pellet curí"]);
+    expect(saco126?.allowedSpecies).toEqual(ficha126.targetSpecies);
+    expect(saco126?.imageUrl).toBe("/images/alimentos/concentrado-multiespecie.svg");
+    expect(saco126?.description).toContain("conejos y cuyes");
 
     // Búsqueda por alias regionales y filtro por especie
     const { items: searchCatalog } = await getFeedMasterSnapshot();
@@ -637,5 +681,83 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     });
     expect(mismatchValidation.speciesAlerts?.length).toBe(1);
     expect(mismatchValidation.speciesAlerts?.[0].feedName).toBe("Larvas BSF");
+  });
+
+  /**
+   * UNA sola tabla de alimentos y UN solo sistema de administración (`drizzle/0080`).
+   *
+   * Antes de este corte, reclasificar una ficha del maestro no llegaba a los sacos comprados: cada despensa
+   * guardaba su copia de categoría, tipo, grupo, tope, sinónimos y perfil, y 0 de 37 filas declaraban ser copia.
+   * `drizzle/0079` tuvo que mover IG-041 e IG-044 de «En Fresco» a «Preparados» sabiendo que los sacos afectados
+   * seguirían creyéndose forraje —agua fantasma en el tope de fresco del plato.
+   *
+   * Esta prueba fija el contrato nuevo por los tres lados del problema: (1) el alta no escribe copia, (2) la
+   * despensa reporta la clase del maestro, (3) curar la ficha mueve al saco sin tocar el saco. Si alguien
+   * reintroduce una columna espejo, o un `UPDATE` que la rellene, acá se cae.
+   */
+  it("la clase de un alimento se administra una sola vez: curar el maestro mueve al saco", async () => {
+    const { items: maestro } = await getFeedMasterSnapshot();
+    const ficha = maestro.find((i) => i.id === "IG-082")!; // Ahuyama/calabaza: «En Fresco» · Otro
+
+    const postRes = await feedPost(
+      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Zapallo de la finca (saco de prueba)",
+          standardCatalogId: "IG-082",
+          // Copias que el cliente todavía puede enviar por viejo caché: no deben quedar en la fila.
+          category: "Preparados",
+          feedType: "Otro",
+          allowedSpecies: ["gallina"],
+          regionalNames: ["Zapallo de la prueba"],
+          currentStock: "3",
+          minStock: "0",
+          unit: "kg",
+        }),
+      }),
+    );
+    expect(postRes.status).toBe(201);
+    const creado = await postRes.json();
+    createdFeedIds.push(creado.id);
+
+    const columnaCruda = () =>
+      pool.query<{ category: string | null; feed_type: string | null; allowed_species: unknown }>(
+        `SELECT category, feed_type, allowed_species FROM "public"."feed_inventory" WHERE id = $1`,
+        [creado.id],
+      ).then((r) => r.rows[0]);
+
+    // 1. La fila del saco no guardó clasificación propia: es una ficha del maestro, no un alimento de la finca.
+    expect(await columnaCruda()).toEqual({ category: null, feed_type: null, allowed_species: null });
+
+    // 2. Y la despensa reporta la clase del maestro (no la que envió el cliente).
+    const sacoVinculado = await sacoEnDespensa(creado.id);
+    expect(sacoVinculado?.category).toBe(ficha.defaultCategory);
+    expect(sacoVinculado?.feedType).toBe(ficha.defaultFeedType);
+    expect(sacoVinculado?.allowedSpecies).toEqual(ficha.targetSpecies);
+    expect(sacoVinculado?.regionalNames).toEqual(ficha.regionalNames);
+
+    try {
+      // 3. Cura en el único sitio administrable. Cero escrituras en `feed_inventory`.
+      await pool.query(
+        `UPDATE "public"."feed_master_items" SET "default_category" = 'Preparados', default_feed_type = 'Otro'
+          WHERE id = 'IG-082'`,
+      );
+      invalidateFeedMasterCache();
+
+      const saco = await sacoEnDespensa(creado.id);
+      expect(saco?.category).toBe("Preparados");
+      expect(saco?.allowedSpecies).toEqual(
+        (await getFeedMasterSnapshot()).items.find((i) => i.id === "IG-082")!.targetSpecies,
+      );
+      // El saco sigue sin copia: la pantalla muestra la clase, no la guarda.
+      expect(await columnaCruda()).toEqual({ category: null, feed_type: null, allowed_species: null });
+    } finally {
+      await pool.query(
+        `UPDATE "public"."feed_master_items" SET "default_category" = $1, default_feed_type = $2 WHERE id = 'IG-082'`,
+        [ficha.defaultCategory, ficha.defaultFeedType],
+      );
+      invalidateFeedMasterCache();
+    }
   });
 });

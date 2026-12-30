@@ -18,7 +18,6 @@ import { loadSpeciesParams } from "@/lib/species-db";
 import { getStandardCurves, type CurveSpecies } from "@/lib/standard-curves";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
-import { inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
 import { resolveEffectiveFeedProfile } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
 
@@ -96,14 +95,10 @@ export const GET = withApiHandler(async () => {
     CURVE_SPECIES.map((sp) => [sp, getStandardCurves(sp)]),
   );
   const enrichedFeeds = feeds.map((feed) => {
-    const resolvedGroup =
-      normalizeFeedCatalogGroup(feed.catalogGroup) ??
-      inferFeedCatalogGroup(feed.feedType, feed.name, feed.category);
     const profile = resolveEffectiveFeedProfile({
       name: feed.name,
       feedType: feed.feedType,
       category: feed.category,
-      catalogGroup: resolvedGroup,
       standardCatalogId: feed.standardCatalogId,
       sanitaryStatus: feed.sanitaryStatus,
       dryMatterPct: feed.dryMatterPct,
@@ -116,15 +111,18 @@ export const GET = withApiHandler(async () => {
       lysineDigDmPct: feed.lysineDigDmPct,
       metCysDigDmPct: feed.metCysDigDmPct,
       crudeFiberDmPct: feed.crudeFiberDmPct,
-      nutritionProfile: (feed.nutritionProfile ?? null) as Record<string, unknown> | null,
       allowedSpecies: feed.allowedSpecies,
-      regionalNames: feed.regionalNames,
       description: feed.description,
       imageUrl: feed.imageUrl,
     }, feedMasterSnapshot.items);
     return {
       ...feed,
-      catalogGroup: resolvedGroup,
+      // `drizzle/0080` deja vacía en el saco la clasificación que pertenece a una clase del maestro, así que el
+      // cliente offline recibe acá la clase resuelta: es la única forma de que sin cobertura distinga un forraje
+      // de un concentrado (tope de fresco, precio de finca y filtro por especie).
+      category: profile.category,
+      feedType: profile.feedType,
+      catalogGroup: profile.group,
       allowedSpecies: profile.allowedSpecies,
       regionalNames: profile.regionalNames,
       description: profile.description,

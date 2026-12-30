@@ -114,6 +114,10 @@ export const FEED_MASTER_ROOSTER_MEASURED_LEFTOVERS_MIGRATION_FILE =
 export const FEED_MASTER_DRIED_ARACEAE_CATEGORY_MIGRATION_FILE =
   "drizzle/0079_araceas_secas_no_son_alimento_de_finca.sql";
 
+/** Una sola tabla de alimentos: borra del saco las columnas que repetían a la clase del maestro. */
+export const FEED_INVENTORY_UNA_TABLA_MIGRATION_FILE =
+  "drizzle/0080_una_sola_tabla_de_alimentos.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -205,6 +209,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_AGROSAVIA_MIGRATION_FILE,
   FEED_MASTER_ROOSTER_MEASURED_LEFTOVERS_MIGRATION_FILE,
   FEED_MASTER_DRIED_ARACEAE_CATEGORY_MIGRATION_FILE,
+  FEED_INVENTORY_UNA_TABLA_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

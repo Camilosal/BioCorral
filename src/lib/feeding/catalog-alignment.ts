@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { feedInventory } from "@/db/schema";
-import { currentFeedCategory, currentFeedType, inferFeedCatalogGroup, normalizeFeedCatalogGroup } from "@/lib/feed-classification";
+import { currentFeedCategory, currentFeedType, inferFeedCatalogGroup } from "@/lib/feed-classification";
 import { STARTER_FEED_DEFINITIONS } from "@/lib/feeding/default-tenant-seed";
 import { findByIdInCatalog } from "@/lib/feeding/standard-feed-catalog";
 import { getFeedMasterSnapshot } from "@/lib/feeding/feed-master-repository";
@@ -185,14 +185,19 @@ export async function alignFarmFeedsToStandardCatalog(
      */
     const nextStdId = stdCandidato && stdCandidato.rowRole !== "alimento" ? null : candidatoStdId;
     const std = nextStdId ? stdCandidato : null;
-    const nextCategory = currentFeedCategory(row.category) ?? row.category;
+    // Regla única desde `drizzle/0080`: la clase de un saco vinculado vive solo en el maestro. Al desvincular
+    // (el maestro degradó la fila a `condicion`) el saco hereda la clase que estaba leyendo, para no quedarse
+    // sin categoría y sin tope de forraje.
+    const maestroPerdido = nextStdId ? null : row.standardCatalogId ? findByIdInCatalog(feedCatalog, row.standardCatalogId) : null;
     const rawFeedType = upgradedDedicatedConcentrate && inferred?.feedType ? inferred.feedType : row.feedType;
-    const nextFeedType = currentFeedType(rawFeedType) ?? rawFeedType;
-    const nextCatalogGroup =
+    const nextCategory = std ? null : currentFeedCategory(row.category) ?? row.category ?? maestroPerdido?.defaultCategory ?? null;
+    const nextFeedType = std ? null : currentFeedType(rawFeedType) ?? rawFeedType ?? maestroPerdido?.defaultFeedType ?? null;
+    const grupoEfectivo =
       std?.group ??
-      normalizeFeedCatalogGroup(row.catalogGroup) ??
-      inferFeedCatalogGroup(nextFeedType, row.name, nextCategory);
-    const nextSanitary = row.sanitaryStatus ?? std?.sanitaryStatus ?? inferred?.sanitaryStatus ?? null;
+      inferFeedCatalogGroup(nextFeedType, row.name, nextCategory) ??
+      maestroPerdido?.group ??
+      null;
+    const nextSanitary = row.sanitaryStatus ?? maestroPerdido?.sanitaryStatus ?? inferred?.sanitaryStatus ?? null;
     const nextDryMatter =
       row.dryMatterPct ??
       (std ? null : inferred?.dryMatterPct ?? null);
@@ -221,39 +226,36 @@ export async function alignFarmFeedsToStandardCatalog(
     // `resolveEffectiveFeedProfile` leen el maestro, así que copiarlos acá era escribir el mismo dato dos veces y
     // darle fecha de caducidad. Una fila sin `standard_catalog_id` sí es su propia fuente y acepta la inferencia
     // por nombre, que es un dato de la finca y no una copia del catálogo.
-    const nextProfile = row.nutritionProfile;
-
     const existingSpecies = Array.isArray(row.allowedSpecies) ? row.allowedSpecies : [];
-    const nextAllowedSpecies =
-      existingSpecies.length > 0 && !upgradedDedicatedConcentrate
+    const nextAllowedSpecies = std
+      ? null
+      : existingSpecies.length > 0 && !upgradedDedicatedConcentrate
         ? existingSpecies
-        : std?.targetSpecies ??
-        inferDefaultSpeciesByFeed({
-          standardCatalogId: nextStdId,
-          group: nextCatalogGroup,
-          feedType: nextFeedType,
-          name: row.name,
-          sanitaryStatus: nextSanitary,
-        });
+        : maestroPerdido?.targetSpecies ??
+          inferDefaultSpeciesByFeed({
+            standardCatalogId: nextStdId,
+            group: grupoEfectivo,
+            feedType: nextFeedType,
+            name: row.name,
+            sanitaryStatus: nextSanitary,
+          });
+    // Foto y nota son de la finca; enlazar no debe escribir la ilustración ni la ficha curada en el saco, y
+    // desvincular sí, porque es lo único que queda cuando el maestro deja de leerse.
     const nextImageUrl =
       (!upgradedDedicatedConcentrate ? row.imageUrl : null) ||
-      std?.imageUrl ||
-      inferDefaultImageByFeed({
+      (std ? null : maestroPerdido?.imageUrl || inferDefaultImageByFeed({
         standardCatalogId: nextStdId,
-        group: nextCatalogGroup,
+        group: grupoEfectivo,
         feedType: nextFeedType,
         name: row.name,
-      });
-    const nextDescription = row.description || std?.description || null;
-    const existingRegional = Array.isArray(row.regionalNames) ? row.regionalNames : [];
-    const nextRegionalNames =
-      existingRegional.length > 0 ? existingRegional : std?.regionalNames ?? [];
+      })) ||
+      null;
+    const nextDescription = row.description || (std ? null : maestroPerdido?.description) || null;
 
     const changed =
       nextCategory !== row.category ||
       nextFeedType !== row.feedType ||
       nextStdId !== row.standardCatalogId ||
-      nextCatalogGroup !== row.catalogGroup ||
       nextSanitary !== row.sanitaryStatus ||
       nextDryMatter !== row.dryMatterPct ||
       nextCrudeProtein !== row.crudeProteinPct ||
@@ -263,10 +265,9 @@ export async function alignFarmFeedsToStandardCatalog(
       nextLysine !== row.lysineDigDmPct ||
       nextMetCys !== row.metCysDigDmPct ||
       nextFiber !== row.crudeFiberDmPct ||
-      (JSON.stringify(existingSpecies) !== JSON.stringify(nextAllowedSpecies) && nextAllowedSpecies.length > 0) ||
+      JSON.stringify(existingSpecies) !== JSON.stringify(nextAllowedSpecies ?? []) ||
       (nextImageUrl !== row.imageUrl && Boolean(nextImageUrl)) ||
-      (!row.description && Boolean(nextDescription)) ||
-      (existingRegional.length === 0 && nextRegionalNames.length > 0);
+      (!row.description && Boolean(nextDescription));
 
     if (changed) {
       await client
@@ -275,7 +276,6 @@ export async function alignFarmFeedsToStandardCatalog(
           category: nextCategory,
           feedType: nextFeedType,
           standardCatalogId: nextStdId,
-          catalogGroup: nextCatalogGroup,
           sanitaryStatus: nextSanitary,
           dryMatterPct: nextDryMatter,
           crudeProteinPct: nextCrudeProtein,
@@ -285,11 +285,9 @@ export async function alignFarmFeedsToStandardCatalog(
           lysineDigDmPct: nextLysine,
           metCysDigDmPct: nextMetCys,
           crudeFiberDmPct: nextFiber,
-          nutritionProfile: nextProfile,
           allowedSpecies: nextAllowedSpecies,
           imageUrl: nextImageUrl,
           description: nextDescription,
-          regionalNames: nextRegionalNames,
           updatedAt: new Date(),
         })
         .where(eq(feedInventory.id, row.id));
@@ -317,8 +315,6 @@ export async function alignFarmFeedsToStandardCatalog(
       const [sembrada] = await client.insert(feedInventory).values({
         farmId,
         name: def.name,
-        category: def.category,
-        feedType: def.feedType,
         unit: def.unit,
         currentStock: "0",
         minStock: def.minStock,
@@ -327,16 +323,13 @@ export async function alignFarmFeedsToStandardCatalog(
         dryMatterPct: def.dryMatterPct,
         crudeProteinPct: def.crudeProteinPct,
         standardCatalogId: def.standardCatalogId,
-        catalogGroup: stdSeed?.group ?? inferFeedCatalogGroup(def.feedType, def.name, def.category),
         sanitaryStatus: def.sanitaryStatus ?? "CONDICIONAL",
         energyKcalKgDm: def.energyKcalKgDm ?? null,
         calciumDmPct: def.calciumDmPct ?? null,
         availablePhosphorusDmPct: def.availablePhosphorusDmPct ?? null,
         crudeFiberDmPct: def.crudeFiberDmPct ?? null,
-        allowedSpecies: stdSeed?.targetSpecies ?? inferDefaultSpeciesByFeed({ standardCatalogId: def.standardCatalogId, name: def.name }),
-        imageUrl: stdSeed?.imageUrl ?? inferDefaultImageByFeed({ standardCatalogId: def.standardCatalogId, name: def.name }),
-        description: stdSeed?.description ?? null,
-        regionalNames: stdSeed?.regionalNames ?? [],
+        imageUrl: def.imageUrl ?? null,
+        description: def.description ?? null,
       }).returning({ id: feedInventory.id });
       // La fila sembrada apunta su clase: los números del maestro se leen del maestro, y el tope que le
       // corresponde sale de `max_inclusion_pct` de `feed_master_items` filtrado por especie.

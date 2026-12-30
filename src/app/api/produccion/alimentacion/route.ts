@@ -183,6 +183,7 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   const extra = validateExtraNutritionFields(body);
   if ("error" in extra) return NextResponse.json({ error: extra.error }, { status: 400 });
   const resolvedSanitary = extra.sanitaryStatus ?? standardItem?.sanitaryStatus ?? null;
+  const esClaseDelMaestro = standardItem !== null;
   if (resolvedSanitary === "NO USAR") {
     return NextResponse.json(
       { error: "No se puede registrar un alimento con estado sanitario NO USAR." },
@@ -194,52 +195,39 @@ export const POST = withApiHandler(async (req: NextRequest) => {
   if (!Number.isFinite(initialStock) || initialStock < 0) {
     return NextResponse.json({ error: "Stock inicial inválido" }, { status: 400 });
   }
-  const rawCategory = normalizeFeedCategory(body.category ?? standardItem?.defaultCategory);
-  const rawFeedType = normalizeFeedType(body.feedType ?? standardItem?.defaultFeedType);
-  if (!rawCategory) return NextResponse.json({ error: "Categoría de alimento no reconocida. Revisa el catálogo de categorías." }, { status: 400 });
-  if (!rawFeedType) return NextResponse.json({ error: "Tipo de alimento no reconocido. Revisa el catálogo de tipos." }, { status: 400 });
-  const category = currentFeedCategory(rawCategory) ?? rawCategory;
-  const feedType = currentFeedType(rawFeedType) ?? rawFeedType;
+  // CLASIFICACIÓN — `drizzle/0080`. Una fila vinculada a una clase del maestro no guarda categoría ni tipo: los
+  // copia el día de la compra y después se quedan solos. Medido el 30-dic sobre `el_gallinero`: 0 de 37 sacos
+  // discrepaban del maestro el mismo día en que `drizzle/0079` movió IG-041 e IG-044 de «En Fresco» a
+  // «Preparados»; el día siguiente, cualquier saco de esas dos clases habría servido forraje que no es forraje.
+  // Las columnas siguen existiendo para el alimento propio de la finca (`standard_catalog_id is null`), que no
+  // tiene clase en ningún lado y necesita decir algo. Quien lee: `resolveEffectiveFeedProfile` y `leerDespensa`.
+  const rawCategory = esClaseDelMaestro ? null : normalizeFeedCategory(body.category);
+  const rawFeedType = esClaseDelMaestro ? null : normalizeFeedType(body.feedType);
+  if (!esClaseDelMaestro) {
+    if (!rawCategory) return NextResponse.json({ error: "Categoría de alimento no reconocida. Revisa el catálogo de categorías." }, { status: 400 });
+    if (!rawFeedType) return NextResponse.json({ error: "Tipo de alimento no reconocido. Revisa el catálogo de tipos." }, { status: 400 });
+  }
+  const category = rawCategory ? (currentFeedCategory(rawCategory) ?? rawCategory) : null;
+  const feedType = rawFeedType ? (currentFeedType(rawFeedType) ?? rawFeedType) : null;
   const feedName = (typeof body.name === "string" && body.name.trim()) ? body.name.trim() : standardItem?.name || "";
-  const catalogGroup =
-    standardItem?.group ??
-    normalizeFeedCatalogGroup(body.catalogGroup) ??
-    inferFeedCatalogGroup(feedType, feedName, category);
 
   const imageCheck = normalizeFeedImageUrl(body.imageUrl);
   if (imageCheck.error) {
     return NextResponse.json({ error: imageCheck.error }, { status: 400 });
   }
-  const hasExplicitSpecies = body.allowedSpecies !== undefined || body.targetSpecies !== undefined;
-  const parsedSpecies = normalizeFeedSpeciesList(body.allowedSpecies ?? body.targetSpecies);
-  const allowedSpecies = hasExplicitSpecies
-    ? parsedSpecies
-    : standardItem?.targetSpecies ??
-      inferDefaultSpeciesByFeed({
-        standardCatalogId: standardItem?.id ?? null,
-        group: catalogGroup,
-        feedType,
-        name: feedName,
-        sanitaryStatus: resolvedSanitary,
-      });
+  // Especies: `target_species_json` del maestro gobierna una fila vinculada (`resolveEffectiveFeedProfile`), así
+  // que guardar además la lista del saco era el segundo sitio donde había que curar lo mismo.
+  const allowedSpecies = esClaseDelMaestro
+    ? null
+    : normalizeFeedSpeciesList(body.allowedSpecies ?? body.targetSpecies);
 
-  const hasExplicitRegional = body.regionalNames !== undefined;
-  const regionalNames = hasExplicitRegional
-    ? normalizeRegionalNamesList(body.regionalNames)
-    : standardItem?.regionalNames ?? [];
-
+  // Descripción e imagen: se guarda solo lo que la finca escribio, nunca el texto del maestro. Medido: las 25
+  // descripciones «distintas» de los sacos eran texto de máquina (`Origen/especie: …` o «Alimento registrado en
+  // inventario» …) de versiones viejas del catálogo, no notas del productor; guardadas, tapaban la ficha curada.
   const rawDescription =
     typeof body.description === "string" ? body.description.trim().slice(0, 2000) : "";
-  const description = rawDescription || standardItem?.description || null;
-  const imageUrl =
-    imageCheck.value ||
-    standardItem?.imageUrl ||
-    inferDefaultImageByFeed({
-      standardCatalogId: standardItem?.id ?? null,
-      group: catalogGroup,
-      feedType,
-      name: feedName,
-    });
+  const description = rawDescription || null;
+  const imageUrl = imageCheck.value || null;
 
   const declarados = fuenteTrasEditar(null, body);
   const [created] = await db.transaction(async (tx) => {
@@ -255,20 +243,17 @@ export const POST = withApiHandler(async (req: NextRequest) => {
       dryMatterPct: dryMatter.value,
       crudeProteinPct: protein.value,
       standardCatalogId: standardItem?.id ?? null,
-      catalogGroup,
-      sanitaryStatus: resolvedSanitary,
+      sanitaryStatus: extra.sanitaryStatus ?? null,
       energyKcalKgDm: extra.energy?.value ?? null,
       calciumDmPct: extra.calcium?.value ?? null,
       availablePhosphorusDmPct: extra.phosphorus?.value ?? null,
       lysineDigDmPct: extra.lysine?.value ?? null,
       metCysDigDmPct: extra.metCys?.value ?? null,
       crudeFiberDmPct: extra.fiber?.value ?? null,
-      nutritionProfile: body.nutritionProfile ?? null,
       profileSource: declarados,
       allowedSpecies,
       imageUrl,
       description,
-      regionalNames,
     }).returning();
     if (initialStock > 0) {
       await tx.insert(feedMovements).values({
@@ -332,7 +317,6 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   }
   const requestedCategory = parsedCategory ? (currentFeedCategory(parsedCategory) ?? parsedCategory) : undefined;
   const requestedFeedType = parsedFeedType ? (currentFeedType(parsedFeedType) ?? parsedFeedType) : undefined;
-  const requestedGroup = body.catalogGroup == null ? undefined : normalizeFeedCatalogGroup(body.catalogGroup);
   const imageCheck = body.imageUrl === undefined ? undefined : normalizeFeedImageUrl(body.imageUrl);
   if (imageCheck?.error) {
     return NextResponse.json({ error: imageCheck.error }, { status: 400 });
@@ -341,8 +325,6 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
   const requestedSpecies = hasExplicitSpecies
     ? normalizeFeedSpeciesList(body.allowedSpecies ?? body.targetSpecies)
     : undefined;
-  const requestedRegional =
-    body.regionalNames !== undefined ? normalizeRegionalNamesList(body.regionalNames) : undefined;
   const requestedDescription =
     body.description === undefined
       ? undefined
@@ -380,10 +362,20 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
     if (!Number.isFinite(nextStock) || nextStock < 0) throw new Error("Stock inválido");
     const previousStock = Number(existing.currentStock);
     const nextName = body.name ?? existing.name;
-    const nextCategory = requestedCategory ?? existing.category;
-    const nextFeedType = requestedFeedType ?? existing.feedType;
-    // Desvincular la fila devuelve su ficha a una sola fuente: la de la granja. Lo que traía del maestro ya no
-    // tiene de dónde leerse, así que se borra el snapshot junto con el vínculo.
+    // La clase del alimento vive en el maestro mientras el saco está vinculado. Al desvincular, el maestro deja
+    // de leerse, así que ÉSTE es el momento de copiar su clase al saco: borrarla devolvería un alimento propio
+    // de la finca sin categoría, y el forraje dejaría de contar como forraje.
+    const maestroQueSeSuelta =
+      requestedStdId === null && existing.standardCatalogId
+        ? findByIdInCatalog(feedCatalog, existing.standardCatalogId)
+        : null;
+    const quedaVinculado = (requestedStdId === undefined ? existing.standardCatalogId : requestedStdId) != null;
+    const nextCategory = quedaVinculado
+      ? null
+      : requestedCategory ?? existing.category ?? maestroQueSeSuelta?.defaultCategory ?? "Preparados";
+    const nextFeedType = quedaVinculado
+      ? null
+      : requestedFeedType ?? existing.feedType ?? maestroQueSeSuelta?.defaultFeedType ?? "Otro";
     const [row] = await tx.update(feedInventory).set({
       name: nextName,
       category: nextCategory,
@@ -396,56 +388,27 @@ export const PUT = withApiHandler(async (req: NextRequest) => {
       dryMatterPct: dryMatter === undefined ? existing.dryMatterPct : dryMatter.value,
       crudeProteinPct: protein === undefined ? existing.crudeProteinPct : protein.value,
       standardCatalogId: requestedStdId === undefined ? existing.standardCatalogId : requestedStdId,
-      catalogGroup:
-        standardItem?.group ??
-        requestedGroup ??
-        normalizeFeedCatalogGroup(existing.catalogGroup) ??
-        inferFeedCatalogGroup(nextFeedType, nextName, nextCategory),
-      sanitaryStatus:
-        extra.sanitaryStatus !== undefined
-          ? extra.sanitaryStatus
-          : requestedStdId === null
-            ? null
-            : standardItem?.sanitaryStatus ?? existing.sanitaryStatus,
+      // Estado sanitario del lote: lo declara la finca. El veredicto del maestro se lee aparte y manda cuando el
+      // saco calla, así que ya no se copia acá (copiarlo era lo que congelaba un retiro ya levantado).
+      sanitaryStatus: extra.sanitaryStatus !== undefined ? extra.sanitaryStatus : existing.sanitaryStatus,
       energyKcalKgDm: extra.energy === undefined ? existing.energyKcalKgDm : extra.energy.value,
       calciumDmPct: extra.calcium === undefined ? existing.calciumDmPct : extra.calcium.value,
       availablePhosphorusDmPct: extra.phosphorus === undefined ? existing.availablePhosphorusDmPct : extra.phosphorus.value,
       lysineDigDmPct: extra.lysine === undefined ? existing.lysineDigDmPct : extra.lysine.value,
       metCysDigDmPct: extra.metCys === undefined ? existing.metCysDigDmPct : extra.metCys.value,
       crudeFiberDmPct: extra.fiber === undefined ? existing.crudeFiberDmPct : extra.fiber.value,
-      nutritionProfile:
-        body.nutritionProfile !== undefined ? body.nutritionProfile : requestedStdId === null ? null : existing.nutritionProfile,
       profileSource:
         requestedStdId === null
           ? existing.profileSource
           : fuenteTrasEditar(existing.profileSource, body),
-      allowedSpecies:
-        requestedSpecies !== undefined
-          ? requestedSpecies
-          : standardItem && (!existing.allowedSpecies || existing.allowedSpecies.length === 0)
-            ? standardItem.targetSpecies
-            : existing.allowedSpecies,
-      imageUrl:
-        imageCheck !== undefined
-          ? imageCheck.value
-          : existing.imageUrl ??
-            standardItem?.imageUrl ??
-            inferDefaultImageByFeed({
-              standardCatalogId: requestedStdId === undefined ? existing.standardCatalogId : requestedStdId,
-              group: standardItem?.group ?? requestedGroup ?? existing.catalogGroup,
-              feedType: nextFeedType,
-              name: nextName,
-            }),
-      description:
-        requestedDescription !== undefined
-          ? requestedDescription
-          : existing.description ?? standardItem?.description ?? null,
-      regionalNames:
-        requestedRegional !== undefined
-          ? requestedRegional
-          : existing.regionalNames && existing.regionalNames.length > 0
-            ? existing.regionalNames
-            : standardItem?.regionalNames ?? [],
+      // Especies: las de una clase del maestro están EN la clase (`target_species_json`). El saco solo guarda
+      // las suyas cuando la clase no existe.
+      allowedSpecies: quedaVinculado
+        ? null
+        : requestedSpecies ?? existing.allowedSpecies ?? maestroQueSeSuelta?.targetSpecies ?? null,
+      // Foto y nota son de la finca; la ilustración y la descripción curada se leen del maestro al pintar.
+      imageUrl: imageCheck !== undefined ? imageCheck.value : existing.imageUrl,
+      description: requestedDescription !== undefined ? requestedDescription : existing.description,
       updatedAt: new Date(),
     }).where(eq(feedInventory.id, body.id)).returning();
 

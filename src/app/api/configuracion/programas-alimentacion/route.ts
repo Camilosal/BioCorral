@@ -36,7 +36,6 @@ export const GET = withApiHandler(async () => {
       unit: f.unit,
       allowedSpecies: f.allowedSpecies,
       imageUrl: f.imageUrl,
-      regionalNames: f.regionalNames,
     })),
     programs,
   });
