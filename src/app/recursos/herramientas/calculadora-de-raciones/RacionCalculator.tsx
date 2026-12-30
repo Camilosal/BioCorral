@@ -47,14 +47,26 @@ interface Formulario {
   etapa: string;
   animales: number | null;
   gramos: number | null;
-  /** Tope de alimento de finca en la mezcla. Vacío = el que declara la etapa. */
+  /** Tope del alimento FRESCO —el que trae agua—. Vacío = el que declara la etapa. No es lo mismo que `tope`. */
   fresco: number | null;
+  /**
+   * Tope de LO TUYO en la mezcla, criado o cosechado acá, seco o fresco. Vacío = sin tope propio. Va aparte de
+   * `fresco` porque un maíz propio no es fresco y el tope de la etapa no debería limitar lo que tú produces.
+   */
+  tope: number | null;
   /** Lo que cuesta el kilo de lo que se compra, sin importar la presentación. */
   precioComprado: number | null;
   /** Lo que cuesta criar un kilo propio. Vacío = se valora como comprado. */
   precioProducido: number | null;
   /** Lo que el visitante tiene, produce o quiere usar: el resto del maestro no entra a la mezcla. */
   marcados: Marca[];
+  /**
+   * Origen declarado, en dos listas que se excluyen: `producidos` = lo crías, `comprados` = lo compras. Lo que no
+   * está en ninguna lo deduce el motor (hoy, por categoría) y por eso la ventana muestra la deducción como si
+   * estuviera seleccionada: se corrige sin tener que afirmar lo que ya es cierto.
+   */
+  producidos: string[];
+  comprados: string[];
   /** Precio escrito por alimento (`IG-013 → 1900`): entra al objetivo del optimador, no solo a la etiqueta. */
   precios: Record<string, number>;
   /** Filas sacadas del plato desde las tarjetas («Quitar»): el motor las descarta antes de optimar. */
@@ -71,9 +83,12 @@ const INICIAL: Formulario = {
   animales: null,
   gramos: null,
   fresco: null,
+  tope: null,
   precioComprado: PRECIO_EJEMPLO,
   precioProducido: null,
   marcados: [],
+  producidos: [],
+  comprados: [],
   estacionales: [],
   precios: {},
   excluidos: [],
@@ -101,8 +116,11 @@ function aQuery(f: Formulario, verOpciones: boolean): string {
   if (f.precioProducido) q.set("finca", String(f.precioProducido));
   // Cero sí es una respuesta («de lo mío, nada»): guardarlo solo cuando es verdad dejaba el campo sin efecto.
   if (f.fresco !== null) q.set("fresco", String(f.fresco));
+  if (f.tope !== null) q.set("tope", String(f.tope));
   if (f.marcados.length > 0) q.set("disponibles", f.marcados.map((m) => m.id).join(","));
   if (f.estacionales.length > 0) q.set("estacionales", f.estacionales.join(","));
+  if (f.producidos.length > 0) q.set("producidos", f.producidos.join(","));
+  if (f.comprados.length > 0) q.set("comprados", f.comprados.join(","));
   // `$0` no se manda: el motor lee cero como «sin precio registrado», no como «gratis» (`PRECIO_MIN` en diet-query).
   const pares = Object.entries(f.precios).filter(([, v]) => v >= 1);
   if (pares.length > 0) q.set("precios", pares.map(([id, v]) => `${id}:${v}`).join(","));
@@ -202,6 +220,10 @@ export function RacionCalculator() {
         marcados: ultimo.current.marcados.filter((m) => m.id !== id),
         estacionales: ultimo.current.estacionales.filter((x) => x !== id),
         excluidos: ultimo.current.excluidos.filter((x) => x !== id),
+        // La marca de origen se va con la fila: sin ella el motor vuelve a deducir, que es lo que pasa con una
+        // fila que ya no está en la lista. Dejarla escrita sería gobernar una fila que nadie ve.
+        producidos: ultimo.current.producidos.filter((x) => x !== id),
+        comprados: ultimo.current.comprados.filter((x) => x !== id),
         precios,
       },
       true,
@@ -224,6 +246,17 @@ export function RacionCalculator() {
   const devolverFila = (id: string) =>
     escribir({ excluidos: ultimo.current.excluidos.filter((x) => x !== id) }, true);
   const devolverTodas = () => escribir({ excluidos: [] }, true);
+
+  /** Origen declarado desde «Mis alimentos»: las dos listas se excluyen, así que marcar uno desmarca el otro. */
+  const marcarOrigen = (id: string, criado: boolean) => {
+    const actual = ultimo.current;
+    escribir(
+      criado
+        ? { producidos: [...new Set([...actual.producidos, id])], comprados: actual.comprados.filter((x) => x !== id) }
+        : { comprados: [...new Set([...actual.comprados, id])], producidos: actual.producidos.filter((x) => x !== id) },
+      true,
+    );
+  };
 
   /**
    * «Agregar otro alimento»: cierra la ventana y deja el cursor en el buscador del paso 3. La ventana administra
@@ -300,10 +333,15 @@ export function RacionCalculator() {
         nombre: m.nombre,
         precioKg: borrador.precios[m.id] ?? null,
         aVeces: borrador.estacionales.includes(m.id),
+        origen: borrador.producidos.includes(m.id) ? true
+          : borrador.comprados.includes(m.id) ? false : null,
+        // Lo que el catálogo afirma sin que nadie lo haya marcado: el motor deduce lo mismo, así que la ventana
+        // muestra la deducción seleccionada y el productor solo toca lo que quiere corregir.
+        origenSugerido: filas.find((f) => f.id === m.id)?.deLaFinca ?? false,
         gramosPorAnimal: datos ? gramosPorNombre.get(m.nombre) ?? null : null,
         pendiente: m.pendiente,
       })),
-    [borrador.marcados, borrador.estacionales, borrador.precios, datos, gramosPorNombre],
+    [borrador.marcados, borrador.estacionales, borrador.producidos, borrador.comprados, borrador.precios, datos, filas, gramosPorNombre],
   );
 
   return (
@@ -416,7 +454,7 @@ export function RacionCalculator() {
                 value={borrador.precioProducido}
                 onChange={(v) => escribir({ precioProducido: v }, false)}
                 onCommit={confirmar}
-                ayuda="Tu forraje, tu raíz, tu subproducto. Vacío, se valora como si hubiera que comprarlo."
+                ayuda="Tu forraje, tu maíz, tu raíz, tu subproducto. Vacío, se valora como si hubiera que comprarlo."
               />
             </div>
           </Paso>
@@ -435,7 +473,7 @@ export function RacionCalculator() {
             />
           </Paso>
 
-          <Paso n={5} titulo="Ración y tope de tu finca" ayuda="Opcional: se sale de lo que la etapa declara solo si tú lo dices.">
+          <Paso n={5} titulo="Ración y topes de tu finca" ayuda="Opcional: se sale de lo que la etapa declara solo si tú lo dices.">
             <div className="grid gap-4 sm:grid-cols-2">
               <CampoNumero
                 label="Ración por animal (g/día)"
@@ -456,7 +494,19 @@ export function RacionCalculator() {
                 }
               />
               <CampoNumero
-                label="Máximo de tu finca en la mezcla (%)"
+                label="Máximo de lo tuyo en la mezcla (%)"
+                sufijo="%"
+                step={5}
+                min={0}
+                max={100}
+                value={borrador.tope}
+                onChange={(v) => escribir({ tope: v }, false)}
+                onCommit={confirmar}
+                ayuda={"Cuánto del peso puede salir de lo que tú crías —el forraje y también tu maíz, tu sorgo o un"
+                  + " deshidratado tuyo—. Vacío, entra todo lo que convenga."}
+              />
+              <CampoNumero
+                label="Máximo de alimento fresco (%)"
                 sufijo="%"
                 step={5}
                 min={0}
@@ -469,8 +519,9 @@ export function RacionCalculator() {
                 onCommit={confirmar}
                 ayuda={
                   etapaElegida?.freshShareMaxPct !== undefined
-                    ? `La etapa admite hasta ${etapaElegida.freshShareMaxPct} % de alimento fresco o de un paso. Vacío, se usa ese tope.`
-                    : "Sin dato para esta etapa: escribe cuánto de la mezcla puede salir de lo que produces."
+                    ? `La etapa admite hasta ${etapaElegida.freshShareMaxPct} % de alimento con agua —forraje, verdura,`
+                      + " fruta—. Vacío, se usa ese tope."
+                    : "Sin dato para esta etapa: escribe cuánto del plato puede ser alimento con agua."
                 }
               />
             </div>
@@ -535,6 +586,7 @@ export function RacionCalculator() {
         especie={borrador.especie}
         onPrecio={fijarPrecio}
         onFrecuencia={marcarFrecuencia}
+        onOrigen={marcarOrigen}
         onQuitar={quitar}
         onAgregarOtro={agregarOtro}
       />

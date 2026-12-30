@@ -12,7 +12,7 @@
  * tiene que leer de un vistazo, y las notas largas eran lo que hacía que tres tarjetas ocuparan media pantalla.
  *
  * Ninguna cifra se rellena cuando falta el dato. El reparto del dinero viene de `resumenRebano`, que toma la
- * cuota del motor (`PerfilRacion.cuotaFrescaCosto`), así que las dos mitades suman exactamente el total que la
+ * cuota del motor (`PerfilRacion.cuotaFincaCosto`), así que las dos mitades suman exactamente el total que la
  * tarjeta de al lado muestra. Dentro de la cuenta hay además una pantalla que ve la mezcla sin ver los precios
  * (el rol sin `finance:read`): ahí el peso se afirma y la plata se nombra como lo que es, no visible.
  */
@@ -56,8 +56,8 @@ function Tarjeta(props: { titulo: string; ayuda: string; grande: string; lineas:
 const TITULO_ORIGEN = "Origen";
 
 /** Lo que la tarjeta de origen siempre afirma; cada rama le añade su propia nota. */
-const AYUDA_ORIGEN = "Cuánto del peso y cuánto de la plata sale de lo que crías, y cuánto hay que comprar. No van"
-  + " parejas: un kilo de hoja es 80 % agua —ocupa mucho en el balde y poco en el costo.";
+const AYUDA_ORIGEN = "Cuánto del peso y cuánto de la plata sale de lo que crías —el forraje y también tu grano— y"
+  + " cuánto hay que comprar. No van parejas: un kilo de hoja es 80 % agua —ocupa mucho en el balde y poco en el costo.";
 
 /**
  * La tercera tarjeta: el reparto entre lo criado y lo comprado. Se muestran las dos magnitudes porque la única
@@ -100,7 +100,7 @@ function TarjetaOrigen(props: {
         ayuda={`${AYUDA_ORIGEN}\n\n${
           fincaNoDeclarada
             ? "No dijiste cuánto te sale criar un kilo, así que se valoró como comprado."
-            : "En esta mezcla no cabe lo que crías: el tope de la etapa o tu precio lo dejan fuera."
+            : "En esta mezcla no cabe lo que crías: el tope que pusiste o tu precio lo dejan fuera."
         }`}
         grande="Todo comprado"
         lineas={[plataMes]}

@@ -68,7 +68,13 @@ export interface ConsultaRacion {
   especie: FeedingSpecies;
   stageKey?: string;
   gramos?: number;
+  /** Tope del alimento FRESCO (el que trae agua). Se topea contra la regla de la etapa, nunca la afloja. */
   fresco?: number;
+  /**
+   * Tope de LO CRIADO EN LA FINCA, seco o fresco (`tope=40`). Va aparte de `fresco` porque son dos preguntas
+   * distintas: cuánto agua cabe en el plato y cuánto del plato sale de acá.
+   */
+  tope?: number;
   precio?: number;
   /** Valor que el visitante asigna al kilo de lo que él produce. Opcional: sin él, lo propio se paga al precio de referencia. */
   finca?: number;
@@ -84,6 +90,12 @@ export interface ConsultaRacion {
   estacionales?: string[];
   /** Filas sacadas del pool a propósito («Quitar» en la mezcla). No exige estar en `disponibles`. */
   excluidos?: string[];
+  /**
+   * Lo que el productor marcó como criado acá (`producidos`) y lo que marcó como comprado (`comprados`). Sin
+   * marca, el motor deduce; con marca, la deducción se calla. Una fila en las dos listas gana como comprada.
+   */
+  producidos?: string[];
+  comprados?: string[];
   /** El visitante pidió variantes de la mezcla (spec §4). */
   opciones?: boolean;
   fecha?: string;
@@ -133,6 +145,11 @@ export function leerConsultaRacion(
 
   const fresco = leerNumero(params, "fresco", 0, 100);
   if (fresco === null) return { ok: false, mensaje: "El tope de fresco es un porcentaje entre 0 y 100." };
+
+  const tope = leerNumero(params, "tope", 0, 100);
+  if (tope === null) {
+    return { ok: false, mensaje: "El máximo de tu finca es un porcentaje entre 0 y 100." };
+  }
 
   const precio = leerNumero(params, "precio", PRECIO_MIN, PRECIO_MAX);
   if (precio === null) {
@@ -193,6 +210,24 @@ export function leerConsultaRacion(
         + `del maestro (o la id del saco), separados por coma, máximo ${MAX_MARCADAS}.`,
     };
   }
+  // Las marcas de origen usan la misma gramática que las exclusiones: código del maestro o id de saco, porque
+  // lo que se marca es el producto que el productor tiene delante, no la clase curada.
+  const producidos = leerIds(params, "producidos", ID_O_SACO);
+  if (producidos === null) {
+    return {
+      ok: false,
+      mensaje: `«${params.get("producidos")}» no es una lista de alimentos criados acá: usa el código IG-### `
+        + `del maestro (o la id del saco), separados por coma, máximo ${MAX_MARCADAS}.`,
+    };
+  }
+  const comprados = leerIds(params, "comprados", ID_O_SACO);
+  if (comprados === null) {
+    return {
+      ok: false,
+      mensaje: `«${params.get("comprados")}» no es una lista de alimentos comprados: usa el código IG-### `
+        + `del maestro (o la id del saco), separados por coma, máximo ${MAX_MARCADAS}.`,
+    };
+  }
   // Las ids que llegan de la pantalla tienen que existir en el maestro; una id de saco es un identificador de
   // la bodega de la granja y no tiene código IG, así que se deja pasar. Un código mal escrito no se calla: si
   // llegara al motor, la fila no cambiaría y la pantalla afirmaría un costo calculado con un precio que nadie aplicó.
@@ -200,7 +235,10 @@ export function leerConsultaRacion(
     if (!ids || !args.idsDelMaestro) return [];
     return ids.filter((id) => ID_MAESTRO.test(id) && !args.idsDelMaestro!.has(id));
   };
-  for (const [lista, ids] of [["tu lista", disponibles], ["los precios", precios ? [...precios.keys()] : undefined], ["las exclusiones", excluidos]] as const) {
+  for (const [lista, ids] of [
+    ["tu lista", disponibles], ["los precios", precios ? [...precios.keys()] : undefined],
+    ["las exclusiones", excluidos], ["lo que crías", producidos], ["lo que compras", comprados],
+  ] as const) {
     const desconocidas = desconocidasDe(ids);
     if (desconocidas.length > 0) {
       return {
@@ -222,6 +260,7 @@ export function leerConsultaRacion(
       stageKey: etapa ?? undefined,
       gramos,
       fresco,
+      tope,
       precio,
       finca,
       precios,
@@ -229,6 +268,8 @@ export function leerConsultaRacion(
       disponibles,
       estacionales,
       excluidos,
+      producidos,
+      comprados,
       opciones: params.get("opciones") === "1",
       sinReferencia: params.get("sinReferencia") === "1",
     },

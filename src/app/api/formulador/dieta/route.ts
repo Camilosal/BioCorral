@@ -38,6 +38,12 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     // El LP trabaja con fracciones; los gramos solo pesan en `gramosPorAnimal` y en el control de ingesta.
     consumoDiarioGTalCual: consulta.gramos,
     frescoMaxPct: consulta.fresco,
+    // Tope de lo criado en la finca —seco o fresco—, declarado por la granja. No es el de fresco: ver `diet-query.ts`.
+    fincaMaxPct: consulta.tope,
+    // Marca explícita de origen, fila por fila. Sin ella el motor deduce, y la deducción se equivoca cuando el
+    // forraje se compra en la plaza o el maíz se cría acá.
+    producidos: consulta.producidos,
+    comprados: consulta.comprados,
     precioReferenciaKg: consulta.precio,
     // Lo que la granja cría y no tiene registro en bodega: sin este precio se valoraría como si hubiera que comprarlo.
     precioFincaKg: consulta.finca,

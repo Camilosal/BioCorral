@@ -39,6 +39,10 @@ export async function GET(req: NextRequest) {
       stageKey: leida.consulta.stageKey,
       consumoDiarioGTalCual: leida.consulta.gramos,
       frescoMaxPct: leida.consulta.fresco,
+      // Tope de lo criado acá, seco o fresco. Va aparte del de fresco: el forraje limita el agua, este limita la finca.
+      fincaMaxPct: leida.consulta.tope,
+      producidos: leida.consulta.producidos,
+      comprados: leida.consulta.comprados,
       // Obligatorio en esta ruta: sin él no hay costo que calcular, y el validador ya lo rechazó.
       precioReferenciaKg: leida.consulta.precio!,
       // Opcional: lo que el visitante cría. Sin él, el forraje se valora al precio del saco y no entra.

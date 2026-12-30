@@ -138,6 +138,8 @@ export interface ResultadoCalculadora {
   /** De los gramos servidos, cuántos son materia seca. `null` si no hay mezcla. */
   materiaSecaDiaG: number | null;
   frescoMaxPct: number | null;
+  /** Tope de lo criado en la finca que quedó vigente (seco o fresco), `null` si nadie lo pidió. */
+  fincaMaxPct: number | null;
   formulacion: ResultadoFormulacion & { gramosPorAnimal?: Array<{ ig: string; gramosTalCual: number }> };
   /** Filas de la despensa y clases del catálogo que quedaron fuera antes del LP, cada una con su razón. */
   descartes: CandidaturaRechazada[];
@@ -302,8 +304,8 @@ export function prepararCandidatos(args: {
   /** Precio por kilo que el usuario declara para lo que no tiene bodega. Sin él, la fila queda sin precio y el LP la excluye. */
   precioReferenciaKg?: number;
   /**
-   * Precio por kilo que el usuario declara para LO QUE ÉL PRODUCE (filas que el maestro clasifica «En Fresco»).
-   * Solo cubre donde no hay precio de bodega, así que nunca pisa un dato registrado.
+   * Precio por kilo que el usuario declara para LO QUE ÉL PRODUCE (las filas cuyo origen quedó en «de la finca»,
+   * secas o frescas). Solo cubre donde no hay precio de bodega, así que nunca pisa un dato registrado.
    *
    * Por qué hace falta un segundo precio y no uno solo: el LP minimiza costo por kilo de materia seca. Un forraje
    * al 20 % de MS valorado al mismo precio que un concentrado cuesta cinco veces más por kilo de MS, entonces el
@@ -312,6 +314,17 @@ export function prepararCandidatos(args: {
    * por eso es un dato de entrada y no un truco del motor.
    */
   precioFincaKg?: number;
+  /**
+   * Lo que el productor afirmó sobre el ORIGEN de cada fila: `producidos` = lo cría él, `comprados` = lo compra,
+   * aunque el maestro lo tenga clasificado como fresco. Van en la clave del maestro o en la clave de fila, igual
+   * que los precios.
+   *
+   * Hacen falta porque la categoría responde otra pregunta —cuánta agua trae el bocado— y en la finca también se
+   * cría maíz, trigo, sorgo o un deshidratado, mientras el forraje se puede comprar en la plaza. Donde no hay
+   * marca se deduce: estar en la despensa es prueba de origen, y si no, manda la categoría.
+   */
+  producidos?: ReadonlySet<string>;
+  comprados?: ReadonlySet<string>;
   /**
    * Precio por kilo declarado para UN alimento concreto, indexado por código del maestro o por clave de fila.
    * Existe porque un promedio único no puede decir qué conviene mezclar: el maíz del pueblo a $1.900 y el de la
@@ -447,13 +460,36 @@ export function prepararCandidatos(args: {
     }
     const propio = args.precioKgPorId?.get(fila.clave)
       ?? (fila.ig ? args.precioKgPorId?.get(fila.ig) : undefined);
+    // Las marcas vienen por producto (el IG del maestro) o por fila (`despensa:7`), igual que los precios: hay que
+    // mirar las dos formas, si no la marca escrita desde el catálogo no aplicaría al saco registrado.
+    const marcado = (marcas: ReadonlySet<string> | undefined) => marcas !== undefined
+      && (marcas.has(fila.clave) || (fila.ig !== null && marcas.has(fila.ig)));
+    /**
+     * Origen resuelto UNA sola vez y acá: ninguna pantalla vuelve a deducirlo.
+     *
+     * 1. La marca del productor manda en las dos direcciones: `comprados` antes que `producidos` porque es la
+     *    afirmación que le cuesta, así que ninguna lista desordenada le regala un precio propio no declarado.
+     * 2. Sin marca, un saco con precio registrado se compró: hay un pago detrás, y eso pesa más que la categoría.
+     * 3. Sin marca ni pago, la categoría es la inferencia —la que falla cuando el productor compra el forraje o
+     *    cría el grano, y por eso el campo existe—.
+     *
+     * Estar en la despensa NO es prueba de origen: el `feed_inventory` guarda igual el costal comprado y el
+     * cosechado acá, y tratarlo como propio tasaría al «kilo de lo que crías» un saco que salió de la tienda,
+     * regalándole a la mezcla un costo que nadie pagó. Lo que la despensa afirma es que el saco existe, y eso viaja
+     * en `enBodega` (el desempate entre presentaciones del mismo alimento).
+     */
+    const deLaFinca = marcado(args.comprados) ? false : marcado(args.producidos) ? true
+      : fila.precioKgTalCual !== null ? false
+      : isFreshFeedCategory(fila.categoria);
     /**
      * El «kilo de lo que crías» también es un número del productor, no un promedio: se marca para que la regla de
      * precio por familia lo tome como ancla y nunca lo pise. Se decide acá, y no comparando al final, porque es
-     * la única forma de saber si la fila se tasó en `precioFincaKg` o cayó al precio de referencia general.
+     * la única forma de saber si la fila se tasó con un número propio o cayó al precio de referencia general.
+     * Un precio escrito para ESA fila cuenta como número propio: lo que se escribió para un grano criado acá es
+     * lo que cuesta ese grano, no el promedio de la tienda.
      */
-    const deFinca = propio === undefined && fila.precioKgTalCual === null
-      && isFreshFeedCategory(fila.categoria) && (args.precioFincaKg ?? 0) > 0;
+    const deFinca = fila.precioKgTalCual === null && deLaFinca
+      && (propio !== undefined || (args.precioFincaKg ?? 0) > 0);
     const sinBodega = propio ?? (deFinca ? args.precioFincaKg : args.precioReferenciaKg);
     ingredientes.push({
       ig: fila.clave, nombre: fila.nombre, clase: fila.ig, categoria: fila.categoria,
@@ -469,7 +505,10 @@ export function prepararCandidatos(args: {
       familia: fila.maestro ? familiaDeItem(fila.maestro) : null,
       estado: fila.maestro?.state ?? null,
       etapasCubiertas: fila.maestro?.stageKeys ?? null,
-      deLaFinca: fila.origen !== null,
+      deLaFinca,
+      // El desempate de presentaciones quiere saber si el saco ESTÁ, no de quién es: con `deLaFinca` ampliado al
+      // origen, un forraje del catálogo le ganaba la fila a un saco propio registrado en la despensa.
+      enBodega: fila.origen !== null,
       valoresDeFuente: rescatados.length
         ? rescatados.map((r) => ({ campo: etiquetaDeCampo(r.campo), valor: r.valor, fuente: `${r.frase} — ${r.fuente}` }))
         : undefined,
@@ -766,17 +805,29 @@ export async function calcularRacion(args: {
   especie: FeedingSpecies;
   stageKey?: string;
   consumoDiarioGTalCual?: number;
+  /**
+   * Tope del alimento FRESCO (el que trae agua), que es una regla de la etapa. Si el usuario pide más de lo que
+   * la etapa soporta, se obedece la etapa: este número puede apretar la regla biológica, no aflojarla.
+   */
   frescoMaxPct?: number;
+  /**
+   * Tope del productor sobre LO QUE SALE DE SU FINCA, seco o fresco (maíz, sorgo, trigo, deshidratados aparte de
+   * los forrajes). Es un decisión de manejo, no una regla biológica, y no depende de `frescoMaxPct`.
+   */
+  fincaMaxPct?: number;
+  /** Lo que el productor marcó como criado en su finca / comprado afuera. Ver `prepararCandidatos`. */
+  producidos?: string[];
+  comprados?: string[];
   /**
    * Precio por kilo para las filas sin bodega. Es un supuesto del usuario, no un dato de la granja: se declara
    * en `supuestos` y se cuenta en `filasConPrecioIndicado` para que el costo nunca se lea como cifra de compra.
    */
   precioReferenciaKg?: number;
   /**
-   * Precio por kilo de lo que el productor cría en su finca, aplicado solo a las filas «En Fresco» que no tienen
-   * precio de bodega. Sin él, esas filas se valoran al precio de referencia general y el optimador las deja
-   * fuera por costo de materia seca: la mezcla sale comprada aunque el forraje esté curado y disponible. Ver el
-   * docstring de `prepararCandidatos`.
+   * Precio por kilo de lo que el productor cría en su finca, aplicado solo a las filas cuyo origen quedó «de la
+   * finca» y que no tienen precio de bodega. Sin él, esas filas se valoran al precio de referencia general y el
+   * optimador las deja fuera por costo de materia seca: la mezcla sale comprada aunque el grano esté curado y
+   * disponible. Ver el docstring de `prepararCandidatos`.
    */
   precioFincaKg?: number;
   /** Lo que el productor escribió para ESE alimento (`precios=IG-013:1900`). Ver el docstring de `prepararCandidatos`. */
@@ -808,7 +859,14 @@ export async function calcularRacion(args: {
     args.fuentes?.despensa !== undefined ? Promise.resolve(args.fuentes.despensa) : leerDespensa(),
   ]);
   const etapa = resolverEtapa(args.especie, args.stageKey, valores);
-  const frescoMaxPct = args.frescoMaxPct ?? etapa?.freshShareMaxPct ?? null;
+  /**
+   * Dos topes que no son el mismo número: `frescoMaxPct` limita el agua del plato y `fincaMaxPct` lo que salió de
+   * la finca, criado o comprado. Lo que pida el visitante puede apretar la regla de la etapa, nunca aflojarla —
+   * una gallina en postura no tolera 80 % de forraje porque alguien escriba 80.
+   */
+  const frescoMaxPct = args.frescoMaxPct === undefined ? etapa?.freshShareMaxPct ?? null
+    : Math.min(args.frescoMaxPct, etapa?.freshShareMaxPct ?? args.frescoMaxPct);
+  const fincaMaxPct = args.fincaMaxPct ?? null;
 
   const marcadas = args.disponibles ? new Set(args.disponibles) : undefined;
   const excluidos = args.excluidos ? new Set(args.excluidos) : undefined;
@@ -818,6 +876,8 @@ export async function calcularRacion(args: {
   } = prepararCandidatos({
     items, despensa, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg, precioKgPorId: args.precioKgPorId, excluidos,
+    producidos: args.producidos ? new Set(args.producidos) : undefined,
+    comprados: args.comprados ? new Set(args.comprados) : undefined,
   });
   const consumoDeclarado = args.consumoDiarioGTalCual
     ?? (etapa ? Math.round((etapa.dailyIntakeMinG + etapa.dailyIntakeMaxG) / 2) : 120);
@@ -829,6 +889,7 @@ export async function calcularRacion(args: {
     fosforoDisponibleDmPctMin: etapa.availablePhosphorusDmMinPct,
     fibraDmPctMin: etapa.fiberDmMinPct, fibraDmPctMax: etapa.fiberDmMaxPct,
     frescoMaxPct: frescoMaxPct ?? undefined,
+    fincaMaxPct: fincaMaxPct ?? undefined,
   } : { proteinaDmPctMin: 0, energiaKcalKgDmMin: 0, calcioDmPctMin: 0 };
 
   // El LP optimiza fracciones de materia seca: la cantidad que se pesa no es parte de la solución, se decide
@@ -853,9 +914,14 @@ export async function calcularRacion(args: {
 
   /**
    * Ancla energética. La ventana de ingesta de la etapa (`dailyIntakeMinG`–`MaxG`) está medida sobre dieta
-   * concentrada, así que el peso total de la ración no es constante cuando entra agua: hay que comer más para
-   * llevar la misma energía. Se resuelve la misma etapa sin alimento de finca y se re-ancla el peso a lo que esa
-   * mezcla habría entregado. Solo cuesta una segunda resolución cuando la mezcla trajo forraje de verdad.
+   * concentrada, así que el peso total de la ración no es constante cuando entra AGUA: hay que comer más para
+   * llevar la misma energía. Se resuelve la misma etapa sin nada de agua en el bocado (`frescoMaxPct: 0`) y se
+   * re-ancla el peso a lo que esa mezcla habría entregado.
+   *
+   * El tope de la finca NO se toca acá. Lo que se corrige es el agua, no la propiedad: un maíz cosechado acá
+   * entra al plato con la misma concentración que el comprado, así que no cambia los gramos, y anularlo además
+   * preguntaría otra cosa —«¿y si nada fuera tuyo?»— que en una finca cuya despensa trae la proteína del plato
+   * resulta infeasible. Un ancla infeasible se descarta y la compensación desaparece en silencio.
    */
   const ancla = formulacion.perfil && formulacion.perfil.frescoPctTalCual > 0
     ? formularDieta({ ingredientes, rangos: { ...rangos, frescoMaxPct: 0 }, ...reglasDePool })
@@ -876,7 +942,7 @@ export async function calcularRacion(args: {
     const conPromedio = sinPrecioBodega.filter((f) => !conPrecioDeclarado.has(f.ig) && !puenteado.has(f.ig));
     // Con dos precios declarados, un solo supuesto diría una cifra que no es la que usó el LP: se separan.
     const conPrecioFinca = args.precioFincaKg && args.precioFincaKg > 0
-      ? conPromedio.filter((f) => isFreshFeedCategory(f.categoria))
+      ? conPromedio.filter((f) => f.deLaFinca === true)
       : [];
     const conPrecioReferencia = conPromedio.length - conPrecioFinca.length;
     if (conPrecioPropio.length > 0) {
@@ -893,10 +959,10 @@ export async function calcularRacion(args: {
     }
     if (conPrecioFinca.length > 0) {
       formulacion.supuestos.push(
-        `${conPrecioFinca.length} fila(s) de alimento de finca (categoría «En Fresco») se valoraron a $`
+        `${conPrecioFinca.length} fila(s) de alimento tuyo (criado en la finca, seco o fresco) se valoraron a $`
         + `${MONEDA.format(Math.round(args.precioFincaKg!))}/kg, el número que tú diste para lo que produces, no al precio del `
-        + `saco. Si eso es más caro de lo que te cuesta criarlo, la mezcla cambia: el forraje entra cuando sale `
-        + `más barato por kilo de materia seca que el concentrado.`,
+        + `saco. Si eso es más caro de lo que te cuesta criarlo, la mezcla cambia: lo propio entra cuando sale `
+        + `más barato por kilo de materia seca que lo comprado.`,
       );
     }
   }
@@ -1135,6 +1201,7 @@ export async function calcularRacion(args: {
     consumoDeclaradoGTalCual: consumoDeclarado,
     materiaSecaDiaG,
     frescoMaxPct,
+    fincaMaxPct,
     formulacion: { ...formulacion, gramosPorAnimal },
     descartes,
     noEntraron,

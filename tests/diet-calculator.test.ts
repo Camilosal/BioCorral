@@ -248,6 +248,155 @@ describe("qué filas deja entrar la calculadora", () => {
 });
 
 /**
+ * El origen de una fila lo declara quien la echa al balde: la categoría dice cuánta agua trae el bocado, no de
+ * quién es. Una «En Fresco» comprada en la plaza no puede contar como propia —y quedar topada como tal—, y el maíz
+ * cosechado acá no puede quedar fuera del tope de la finca por ser seco. Se fija la cadena completa de resolución:
+ * la marca, después el pago registrado, al final la deducción por presentación.
+ */
+describe("el origen de una fila lo declara el productor, no la categoría", () => {
+  const fresca = fila({ id: "IG-FRESCO", name: "Morera fresca", defaultCategory: "En Fresco", dryMatterPct: 25 });
+  const conc = fila({ id: "IG-CONC", name: "Maíz", defaultCategory: "Concentrado", dryMatterPct: 88 });
+  const items = [fresca, conc];
+  const filaDe = (r: ReturnType<typeof prepararCandidatos>, ig: string) => r.ingredientes.find((f) => f.ig === ig)!;
+
+  it("sin marcas decide la categoría: la hoja es de la finca y el grano no", () => {
+    const r = prepararCandidatos({ items, despensa: [], especie: "gallina", precioReferenciaKg: 2800 });
+    expect([filaDe(r, "IG-FRESCO").deLaFinca, filaDe(r, "IG-CONC").deLaFinca]).toEqual([true, false]);
+  });
+
+  it("marcarla comprada saca al forraje de la finca y lo tasa al precio de la tienda", () => {
+    const r = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+      comprados: new Set(["IG-FRESCO"]),
+    });
+    expect(filaDe(r, "IG-FRESCO").deLaFinca).toBe(false);
+    expect(filaDe(r, "IG-FRESCO").precioKgTalCual).toBe(2800);
+  });
+
+  it("marcarlo criado mete al grano seco en la finca y lo valora al kilo de lo que crío", () => {
+    const r = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 900,
+      producidos: new Set(["IG-CONC"]),
+    });
+    expect([filaDe(r, "IG-FRESCO").deLaFinca, filaDe(r, "IG-CONC").deLaFinca]).toEqual([true, true]);
+    expect(r.ingredientes.map((f) => f.precioKgTalCual)).toEqual([900, 900]);
+  });
+
+  it("tener el saco en la despensa no declara origen: lo declara la marca o el pago", () => {
+    const base = {
+      items, especie: "gallina" as const, precioReferenciaKg: 2800, precioFincaKg: 900,
+      despensa: [saco({ clave: "saco-maiz", ig: "IG-CONC", nombre: "Maíz" })],
+    };
+    const sinMarcar = prepararCandidatos(base);
+    // `feed_inventory` guarda igual el costal comprado y el cosechado acá: adivinar «propio» tasaría a $900 un
+    // saco que alguien pagó en la tienda. Lo que la despensa sí afirma es que el saco existe, y eso es `enBodega`.
+    expect(filaDe(sinMarcar, "saco-maiz").deLaFinca).toBe(false);
+    expect(filaDe(sinMarcar, "saco-maiz").enBodega).toBe(true);
+    expect(filaDe(sinMarcar, "saco-maiz").precioKgTalCual).toBe(2800);
+
+    const criado = prepararCandidatos({ ...base, producidos: new Set(["IG-CONC"]) });
+    expect(filaDe(criado, "saco-maiz").deLaFinca).toBe(true);
+    // Marcado y sin costo registrado, el grano entra al kilo que el productor declaró para lo que cría.
+    expect(filaDe(criado, "saco-maiz").precioKgTalCual).toBe(900);
+  });
+
+  it("la marca escrita por clase del maestro le aplica al saco registrado", () => {
+    const r = prepararCandidatos({
+      items, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 900,
+      despensa: [saco({ clave: "saco-maiz", ig: "IG-CONC", nombre: "Maíz mío", precioKgTalCual: 1900 })],
+      comprados: new Set(["IG-CONC"]),
+    });
+    expect(filaDe(r, "saco-maiz").deLaFinca).toBe(false);
+    // El costo pagado sigue siendo el de bodega: marcar el origen no borra lo que salió de la caja.
+    expect(filaDe(r, "saco-maiz").precioKgTalCual).toBe(1900);
+  });
+
+  it("una fila marcada de las dos formas cuenta como comprada", () => {
+    const r = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400,
+      producidos: new Set(["IG-FRESCO"]), comprados: new Set(["IG-FRESCO"]),
+    });
+    expect(filaDe(r, "IG-FRESCO").deLaFinca).toBe(false);
+    expect(filaDe(r, "IG-FRESCO").precioKgTalCual).toBe(2800);
+  });
+});
+
+/**
+ * Los dos topes van al LP como restricciones separadas porque son dos preguntas distintas: `fresco` acota el agua
+ * del plato (lo fija la etapa) y `finca` acota lo criado (lo fija el productor, seco o fresco). Se prueba sobre el
+ * motor completo, que es donde `tope=` llega a `rangos.fincaMaxPct`.
+ */
+describe("los topes de fresco y de finca no son el mismo número", () => {
+  it("el tope de la finca frena lo criado, aunque el forraje pediría más", async () => {
+    /**
+     * Se prueba el FRENO, no la presencia: con un tope apretado la mezcla puede decidir no servir nada propio (el
+     * forraje deja de aportar suficiente proteína para valer la fibra), y eso no es un defecto del tope. Lo
+     * afirmable es que donde sin tope el plato pedía 8 %, con tope de 5 % no pasa de 5 %.
+     */
+    const comun = {
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 200,
+      frescoMaxPct: 20, sinReferencia: true,
+    } as const;
+    const sinTope = await calcularRacion(comun);
+    const conTope = await calcularRacion({ ...comun, fincaMaxPct: 5 });
+
+    expect(sinTope.formulacion.estado, `infeasible: ${sinTope.formulacion.motivo}`).toBe("optimada");
+    expect(conTope.formulacion.estado, `infeasible: ${conTope.formulacion.motivo}`).toBe("optimada");
+    expect(sinTope.fincaMaxPct).toBeNull();
+    expect(sinTope.formulacion.perfil!.fincaPctTalCual).toBeGreaterThan(5);
+    expect(conTope.fincaMaxPct).toBe(5);
+    expect(conTope.formulacion.perfil!.fincaPctTalCual).toBeLessThanOrEqual(5 + 1e-6);
+    expect(conTope.formulacion.perfil!.fincaPctTalCual).toBeLessThan(sinTope.formulacion.perfil!.fincaPctTalCual);
+  });
+
+  it("el tope de fresco no decide quién es el dueño: sin tope de finca lo criado sigue entrando", async () => {
+    const r = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 200,
+      frescoMaxPct: 20, sinReferencia: true,
+    });
+    expect(r.fincaMaxPct).toBeNull();
+    expect(r.formulacion.perfil!.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
+    expect(r.formulacion.perfil!.fincaPctTalCual).toBeGreaterThan(0);
+    // Y el dinero se reparte por origen, no por presentación: si todo lo fresco fuera comprado, la cuota no sube.
+    expect(r.formulacion.perfil!.cuotaFincaCosto).toBeGreaterThan(0);
+  });
+
+  it("un tope de finca en cero deja el plato puro comprado y la cuota sin plata propia", async () => {
+    const r = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 200,
+      fincaMaxPct: 0, sinReferencia: true,
+    });
+    expect(r.formulacion.estado, `infeasible: ${r.formulacion.motivo}`).toBe("optimada");
+    expect(r.formulacion.perfil!.fincaPctTalCual).toBeCloseTo(0, 6);
+    expect(r.formulacion.perfil!.cuotaFincaCosto).toBe(0);
+    expect(r.formulacion.lineas.some((l) => l.deLaFinca)).toBe(false);
+  });
+
+  it("marcar comprado un forraje que sí tiene agua saca su peso de lo criado, no del plato", async () => {
+    /**
+     * El eje que el productor pidió: la hierba comprada en la plaza sigue siendo fresca (agua, gramos, comedero)
+     * pero ya no es propia (costo, tope de la finca). Si el motor confundiera los dos ejes —como hacía—, marcarla
+     * comprada bajaría también el porcentaje de fresco, y el plato que sale en pantalla no sería el que se pesa.
+     */
+    const comun = {
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 200,
+      frescoMaxPct: 20, sinReferencia: true,
+    } as const;
+    const sinMarcar = await calcularRacion(comun);
+    expect(sinMarcar.formulacion.perfil!.fincaPctTalCual).toBeGreaterThan(0);
+    const propia = sinMarcar.formulacion.lineas.find((l) => l.deLaFinca)!;
+
+    const comprada = await calcularRacion({ ...comun, comprados: [propia.clase ?? propia.ig] });
+    expect(comprada.formulacion.estado, `infeasible: ${comprada.formulacion.motivo}`).toBe("optimada");
+    expect(comprada.formulacion.lineas.some((l) => (l.clase ?? l.ig) === (propia.clase ?? propia.ig)
+      && l.deLaFinca)).toBe(false);
+    expect(comprada.formulacion.perfil!.fincaPctTalCual).toBeLessThan(sinMarcar.formulacion.perfil!.fincaPctTalCual);
+    // Y el agua no se fue con la marca: sigue habiendo fresco en el plato, o esta prueba no estaría mostrando nada.
+    expect(comprada.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
+  });
+});
+
+/**
  * La pantalla tiene que decir de dónde salió cada número, no solo cuál es. Sin esto, un dato rescatado de un
  * rango publicado de NRC se ve idéntico a uno digitado del garante del saco, y el productor no puede juzgar
  * cuánto fiarse. Los valores NO se duplican acá: viven en `formulacion.lineas`; esto solo nombra al dueño y
@@ -807,10 +956,10 @@ describe("el bloque de conversión se arma con la referencia o se niega", () => 
   const perfil: PerfilRacion = {
     materiaSecaPct: 85, proteinaDmPct: 18, energiaKcalKgDm: 2900, calcioDmPct: 1,
     fosforoDisponibleDmPct: null, fibraDmPct: null, lisinaDmPct: null, metCistinaDmPct: null,
-    frescoPctTalCual: 10, costoKgMateriaSeca: 3294.1176470588, costoKgTalCual: 2800,
+    frescoPctTalCual: 10, fincaPctTalCual: 10, costoKgMateriaSeca: 3294.1176470588, costoKgTalCual: 2800,
     // El bloque de conversión no mira el reparto por origen; el valor solo completa el tipo, coherente con un
     // 10 % de peso fresco que cuesta menos que su peso (un kilo de hoja rinde poca materia seca).
-    cuotaFrescaCosto: 0.064,
+    cuotaFincaCosto: 0.064,
   };
 
   it("con referencia medida: FCR escalado, costo del kilo de producto e ingesta equivalente", () => {

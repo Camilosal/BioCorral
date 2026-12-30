@@ -35,15 +35,15 @@ export function resumenRebano(args: {
   costoAnimalDia: number | null;
   /** Gramos por animal y día repartidos entre lo que se compra y lo que se cría. */
   gramos: { compra: number; finca: number };
-  /** `PerfilRacion.cuotaFrescaCosto`: la fracción del costo que aportan las filas de finca, dicha por el motor. */
-  cuotaFrescaCosto: number;
+  /** `PerfilRacion.cuotaFincaCosto`: la fracción del costo que aportan las filas criadas acá, dicha por el motor. */
+  cuotaFincaCosto: number;
   /** >= 1; se trunca hacia abajo (medias aves no comen media ración distinta). */
   animales: number;
 }): ResumenRebano {
   const animales = Math.max(1, Math.floor(args.animales));
   const kilosDe = (gramosPorAnimalDia: number) => (gramosPorAnimalDia * animales * DIAS_DEL_MES) / 1000;
   const costoMes = args.costoAnimalDia === null ? null : args.costoAnimalDia * animales * DIAS_DEL_MES;
-  const plataFincaMes = costoMes === null ? null : Math.round(costoMes * args.cuotaFrescaCosto);
+  const plataFincaMes = costoMes === null ? null : Math.round(costoMes * args.cuotaFincaCosto);
   return {
     costoDia: args.costoAnimalDia === null ? null : args.costoAnimalDia * animales,
     costoMes,

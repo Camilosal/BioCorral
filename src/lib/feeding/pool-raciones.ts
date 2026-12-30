@@ -288,8 +288,13 @@ function porPresentacion(forzados?: ReadonlySet<string>) {
     || a.ig.localeCompare(b.ig, "es");
 }
 
+/**
+ * «Afirmada» = el productor la nombró: 2 si la marcó en la lista, 1 si el saco está en su despensa. Se mide sobre
+ * `enBodega` y no sobre `deLaFinca`: el ORIGEN (criado acá) no dice qué hay en el bodegaje, y usarlo elegía la
+ * categoría del catálogo por encima del saco que sí existe.
+ */
 const pesoAfirmacion = (f: IngredienteFormulable, forzados?: ReadonlySet<string>): number =>
-  (forzados?.has(f.ig) ? 2 : 0) + (f.deLaFinca ? 1 : 0);
+  (forzados?.has(f.ig) ? 2 : 0) + (f.enBodega ? 1 : 0);
 
 const costoKgMateriaSeca = (f: IngredienteFormulable): number =>
   (f.precioKgTalCual * 100) / f.materiaSecaPct;

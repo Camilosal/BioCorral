@@ -3,8 +3,9 @@
  *
  * Especie obligatoria (la lista cambia con ella) y búsqueda opcional sobre `name` y `regionalNames`. Publica
  * identidad y dos sellos (`deLaFinca`, `pendiente`) y **nada más**: sin %MS, proteína, energía, calcio, precios
- * ni fuentes. `deLaFinca` usa la MISMA función que define las filas «En Fresco» de la mezcla, para que un chip
- * no mienta sobre el ancla de energía (spec §7.4).
+ * ni fuentes. `deLaFinca` es una DEDUCCIÓN por presentación —usa la MISMA función que define las filas «En Fresco»
+ * de la mezcla—, no una afirmación de propiedad: el productor la corrige fila por fila en «Mis alimentos», y su
+ * marca es la que llega al motor como `producidos=`/`comprados=`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimitResponse } from "@/lib/rate-limit";
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         id: i.id,
         nombre: i.name,
         alias: i.regionalNames ?? [],
+        // Deducción por categoría, no origen: vale hasta que el productor la desmienta en la pantalla.
         deLaFinca: isFreshFeedCategory(i.defaultCategory),
         // «Pendiente» = le falta un dato crítico (missingCriticalFields); se lista y se sella, sin el detalle.
         pendiente: i.missingCriticalFields.length > 0,

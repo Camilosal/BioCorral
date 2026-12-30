@@ -34,7 +34,7 @@ describe("pantalla pública: los 5 campos y su copia", () => {
       "¿En qué etapa está?",
       "Alimentos y precios",
       "¿Cuántos tienes?",
-      "Ración y tope de tu finca",
+      "Ración y topes de tu finca",
     ];
     for (const campo of pasos) {
       expect(racionSource, campo).toContain(campo);
@@ -205,7 +205,7 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     // El kilo comprado al mes salió de «Todo el lote»: esa tarjeta ya no habla de origen.
     expect(tarjetasSource).not.toMatch(/Todo el lote[\s\S]{0,300}kg comprados/);
     // La pantalla no reconstruye el reparto dividiendo cifras redondeadas: escala la cuota del perfil.
-    expect(panelSource).toContain("cuotaFrescaCosto");
+    expect(panelSource).toContain("cuotaFincaCosto");
     expect(panelSource).toContain("resumenRebano({");
     expect(tarjetasSource).toContain("plataFincaMes");
   });
@@ -331,7 +331,7 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
       "¿En qué etapa está?",
       "Alimentos y precios",
       "¿Cuántos tienes?",
-      "Ración y tope de tu finca",
+      "Ración y topes de tu finca",
     ]) {
       expect(pageSource, paso).toContain(paso);
       expect(racionSource, paso).toContain(paso);
@@ -410,7 +410,7 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     expect(appSource).toMatch(/costoAnimalDia\(kilo, gramos\)/);
     expect(appSource).toMatch(/resumenRebano\(\{[\s\S]{0,320}costoAnimalDia: costo\?\.animalDia \?\? null/);
     expect(appSource).toMatch(/gramos: \{ compra: gramosDe\(false\), finca: gramosDe\(true\) \}/);
-    expect(appSource).toMatch(/cuotaFrescaCosto: perfil\.cuotaFrescaCosto/);
+    expect(appSource).toMatch(/cuotaFincaCosto: perfil\.cuotaFincaCosto/);
     // El lote del que habla el rol sin permiso de finanzas se escala igual: el helper acepta `costoAnimalDia: null`.
     expect(rebanoSource).toContain("costoAnimalDia: number | null");
     // La palabra «ave» / «animal» la dice una sola tabla, compartida con la pública (no vive junto a los SVG).

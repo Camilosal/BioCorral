@@ -106,8 +106,8 @@ export async function leerDespensa(farmId: string = getCurrentFarmId()): Promise
       ig: fila.ig,
       nombre: fila.nombre,
       // `drizzle/0080` deja `category` en NULL para toda fila vinculada: la clase es del maestro. Esta es la
-      // línea por la que `isFreshFeedCategory` —tope de forraje del plato, precio de finca, chip «de la finca»—
-      // pasa a seguir al catálogo sin que haya que tocar un solo saco.
+      // línea por la que `isFreshFeedCategory` —el tope de agua del plato y la deducción de origen cuando el
+      // productor no marcó— sigue al catálogo sin que haya que tocar un solo saco. El precio sí es del saco.
       categoria: fila.ig ? (fila.categoriaDelMaestro ?? "Preparados") : (fila.categoria ?? "Preparados"),
       perfil: {
         dryMatterPct: materiaSeca,

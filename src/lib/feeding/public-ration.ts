@@ -17,7 +17,6 @@ import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-o
 import { costoPorKgDeProducto, type CostoProducto } from "@/lib/feeding/costo-producto";
 import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
 import { cifrasDelPerfil, type PerfilCifras } from "@/lib/feeding/perfil-mezcla";
-import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { FeedingSpecies } from "@/lib/species";
 
 /**
@@ -42,10 +41,9 @@ export interface LineaRacionPublica {
   participacionTalCualPct: number;
   gramosPorAnimalDia: number;
   /**
-   * Si la fila es alimento de la finca: las clases que `isFreshFeedCategory` reconoce, las mismas a las que se les
-   * aplica el tope de fresco y el precio de finca. Viaja el booleano y no la categoría porque la categoría es una
-   * clave interna de curación, y lo que decide el productor es cuánto puede echar de lo que cría y cuánto tiene
-   * que comprar.
+   * Si la fila la cría la finca o hay que comprarla. Viene del motor (`LineaRacion.deLaFinca`), donde el origen
+   * se resolvió una vez con la marca del productor primero y la categoría al final; la pantalla no vuelve a
+   * deducirlo de la categoría porque la categoría dice cuánta agua trae el bocado, no de quién salió.
    */
   deLaFinca: boolean;
   /**
@@ -84,12 +82,13 @@ export interface CostoReferencial {
 }
 
 /**
- * Reparto del costo diario entre lo que la finca produce y lo que hay que comprar. Van redondeados a pesos y la
- * segunda mitad se calcula como `total − fresco`, no sumando sus filas: así las dos cifras que lee el productor
+ * Reparto del costo diario entre lo que la finca cría y lo que hay que comprar. Van redondeados a pesos y la
+ * segunda mitad se calcula como `total − finca`, no sumando sus filas: así las dos cifras que lee el productor
  * suman exactamente el total que ve arriba, en vez de diferir por un redondeo.
  */
 export interface CostoPorOrigen {
-  frescoDia: number;
+  /** Plata del día que corresponde a las filas criadas acá, secas o frescas. */
+  fincaDia: number;
   compradoDia: number;
 }
 
@@ -114,21 +113,28 @@ export interface ResultadoRacionPublica {
   filasFuera: number;
   mezcla: LineaRacionPublica[];
   /**
-   * % del peso tal cual de la mezcla que viene de alimento de finca. `null` cuando no hubo mezcla: afirmar 0 %
-   * en una ración que no se pudo armar sería decir algo de una solución que no existe.
+   * % del peso tal cual que es forraje u otro alimento con agua. Mide PRESENTACIÓN, no propiedad: lo criado acá
+   * también puede ser seco. `null` cuando no hubo mezcla.
    */
   frescoPctTalCual: number | null;
+  /**
+   * % del peso tal cual que sale de la finca del productor, seco o fresco. Es la cifra que la pantalla llama
+   * «tuyo» y la que limita `fincaMaxPct`. `null` cuando no hubo mezcla.
+   */
+  fincaPctTalCual: number | null;
   /** El tope que el visitante pidió (`null` si no pidió ninguno), para que la pantalla lo repita y no lo pierda. */
   frescoMaxPct: number | null;
+  /** Tope de lo criado que pidió el visitante, seco o fresco. `null` si no lo declaró. */
+  fincaMaxPct: number | null;
   costo: CostoReferencial | null;
   /** De la plata de `costo.animalDia`, cuánto sale de la finca y cuánto hay que comprar. `null` si no hubo mezcla. */
   costoPorOrigen: CostoPorOrigen | null;
   /**
-   * Fracción del costo total que aportan las filas de la finca (`PerfilRacion.cuotaFrescaCosto`, dicha por el
+   * Fracción del costo total que aportan las filas criadas acá (`PerfilRacion.cuotaFincaCosto`, dicha por el
    * motor). `null` si no hubo mezcla. Viaja para que la pantalla escale el reparto a lote y al mes con el mismo
    * número con que el motor lo repartió, en vez de reconstruirlo dividiendo cifras redondeadas.
    */
-  cuotaFrescaCosto: number | null;
+  cuotaFincaCosto: number | null;
   /**
    * Cuánto cuesta el kilo de lo que el animal entrega —carne en canal, huevo o peso vivo— comiendo esta mezcla.
    * Es la cifra con la que se decide si el negocio cierra, y sale de la definición de conversión alimenticia más
@@ -215,8 +221,13 @@ export async function calcularRacionPublica(args: {
   stageKey?: string;
   consumoDiarioGTalCual?: number;
   frescoMaxPct?: number;
+  /** Tope de lo que el visitante cría, seco o fresco. Va aparte del de fresco: ver `ConsultaRacion.tope`. */
+  fincaMaxPct?: number;
+  /** Lo que el visitante marcó como criado acá / comprado afuera (`producidos`, `comprados`). */
+  producidos?: string[];
+  comprados?: string[];
   precioReferenciaKg: number;
-  /** Precio del alimento que el visitante cría; ve a las filas «En Fresco» y nunca pisa un precio de bodega. */
+  /** Precio del alimento que el visitante cría; ve a las filas marcadas como propias y nunca pisa un precio de bodega. */
   precioFincaKg?: number;
   /**
    * Lo que al visitante le cuesta un kilo de un alimento concreto (`IG-013 → 1900`). Entra al objetivo del LP, no
@@ -235,6 +246,9 @@ export async function calcularRacionPublica(args: {
     stageKey: args.stageKey,
     consumoDiarioGTalCual: args.consumoDiarioGTalCual,
     frescoMaxPct: args.frescoMaxPct,
+    fincaMaxPct: args.fincaMaxPct,
+    producidos: args.producidos,
+    comprados: args.comprados,
     precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg,
     precioKgPorId: args.precioKgPorId,
@@ -258,9 +272,9 @@ export async function calcularRacionPublica(args: {
     }
     const p = fuente.formulacion.perfil;
     const animalDia = p ? costoAnimalDia(p.costoKgTalCual, fuente.consumoDiarioGTalCual) : null;
-    // La cuota la afirma el motor (`cuotaFrescaCosto`), sobre el mismo `costoKgMateriaSeca` que se publica: la
+    // La cuota la afirma el motor (`cuotaFincaCosto`), sobre el mismo `costoKgMateriaSeca` que se publica: la
     // pantalla no vuelve a sumar filas, así que no puede descuadrarse del costo que muestra arriba.
-    const frescoDia = p && animalDia !== null ? Math.round(animalDia * p.cuotaFrescaCosto) : 0;
+    const fincaDia = p && animalDia !== null ? Math.round(animalDia * p.cuotaFincaCosto) : 0;
     return {
       mezcla: p
         ? fuente.formulacion.lineas.map((l) => ({
@@ -268,7 +282,7 @@ export async function calcularRacionPublica(args: {
           nombre: l.nombre,
           participacionTalCualPct: l.participacionTalCualPct,
           gramosPorAnimalDia: g.get(l.ig) ?? 0,
-          deLaFinca: isFreshFeedCategory(l.categoria),
+          deLaFinca: l.deLaFinca,
           precioKgAplicado: l.precioKgTalCual,
           frescoKgPorKgTalCual: conversion.get(l.ig)?.frescoKgPorKgTalCual ?? null,
           nombreFresco: conversion.get(l.ig)?.nombreFresco ?? null,
@@ -277,7 +291,7 @@ export async function calcularRacionPublica(args: {
         }))
         : null,
       costo: p && animalDia !== null ? { kilo: p.costoKgTalCual, animalDia } : null,
-      costoPorOrigen: animalDia === null ? null : { frescoDia, compradoDia: Math.round(animalDia) - frescoDia },
+      costoPorOrigen: animalDia === null ? null : { fincaDia, compradoDia: Math.round(animalDia) - fincaDia },
     };
   };
 
@@ -343,10 +357,12 @@ export async function calcularRacionPublica(args: {
     filasFuera: r.descartes.length + r.formulacion.excluidas.length,
     mezcla: principal.mezcla ?? [],
     frescoPctTalCual: r.formulacion.perfil?.frescoPctTalCual ?? null,
+    fincaPctTalCual: r.formulacion.perfil?.fincaPctTalCual ?? null,
     frescoMaxPct: args.frescoMaxPct ?? null,
+    fincaMaxPct: args.fincaMaxPct ?? null,
     costo: principal.costo,
     costoPorOrigen: principal.costoPorOrigen,
-    cuotaFrescaCosto: r.formulacion.perfil?.cuotaFrescaCosto ?? null,
+    cuotaFincaCosto: r.formulacion.perfil?.cuotaFincaCosto ?? null,
     producto: kiloProducto.producto,
     motivoSinProducto: kiloProducto.motivo,
     perfil: cifrasDelPerfil(r.formulacion.perfil),

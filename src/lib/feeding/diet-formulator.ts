@@ -69,8 +69,23 @@ export interface IngredienteFormulable {
   estado?: string | null;
   /** Etapas que cubre este balanceado (`stage_keys_json`, `drizzle/0082`). `null` = no es un concentrado curado. */
   etapasCubiertas?: readonly string[] | null;
-  /** La fila viene de `feed_inventory`: existe en la bodega de esta granja, no es una sugerencia del catálogo. */
+  /**
+   * Si la comida la produce esta granja o hay que comprarla. Es el ORIGEN, no la presentación: el maíz sembrado en
+   * el lote es de la finca aunque entre seco, y la hierba comprada al vecino no lo es aunque llegue fresca.
+   *
+   * Lo resuelve `prepararCandidatos` (la marca del productor; si no marcó, la fila de `feed_inventory`; si tampoco,
+   * la categoría) y acá es vinculante: de esta bandera dependen el tope de la finca, el reparto del costo y la
+   * etiqueta «de tu finca». `isFreshFeedCategory` responde otra pregunta —cuánta agua trae el bocado— y no la
+   * sustituye: confundiéndolas, un productor que cría maíz veía su grano contado como comprado.
+   */
   deLaFinca?: boolean;
+  /**
+   * La fila es un saco registrado en la despensa de la granja (`feed_inventory`), o sea: alimento que físicamente
+   * ya está ahí. Es OTRO eje que `deLaFinca` —un costal comprado también está en bodega y un grano propio puede no
+   * estar registrado— y es el que resuelve el desempate entre dos presentaciones del mismo alimento: se sirve lo
+   * que hay, no lo que el catálogo deduce.
+   */
+  enBodega?: boolean;
 }
 
 /** Los rangos que el LP impone. Todo opcional: lo que la etapa no declara, no se restringe. */
@@ -84,8 +99,16 @@ export interface RangoEtapa {
   fosforoDisponibleDmPctMin?: number;
   fibraDmPctMin?: number;
   fibraDmPctMax?: number;
-  /** Proporción máxima EN FRESCO, en base tal cual — el mismo sentido que valida `nutrition-validator.ts:515`. */
+  /**
+   * Proporción máxima DE FRESCO, en base tal cual — el mismo sentido que valida `nutrition-validator.ts:515`. Es
+   * una regla biológica (el comedero no cabe de agua y fibra) y la pone la etapa: no es el tope de lo que crías.
+   */
   frescoMaxPct?: number;
+  /**
+   * Proporción máxima que puede salir de la finca, en base tal cual, sobre las filas marcadas como producidas acá
+   * —secas o frescas, `deLaFinca`—. Lo escribe el productor; si falta, lo que se cría no se limita.
+   */
+  fincaMaxPct?: number;
 }
 
 export interface PerfilRacion {
@@ -101,12 +124,18 @@ export interface PerfilRacion {
   metCistinaDmPct: number | null;
   frescoPctTalCual: number;
   /**
-   * Fracción del costo de la mezcla que aportan las filas de finca (`isFreshFeedCategory`), sobre 1. Sale del
-   * mismo numerador y denominador que `costoKgMateriaSeca`, así que las dos cifras de la tarjeta «de la finca /
-   * comprado» suman exactamente el costo que se muestra arriba. No es `frescoPctTalCual`: un kilo de hoja tiene
+   * % del peso tal cual que sale de filas producidas en la finca (`deLaFinca`), secas o frescas. No es
+   * `frescoPctTalCual`: un kilo de hoja es sobre todo agua y un saco de maíz del lote no es fresco, y las dos
+   * preguntas —cuánto peso y de dónde— las hace la tarjeta de origen por separado.
+   */
+  fincaPctTalCual: number;
+  /**
+   * Fracción del costo de la mezcla que aportan las filas de la finca (`deLaFinca`), sobre 1. Sale del mismo
+   * numerador y denominador que `costoKgMateriaSeca`, así que las dos cifras de la tarjeta «de la finca /
+   * comprado» suman exactamente el costo que se muestra arriba. No es `fincaPctTalCual`: un kilo de hoja tiene
    * mucha agua y poco alimento, y pesa distinto en la báscula que en la plata.
    */
-  cuotaFrescaCosto: number;
+  cuotaFincaCosto: number;
   costoKgMateriaSeca: number;
   costoKgTalCual: number;
 }
@@ -117,6 +146,12 @@ export interface LineaRacion {
   /** Clase del catálogo de la fila (`IG-###`) o `null`: se muestra al lado del nombre, nunca decide el cálculo. */
   clase: string | null;
   categoria: string | null;
+  /**
+   * Lo que afirmó el motor sobre el origen de esta fila, con la misma resolución que usó para el tope de la finca
+   * y el reparto del costo. Viaja porque ninguna pantalla debe volver a deducirlo de la categoría: hacerlo era
+   * exactamente el fallo que hacía ver el maíz del lote como comprado.
+   */
+  deLaFinca: boolean;
   /** kg de MS del ingrediente por kg de MS de dieta (×100 = % de la mezcla en seco). */
   fraccionMateriaSecaPct: number;
   /** kg tal cual necesarios para 1 kg de MS de dieta — lo que hay que echar al mezclador. */
@@ -574,13 +609,33 @@ function resolverMezcla(args: {
 
   for (const m of metricas) agregar(m.metrica, m.leer, m.min, m.max);
 
-  if (rangos.frescoMaxPct !== undefined) {
-    // En tal cual: kg fresco de cada fila por kg de MS de dieta es 100/%MS, así que la proporción fresca se
-    // escribe Σ_fresco a·x ≤ p·Σ_todo a·x con a = 100/%MS. Lineal y fiel al validador de la plataforma.
-    const pesos = candidatos.map((f) => 100 / f.materiaSecaPct);
-    const coefs = pesos.map((a, i) => (isFreshFeedCategory(candidatos[i]!.categoria) ? a : 0) - (rangos.frescoMaxPct! / 100) * a);
+  /** kg tal cual de cada fila por cada kg de MS de dieta: `a = 100/%MS`. Es el peso con que se mide el plato. */
+  const pesosTalCual = candidatos.map((f) => 100 / f.materiaSecaPct);
+
+  /**
+   * Cota de participación en peso tal cual sobre un subconjunto de filas. La proporción se escribe
+   * Σ_S a·x ≤ p·Σ_todo a·x con a = 100/%MS, así sigue siendo lineal y fiel a lo que valida la plataforma.
+   *
+   * Dos subconjuntos distintos, porque son dos preguntas distintas: `fresco` es cuánto agua trae el plato (la
+   * limita la etapa) y `finca` es cuánto sale de lo que se cría acá (lo limita el productor, y cuenta el grano
+   * seco del lote igual que la hoja).
+   */
+  const cotaTalCual = (
+    metrica: string,
+    pertenece: (f: IngredienteFormulable) => boolean,
+    maxPct: number,
+    obtenido: () => number,
+  ) => {
+    const coefs = candidatos.map((f, i) => ((pertenece(f) ? 1 : 0) - maxPct / 100) * pesosTalCual[i]!);
     filasLP.push({ coefs, sentido: "le", limite: 0 });
-    exigidas.push({ metrica: "fresco", min: null, max: rangos.frescoMaxPct, obtenido: () => frescoPctTalCual });
+    exigidas.push({ metrica, min: null, max: maxPct, obtenido });
+  };
+
+  if (rangos.frescoMaxPct !== undefined) {
+    cotaTalCual("fresco", (f) => isFreshFeedCategory(f.categoria), rangos.frescoMaxPct, () => frescoPctTalCual);
+  }
+  if (rangos.fincaMaxPct !== undefined) {
+    cotaTalCual("finca", (f) => f.deLaFinca === true, rangos.fincaMaxPct, () => fincaPctTalCual);
   }
 
   // Cada tope entra al LP, incluso el de 100: la restricción es la cota de la fila y una curaduría futura
@@ -642,11 +697,16 @@ function resolverMezcla(args: {
   const totalKgTalCual = candidatos.reduce((s, f, i) => s + (x[i] ?? 0) * (100 / f.materiaSecaPct), 0);
   const materiaSecaPct = totalKgTalCual > 0 ? 100 / totalKgTalCual : 0;
   const costoKgMateriaSeca = candidatos.reduce((s, f, i) => s + (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0), 0);
-  const costoFrescoKgMateriaSeca = candidatos.reduce(
-    (s, f, i) => s + (isFreshFeedCategory(f.categoria) ? (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0) : 0), 0);
+  // El dinero se reparte por ORIGEN, no por presentación: lo que decide si criar paga es cuánto de la plata se
+  // queda en la finca, y el maíz del lote cuenta aunque llegue seco.
+  const costoDeFincaKgMateriaSeca = candidatos.reduce(
+    (s, f, i) => s + (f.deLaFinca === true ? (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0) : 0), 0);
   const kgFrescos = candidatos.reduce(
-    (s, f, i) => s + (isFreshFeedCategory(f.categoria) ? (x[i] ?? 0) * (100 / f.materiaSecaPct) : 0), 0);
+    (s, f, i) => s + (isFreshFeedCategory(f.categoria) ? (x[i] ?? 0) * pesosTalCual[i]! : 0), 0);
+  const kgDeFinca = candidatos.reduce(
+    (s, f, i) => s + (f.deLaFinca === true ? (x[i] ?? 0) * pesosTalCual[i]! : 0), 0);
   const frescoPctTalCual = totalKgTalCual > 0 ? (kgFrescos / totalKgTalCual) * 100 : 0;
+  const fincaPctTalCual = totalKgTalCual > 0 ? (kgDeFinca / totalKgTalCual) * 100 : 0;
 
   /**
    * Σ x·valor sobre las filas que de verdad entran en el plato, o `null` si a alguna de ellas le falta el
@@ -690,7 +750,8 @@ function resolverMezcla(args: {
     lisinaDmPct: sumaMetrica((f) => f.lisinaDmPct),
     metCistinaDmPct: sumaMetrica((f) => f.metCistinaDmPct),
     frescoPctTalCual,
-    cuotaFrescaCosto: costoKgMateriaSeca > 0 ? costoFrescoKgMateriaSeca / costoKgMateriaSeca : 0,
+    fincaPctTalCual,
+    cuotaFincaCosto: costoKgMateriaSeca > 0 ? costoDeFincaKgMateriaSeca / costoKgMateriaSeca : 0,
     costoKgMateriaSeca,
     costoKgTalCual: costoKgMateriaSeca * (materiaSecaPct / 100),
   };
@@ -705,6 +766,7 @@ function resolverMezcla(args: {
       nombre: f.nombre,
       clase: f.clase ?? null,
       categoria: f.categoria,
+      deLaFinca: f.deLaFinca === true,
       fraccionMateriaSecaPct: (x[i] ?? 0) * 100,
       kilosTalCualPorKgMateriaSeca: (x[i] ?? 0) * (100 / f.materiaSecaPct),
       materiaSecaPct: f.materiaSecaPct,

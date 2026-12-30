@@ -30,13 +30,15 @@ export function PerfilMezcla(props: {
   unidad: { singular: string; plural: string };
   /** De los gramos servidos, cuántos son seco: el resto es agua y solo llena el buche. */
   materiaSecaDiaG: number | null;
-  /** % del peso tal cual que es fresco. Viaja aparte del perfil porque la tarjeta de origen ya lo usa. */
+  /** % del peso tal cual que es fresco. Mide agua en el plato, no propiedad: ver `fincaPct`. */
   frescoPct: number | null;
+  /** % del peso tal cual que el productor cría, seco o fresco. Sale de la marca de origen, no de la categoría. */
+  fincaPct: number | null;
   densidad: "chips" | "grilla";
   /** Solo la cuenta: en la pública el costo por kilo ya tiene su propia tarjeta. */
   costoKgTalCual?: number | null;
 }) {
-  const { perfil, unidad, materiaSecaDiaG, frescoPct, densidad, costoKgTalCual } = props;
+  const { perfil, unidad, materiaSecaDiaG, frescoPct, fincaPct, densidad, costoKgTalCual } = props;
   if (!perfil) return null;
 
   const seco = (v: number | null): string => (v === null ? "—" : `${concentracion(v)} %`);
@@ -86,7 +88,14 @@ export function PerfilMezcla(props: {
     [
       "Fresco en la mezcla",
       frescoPct === null ? "—" : `${decimal(frescoPct)} %`,
-      "Cuánto del peso del plato sale de tu finca en vez de comprarse. Es agua y volumen, no la misma plata.",
+      "Cuánto del peso del plato es alimento con agua —forraje, verdura, fruta—. Pesa y llena el buche, no"
+        + " alimenta el doble: por eso la ración sube de gramos.",
+    ],
+    [
+      "Lo tuyo en la mezcla",
+      fincaPct === null ? "—" : `${decimal(fincaPct)} %`,
+      "Cuánto del peso del plato sale de lo que tú crías: el forraje y también tu maíz, tu sorgo o un deshidratado"
+        + " tuyo. Lo demás hay que comprarlo, aunque sea fresco.",
     ],
   ];
   if (costoKgTalCual !== undefined && costoKgTalCual !== null) {

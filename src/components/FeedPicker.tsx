@@ -23,20 +23,35 @@ export function FeedPicker(props: {
   especie: FeedingSpecies;
   marcados: string[];
   estacionales: string[];
-  onCambiar: (marcados: string[], estacionales: string[], filasDeFinca: string[]) => void;
+  onCambiar: (marcados: string[], estacionales: string[]) => void;
+  /**
+   * Origen declarado por el productor, por fila: `producidos` lo cría él, `comprados` lo compra. La marca manda
+   * sobre la deducción del catálogo —que mira cuánta agua trae el bocado y se equivoca cuando el forraje viene de
+   * la plaza o el maíz se cosecha acá— y viaja al motor como `producidos=`/`comprados=`.
+   */
+  producidos: string[];
+  comprados: string[];
+  onOrigen: (id: string, criado: boolean) => void;
+  /**
+   * Solo la cuenta: el origen con el que el motor calculó LO QUE YA ENTRÓ al plato, por clase del maestro. Sin
+   * marca, el motor deduce por presentación y además mira si el saco tiene costo registrado, así que una fila
+   * puede estar contándose como propia mientras el chip, que solo ve el catálogo, diría lo contrario.
+   */
+  origenEnMezcla?: Record<string, boolean>;
 }) {
-  const { especie, marcados, estacionales, onCambiar } = props;
+  const {
+    especie, marcados, estacionales, onCambiar, producidos, comprados, onOrigen, origenEnMezcla = {},
+  } = props;
   const [q, setQ] = useState("");
   const { filas, cargando } = useCatalogoAlimentos(especie);
   const [aviso, setAviso] = useState("");
-  // El sello «de la finca» de una fila marcada no puede depender de la búsqueda actual, o el campo de precio de
+  // El sello de origen de una fila marcada no puede depender de la búsqueda actual, o el campo de precio de
   // finca desaparece al buscar otra palabra.
   const porId = useMemo(() => new Map(filas.map((f) => [f.id, f])), [filas]);
 
   const informar = useCallback((siguientes: string[], estacionalesSiguientes: string[]) => {
-    const deFinca = siguientes.filter((id) => porId.get(id)?.deLaFinca);
-    onCambiar(siguientes, estacionalesSiguientes, deFinca);
-  }, [onCambiar, porId]);
+    onCambiar(siguientes, estacionalesSiguientes);
+  }, [onCambiar]);
 
   const agregar = (id: string) => {
     if (marcados.includes(id)) return;
@@ -115,6 +130,11 @@ export function FeedPicker(props: {
         <ul className="mt-2 flex flex-wrap gap-2">
           {marcados.map((id) => {
             const fila = porId.get(id);
+            // Efectivo: la marca si el productor habló; si no, lo que el motor resolvió para esta fila (`origenEnMezcla`)
+            // y, entre las que no entraron, la deducción del catálogo —que es solo una sugerencia: el motor también
+            // mira si la granja tiene ficha del alimento.
+            const criado = comprados.includes(id) ? false : producidos.includes(id) ? true
+              : origenEnMezcla[id] ?? fila?.deLaFinca ?? false;
             return (
               <li
                 key={id}
@@ -123,8 +143,20 @@ export function FeedPicker(props: {
                 <span className="text-sm">
                   {fila?.nombre ?? id}
                   {fila?.pendiente ? " · pendiente" : ""}
-                  {fila?.deLaFinca ? " · de la finca" : ""}
                 </span>
+                <button
+                  type="button"
+                  aria-pressed={criado}
+                  onClick={() => onOrigen(id, !criado)}
+                  title="Márcalo si lo crías tú, desmárcalo si lo compras en la plaza. Sin marcar, la calculadora lo deduce del tipo de alimento."
+                  className={`min-h-[48px] rounded-full border px-2 text-xs ${
+                    criado
+                      ? "border-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary)]"
+                      : "border-[var(--iw-semantic-border-default)]"
+                  }`}
+                >
+                  de la finca
+                </button>
                 <button
                   type="button"
                   aria-pressed={estacionales.includes(id)}

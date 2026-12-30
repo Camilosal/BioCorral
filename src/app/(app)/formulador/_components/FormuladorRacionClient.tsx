@@ -22,7 +22,6 @@ import { canPerformAction } from "@/lib/rbac";
 import { useAppRole } from "@/lib/useAppRole";
 import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { FEEDING_SPECIES, SPECIES_LABELS, unidadDe, isFeedingSpecies, type FeedingSpecies } from "@/lib/species";
-import { isFreshFeedCategory } from "@/lib/feed-classification";
 import type { BloqueConversion, ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
 import type { RespuestaFormulador } from "@/lib/feeding/diet-options";
 import { costoAnimalDia, resumenRebano } from "@/lib/feeding/racion-rebano";
@@ -54,6 +53,10 @@ interface Formulario {
   etapa: string;
   gramos: number | null;
   fresco: number | null;
+  /** Tope de LO CRIADO ACÁ, seco o fresco (`tope=`). Va aparte de `fresco`: son dos preguntas distintas. */
+  tope: number | null;
+  /** $/kg de lo que la finca cría y no tiene costo en bodega (`finca=`). */
+  finca: number | null;
   precio: number | null;
   /** Cuántos animales hay en el lote: no entra al cálculo, solo escala las tarjetas. */
   animales: number | null;
@@ -62,6 +65,13 @@ interface Formulario {
   marcados: string[];
   /** Subconjunto de `marcados` con sello «a veces»: se prefiere, no se exige. */
   estacionales: string[];
+  /**
+   * Origen declarado fila por fila: `producidos` lo crías tú, `comprados` lo compras. Manda sobre la deducción
+   * del catálogo, que mira cuánta agua trae el bocado y no de quién es; si una fila cayera en las dos listas,
+   * gana `comprados` porque es la afirmación que cuesta plata.
+   */
+  producidos: string[];
+  comprados: string[];
   /** Precio por kilo escrito fila por fila (`IG-### → 1900`): entra al optimizador, no solo a la etiqueta. */
   precios: Record<string, number>;
   /** Filas sacadas del plato con «Quitar»: id del maestro o clave del saco. */
@@ -82,12 +92,16 @@ function desdeUrl(params: URLSearchParams, idsDeBodega: string[]): Formulario {
     etapa: etapa && ETAPAS_DE(especie).some((s) => s.stageKey === etapa) ? etapa : ETAPAS_DE(especie)[0]?.stageKey ?? "",
     gramos: leerEntero(params.get("gramos")),
     fresco: leerEntero(params.get("fresco")),
+    tope: leerEntero(params.get("tope")),
+    finca: leerEntero(params.get("finca")),
     precio: leerEntero(params.get("precio")),
     animales: leerEntero(params.get("animales")),
     sinReferencia: params.get("sinReferencia") === "1",
     // Sin `disponibles` en la URL manda la precarga de bodega (spec §6.1): lo que la granja ya compra.
     marcados: listaDeIds(params.get("disponibles")) ?? idsDeBodega,
     estacionales: listaDeIds(params.get("estacionales")) ?? [],
+    producidos: listaDeIds(params.get("producidos")) ?? [],
+    comprados: listaDeIds(params.get("comprados")) ?? [],
     precios: preciosDeUrl(params.get("precios")),
     excluidos: listaDeIds(params.get("excluidos")) ?? [],
   };
@@ -97,6 +111,8 @@ function aQuery(f: Formulario, verOpciones: boolean): string {
   const q = new URLSearchParams({ especie: f.especie, etapa: f.etapa });
   if (f.gramos !== null) q.set("gramos", String(f.gramos));
   if (f.fresco !== null) q.set("fresco", String(f.fresco));
+  if (f.tope !== null) q.set("tope", String(f.tope));
+  if (f.finca !== null) q.set("finca", String(f.finca));
   if (f.precio !== null) q.set("precio", String(f.precio));
   // El lote viaja para no perderse al recargar, pero la ruta lo ignora: no cambia la mezcla, solo la lectura.
   if (f.animales !== null) q.set("animales", String(f.animales));
@@ -207,7 +223,29 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
       descartes: datos?.descartes,
       excluidas: datos?.formulacion.excluidas,
     });
-    setForm((f) => ({ ...f, marcados, estacionales, excluidos }));
+    // La marca de origen sigue a la fila, no al productor que la borró de la lista: si mañana vuelve a agregar
+    // el maíz, hay que volver a deducir (o a que él la marque), no aplicar un sello de una fila que no está.
+    const quedan = new Set(marcados);
+    setForm((f) => ({
+      ...f,
+      marcados,
+      estacionales,
+      excluidos,
+      producidos: f.producidos.filter((id) => quedan.has(id)),
+      comprados: f.comprados.filter((id) => quedan.has(id)),
+    }));
+  };
+
+  /**
+   * Origen declarado desde «Tu lista»: las dos listas se excluyen, así que marcar uno desmarca el otro. No se
+   * relanza la mezcla por acá —el botón de calcular es el que la trae—, solo se guarda el sello en la URL.
+   */
+  const marcarOrigen = (id: string, criado: boolean) => {
+    setForm((f) => ({
+      ...f,
+      producidos: criado ? [...new Set([...f.producidos, id])] : f.producidos.filter((x) => x !== id),
+      comprados: criado ? f.comprados.filter((x) => x !== id) : [...new Set([...f.comprados, id])],
+    }));
   };
 
   /** El remedio de un toque: el motor ya probó que con este cambio la mezcla cierra, así que se aplica y se
@@ -308,7 +346,8 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     nombre: l.nombre,
     pct: l.participacionTalCualPct,
     gramos: gramosPorAve.get(l.ig) ?? 0,
-    deLaFinca: isFreshFeedCategory(l.categoria),
+    // Origen resuelto por el motor —marca del productor, despensa o deducción—, no la categoría.
+    deLaFinca: l.deLaFinca,
     precioKg: opt(l.precioKgTalCual),
     // El saco ya dice cuánto costó: ofrecer editar ese número sería prometer cambiar algo que manda la bodega.
     editable: puedeVerCostos && l.clase !== null && origenes[l.ig]?.precioDeBodega !== true,
@@ -319,6 +358,16 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     requiereProceso: conversiones.get(l.ig)?.requiereProceso ?? false,
     camposEstimados: imputados.get(l.ig) ?? [],
   }));
+
+  /**
+   * El origen con el que el motor calculó cada fila que entró, indexado por clase del maestro: `disponibles` va
+   * por clase y la respuesta viene por fila (un saco y su clase son dos claves), así que el chip de «Tu lista»
+   * necesita este puente para no contradecir la mezcla.
+   */
+  const origenEnMezcla: Record<string, boolean> = {};
+  for (const l of formulacion?.lineas ?? []) {
+    if (l.clase !== null) origenEnMezcla[l.clase] = l.deLaFinca;
+  }
 
   /**
    * Los quitados de las tarjetas, con nombre: la exclusión puede estar escrita como clave de saco o como código
@@ -347,7 +396,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
       ? resumenRebano({
           costoAnimalDia: costo?.animalDia ?? null,
           gramos: { compra: gramosDe(false), finca: gramosDe(true) },
-          cuotaFrescaCosto: perfil.cuotaFrescaCosto,
+          cuotaFincaCosto: perfil.cuotaFincaCosto,
           animales: form.animales,
         })
       : null;
@@ -397,6 +446,10 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
             marcados={form.marcados}
             estacionales={form.estacionales}
             onCambiar={cambiarDespensa}
+            producidos={form.producidos}
+            comprados={form.comprados}
+            onOrigen={marcarOrigen}
+            origenEnMezcla={origenEnMezcla}
           />
         </div>
         <details className="mt-4">
@@ -417,13 +470,35 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               onChange={(v) => setForm((f) => ({ ...f, gramos: v }))}
             />
             <CampoNumero
+              label="Tope de lo tuyo (% tal cual)"
+              sufijo="%"
+              min={0}
+              max={100}
+              ejemplo="Sin tope"
+              ayuda="Cuánto del peso del plato puede salir de lo que crías, seco o fresco —tu maíz, tu sorgo, un deshidratado tuyo, además del forraje. Manda sobre lo que el optimizador preferiría; el cálculo base no lo impone."
+              value={form.tope}
+              onChange={(v) => setForm((f) => ({ ...f, tope: v }))}
+            />
+            <CampoNumero
               label="Tope de fresco (% tal cual)"
               sufijo="%"
               min={0}
               max={100}
               ejemplo={etapaElegida ? String(etapaElegida.freshShareMaxPct ?? 20) : "20"}
+              ayuda="Cuánto del plato puede ser alimento con agua. Es aparte del tope de lo tuyo: comprar forraje no lo vuelve criado acá, y criar grano tampoco lo vuelve fresco."
               value={form.fresco}
               onChange={(v) => setForm((f) => ({ ...f, fresco: v }))}
+            />
+            <CampoNumero
+              label="Kilo de lo que crías"
+              prefijo="$"
+              sufijo="/kg"
+              min={1}
+              max={100000}
+              ejemplo="Solo si no tiene costo en bodega"
+              ayuda="Se usa para las filas marcadas «de la finca» que no tienen costo registrado. Sin él, lo criado se valora al precio de referencia, como si hubiera que comprarlo."
+              value={form.finca}
+              onChange={(v) => setForm((f) => ({ ...f, finca: v }))}
             />
             <CampoNumero
               label="Precio de referencia (kg)"
@@ -567,6 +642,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                     unidad={unidad}
                     materiaSecaDiaG={datos.materiaSecaDiaG}
                     frescoPct={formulacion.perfil.frescoPctTalCual}
+                    fincaPct={formulacion.perfil.fincaPctTalCual}
                     densidad="grilla"
                     costoKgTalCual={puedeVerCostos ? formulacion.perfil.costoKgTalCual : null}
                   />

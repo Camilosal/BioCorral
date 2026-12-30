@@ -39,8 +39,8 @@ const STEPS = [
     name: "Alimentos y precios",
     corto: "Marca lo que tienes, escríbele el precio y el catálogo completa lo que falta.",
     detail:
-      "Busca el alimento por su nombre de la región —maíz, choclo, elote— y agrégalo; en «Mis alimentos» dices cada " +
-      "cuánto se lo das, cuántos kilos te quedan y cuánto te cuesta el kilo. Todo lo que agregues se fuerza dentro de " +
+      "Busca el alimento por su nombre de la región —maíz, choclo, elote— y agrégalo; en «Mis alimentos» dices a " +
+      "cuánto te cuesta el kilo, si lo crías tú o lo compras y cada cuánto se lo das. Todo lo que agregues se fuerza dentro de " +
       "la mezcla y el catálogo la completa al menor costo; si algo no cupo, se dice con su motivo y con el remedio en " +
       "un botón. Los dos precios —el kilo comprado y el kilo de lo que crías— los escribes tú, porque la plataforma " +
       "no publica precios de alimento.",
@@ -53,13 +53,14 @@ const STEPS = [
       "y al mes y los kilos que hay que comprar. Se queda en tu navegador.",
   },
   {
-    name: "Ración y tope de tu finca",
-    corto: "Opcional: tú mandas los gramos y cuánto de lo criado entra.",
+    name: "Ración y topes de tu finca",
+    corto: "Opcional: tú mandas los gramos, cuánto de lo tuyo entra y cuánto fresco.",
     detail:
-      "Los gramos por animal y el porcentaje máximo de lo que crías. Vacíos, usan la ventana de la etapa; llenos, " +
-      "obligan a la mezcla a respetar lo que tú mandas. Los gramos que ves son los que pesas al mezclar: si el " +
-      "alimento de tu finca trae agua, la calculadora sube el peso para que alimente lo mismo que la tabla de la " +
-      "etapa y separa cuánto es materia seca y cuánto agua.",
+      "Los gramos por animal, el porcentaje máximo de lo que tú crías —seco o fresco, porque en la finca también se" +
+      " da maíz, sorgo o un deshidratado— y el porcentaje máximo de alimento con agua. Vacíos, usan la ventana y el" +
+      " tope de la etapa; llenos, obligan a la mezcla a respetar lo que tú mandas. Los gramos que ves son los que" +
+      " pesas al mezclar: si el plato trae agua, la calculadora sube el peso para que alimente lo mismo que la tabla" +
+      " de la etapa y separa cuánto es materia seca y cuánto agua.",
   },
 ];
 

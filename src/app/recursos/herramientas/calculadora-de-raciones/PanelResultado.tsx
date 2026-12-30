@@ -115,14 +115,14 @@ export function PanelResultado(props: {
   }));
   /** El dinero del lote lo arma el mismo helper puro que usa la app: el mes de 30 días no se vuelve a inventar aquí. */
   const lote =
-    hayMezcla && costo && animales && datos.cuotaFrescaCosto !== null
+    hayMezcla && costo && animales && datos.cuotaFincaCosto !== null
       ? resumenRebano({
           costoAnimalDia: costo.animalDia,
           gramos: {
             compra: filas.filter((f) => !f.deLaFinca).reduce((s, f) => s + f.gramos, 0),
             finca: filas.filter((f) => f.deLaFinca).reduce((s, f) => s + f.gramos, 0),
           },
-          cuotaFrescaCosto: datos.cuotaFrescaCosto,
+          cuotaFincaCosto: datos.cuotaFincaCosto,
           animales,
         })
       : null;
@@ -181,6 +181,7 @@ export function PanelResultado(props: {
               unidad={unidad}
               materiaSecaDiaG={datos.materiaSecaDiaG}
               frescoPct={datos.frescoPctTalCual}
+              fincaPct={datos.fincaPctTalCual}
               densidad="chips"
             />
           </>

@@ -257,28 +257,28 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
     });
     expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
-    expect(Object.keys(r.costoPorOrigen!).sort()).toEqual(["compradoDia", "frescoDia"]);
-    expect(r.costoPorOrigen!.frescoDia).toBeGreaterThan(0);
+    expect(Object.keys(r.costoPorOrigen!).sort()).toEqual(["compradoDia", "fincaDia"]);
+    expect(r.costoPorOrigen!.fincaDia).toBeGreaterThan(0);
     expect(r.costoPorOrigen!.compradoDia).toBeGreaterThan(0);
     // Cuadran con el total redondeado a pesos —no con el total exacto—: es el número que la tarjeta imprime, y
-    // la mitad comprada se deriva como `total − fresco` justamente para que la suma no se descuadre al mostrarla.
-    expect(r.costoPorOrigen!.frescoDia + r.costoPorOrigen!.compradoDia).toBe(Math.round(r.costo!.animalDia));
+    // la mitad comprada se deriva como `total − lo tuyo` justamente para que la suma no se descuadre al mostrarla.
+    expect(r.costoPorOrigen!.fincaDia + r.costoPorOrigen!.compradoDia).toBe(Math.round(r.costo!.animalDia));
   });
 
   /**
    * La tarjeta del lote y del mes multiplica la cuota del motor, no un cociente reconstruido de las mitades
-   * redondeadas: dividir `frescoDia / animalDia` acumula el redondeo y el mes deja de cuadrar con la tarjeta de
-   * al lado. Esta es la cifra que consume `resumenRebano`.
+   * redondeadas: dividir `fincaDia / animalDia` acumula el redondeo y el mes deja de cuadrar con la tarjeta de
+   * al lado. Esta es la cifra que consume `resumenRebano`. La cuota mide ORIGEN (criado acá, seco o fresco).
    */
   it("la cuota del costo de finca viene del motor y concuerda con el reparto del día", async () => {
     const r = await calcularRacionPublica({
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
     });
-    expect(typeof r.cuotaFrescaCosto).toBe("number");
-    expect(r.cuotaFrescaCosto!).toBeGreaterThan(0);
-    expect(r.cuotaFrescaCosto!).toBeLessThan(1);
+    expect(typeof r.cuotaFincaCosto).toBe("number");
+    expect(r.cuotaFincaCosto!).toBeGreaterThan(0);
+    expect(r.cuotaFincaCosto!).toBeLessThan(1);
     // El día repartido a pesos es la misma cuota aplicada al costo: si difieren, las dos tarjetas mintieran juntas.
-    expect(Math.round(r.costo!.animalDia * r.cuotaFrescaCosto!)).toBe(r.costoPorOrigen!.frescoDia);
+    expect(Math.round(r.costo!.animalDia * r.cuotaFincaCosto!)).toBe(r.costoPorOrigen!.fincaDia);
   });
 
   it("sin forraje en el plato, el 100 % del costo es de compra y la clave no se omite", async () => {
@@ -286,7 +286,7 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 0,
     });
     expect(r.mezcla.some((l) => l.deLaFinca)).toBe(false);
-    expect(r.costoPorOrigen!.frescoDia).toBe(0);
+    expect(r.costoPorOrigen!.fincaDia).toBe(0);
     expect(r.costoPorOrigen!.compradoDia).toBe(Math.round(r.costo!.animalDia));
   });
 
@@ -300,7 +300,7 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
     });
     expect(r.frescoPctTalCual!).toBeGreaterThan(0);
-    expect(r.costoPorOrigen!.frescoDia / r.costo!.animalDia).toBeLessThan(r.frescoPctTalCual! / 100);
+    expect(r.costoPorOrigen!.fincaDia / r.costo!.animalDia).toBeLessThan(r.frescoPctTalCual! / 100);
   });
 
   it("sin mezcla no se afirma un origen: la clave va en null, no en dos ceros", async () => {
@@ -311,7 +311,7 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
     expect(r.estado).not.toBe("optimada");
     expect(r.costo).toBeNull();
     expect(r.costoPorOrigen).toBeNull();
-    expect(r.cuotaFrescaCosto).toBeNull();
+    expect(r.cuotaFincaCosto).toBeNull();
   });
 });
 

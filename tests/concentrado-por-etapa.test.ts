@@ -108,7 +108,7 @@ describe("una sola presentación por alimento", () => {
 
   it("si el saco deshidratado está en la bodega, ese gana y la pantalla dice cuánto fresco sería", () => {
     const { ingredientes, conversiones } = unaPresentacionPorFamilia([
-      { ...seca, deLaFinca: true }, { ...fresca, deLaFinca: false },
+      { ...seca, enBodega: true }, { ...fresca, enBodega: false },
     ]);
     expect(ingredientes.map((f) => f.ig)).toEqual(["IG-055"]);
     // 91,2 % MS ÷ 26,2 % MS = 3,48 kg verdes por cada kilo seco de la misma hoja.
@@ -132,9 +132,9 @@ describe("una sola presentación por alimento", () => {
     // `prepararCandidatos` documenta el caso: IG-004 con dos bolsas en Granja Iwagé. Entra la barata.
     const { ingredientes, retiradas } = unaPresentacionPorFamilia([
       fila({ ig: "saco-a", nombre: "Pollitas Iniciación", familia: "concentrado de iniciación·",
-        categoria: "Concentrado", estado: null, materiaSecaPct: 88, precioKgTalCual: 3200, deLaFinca: true }),
+        categoria: "Concentrado", estado: null, materiaSecaPct: 88, precioKgTalCual: 3200, enBodega: true }),
       fila({ ig: "saco-b", nombre: "Pollo Inicio", familia: "concentrado de iniciación·",
-        categoria: "Concentrado", estado: null, materiaSecaPct: 88, precioKgTalCual: 3100, deLaFinca: true }),
+        categoria: "Concentrado", estado: null, materiaSecaPct: 88, precioKgTalCual: 3100, enBodega: true }),
     ]);
     expect(ingredientes.map((f) => f.ig)).toEqual(["saco-b"]);
     expect(retiradas[0]!.motivo).toContain("un plato no repite el ingrediente en dos presentaciones");

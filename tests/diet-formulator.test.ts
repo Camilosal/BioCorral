@@ -36,6 +36,7 @@ const CARA: IngredienteFormulable = {
 /** Forraje de la finca: mucha agua y barato por kilo tal cual, así que pesa en el plato pero poco en la plata. */
 const FRESCA: IngredienteFormulable = {
   ig: "F", nombre: "Pasto", categoria: "En Fresco", materiaSecaPct: 20,
+  deLaFinca: true,
   proteinaDmPct: 22, energiaKcalKgDm: 2600, calcioDmPct: 1.2,
   fosforoDisponibleDmPct: 0.3, fibraDmPct: 8, lisinaDmPct: 1.0, metCistinaDmPct: 0.4,
   precioKgTalCual: 400,
@@ -70,7 +71,7 @@ describe("el piso de inclusión forzada", () => {
 describe("la cuota de costo que sale de la finca", () => {
   it("con puro comprado no hay reparto que afirmar: 0", () => {
     const r = formularDieta({ ingredientes: [MAIZ, PASTA, CARA], rangos: RANGOS });
-    expect(r.perfil?.cuotaFrescaCosto).toBe(0);
+    expect(r.perfil?.cuotaFincaCosto).toBe(0);
   });
 
   it("es la parte del costo que aportan las filas de finca, no su peso", () => {
@@ -78,16 +79,16 @@ describe("la cuota de costo que sale de la finca", () => {
     expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
     const perfil = r.perfil!;
     // La definición que usan las dos pantallas: lo que las filas de finca ya aportan al costo, sobre el costo
-    // total. Si difiere, la tarjeta «de la finca / comprado» cuadraría contra otro número.
+    // total. Se filtra por ORIGEN y no por categoría: un grano criado acá también entra en esta cuenta.
     const deFinca = r.lineas
-      .filter((l) => l.categoria === "En Fresco")
+      .filter((l) => l.deLaFinca)
       .reduce((s, l) => s + l.costoPorKilogramoMateriaSeca, 0);
-    expect(perfil.cuotaFrescaCosto).toBeCloseTo(deFinca / perfil.costoKgMateriaSeca, 12);
-    expect(perfil.cuotaFrescaCosto).toBeGreaterThan(0);
-    expect(perfil.cuotaFrescaCosto).toBeLessThan(1);
+    expect(perfil.cuotaFincaCosto).toBeCloseTo(deFinca / perfil.costoKgMateriaSeca, 12);
+    expect(perfil.cuotaFincaCosto).toBeGreaterThan(0);
+    expect(perfil.cuotaFincaCosto).toBeLessThan(1);
     // El forraje pesa en la báscula y pesa en la plata en proporciones distintas (aquí 85 % del peso contra 66 %
     // del costo): por eso la tarjeta usa esta cuota y no puede reutilizar el porcentaje tal cual.
-    expect(perfil.cuotaFrescaCosto).not.toBeCloseTo(perfil.frescoPctTalCual / 100, 3);
+    expect(perfil.cuotaFincaCosto).not.toBeCloseTo(perfil.frescoPctTalCual / 100, 3);
   });
 });
 

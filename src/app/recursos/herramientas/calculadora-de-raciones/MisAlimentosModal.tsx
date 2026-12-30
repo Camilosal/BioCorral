@@ -13,8 +13,12 @@
  *
  * No hay campo de kilos en la ventana. Prometía «te dice cuántos días alcanzan» y decía una cifra falsa: la
  * mezcla se recalcula con cada cambio, así que los gramos por ave del día de hoy no son los del lunes, y un
- * «alcanza para 7,716 días» no le sirve a nadie para decidir. Lo que sí cambia la mezcla —el precio por kilo y
- * cada cuánto se da el alimento— es lo que se edita acá.
+ * «alcanza para 7,716 días» no le sirve a nadie para decidir. Lo que sí cambia la mezcla —el precio por kilo, si
+ * el alimento se cría o se compra, y cada cuánto se da— es lo que se edita acá.
+ *
+ * La marca de origen existe porque el catálogo clasifica por PRESENTACIÓN: una fila «En Fresco» puede comprarse
+ * en la plaza y un maíz puede cosecharse acá. Sin la marca, el tope de la finca y el reparto del dinero se
+ * calculan sobre lo que la categoría supone.
  */
 import { useEffect, useId, useRef } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -29,6 +33,14 @@ export interface ItemAlimento {
   /** $/kg que el productor escribió para ESTE alimento; `null` = se valora al promedio del paso 3. */
   precioKg: number | null;
   aVeces: boolean;
+  /**
+   * Origen declarado: `true` lo cría, `false` lo compra, `null` = no dijo nada y decide el motor. La marca manda
+   * sobre la deducción porque la deducción mira la categoría —cuánta agua trae el bocado— y se equivoca cuando el
+   * forraje se compra en la plaza o el maíz se cosecha acá.
+   */
+  origen: boolean | null;
+  /** Lo que el motor infiere cuando `origen` es `null`. Se pinta como seleccionado: es lo que la mezcla ya asume. */
+  origenSugerido: boolean;
   /** Gramos por animal al día dentro de la mezcla actual; `null` si la fila no entró o si no hay mezcla. */
   gramosPorAnimal: number | null;
   /** El maestro todavía no le curó los datos duros: puede estar en la lista pero no en la mezcla. */
@@ -43,11 +55,13 @@ export function MisAlimentosModal(props: {
   /** Precio por alimento: es el único campo de la ventana que cambia la mezcla, no solo la etiqueta. */
   onPrecio: (id: string, valor: number | null) => void;
   onFrecuencia: (id: string, aVeces: boolean) => void;
+  /** Origen por alimento: cambia cuánto cuenta como tuyo y a qué precio se valora. */
+  onOrigen: (id: string, criado: boolean) => void;
   onQuitar: (id: string) => void;
   /** Volver al buscador del paso 3: la ventana administra lo agregado, agregar es lo que no podía hacerse desde acá. */
   onAgregarOtro: () => void;
 }) {
-  const { abierto, onCerrar, items, especie, onPrecio, onFrecuencia, onQuitar, onAgregarOtro } = props;
+  const { abierto, onCerrar, items, especie, onPrecio, onFrecuencia, onOrigen, onQuitar, onAgregarOtro } = props;
   const caja = useRef<HTMLDialogElement>(null);
   const titulo = useId();
   const unidad = unidadDe(especie);
@@ -84,7 +98,7 @@ export function MisAlimentosModal(props: {
         Mis alimentos
       </h2>
       <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
-        Escribe a cuánto te cuesta el kilo de cada uno: con tus precios se calcula la mezcla.
+        Escribe a cuánto te cuesta el kilo de cada uno y si lo crías o lo compras: con tus datos se calcula la mezcla.
       </p>
 
       {items.length === 0 ? (
@@ -97,10 +111,13 @@ export function MisAlimentosModal(props: {
         </div>
       ) : (
         <ul className="mt-4 flex flex-col">
-          {items.map((item, i) => (
+          {items.map((item, i) => {
+            /** Lo que la mezcla está usando: la marca si el productor habló, la deducción del catálogo si no. */
+            const efectivo = item.origen ?? item.origenSugerido;
+            return (
             <li
               key={item.id}
-              className={`py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end sm:gap-4 ${
+              className={`py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] sm:items-end sm:gap-4 ${
                 i > 0 ? "border-t border-[var(--iw-semantic-border-default)]" : ""
               }`}
             >
@@ -146,6 +163,34 @@ export function MisAlimentosModal(props: {
 
               <div className="mt-2 sm:mt-0">
                 <span className="flex items-center justify-start gap-1 sm:justify-end">
+                  <span className="text-xs font-semibold">¿De dónde sale?</span>
+                  <Tooltip text={item.origen === null
+                    ? "La calculadora lo deduce del tipo de alimento y a veces se equivoca: márcalo si lo compras en"
+                      + " la plaza o si lo crías tú."
+                    : "Ya lo marcaste: tu marca manda sobre lo que deduce el catálogo."} />
+                </span>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={efectivo}
+                    onClick={() => onOrigen(item.id, true)}
+                    className={botonFrecuencia(efectivo)}
+                  >
+                    Lo crío
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!efectivo}
+                    onClick={() => onOrigen(item.id, false)}
+                    className={botonFrecuencia(!efectivo)}
+                  >
+                    Lo compro
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2 sm:mt-0">
+                <span className="flex items-center justify-start gap-1 sm:justify-end">
                   <span className="text-xs font-semibold">¿Cada cuánto se lo da?</span>
                   <Tooltip text={'«Permanente» lo obliga a entrar. «A veces» se prefiere, pero entra solo si le'
                     + " conviene al costo."} />
@@ -182,7 +227,8 @@ export function MisAlimentosModal(props: {
                 <Trash2 className="h-5 w-5 shrink-0" aria-hidden="true" />
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 

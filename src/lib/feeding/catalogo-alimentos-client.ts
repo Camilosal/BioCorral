@@ -16,7 +16,10 @@ export interface FilaAlimento {
   id: string;
   nombre: string;
   alias: string[];
-  /** Fila de forraje, subproducto o semiprocesada: es la que hace visible el precio de lo que uno cría. */
+  /**
+   * Deducción por presentación —forraje, subproducto, semiprocesada—, no afirmación de propiedad: vale para
+   * proponer el sello, y el productor la corrige cuando compra el forraje en la plaza o cría el grano acá.
+   */
   deLaFinca: boolean;
   /** El maestro todavía no le curó los datos duros; puede estar en la lista pero no entrar a la mezcla. */
   pendiente: boolean;
