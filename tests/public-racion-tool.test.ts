@@ -190,8 +190,16 @@ describe("declarar lo que uno cría cambia la mezcla", () => {
  * ración que alimenta un 16 % menos; la herramienta pública no puede prometer ese número.
  */
 describe("la calculadora pública pesa lo que hay que echar, no lo que dice la tabla", () => {
+  /**
+   * Seca de verdad: omitir `frescoMaxPct` hereda el techo de la etapa (`diet-calculator.ts:747`), que en postura
+   * es 20 %. Hoy el escenario sin precio de finca sale seco también sin declararlo (medido 30-dic con
+   * `drizzle/0079`: 125 g servidos y 0 % de fresco con y sin la bandera), pero eso es un favor de la despensa, no
+   * una garantía del motor: en cuanto el visitante declara `precioFincaKg`, el mismo techo heredado llena el
+   * plato de forraje y pesan 147 g por cada 125 declarados. La premisa se escribe, no se deduce de lo que el
+   * optimador eligió esta semana.
+   */
   const seca = () => calcularRacionPublica({
-    especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+    especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 0,
   });
   const conAgua = () => calcularRacionPublica({
     especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
@@ -230,26 +238,32 @@ describe("la calculadora pública pesa lo que hay que echar, no lo que dice la t
 
     const sinAgua = await seca();
     // El agua entra del forraje, no de la compensación: la ración seca conserva casi la misma materia seca.
-    // Medido 29-dic con `drizzle/0072`: 2,55 %, porque el tope curado de cada fila mueve el intercambio.
+    // Medido 30-dic con `drizzle/0079` y la ración seca forzadamente sin fresco: 117,65 g contra 114,70 g, 2,66 %.
+    // El re-anclaje es energético (`diet-calculator.ts:784-792`), y el plato con forraje es menos denso en energía
+    // por kilo de MS que el seco, así que llevar la misma energía cuesta algo más de materia seca. El margen de
+    // 3 % sigue siendo el que afirma la garantía: lo que crece es agua.
     expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeGreaterThan(0.98);
     expect(r.materiaSecaDiaG! / sinAgua.materiaSecaDiaG!).toBeLessThan(1.03);
   });
 
   it("la ventana de la etapa se confronta con los gramos que hay que echar", async () => {
-    const r = await conAgua();
+    // Declarado 135 g: medido 30-dic con `drizzle/0079`, el plato mojado pide 158 g —13 g por encima del techo
+    // de la etapa, no un accidente de redondeo— y cae fuera de la ventana. Con 125 g también se sale (147 g),
+    // así que el número extra sirve para que la prueba no dependa de cuántos gramos redondee el LP hoy.
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400,
+      frescoMaxPct: 20, consumoDiarioGTalCual: 135,
+    });
     expect(r.ingesta!.texto).toContain(`${r.consumoDiarioGTalCual} g/día`);
     // La ventana la toma del maestro de etapas, no de un literal repetido acá: si `diet-formulator` empezara a
     // calcular `dentro` con los mismos números que escribe la prueba, la comparación seguiría verde sin decir
-    // nada. Medido 29-dic con los topes de `drizzle/0072`: 147 g contra un techo de 145, así que el semáforo
-    // tiene que estar en falso y no por un accidente de redondeo.
+    // nada.
     const etapa = NUTRITION_STAGES.find((s) => s.stageKey === "gallina_postura")!;
     expect(r.ingesta!.dentro)
       .toBe(r.consumoDiarioGTalCual >= etapa.dailyIntakeMinG! && r.consumoDiarioGTalCual <= etapa.dailyIntakeMaxG!);
     expect(r.ingesta!.dentro).toBe(false);
-    // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número. Con el maestro
-    // topado (`drizzle/0072`) la mezcla compensada pide 147 g contra un comedero de 145, así que la rama pintada
-    // ya no es «N g en vez de 125 g» sino «la etapa come hasta 145 g»: se exige el número de la salida y el
-    // techo de la etapa, que es lo que el lector tiene que poder confrontar.
+    // Y el público se entera del sobrepeso: el supuesto lo dice en prosa, no solo en un número. Se exige el
+    // número de la salida y el techo de la etapa, que es lo que el lector tiene que poder confrontar.
     expect(r.consumoDiarioGTalCual).toBeGreaterThan(145);
     const dichos = r.supuestos.join(" ");
     expect(dichos).toContain(`${r.consumoDiarioGTalCual} g por ave`);

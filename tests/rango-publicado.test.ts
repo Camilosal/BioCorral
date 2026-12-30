@@ -105,7 +105,7 @@ describe("la fila que el maestro publicó entra en la mezcla, con su fuente dela
     expect(rescatado[0].fuente).toContain("feedipedia.org/node/732");
   });
 
-  it("la ficha de la granja conserva sus números y toma del maestro publicado solo el hueco", () => {
+  it("la ficha declarada de la granja conserva sus números y toma del maestro publicado solo el hueco", () => {
     const item = maestro({ id: "IG-PRUEBA2", name: "Torta de girasol" });
     const ficha: FilaDespensa = {
       clave: "saco-1", ig: "IG-PRUEBA2", nombre: "Girasol que compro", categoria: "Concentrado",
@@ -114,7 +114,13 @@ describe("la fila que el maestro publicó entra en la mezcla, con su fuente dela
         availablePhosphorusDmPct: 0.2, crudeFiberDmPct: 24, lysineDigDmPct: null, metCysDigDmPct: null,
       },
       maximoInclusionPct: null, precioKgTalCual: 2600, escala: "ms", proteinaConvertida: false,
-      especies: [], bloqueada: false, procedencia: null,
+      especies: [], bloqueada: false,
+      // `drizzle/0074` decidió que un espejo sin declarar es copia del maestro y cede ante él, así que estos
+      // números solo son «de la finca» si van marcados —que es como los guarda el formulario del saco—.
+      procedencia: {
+        dryMatterPct: "ficha", crudeProteinDmPct: "ficha", calciumDmPct: "ficha",
+        availablePhosphorusDmPct: "ficha", crudeFiberDmPct: "ficha",
+      },
     };
 
     const { ingredientes } = prepararCandidatos({
@@ -123,7 +129,7 @@ describe("la fila que el maestro publicó entra en la mezcla, con su fuente dela
     const linea = ingredientes.find((i) => i.ig === "saco-1");
 
     expect(linea, "la ficha sin energía seguía fuera del pool").toBeDefined();
-    // Los números que la ficha sí afirmó no se movieron: el rescato llena huecos, no reescribe la ficha.
+    // Los números que la ficha declaró no se movieron: el rescato llena huecos, no reescribe la ficha.
     expect(linea!.proteinaDmPct).toBe(31);
     expect(linea!.calcioDmPct).toBe(0.5);
     expect(linea!.fosforoDisponibleDmPct).toBe(0.2);

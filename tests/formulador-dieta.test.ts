@@ -94,9 +94,11 @@ describe("GET /api/formulador/dieta", () => {
     expect(gramos).toBeCloseTo(conFinca.consumoDiarioGTalCual, 3);
     expect(conFinca.materiaSecaDiaG).toBeCloseTo(
       conFinca.consumoDiarioGTalCual * conFinca.formulacion.perfil!.materiaSecaPct / 100, 3);
-    // El agua es lo que crece: la materia seca del día es casi la misma, no más comida. Medido 29-dic con
-    // `drizzle/0072`: 2,6 % de diferencia entre la ración seca y la compensada, porque el techo curado de cada
-    // fila cambia el intercambio de filas dentro del plato.
+    // El agua es lo que crece: la materia seca del día es casi la misma, no más comida. Medido 30-dic con
+    // `drizzle/0079`: 2,58 % de diferencia entre la ración seca (`fresco=0`) y la compensada (`fresco=20`). El
+    // re-anclaje es energético (`diet-calculator.ts:784-792`) y el plato con forraje es menos denso en energía por
+    // kilo de MS, así que llevar la misma energía cuesta algo más de materia seca; el techo de 3 % es justo lo que
+    // afirma que la diferencia es agua y no ración.
     expect(conFinca.materiaSecaDiaG! / seca.materiaSecaDiaG!).toBeGreaterThan(0.98);
     expect(conFinca.materiaSecaDiaG! / seca.materiaSecaDiaG!).toBeLessThan(1.03);
 
@@ -114,7 +116,11 @@ describe("GET /api/formulador/dieta", () => {
   });
 
   it("formula con los datos de la granja y dice de dónde salió cada número", async () => {
-    const body = await calcular(`${QUERY_BASE}&gramos=130&precio=2800`);
+    // `fresco=0` porque acá se fija el gramo: el techo se hereda de la etapa (20 % en postura,
+    // `diet-calculator.ts:747`), así que la identidad «peso servido = peso declarado» solo significa sobre una
+    // mezcla seca. Hoy esta granja saca 0 % de fresco igual sin la bandera (no tiene forraje priced), pero la
+    // premisa va escrita para que la prueba no dependa de cuánto forraje cure el catálogo mañana.
+    const body = await calcular(`${QUERY_BASE}&gramos=130&precio=2800&fresco=0`);
 
     expect(body.especie).toBe("gallina");
     expect(body.etapa).toEqual({ stageKey: "gallina_postura", stageLabel: ETAPA.stageLabel, source: ETAPA.source });
