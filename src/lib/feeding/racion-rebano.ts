@@ -8,25 +8,39 @@
 /** «Al mes» en toda la copia es mes de 30 días, no el calendario. Una sola vez, para que ninguna pantalla lo re-invente. */
 export const DIAS_DEL_MES = 30;
 
-export function resumenRebano(args: {
-  /** CostoReferencial.animalDia de la ración calculada. */
-  costoAnimalDia: number;
-  /** Suma de `gramosPorAnimalDia` de las filas NO `deLaFinca` (lo que hay que comprar). */
-  gramosCompradosAnimalDia: number;
-  /** >= 1; se trunca hacia abajo (medias aves no comen media ración distinta). */
-  animales: number;
-}): {
+export interface ResumenRebano {
   costoDia: number;
   costoMes: number;
   /** Kilos que hay que comprar al mes para todo el rebaño. */
   kilosAlMes: number;
-} {
+  /** Kilos que ya salen de la finca: van aparte para que la suma de ambos sea la ración completa. */
+  kilosFincaAlMes: number;
+  /** Las dos mitades de `costoMes`, redondeadas a pesos y calculadas como `total − finca`: lo que se muestra
+   *  cuadra contra el total, en vez de diferir por un redondeo cada mitad por su lado. */
+  plataFincaMes: number;
+  plataCompraMes: number;
+}
+
+export function resumenRebano(args: {
+  /** CostoReferencial.animalDia de la ración calculada. */
+  costoAnimalDia: number;
+  /** Gramos por animal y día repartidos entre lo que se compra y lo que se cría. */
+  gramos: { compra: number; finca: number };
+  /** `PerfilRacion.cuotaFrescaCosto`: la fracción del costo que aportan las filas de finca, dicha por el motor. */
+  cuotaFrescaCosto: number;
+  /** >= 1; se trunca hacia abajo (medias aves no comen media ración distinta). */
+  animales: number;
+}): ResumenRebano {
   const animales = Math.max(1, Math.floor(args.animales));
-  const gramosDelRebano = args.gramosCompradosAnimalDia * animales;
-  const costoDia = args.costoAnimalDia * animales;
+  const kilosDe = (gramosPorAnimalDia: number) => (gramosPorAnimalDia * animales * DIAS_DEL_MES) / 1000;
+  const costoMes = args.costoAnimalDia * animales * DIAS_DEL_MES;
+  const plataFincaMes = Math.round(costoMes * args.cuotaFrescaCosto);
   return {
-    costoDia,
-    costoMes: costoDia * DIAS_DEL_MES,
-    kilosAlMes: (gramosDelRebano * DIAS_DEL_MES) / 1000,
+    costoDia: args.costoAnimalDia * animales,
+    costoMes,
+    kilosAlMes: kilosDe(args.gramos.compra),
+    kilosFincaAlMes: kilosDe(args.gramos.finca),
+    plataFincaMes,
+    plataCompraMes: Math.round(costoMes) - plataFincaMes,
   };
 }

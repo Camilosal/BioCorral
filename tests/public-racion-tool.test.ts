@@ -241,6 +241,22 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
     expect(r.costoPorOrigen!.frescoDia + r.costoPorOrigen!.compradoDia).toBe(Math.round(r.costo!.animalDia));
   });
 
+  /**
+   * La tarjeta del lote y del mes multiplica la cuota del motor, no un cociente reconstruido de las mitades
+   * redondeadas: dividir `frescoDia / animalDia` acumula el redondeo y el mes deja de cuadrar con la tarjeta de
+   * al lado. Esta es la cifra que consume `resumenRebano`.
+   */
+  it("la cuota del costo de finca viene del motor y concuerda con el reparto del día", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
+    });
+    expect(typeof r.cuotaFrescaCosto).toBe("number");
+    expect(r.cuotaFrescaCosto!).toBeGreaterThan(0);
+    expect(r.cuotaFrescaCosto!).toBeLessThan(1);
+    // El día repartido a pesos es la misma cuota aplicada al costo: si difieren, las dos tarjetas mintieran juntas.
+    expect(Math.round(r.costo!.animalDia * r.cuotaFrescaCosto!)).toBe(r.costoPorOrigen!.frescoDia);
+  });
+
   it("sin forraje en el plato, el 100 % del costo es de compra y la clave no se omite", async () => {
     const r = await calcularRacionPublica({
       especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 0,
@@ -271,6 +287,7 @@ describe("el costo dividido entre lo propio y lo comprado", () => {
     expect(r.estado).not.toBe("optimada");
     expect(r.costo).toBeNull();
     expect(r.costoPorOrigen).toBeNull();
+    expect(r.cuotaFrescaCosto).toBeNull();
   });
 });
 

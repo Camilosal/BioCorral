@@ -2,7 +2,8 @@
 /**
  * Piso de inclusión forzada del LP (rediseño «lo que tengo»): lo que el productor agrega entra a la mezcla con
  * una porción chica visible —mínimo 5 % tal cual, o el tope de la fila si es menor— y el optimador completa el
- * resto al mínimo costo. Fixtures sintéticas: el piso es una propiedad del simplex, no del maestro.
+ * resto al mínimo costo. Y la cuota del costo que sale de la finca, con la que las pantallas reparten la plata.
+ * Fixtures sintéticas: las dos son propiedades del simplex, no del maestro.
  */
 import { describe, expect, it } from "vitest";
 import { formularDieta, type IngredienteFormulable, type RangoEtapa } from "@/lib/feeding/diet-formulator";
@@ -32,6 +33,13 @@ const CARA: IngredienteFormulable = {
   fosforoDisponibleDmPct: 0.4, fibraDmPct: 5, lisinaDmPct: 0.8, metCistinaDmPct: 0.6,
   precioKgTalCual: 9000,
 };
+/** Forraje de la finca: mucha agua y barato por kilo tal cual, así que pesa en el plato pero poco en la plata. */
+const FRESCA: IngredienteFormulable = {
+  ig: "F", nombre: "Pasto", categoria: "En Fresco", materiaSecaPct: 20,
+  proteinaDmPct: 22, energiaKcalKgDm: 2600, calcioDmPct: 1.2,
+  fosforoDisponibleDmPct: 0.3, fibraDmPct: 8, lisinaDmPct: 1.0, metCistinaDmPct: 0.4,
+  precioKgTalCual: 400,
+};
 
 describe("el piso de inclusión forzada", () => {
   it("lo forzado entra con una porción chica (≥5 % tal cual) que el optimador no elegiría solo", () => {
@@ -56,6 +64,30 @@ describe("el piso de inclusión forzada", () => {
     expect(x, "forzada con tope y fuera de la mezcla").toBeDefined();
     expect(x!.participacionTalCualPct).toBeGreaterThanOrEqual(2.6);
     expect(x!.participacionTalCualPct).toBeLessThan(5);
+  });
+});
+
+describe("la cuota de costo que sale de la finca", () => {
+  it("con puro comprado no hay reparto que afirmar: 0", () => {
+    const r = formularDieta({ ingredientes: [MAIZ, PASTA, CARA], rangos: RANGOS });
+    expect(r.perfil?.cuotaFrescaCosto).toBe(0);
+  });
+
+  it("es la parte del costo que aportan las filas de finca, no su peso", () => {
+    const r = formularDieta({ ingredientes: [MAIZ, PASTA, FRESCA], rangos: RANGOS, forzados: new Set(["F"]) });
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    const perfil = r.perfil!;
+    // La definición que usan las dos pantallas: lo que las filas de finca ya aportan al costo, sobre el costo
+    // total. Si difiere, la tarjeta «de la finca / comprado» cuadraría contra otro número.
+    const deFinca = r.lineas
+      .filter((l) => l.categoria === "En Fresco")
+      .reduce((s, l) => s + l.costoPorKilogramoMateriaSeca, 0);
+    expect(perfil.cuotaFrescaCosto).toBeCloseTo(deFinca / perfil.costoKgMateriaSeca, 12);
+    expect(perfil.cuotaFrescaCosto).toBeGreaterThan(0);
+    expect(perfil.cuotaFrescaCosto).toBeLessThan(1);
+    // El forraje pesa en la báscula y pesa en la plata en proporciones distintas (aquí 85 % del peso contra 66 %
+    // del costo): por eso la tarjeta usa esta cuota y no puede reutilizar el porcentaje tal cual.
+    expect(perfil.cuotaFrescaCosto).not.toBeCloseTo(perfil.frescoPctTalCual / 100, 3);
   });
 });
 

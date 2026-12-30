@@ -37,10 +37,10 @@ export interface LineaRacionPublica {
   participacionTalCualPct: number;
   gramosPorAnimalDia: number;
   /**
-   * Si la fila pertenece a los alimentos de finca (frescos o semiprocesados de un paso). Se deriva de la
-   * clasificación del maestro con `isFreshFeedCategory`, la misma función que usa el tope del LP: viaja el
-   * booleano y no la categoría porque la categoría es una clave interna de curación, y lo que decide el
-   * productor es cuánto puede echar de lo que cría y cuánto tiene que comprar.
+   * Si la fila es alimento de la finca: las clases que `isFreshFeedCategory` reconoce, las mismas a las que se les
+   * aplica el tope de fresco y el precio de finca. Viaja el booleano y no la categoría porque la categoría es una
+   * clave interna de curación, y lo que decide el productor es cuánto puede echar de lo que cría y cuánto tiene
+   * que comprar.
    */
   deLaFinca: boolean;
   /**
@@ -99,6 +99,12 @@ export interface ResultadoRacionPublica {
   costo: CostoReferencial | null;
   /** De la plata de `costo.animalDia`, cuánto sale de la finca y cuánto hay que comprar. `null` si no hubo mezcla. */
   costoPorOrigen: CostoPorOrigen | null;
+  /**
+   * Fracción del costo total que aportan las filas de la finca (`PerfilRacion.cuotaFrescaCosto`, dicha por el
+   * motor). `null` si no hubo mezcla. Viaja para que la pantalla escale el reparto a lote y al mes con el mismo
+   * número con que el motor lo repartió, en vez de reconstruirlo dividiendo cifras redondeadas.
+   */
+  cuotaFrescaCosto: number | null;
   supuestos: string[];
   /** Lo que marcaste y no entró a la mezcla, con el motivo en texto llano (sin códigos ni cifras). */
   noEntraron: Array<{ nombre: string; motivo: string }>;
@@ -202,14 +208,9 @@ export async function calcularRacionPublica(args: {
     const g = new Map((fuente.formulacion.gramosPorAnimal ?? []).map((x) => [x.ig, x.gramosTalCual]));
     const p = fuente.formulacion.perfil;
     const animalDia = p ? (p.costoKgTalCual * fuente.consumoDiarioGTalCual) / 1000 : null;
-    // El reparto por origen usa las mismas cuotas que suman `costoKgMateriaSeca` (`x·precioKgMateriaSeca` por
-    // fila), así que no introduce un cálculo paralelo: es la parte del costo que ya está en la solución.
-    const cuotaFresca = p && (p.costoKgMateriaSeca ?? 0) > 0
-      ? fuente.formulacion.lineas
-        .filter((l) => isFreshFeedCategory(l.categoria))
-        .reduce((s, l) => s + l.costoPorKilogramoMateriaSeca, 0) / p.costoKgMateriaSeca
-      : 0;
-    const frescoDia = animalDia === null ? 0 : Math.round(animalDia * cuotaFresca);
+    // La cuota la afirma el motor (`cuotaFrescaCosto`), sobre el mismo `costoKgMateriaSeca` que se publica: la
+    // pantalla no vuelve a sumar filas, así que no puede descuadrarse del costo que muestra arriba.
+    const frescoDia = p && animalDia !== null ? Math.round(animalDia * p.cuotaFrescaCosto) : 0;
     return {
       mezcla: p
         ? fuente.formulacion.lineas.map((l) => ({
@@ -281,6 +282,7 @@ export async function calcularRacionPublica(args: {
     frescoMaxPct: args.frescoMaxPct ?? null,
     costo: principal.costo,
     costoPorOrigen: principal.costoPorOrigen,
+    cuotaFrescaCosto: r.formulacion.perfil?.cuotaFrescaCosto ?? null,
     supuestos: [
       supuestoDePrecio,
       ...r.formulacion.supuestos.map(sinCodigosDelMaestro),

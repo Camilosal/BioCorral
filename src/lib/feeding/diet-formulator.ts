@@ -80,6 +80,13 @@ export interface PerfilRacion {
   lisinaDmPct: number | null;
   metCistinaDmPct: number | null;
   frescoPctTalCual: number;
+  /**
+   * Fracción del costo de la mezcla que aportan las filas de finca (`isFreshFeedCategory`), sobre 1. Sale del
+   * mismo numerador y denominador que `costoKgMateriaSeca`, así que las dos cifras de la tarjeta «de la finca /
+   * comprado» suman exactamente el costo que se muestra arriba. No es `frescoPctTalCual`: un kilo de hoja tiene
+   * mucha agua y poco alimento, y pesa distinto en la báscula que en la plata.
+   */
+  cuotaFrescaCosto: number;
   costoKgMateriaSeca: number;
   costoKgTalCual: number;
 }
@@ -469,6 +476,8 @@ export function formularDieta(args: {
   const totalKgTalCual = candidatos.reduce((s, f, i) => s + (x[i] ?? 0) * (100 / f.materiaSecaPct), 0);
   const materiaSecaPct = totalKgTalCual > 0 ? 100 / totalKgTalCual : 0;
   const costoKgMateriaSeca = candidatos.reduce((s, f, i) => s + (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0), 0);
+  const costoFrescoKgMateriaSeca = candidatos.reduce(
+    (s, f, i) => s + (isFreshFeedCategory(f.categoria) ? (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0) : 0), 0);
   const kgFrescos = candidatos.reduce(
     (s, f, i) => s + (isFreshFeedCategory(f.categoria) ? (x[i] ?? 0) * (100 / f.materiaSecaPct) : 0), 0);
   const frescoPctTalCual = totalKgTalCual > 0 ? (kgFrescos / totalKgTalCual) * 100 : 0;
@@ -515,6 +524,7 @@ export function formularDieta(args: {
     lisinaDmPct: sumaMetrica((f) => f.lisinaDmPct),
     metCistinaDmPct: sumaMetrica((f) => f.metCistinaDmPct),
     frescoPctTalCual,
+    cuotaFrescaCosto: costoKgMateriaSeca > 0 ? costoFrescoKgMateriaSeca / costoKgMateriaSeca : 0,
     costoKgMateriaSeca,
     costoKgTalCual: costoKgMateriaSeca * (materiaSecaPct / 100),
   };

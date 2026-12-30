@@ -728,6 +728,9 @@ describe("el bloque de conversión se arma con la referencia o se niega", () => 
     materiaSecaPct: 85, proteinaDmPct: 18, energiaKcalKgDm: 2900, calcioDmPct: 1,
     fosforoDisponibleDmPct: null, fibraDmPct: null, lisinaDmPct: null, metCistinaDmPct: null,
     frescoPctTalCual: 10, costoKgMateriaSeca: 3294.1176470588, costoKgTalCual: 2800,
+    // El bloque de conversión no mira el reparto por origen; el valor solo completa el tipo, coherente con un
+    // 10 % de peso fresco que cuesta menos que su peso (un kilo de hoja rinde poca materia seca).
+    cuotaFrescaCosto: 0.064,
   };
 
   it("con referencia medida: FCR escalado, costo del kilo de producto e ingesta equivalente", () => {
