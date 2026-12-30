@@ -477,3 +477,56 @@ precio por escalera completa, no solo la función pura), `tests/formulador-dieta
 `tests/public-racion-tool.test.ts`, `tests/lo-que-tengo-ui.test.ts`. Las expectativas que §8 fijaba sobre cifras
 de mezcla concretas se reescribieron como invariantes (gramos compensados, etiqueta dinámica de consumo, tolerancia
 numérica) y cada una dice en el comentario la fecha y el número medido.
+
+## 12. La limpieza de una sola vista (2026-12-30, diez puntos del productor)
+
+Petición: «que la interfaz esté limpia pero entregue los datos necesarios de una sola vista». Diez puntos, cada
+uno con su superficie:
+
+1. **`De tu finca / comprado` → `Origen`** — `TarjetasResumen.tsx` (`const TITULO_ORIGEN = "Origen"`). El nombre
+   viejo describía dos valores de un campo en vez de nombrar el campo.
+2. **Notas a tooltip en campo y resultado** — el `Tooltip` compartido de `components/ui.tsx` es ahora la única
+   forma de decir qué es cada cifra: `Campo.tsx` (ayuda del campo), `PerfilMezcla.tsx` (las nueve cifras, con la
+   etiqueta como disparador y subrayado punteado), `BarraPromedios.tsx`, `ListaIngredientes.tsx` (la nota del
+   renglón: fresco equivalente, «secar» y dato prestado de la hermana, todo en UN tooltip), `PasoAlimentos.tsx`,
+   `MisAlimentosModal.tsx`, `ListaExcluidos.tsx`. Regla que se respetó: el disparador con `children` nunca lleva
+   `aria-label`, así que el hijo siempre aporta texto visible, y ningún tooltip vive dentro de un `<button>` —por
+   eso «qué significa dato pendiente» se dice al lado de las píldoras, no dentro de ellas.
+3. **Las tres tarjetas del resultado, en una fila en PC** — `TarjetasResumen.tsx`. El defecto era de Tailwind 4:
+   un elemento nunca es su propio contenedor, así que `@container` y la rejilla `@md:grid-cols-3` tienen que ir en
+   elementos distintos. El test lo fija con una expresión regular sobre el fuente, no con una captura.
+4. **Barra de los dos promedios debajo de las tarjetas** — `BarraPromedios.tsx`: qué cuesta el kilo de alimento que
+   entra y qué cuesta el kilo de producto que sale, con la conversión escrita entre los dos. Ninguno de los dos se
+   rellena a la fuerza: si la curva de la raza no llega a la etapa, dice «Sin dato» y el por qué.
+5. **Tarjeta de ingrediente en dos líneas** — `ListaIngredientes.tsx`, rejilla `@xl:grid-cols-2 @4xl:grid-cols-3`
+   dentro de `@container`: la columna pública estrena dos por fila y la de la cuenta, tres.
+6. **Los pasos al inicio** — franja `Cinco pasos, en orden` en el encabezado (`page.tsx`, vía el nuevo
+   `headerAside` de `LegalPage.tsx`). Los cinco nombres son los títulos reales de las tarjetas y las mismas
+   `name` del `HowTo` del JSON-LD: lo que se lee arriba, lo que se toca en el medio y lo que Google ve son la
+   misma frase, escrita una vez.
+7. **Subtítulo y viñetas reales en las notas del resultado** — `FranjaMetodo.tsx` gana «Lo que se tuvo en cuenta»
+   con puntos terracota del mismo marcador que usan el llamado a la acción y los límites; el bloque de cifras del
+   plato lleva su título («Cómo quedó el plato») en `PanelResultado.tsx`.
+8. **La invitación sin rodeos** — «¿Y esto con tus números?» con cuatro bullets de qué hace la cuenta y el botón
+   «Crear mi granja gratis». Salió la frase anterior («Lo que falta aquí es lo que hace la cuenta»), que era un
+   acertijo.
+9. **El bloque bajo el acordeón técnico** — pasó a `<section>` con título propio («Lo que hay que saber antes de
+   usar la cifra»), seis límites en negrita y cero siglas fuera del `<details>`; la versión técnica quedó como
+   `<dl>` de cuatro términos en vez de columna de párrafos.
+10. **Título y descripción como gancho, sin el hueco del lado** — `heading` nuevo, descripción que dice qué hace,
+    y el espacio vacío del encabezado ocupado por la franja de pasos en rejilla
+    `xl:grid-cols-[minmax(0,44rem)_minmax(0,22rem)]`.
+
+**Falla propia, corregida antes de commitear:** los tooltips de varias líneas se escribieron como
+`<Tooltip text="…" + "…">`, que no es JSX válido (la concatenación necesita llaves). `tsc` lo devolvió como 14
+errores de parseo en cuatro archivos; la suite de contratos NO lo detecta porque lee el fuente como texto, y ese
+es el límite de este tipo de prueba — hay que correr el verificador de tipos, no solo los tests. Además
+`alerta: fila.requiereProceso` chocó contra el tipo (`boolean | undefined` en un campo opcional).
+
+**Verificado:** `tsc --noEmit` en 0; 31 contratos de `tests/lo-que-tengo-ui.test.ts` y 5 de
+`tests/costo-producto.test.ts` verdes; `eslint` sin errores en los 12 archivos tocados (queda el aviso preexistente
+del `<img>` de la ilustración); en vivo, la página pública en 200 con el título nuevo, la franja de pasos y el
+bloque de límites, y los 18 chunks del resultado compilados con la copia nueva. La verificación visual del panel de
+resultado se hizo contra producción después del despliegue (§13 en `docs/deployment.md`), porque en desarrollo la
+ruta `/api/public/racion` responde 503: `.env.local` no define `RATE_LIMIT_HMAC_SECRET` ni el Redis del límite y el
+validador lanza `RateLimitStoreUnavailable` antes de calcular.
