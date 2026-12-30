@@ -30,14 +30,16 @@ import { useCatalogoAlimentos } from "@/lib/feeding/catalogo-alimentos-client";
 import { concentracion, decimal, entero, leerEntero, moneda } from "@/lib/numeros-es-co";
 import { leerParesDePrecio, levantarExclusiones } from "@/lib/feeding/diet-query";
 import { FeedPicker } from "@/components/FeedPicker";
-import { BOTON_REMEDIO, CampoNumero, SelloMezcla } from "@/components/racion/Campo";
+import { BOTON_REMEDIO, CampoCifra, CampoNumero, SelloMezcla } from "@/components/racion/Campo";
 import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
 import { OpcionesModal, type VariantePresentable } from "@/components/racion/OpcionesModal";
 import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
 import { ListaExcluidos } from "@/components/racion/ListaExcluidos";
 import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
+import { BarraPromedios } from "@/components/racion/BarraPromedios";
 import { PerfilMezcla } from "@/components/racion/PerfilMezcla";
 import { cifrasDelPerfil } from "@/lib/feeding/perfil-mezcla";
+import type { LoteFormulador } from "@/lib/feeding/lote-etapa";
 
 /**
  * El redactor por rol (`src/lib/api-handler.ts`) elimina la clave entera cuando el usuario no lee finanzas, así
@@ -58,10 +60,19 @@ interface Formulario {
   /** $/kg de lo que la finca cría y no tiene costo en bodega (`finca=`). */
   finca: number | null;
   precio: number | null;
-  /** Cuántos animales hay en el lote: no entra al cálculo, solo escala las tarjetas. */
+  /**
+   * Cuántos animales hay: no entra al cálculo, solo escala las tarjetas. Los trae el lote del inventario de aves
+   * (`leerLotesVivos`) y el productor los corrige si en el galpón cuentan otros.
+   */
   animales: number | null;
+  /** Lote del que salieron la etapa y el conteo (`lote=`). `null` = etapa y cantidad escritas a mano. */
+  lote: string | null;
   sinReferencia: boolean;
-  /** Lo que el productor tiene o quiere usar: las candidatas de la mezcla. Vacío = todo el maestro. */
+  /**
+   * Alimentos FORZADOS dentro del plato —no la lista de candidatos—. Vacío = el optimizador recorre todo el
+   * maestro; marcar obliga a que ese alimento entre, así que precargar acá la bodega entera obligaba a mezclar
+   * todos los sacos registrados y dejaba fuera el grano más barato que sí cumple la etapa.
+   */
   marcados: string[];
   /** Subconjunto de `marcados` con sello «a veces»: se prefiere, no se exige. */
   estacionales: string[];
@@ -83,7 +94,7 @@ const ETAPAS_DE = (especie: FeedingSpecies) => NUTRITION_STAGES.filter((s) => s.
 const listaDeIds = (v: string | null): string[] | null =>
   v === null ? null : v.split(",").map((s) => s.trim()).filter(Boolean);
 
-function desdeUrl(params: URLSearchParams, idsDeBodega: string[]): Formulario {
+function desdeUrl(params: URLSearchParams): Formulario {
   const crudo = params.get("especie");
   const especie = isFeedingSpecies(crudo) ? crudo : "gallina";
   const etapa = params.get("etapa");
@@ -96,9 +107,10 @@ function desdeUrl(params: URLSearchParams, idsDeBodega: string[]): Formulario {
     finca: leerEntero(params.get("finca")),
     precio: leerEntero(params.get("precio")),
     animales: leerEntero(params.get("animales")),
+    lote: params.get("lote"),
     sinReferencia: params.get("sinReferencia") === "1",
-    // Sin `disponibles` en la URL manda la precarga de bodega (spec §6.1): lo que la granja ya compra.
-    marcados: listaDeIds(params.get("disponibles")) ?? idsDeBodega,
+    // Vacío = todo el maestro. La bodega ya no se precarga acá: marcar fuerza la entrada (ver `Formulario.marcados`).
+    marcados: listaDeIds(params.get("disponibles")) ?? [],
     estacionales: listaDeIds(params.get("estacionales")) ?? [],
     producidos: listaDeIds(params.get("producidos")) ?? [],
     comprados: listaDeIds(params.get("comprados")) ?? [],
@@ -114,8 +126,10 @@ function aQuery(f: Formulario, verOpciones: boolean): string {
   if (f.tope !== null) q.set("tope", String(f.tope));
   if (f.finca !== null) q.set("finca", String(f.finca));
   if (f.precio !== null) q.set("precio", String(f.precio));
-  // El lote viaja para no perderse al recargar, pero la ruta lo ignora: no cambia la mezcla, solo la lectura.
+  // Ninguno de los dos cambia la mezcla —el lote solo dice de dónde salió el conteo—, así que viajan para no
+  // perderse al recargar y la ruta los ignora.
   if (f.animales !== null) q.set("animales", String(f.animales));
+  if (f.lote !== null) q.set("lote", f.lote);
   if (f.sinReferencia) q.set("sinReferencia", "1");
   if (f.marcados.length > 0) q.set("disponibles", f.marcados.join(","));
   if (f.estacionales.length > 0) q.set("estacionales", f.estacionales.join(","));
@@ -126,14 +140,34 @@ function aQuery(f: Formulario, verOpciones: boolean): string {
   return q.toString();
 }
 
-export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }) {
+export default function FormuladorRacionClient(props: { idsDeBodega?: string[]; lotes?: LoteFormulador[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const role = useAppRole();
   const puedeVerCostos = canPerformAction(role, "finance:read");
+  // Registrar un saco es escribir en la bodega (`/api/produccion/alimentacion` pide `production:write`) y es
+  // escribir un precio, así que necesitan los dos permisos: el rol que no ve finanzas tampoco funda fichas tasadas.
+  const puedeRegistrar = puedeVerCostos && canPerformAction(role, "production:write");
   const idsDeBodega = props.idsDeBodega ?? [];
+  const lotes = props.lotes ?? [];
 
-  const [form, setForm] = useState<Formulario>(() => desdeUrl(new URLSearchParams(searchParams.toString()), idsDeBodega));
+  const [form, setForm] = useState<Formulario>(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    const base = desdeUrl(params);
+    if (params.get("especie")) return base;
+    // Sin nada escrito, la pantalla arranca con el lote más viejo del inventario de aves: la especie, la etapa y
+    // cuántos animales hay salen de lo registrado, no de la memoria del productor. Se puede cambiar arriba.
+    const lote = lotes.find((l) => l.etapa !== null) ?? lotes[0];
+    return lote
+      ? {
+        ...base,
+        lote: lote.id,
+        especie: lote.especie,
+        etapa: lote.etapa ?? base.etapa,
+        animales: lote.animales,
+      }
+      : base;
+  });
   const [verOpciones, setVerOpciones] = useState(false);
   // Las variantes se presentan en ventana aparte, con la explicación de qué son: en línea se perdían entre los
   // párrafos del resultado y nadie las confrontaba con la mezcla principal.
@@ -141,14 +175,28 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
   const variantesPrevias = useRef(0);
   const [consulta, setConsulta] = useState<string | null>(() => {
     const inicial = new URLSearchParams(searchParams.toString());
-    // La consulta inicial se arma desde el formulario para que la despensa precargada de bodega entre desde el
-    // primer render, aunque la URL todavía no la traiga.
-    return inicial.get("especie") ? aQuery(form, false) : null;
+    // La consulta inicial se arma desde el formulario, no desde la URL: cuando el arranque lo dio un lote del
+    // inventario de aves, la mezcla sale sola sin que el productor tenga que pulsar nada.
+    return inicial.get("especie") || form.lote !== null ? aQuery(form, false) : null;
   });
   const [datos, setDatos] = useState<RespuestaFormulador | null>(null);
   // Arranca en carga si la URL ya trae consulta: el efecto de abajo dispara ese fetch en el primer render.
   const [cargando, setCargando] = useState(() => Boolean(consulta));
   const [error, setError] = useState<string | null>(null);
+  // Vuelve a correr la MESMA consulta. El efecto de arriba escucha `consulta`, así que cambiar la bodega sin
+  // cambiar el formulario no la recargaría: este contador es la única vía para decirle «vuelve a leer».
+  const [refresco, setRefresco] = useState(0);
+  /** Fila de «Qué hay que conseguir» abierta con el formulario de registro (`ig` de la fila). */
+  const [registrando, setRegistrando] = useState<string | null>(null);
+  const [precioNuevo, setPrecioNuevo] = useState<number | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  /** Rechazo de la escritura, atado a la fila que lo pidió: la fila sigue en pantalla, así que ahí se lee. */
+  const [rechazo, setRechazo] = useState<{ ig: string; texto: string } | null>(null);
+  /**
+   * Último saco registrado, por nombre. No viaja pegado a la fila porque al recalcular esa fila deja de existir:
+   * ya no es algo «por conseguir». Sin este hueco, el alta exitosa se ve igual que un clic que no hizo nada.
+   */
+  const [registrado, setRegistrado] = useState<string | null>(null);
 
   /** Nombres del maestro para «Quitados de la mezcla»: ya están en caché porque el buscador las pidió igual. */
   const { filas: candidatas } = useCatalogoAlimentos(form.especie);
@@ -178,7 +226,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     return () => {
       vivo = false;
     };
-  }, [consulta]);
+  }, [consulta, refresco]);
 
   const lanzar = useCallback((q: string) => {
     router.replace(`/formulador?${q}`);
@@ -201,8 +249,118 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
     lanzar(aQuery(form, verOpciones));
   }, [form, verOpciones, lanzar]);
 
+  /** Rearma la consulta que ya está en pantalla. Se usa cuando cambió la bodega, no el formulario. */
+  const refrescar = () => {
+    if (!consulta) return;
+    setCargando(true);
+    setError(null);
+    setRefresco((n) => n + 1);
+  };
+
+  const abrirRegistro = (ig: string) => {
+    setRegistrando(ig);
+    setPrecioNuevo(null);
+    setRechazo(null);
+    setRegistrado(null);
+  };
+
+  /**
+   * El sentido inverso que a la pantalla le faltaba: no es que el inventario limite la mezcla, es que la mezcla
+   * define qué ficha hay que abrir en el inventario. Crea el saco con la CLASE del maestro, en `kg` y con stock
+   * cero —la calculadora sabe cuánto vale el kilo, cuánto hay en el patio no lo sabe nadie más—, así que desde ya
+   * `leerDespensa` tasará esa línea con el precio de la finca y el origen dejará de ser una deducción del
+   * catálogo. Con `currentStock: 0` no se inventa inventario: eso se mide al llegar el camión, en la pantalla de
+   * inventario. La unidad `kg` no es un adorno: `leerDespensa` divide `costPerUnit` entre los kilos de la unidad,
+   * así que `kg` es lo que hace que el número escrito acá sea el mismo que lee el optimizador.
+   */
+  const guardarEnInventario = async (fila: { ig: string; nombre: string; clase: string | null }) => {
+    const clase = fila.clase ?? (/^IG-\d+$/i.test(fila.ig) ? fila.ig.toUpperCase() : null);
+    const precio = precioNuevo ?? 0;
+    if (!clase) {
+      setRechazo({ ig: fila.ig, texto: `${fila.nombre} no es una clase del maestro: regístralo como alimento propio en Inventarios → Alimentación.` });
+      return;
+    }
+    if (precio < 1) {
+      setRechazo({ ig: fila.ig, texto: "Escribe cuánto te cuesta el kilo: sin precio la ficha no entra al cálculo." });
+      return;
+    }
+    setGuardando(true);
+    setRechazo(null);
+    try {
+      const res = await apiFetch("/api/produccion/alimentacion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          standardCatalogId: clase,
+          name: fila.nombre,
+          unit: "kg",
+          costPerUnit: String(precio),
+          currentStock: 0,
+        }),
+      });
+      const cuerpo = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(cuerpo?.error ?? `No se pudo registrar (${res.status}).`);
+      setRegistrando(null);
+      setRegistrado(`${fila.nombre} quedó en tu inventario a ${moneda(precio)}/kg. La mezcla se recalcula con tu precio.`);
+      // Dos lecturas cambiaron: la bodega que precargó la página (el sello «en tu bodega») y la mezcla (ahora la
+      // línea tiene precio propio). `refresh` re-ejecuta la página, `refrescar` re-pide la misma consulta.
+      router.refresh();
+      refrescar();
+    } catch (e) {
+      setRechazo({ ig: fila.ig, texto: e instanceof Error ? e.message : "No se pudo registrar." });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
   const cambiarEspecie = (especie: FeedingSpecies) => {
-    setForm((f) => ({ ...f, especie, etapa: ETAPAS_DE(especie)[0]?.stageKey ?? "" }));
+    // Escribir la especie a mano suelta el lote: la etapa y el conteo dejan de venir de una ficha que ya no aplica.
+    setForm((f) => ({ ...f, especie, etapa: ETAPAS_DE(especie)[0]?.stageKey ?? "", lote: null }));
+  };
+
+  /**
+   * Elegir un lote del inventario de aves: trae la especie, la etapa resuelta por su edad y cuántos animales hay,
+   * y recalcula —la etapa sí cambia el plato, a diferencia del conteo—.
+   */
+  const elegirLote = (id: string) => {
+    const lote = lotes.find((l) => l.id === id);
+    if (!lote) {
+      setForm((f) => ({ ...f, lote: null }));
+      return;
+    }
+    lanzarCon({
+      lote: lote.id,
+      especie: lote.especie,
+      etapa: lote.etapa ?? ETAPAS_DE(lote.especie)[0]?.stageKey ?? form.etapa,
+      animales: lote.animales,
+    });
+  };
+
+  /**
+   * Cerrar la mezcla a lo que ya hay en bodega. Es un botón y no el punto de partida porque `disponibles` OBLIGA
+   * a entrar a cada marca: precargar la despensa obligaba a mezclar todos los sacos registrados, aunque hubiera
+   * un grano más barato que cumple la etapa.
+   */
+  const soloBodega = idsDeBodega.length > 0 && form.marcados.length === idsDeBodega.length
+    && form.marcados.every((id) => idsDeBodega.includes(id));
+  const alternarSoloBodega = () => {
+    if (soloBodega) {
+      lanzarCon({ marcados: [], estacionales: [] });
+      return;
+    }
+    lanzarCon({
+      marcados: idsDeBodega,
+      estacionales: [],
+      // Misma regla que `cambiarDespensa`: volver a marcar levanta la exclusión de la fila, si no, la casilla
+      // queda prendida y el alimento sigue fuera del plato.
+      excluidos: levantarExclusiones({
+        excluidos: form.excluidos,
+        marcados: idsDeBodega,
+        lineas: datos?.formulacion.lineas,
+        descartes: datos?.descartes,
+        excluidas: datos?.formulacion.excluidas,
+      }),
+    });
   };
 
   /** El lote no cambia la mezcla —solo multiplica las tarjetas—, así que se guarda en la URL sin relanzar. */
@@ -415,7 +573,25 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
       />
 
       <Card>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {lotes.length > 0 ? (
+            <Select
+              label="Lote del inventario"
+              value={form.lote ?? ""}
+              onChange={(e) => elegirLote(e.target.value)}
+              help="La etapa sale de la fecha de inicio del lote y la cantidad, de los animales vivos registrados."
+            >
+              <option value="">Sin lote (escribe tú la etapa y la cantidad)</option>
+              {lotes.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.nombre} · {SPECIES_LABELS[l.especie].singular}
+                  {Number.isFinite(l.semanas) ? ` · ${entero(l.semanas)} sem` : ""}
+                  {l.etapaLabel ? ` · ${l.etapaLabel}` : " · etapa sin publicar"}
+                  {` · ${entero(l.animales)}`}
+                </option>
+              ))}
+            </Select>
+          ) : null}
           <Select label="Especie" value={form.especie} onChange={(e) => cambiarEspecie(e.target.value as FeedingSpecies)}>
             {FEEDING_SPECIES.map((s) => (
               <option key={s} value={s}>{SPECIES_LABELS[s].plural}</option>
@@ -450,7 +626,20 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
             comprados={form.comprados}
             onOrigen={marcarOrigen}
             origenEnMezcla={origenEnMezcla}
+            enBodega={idsDeBodega}
           />
+          {idsDeBodega.length > 0 ? (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Button variant="secondary" onClick={alternarSoloBodega}>
+                {soloBodega ? "Abrir al catálogo completo" : `Usar solo mis ${entero(idsDeBodega.length)} alimentos`}
+              </Button>
+              <p className="text-xs text-[var(--iw-semantic-text-secondary)]">
+                {soloBodega
+                  ? "Solo entran los sacos que ya registraste, aunque haya uno más barato cumplidor en el catálogo."
+                  : `Marca de golpe los ${entero(idsDeBodega.length)} que tienes en bodega y los obliga a entrar.`}
+              </p>
+            </div>
+          ) : null}
         </div>
         <details className="mt-4">
           <summary className="cursor-pointer text-sm font-semibold text-[var(--iw-semantic-text-primary)]">
@@ -571,6 +760,16 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                 <SelloMezcla estado={formulacion.estado} />
               </div>
 
+              {hayMezcla && (
+                /* La promesa del modelo, dicha donde se ve el número cambiar: con cuenta, la mezcla además lee los
+                   sacos de la bodega, así que registrar un precio nuevo le cambia el plato a la siguiente vuelta. */
+                <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+                  Se recalcula con cada cambio: esta es la mezcla más barata que cumple la etapa con tus fichas, tus
+                  precios y lo que marcaste. Si añades un alimento, ajustas un precio o topas lo tuyo, vuelve a
+                  buscarse desde cero.
+                </p>
+              )}
+
               {formulacion.motivo && (
                 <p className="text-sm leading-relaxed text-[var(--iw-semantic-status-warning)]">{formulacion.motivo}</p>
               )}
@@ -586,6 +785,17 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                 sinLote="Escribe cuántos tienes, arriba junto a la etapa."
                 sinCosto={puedeVerCostos ? "Sin dato de costo." : "Tu rol no ve los precios de compra."}
                 fincaNoDeclarada={false}
+              />
+
+              {/* Los dos promedios con los que se decide el negocio: qué cuesta el kilo que entra al comedero y qué
+                  cuesta el kilo que sale (huevo, carne en canal o peso vivo). Sale de la curva publicada de la raza
+                  y del costo de ESTA mezcla; si la curva no llega a la etapa, la barra dice por qué. */}
+              <BarraPromedios
+                costoKgAlimento={costo ? costo.kilo : null}
+                producto={puedeVerCostos ? datos.producto : null}
+                motivoSinProducto={puedeVerCostos
+                  ? datos.motivoSinProducto
+                  : "Tu rol no ve los precios de compra, así que no hay costo que convertir en producto."}
               />
 
               {hayMezcla && filas.length > 0 && (
@@ -678,43 +888,83 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
               <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Qué hay que conseguir</h2>
               <p className="mt-1 text-sm text-[var(--iw-semantic-text-secondary)]">
                 {hayMezcla
-                  ? "Estas líneas no tienen saco en tu bodega: hay que conseguirlas. Cuando registres el saco, mandan tus números."
+                  ? "Estas líneas no tienen saco en tu bodega: hay que conseguirlas. Regístralas acá y la mezcla pasa a calcularse con tus números."
                   : "Con lo que tienes la mezcla no cierra. Con estos ingredientes del catálogo sí. Falta tu precio para saber cuánto costaría."}
               </p>
+              {/* La confirmación va en la card, no en la fila: al recalcular, la fila registrada desaparece de
+                  «por conseguir» y un aviso pegado a ella se borraría con el éxito. */}
+              {registrado ? (
+                <p role="status" className="mt-2 text-sm text-[var(--iw-semantic-status-success)]">{registrado}</p>
+              ) : null}
               <ul className="mt-3 space-y-2 text-sm">
-                {datos.porConseguir.map((c) => (
-                  <li
-                    key={c.ig}
-                    className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
-                  >
-                    <span className="font-medium text-[var(--iw-semantic-text-primary)]">{c.nombre}</span>
-                    {c.clase !== null && (
-                      <span className="ml-2 font-mono text-xs text-[var(--iw-semantic-text-secondary)]">{c.clase}</span>
-                    )}
-                    {c.fraccionMateriaSecaPct !== null && (
-                      <span className="ml-2 text-[var(--iw-semantic-text-secondary)]">
-                        {decimal(c.fraccionMateriaSecaPct)} % de la mezcla
-                      </span>
-                    )}
-                    <p className="mt-1 text-[var(--iw-semantic-text-secondary)]">{c.motivo}</p>
-                  </li>
-                ))}
+                {datos.porConseguir.map((c) => {
+                  const abierta = registrando === c.ig;
+                  const rechazoFila = rechazo?.ig === c.ig ? rechazo.texto : null;
+                  return (
+                    <li
+                      key={c.ig}
+                      className="rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)] p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-2">
+                        <span className="font-medium text-[var(--iw-semantic-text-primary)]">{c.nombre}</span>
+                        {c.clase !== null && (
+                          <span className="font-mono text-xs text-[var(--iw-semantic-text-secondary)]">{c.clase}</span>
+                        )}
+                        {c.fraccionMateriaSecaPct !== null && (
+                          <span className="text-[var(--iw-semantic-text-secondary)]">
+                            {decimal(c.fraccionMateriaSecaPct)} % de la mezcla
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[var(--iw-semantic-text-secondary)]">{c.motivo}</p>
+                      {abierta ? (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <CampoCifra
+                            label={`Precio por kilo de ${c.nombre}`}
+                            value={precioNuevo}
+                            onChange={setPrecioNuevo}
+                            prefijo="$"
+                            sufijo="/kg"
+                            placeholder="1900"
+                            className="h-10 w-28 text-base"
+                            ayuda="Lo que pagas por el kilo. Se guarda como ficha de tu bodega; cuánto hay en el saco lo registras cuando llega el camión."
+                          />
+                          <Button onClick={() => void guardarEnInventario(c)} disabled={guardando}>
+                            {guardando ? "Registrando…" : "Guardar en mi inventario"}
+                          </Button>
+                          <Button variant="ghost" onClick={() => setRegistrando(null)}>Cancelar</Button>
+                        </div>
+                      ) : puedeRegistrar ? (
+                        <button type="button" className={`mt-2 ${BOTON_REMEDIO}`} onClick={() => abrirRegistro(c.ig)}>
+                          Registrar en mi inventario
+                        </button>
+                      ) : null}
+                      {rechazoFila ? (
+                        <p role="status" className="mt-2 text-xs text-[var(--iw-semantic-status-warning)]">{rechazoFila}</p>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             </Card>
           )}
 
-          {/* `opciones` también abre la card: con la mezcla limpia no había ni faltantes ni sugerencias, y el
-              botón «Ver otras mezclas» pedía un cálculo que la pantalla no tenía dónde mostrar. */}
-          {(datos.noEntraron.length > 0 || datos.sugerencias.length > 0 || datos.opciones.length > 0) && (
+          {/* La card la abre la MEZCLA, no los problemas: el botón de alternativas era el único acceso a «¿y si saco
+              un ingrediente?» y estaba dentro de un bloque que se ocultaba justo cuando la mezcla venía limpia (sin
+              faltantes ni sugerencias), así que nadie lo alcanzaba a pedir. */}
+          {(hayMezcla || datos.noEntraron.length > 0 || datos.sugerencias.length > 0 || datos.opciones.length > 0) && (
             <Card>
               <h2 className="text-lg font-semibold text-[var(--iw-semantic-text-primary)]">Qué puedes cambiar</h2>
-              <Faltantes
-                titulo={`Marcados que no cupieron (${entero(datos.noEntraron.length)})`}
-                filas={datos.noEntraron}
-                pie="Marcar es forzar la entrada. Si algo no cupo, se puede quitar de la lista o marcar «a veces» para que entre solo cuando haga falta."
-              />
+              <div className="mt-2 space-y-4">
+              {datos.noEntraron.length > 0 && (
+                <Faltantes
+                  titulo={`Marcados que no cupieron (${entero(datos.noEntraron.length)})`}
+                  filas={datos.noEntraron}
+                  pie="Marcar es forzar la entrada. Si algo no cupo, se puede quitar de la lista o marcar «a veces» para que entre solo cuando haga falta."
+                />
+              )}
               {datos.sugerencias.length > 0 && (
-                <div className="mt-4">
+                <div>
                   <p className="text-sm font-semibold text-[var(--iw-semantic-text-primary)]">Cómo cerrar la mezcla</p>
                   <div className="mt-2 space-y-2">
                     {datos.sugerencias.map((s) => (
@@ -739,9 +989,13 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                   </div>
                 </div>
               )}
-              <div className="mt-4">
-                <Button variant="secondary" onClick={pedirOpciones} disabled={datos.opciones.length > 0}>
-                  Ver otras mezclas
+              <div>
+                <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+                  La mezcla se recalcula con cada cambio que haces arriba. Las alternativas prueban qué pasa si sacas
+                  un ingrediente: cada una es la misma cuenta resuelta sin él.
+                </p>
+                <Button variant="secondary" className="mt-2" onClick={pedirOpciones} disabled={datos.opciones.length > 0}>
+                  Ver mezclas alternativas
                 </Button>
                 {datos.opciones.length > 0 ? (
                   <Button variant="secondary" className="ml-2" onClick={() => setOpcionesAbiertas(true)}>
@@ -754,6 +1008,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[] }
                   opciones={variantes}
                   puedeVerCostos={puedeVerCostos}
                 />
+              </div>
               </div>
             </Card>
           )}

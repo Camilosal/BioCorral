@@ -95,7 +95,7 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     // «Agregar y recalcular» era la acción equivocada: bajo la nueva semántica agregar un remedio lo vuelve a
     // obligar dentro de la mezcla. Los botones de un toque llegan con la captura de la Task C.
     expect(opcionesSource).not.toContain("Agregar y recalcular");
-    expect(opcionesSource).toContain("Ver opciones");
+    expect(opcionesSource).toContain("Ver mezclas alternativas");
     expect(pickerSource).toContain("a veces");
   });
 
@@ -540,5 +540,84 @@ describe("devolver un alimento quitado: las dos pantallas", () => {
     expect(pasoSource).toContain('export const ID_BUSCADOR = "calculadora-buscar"');
     expect(racionSource).toContain("document.getElementById(ID_BUSCADOR)?.focus()");
     expect(racionSource).not.toContain('getElementById("calculadora-buscar")');
+  });
+});
+
+/**
+ * Lo que el productor pidió el 30-dic sobre la calculadora de la cuenta, dicho como contrato de fuente: la
+ * mezcla se busca en TODO el catálogo (la bodega es referencia, no candado), el lote vivo trae la etapa y el
+ * conteo, el kilo de producto llega al resultado y la mezcla devuelve fichas al inventario. Una pantalla puede
+ * seguir mostrando lo mismo con el código roto, así que se exige la llamada con sus argumentos.
+ */
+describe("formulador de la cuenta: la calculadora manda sobre el inventario, no al revés", () => {
+  const appSource = readFileSync("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx", "utf8");
+  const pageAppSource = readFileSync("src/app/(app)/formulador/page.tsx", "utf8");
+  const motorSource = readFileSync("src/lib/feeding/diet-calculator.ts", "utf8");
+  const publicSource = readFileSync("src/lib/feeding/public-ration.ts", "utf8");
+  const redaccionSource = readFileSync("src/lib/api-handler.ts", "utf8");
+  const loteSource = readFileSync("src/lib/feeding/lote-etapa.ts", "utf8");
+
+  it("la bodega no precarga marcas: marcar obliga, así que el pool parte abierto", () => {
+    // `disponibles` es la lista de FORZADOS del LP. Pre-cargarla con los sacos de la despensa obligaba a mezclar
+    // todo lo registrado y dejaba fuera el grano más barato que cumple la etapa.
+    expect(appSource).toMatch(/marcados: listaDeIds\(params\.get\("disponibles"\)\)\s*\?\? \[\]/);
+    // El arranque del formulario no conoce la bodega: la única vía es el botón explícito de abajo. Se recorta el
+    // inicializador porque `alternarSoloBodega` sí escribe `marcados: idsDeBodega`, y esa es la que se pidió.
+    const arranque = appSource.slice(
+      appSource.indexOf("useState<Formulario>"),
+      appSource.indexOf("const [verOpciones"),
+    );
+    expect(arranque.length).toBeGreaterThan(100);
+    expect(arranque).not.toContain("idsDeBodega");
+    // La bodega sigue llegando, pero como sello y como atajo explícito, no como candado.
+    expect(appSource).toContain("enBodega={idsDeBodega}");
+    expect(appSource).toContain("alternarSoloBodega");
+    expect(appSource).toContain("Abrir al catálogo completo");
+    expect(appSource).toContain("Usar solo mis");
+    // La copia vieja prometía que la lista vacía no mezclaba nada; ahora dice lo contrario, que es lo cierto.
+    expect(pickerSource).toContain("Lista vacía: la mezcla se busca en todo el catálogo");
+    expect(pickerSource).toContain("en tu bodega");
+  });
+
+  it("el lote vivo trae la etapa y cuántos animales hay, en vez de pedirlos de memoria", () => {
+    expect(pageAppSource).toContain("leerLotesVivos");
+    expect(pageAppSource).toContain("lotes={lotes}");
+    expect(appSource).toContain("elegirLote");
+    expect(appSource).toMatch(/q\.set\("lote", f\.lote\)/);
+    // El resolutor es el mismo ciclo de vida de siempre: ninguna regla de semanas nueva se escribió acá.
+    expect(loteSource).toContain('from "@/lib/lifecycle"');
+    expect(loteSource).toContain("stageForAge");
+    expect(loteSource).toContain('"activo", "listo_sacrificio"');
+  });
+
+  it("el costo por huevo y por kilo de carne se deriva en el motor y se pinta en las dos pantallas", () => {
+    // Una sola resolución: la pública consume lo que el motor ya calculó, en vez de volver a resolver la ventana.
+    expect(motorSource).toContain("costoPorKgDeProducto({");
+    expect(motorSource).toMatch(/producto: kiloProducto\.producto,\s*\n\s*motivoSinProducto: kiloProducto\.motivo,/);
+    expect(publicSource).not.toContain("costoPorKgDeProducto(");
+    expect(publicSource).toContain("r.producto");
+    expect(appSource).toContain("<BarraPromedios");
+    expect(appSource).toContain("datos.producto");
+  });
+
+  it("la mezcla devuelve fichas al inventario: «por conseguir» se registra desde acá", () => {
+    expect(appSource).toContain("Registrar en mi inventario");
+    expect(appSource).toContain('"/api/produccion/alimentacion"');
+    // La clase del maestro, en kilos y con stock cero: el precio es lo que la calculadora sabe, el patio no.
+    expect(appSource).toContain("standardCatalogId: clase");
+    expect(appSource).toMatch(/unit: "kg"/);
+    expect(appSource).toMatch(/currentStock: 0/);
+    // Escrito el saco, hay que volver a leer la bodega y re-arrañar la mezcla; si falta uno de los dos, la
+    // pantalla queda afirmando que el alimento «no está en tu bodega» teniendo ficha nueva.
+    expect(appSource).toContain("router.refresh()");
+    expect(appSource).toContain("refrescar()");
+    // Y el alta la pide quien puede escribirla: sin `production:write` no hay botón que falle en el servidor.
+    expect(appSource).toMatch(/puedeRegistrar = puedeVerCostos && canPerformAction\(role, "production:write"\)/);
+  });
+
+  it("el kilo de derivado no le llega a un rol que no lee finanzas", () => {
+    // `producto` no es un nombre genérico: sale de la mezcla con el precio de compra adentro, así que el redactor
+    // lo quita entero (la clave anidada `costoKg` no está en la lista de campos financieros).
+    expect(redaccionSource).toMatch(/FINANCE_ONLY_FIELDS = new Set\(\[[\s\S]*"producto",\s*\]\)/);
   });
 });

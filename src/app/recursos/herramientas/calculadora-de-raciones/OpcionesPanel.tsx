@@ -49,19 +49,23 @@ export function OpcionesPanel(props: {
 
   return (
     <section aria-label="Otras mezclas posibles" className="border-t border-[var(--iw-semantic-border-default)] pt-3">
+      {/* Una sola pregunta, dos momentos: antes de pedirlas, el botón dice qué se calcula; después, cuántas hay. */}
+      <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+        Cada alternativa es la misma mezcla recalculada sin un ingrediente: dice si cierra sin él y cuánto cuesta.
+      </p>
       {opciones.length === 0 ? (
         <button
           type="button"
           onClick={onPedir}
-          className="min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
+          className="mt-2 min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
         >
-          Ver opciones
+          Ver mezclas alternativas
         </button>
       ) : (
         <button
           type="button"
           onClick={() => setAbierto(true)}
-          className="min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
+          className="mt-2 min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
         >
           Ver las {opciones.length} mezclas alternativas
         </button>

@@ -53,8 +53,10 @@ const FINANCE_ONLY_FIELDS = new Set([
   "feedcostperkgcop", "initialunitcostcop", "pointoflayunitvaluecop", "breederunitvaluecop",
   "acquisitioncostcop", "costoalimentototal", "costoalimentoporcabeza", "costototal", "margenneto", "margenporcentaje",
   // Salidas del formulador de raciones (/api/formulador/dieta): la mezcla se puede ver sin leer finanzas, el
-  // precio de compra no.
+  // precio de compra no. `producto` se quita entero porque lleva adentro el $/kilo de huevo o de canal que se
+  // derivó de ese precio; sin precios no hay conversión que afirmar.
   "costokgtalcual", "costokgmateriaseca", "costoporkilogramomateriaseca", "costokiloproducto", "preciokgtalcual",
+  "producto",
 ]);
 
 const SALES_OR_FINANCE_FIELDS = new Set([

@@ -25,6 +25,7 @@ import { leerDespensa, type FilaDespensa } from "@/lib/feeding/ficha-repository"
 import { etiquetaDeCampo, fuenteDeCampo, rescatarDePublicado, type ValorPublicado } from "@/lib/feeding/rango-publicado";
 import { isFeedCompatibleWithSpecies, normalizeSearch, type StandardFeedItem } from "@/lib/feeding/standard-feed-catalog";
 import { isFreshFeedCategory } from "@/lib/feed-classification";
+import { costoPorKgDeProducto, type CostoProducto } from "@/lib/feeding/costo-producto";
 import { puenteDePrecioFamiliar, type ResultadoPrecioFamiliar } from "@/lib/feeding/pool-raciones";
 import {
   formularDieta, type IngredienteFormulable, type RangoEtapa, type ResultadoFormulacion,
@@ -194,6 +195,14 @@ export interface ResultadoCalculadora {
   /** La cantidad declarada confrontada con la ventana de la etapa: el LP no restringe gramos, esta pantalla sí los mira. */
   ingesta: { dentro: boolean; texto: string } | null;
   conversion: { carne: BloqueConversion | null; huevo: BloqueConversion | null };
+  /**
+   * Lo que cuesta el kilo de lo que SALE con esta mezcla (carne en canal, huevo o peso vivo), derivado de la curva
+   * publicada de la raza y del costo de la ración servida. No es medición de la finca: por eso viaja con su
+   * aritmética y su fuente adentro del objeto.
+   */
+  producto: CostoProducto | null;
+  /** Por qué no hay kilo de producto que afirmar. `null` cuando sí lo hay. */
+  motivoSinProducto: string | null;
 }
 
 /** Fila ya reducida a lo que decide la mezcla, venga de la despensa o de la plantilla del catálogo. */
@@ -1194,6 +1203,17 @@ export async function calcularRacion(args: {
     }
   }
 
+  // El kilo de producto se deriva de la mezcla que acaba de salir, no de un promedio aparte: la curva publicada de
+  // la raza pone los gramos de huevo o la ganancia de peso por día y la ración servida pone el costo. Por eso el
+  // número solo existe cuando hay perfil tasado; si la curva no llega a la etapa, se devuelve el motivo y la
+  // pantalla muestra el hueco en vez de inventar un margen.
+  const kiloProducto = costoPorKgDeProducto({
+    especie: args.especie,
+    etapa,
+    gramosAlimentoDia: consumo,
+    costoKgAlimento: formulacion.perfil?.costoKgTalCual ?? 0,
+  });
+
   return {
     especie: args.especie,
     etapa: etapa ? { stageKey: etapa.stageKey, stageLabel: etapa.stageLabel, source: etapa.source } : null,
@@ -1223,6 +1243,8 @@ export async function calcularRacion(args: {
     },
     valoresPublicados: valoresPublicadosDeLaMezcla(formulacion.lineas, ingredientes),
     ingesta,
+    producto: kiloProducto.producto,
+    motivoSinProducto: kiloProducto.motivo,
     conversion: {
       carne: tieneCarneMedible(args.especie)
         ? bloqueDesdeReferencia({

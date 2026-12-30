@@ -102,6 +102,14 @@ const METODO = [
       "cuatro quintas partes agua, así que hay que subir el peso para llevar la misma energía. Cuesta gramos y " +
       "volumen de comedero, no nutrición.",
   },
+  {
+    titulo: "Se recalcula contigo",
+    llano: "Cada alimento, precio o tope que cambias vuelve a calcular la mezcla y el costo desde cero.",
+    tecnica:
+      "La mezcla que ves es la óptima para los datos de ese momento. «Ver mezclas alternativas» re-resuelve el mismo " +
+      "problema sacando un ingrediente a la vez: dice si la etapa cierra sin él, qué lo reemplaza y cuánto cambia " +
+      "el costo.",
+  },
 ];
 
 /** Cada paso, con su número dicho por el DOM y no por un contenedor: se lee suelto en un lector de pantalla. */

@@ -139,6 +139,16 @@ export function PanelResultado(props: {
           <SelloMezcla estado={datos.estado} />
         </div>
 
+        {hayMezcla ? (
+          /* La promesa del modelo, dicha donde se ve el número cambiar: no es una receta guardada, se recalcula
+             con cada dato. Sin esta línea, el productor escribe un precio, la mezcla no se mueve y no sabe si
+             la pantalla Respondió o se quedó dormida. */
+          <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+            Se recalcula con cada cambio: esta es la mezcla más barata que cumple la etapa con lo que llevas
+            escrito. Si añades un alimento, ajustas un precio o topas lo tuyo, vuelve a buscarse desde cero.
+          </p>
+        ) : null}
+
         {datos.motivo ? (
           <p className="text-sm leading-relaxed text-[var(--iw-semantic-status-warning)]">{datos.motivo}</p>
         ) : null}

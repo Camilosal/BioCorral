@@ -16,6 +16,7 @@ import {
   type ReferenciaRap,
 } from "@/lib/feeding/diet-calculator";
 import { kcalPorKilogramoTalCual } from "@/lib/feeding/diet-conversion";
+import { costoPorKgDeProducto } from "@/lib/feeding/costo-producto";
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const creados = { feeds: [] as string[], farmId: "" };
@@ -1253,5 +1254,58 @@ describe("el tope de uso solo ata a la especie para la que se citó", () => {
       expect(r.consumoDiarioGTalCual).toBeGreaterThanOrEqual(ventana.dailyIntakeMinG!);
       expect(r.consumoDiarioGTalCual).toBeLessThanOrEqual(ventana.dailyIntakeMaxG!);
     }
+  });
+});
+
+/**
+ * El kilo de lo que SALE. La mezcla responde cuánto cuesta el kilo de alimento; lo que el productor decide con
+ * eso es si le sale el kilo de huevo o de carne. El puente vive en `calcularRacion` —y no en cada pantalla— para
+ * que la app y la calculadora abierta afirmen el mismo número de la misma mezcla.
+ */
+describe("el costo por kilo de producto sale de la mezcla calculada", () => {
+  it("en postura convierte la ración en kg de huevo con su conversión y su fuente", async () => {
+    const r = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true,
+    });
+    expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
+    expect(r.motivoSinProducto).toBeNull();
+    expect(r.producto?.tipo).toBe("huevo");
+    expect(r.producto!.gramosProductoDia).toBeGreaterThan(0);
+    expect(r.producto!.conversionKgKg).toBeGreaterThan(0);
+    // La aritmética que se muestra es la que se hizo: gramos echados ÷ gramos de producto, por el $/kg de LA mezcla.
+    expect(r.producto!.costoKg).toBeCloseTo(r.producto!.conversionKgKg * r.formulacion.perfil!.costoKgTalCual, 6);
+    expect(r.producto!.formula).toContain("de alimento al día");
+    // Es una cifra heredada de la guía, no medición de la finca: sin fuente no se puede afirmar.
+    expect(r.producto!.fuente.length).toBeGreaterThan(0);
+  });
+
+  it("en engorde convierte en kilo de carne, no en huevo", async () => {
+    const r = await calcularRacion({ especie: "pollo", stageKey: "pollo_engorde", precioReferenciaKg: 2800 });
+    expect(r.formulacion.estado, `motivo: ${r.formulacion.motivo ?? "—"}`).toBe("optimada");
+    if (!r.producto) throw new Error(`sin kilo de producto: ${r.motivoSinProducto}`);
+    expect(["canal", "vivo"]).toContain(r.producto.tipo);
+    expect(r.producto.costoKg).toBeGreaterThan(0);
+    expect(r.producto.etiqueta).toContain("carne");
+  });
+
+  it("nunca viajan las dos: o hay kilo de producto, o hay motivo", async () => {
+    for (const e of [
+      { especie: "gallina", stageKey: "gallina_postura" },
+      { especie: "pollo", stageKey: "pollo_engorde" },
+      { especie: "codorniz", stageKey: "codorniz_postura" },
+    ] as const) {
+      const r = await calcularRacion({ ...e, precioReferenciaKg: 2800, sinReferencia: true });
+      expect((r.producto === null) !== (r.motivoSinProducto === null), `${e.stageKey} no dijo cuál de las dos`).toBe(true);
+    }
+  });
+
+  it("sin etapa o sin ración no se inventa un margen: devuelve el motivo", () => {
+    const sinEtapa = costoPorKgDeProducto({ especie: "gallina", etapa: null, gramosAlimentoDia: 120, costoKgAlimento: 2800 });
+    expect(sinEtapa.producto).toBeNull();
+    expect(sinEtapa.motivo).toContain("etapa");
+    const etapa = NUTRITION_STAGES.find((x) => x.stageKey === "gallina_postura")!;
+    const sinRacion = costoPorKgDeProducto({ especie: "gallina", etapa, gramosAlimentoDia: 0, costoKgAlimento: 0 });
+    expect(sinRacion.producto).toBeNull();
+    expect(sinRacion.motivo).toContain("ración que convertir");
   });
 });

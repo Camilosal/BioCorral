@@ -38,9 +38,16 @@ export function FeedPicker(props: {
    * puede estar contándose como propia mientras el chip, que solo ve el catálogo, diría lo contrario.
    */
   origenEnMezcla?: Record<string, boolean>;
+  /**
+   * Solo la cuenta: las clases del maestro que ya tienen saco en la despensa de la granja. Es un sello, no un
+   * filtro —agregar sigue siendo decisión del productor— y sirve para que sepa qué puede marcar sin escribir
+   * precio, porque el precio ya está en su ficha.
+   */
+  enBodega?: string[];
 }) {
   const {
     especie, marcados, estacionales, onCambiar, producidos, comprados, onOrigen, origenEnMezcla = {},
+    enBodega = [],
   } = props;
   const [q, setQ] = useState("");
   const { filas, cargando } = useCatalogoAlimentos(especie);
@@ -48,6 +55,7 @@ export function FeedPicker(props: {
   // El sello de origen de una fila marcada no puede depender de la búsqueda actual, o el campo de precio de
   // finca desaparece al buscar otra palabra.
   const porId = useMemo(() => new Map(filas.map((f) => [f.id, f])), [filas]);
+  const enBodegaSet = useMemo(() => new Set(enBodega), [enBodega]);
 
   const informar = useCallback((siguientes: string[], estacionalesSiguientes: string[]) => {
     onCambiar(siguientes, estacionalesSiguientes);
@@ -104,6 +112,7 @@ export function FeedPicker(props: {
                     {fila.nombre}
                     {fila.pendiente ? " · pendiente" : ""}
                     {fila.deLaFinca ? " · de la finca" : ""}
+                    {enBodegaSet.has(fila.id) ? " · en tu bodega" : ""}
                   </span>
                   <button
                     type="button"
@@ -125,7 +134,10 @@ export function FeedPicker(props: {
       ) : null}
       <h3 className="mt-4 text-sm font-semibold text-[var(--iw-semantic-text-primary)]">Tu lista</h3>
       {marcados.length === 0 ? (
-        <p className="mt-1 text-xs">Todavía no agregas nada.</p>
+        <p className="mt-1 text-xs">
+          Lista vacía: la mezcla se busca en todo el catálogo al menor costo. Agrega solo lo que de verdad les
+          das, que lo agregado se obliga a entrar.
+        </p>
       ) : (
         <ul className="mt-2 flex flex-wrap gap-2">
           {marcados.map((id) => {

@@ -11,10 +11,10 @@
  * etapa— es lo que la app entrega a quien registra su granja.
  */
 import {
-  calcularRacion, resolverEtapa, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora,
+  calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora,
 } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
-import { costoPorKgDeProducto, type CostoProducto } from "@/lib/feeding/costo-producto";
+import { type CostoProducto } from "@/lib/feeding/costo-producto";
 import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
 import { cifrasDelPerfil, type PerfilCifras } from "@/lib/feeding/perfil-mezcla";
 import type { FeedingSpecies } from "@/lib/species";
@@ -306,15 +306,9 @@ export async function calcularRacionPublica(args: {
   const principal = proyectar(r);
   const estado = r.formulacion.estado;
 
-  // El kilo de producto se deriva de la mezcla que acaba de salir. La etapa es la misma que usó el LP: sin
-  // confirmados de granja, `resolverEtapa` devuelve exactamente el estándar publicado que `calcularRacion`
-  // resolvió adentro, así que la ventana de semanas no se inventa aquí por segunda vez.
-  const kiloProducto = costoPorKgDeProducto({
-    especie: r.especie,
-    etapa: resolverEtapa(args.especie, args.stageKey, {}),
-    gramosAlimentoDia: r.consumoDiarioGTalCual,
-    costoKgAlimento: principal.costo?.kilo ?? 0,
-  });
+  // El kilo de producto ya viene resuelto por el motor sobre la mezcla que sirvió (`calcularRacion`), con la misma
+  // etapa y el mismo costo: volver a llamarlo acá sería resolver dos veces la ventana de semanas.
+  const kiloProducto = { producto: r.producto, motivo: r.motivoSinProducto };
 
   // Filas cuyo precio escrito sí se aplicó —no las que el visitante digitó y el motor nunca usó porque esa fila no
   // entró al plato—. Si no hay ninguna, el supuesto del promedio sigue siendo cierto y se dice como siempre.
