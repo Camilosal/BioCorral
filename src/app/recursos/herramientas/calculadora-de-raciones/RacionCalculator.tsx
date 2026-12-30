@@ -22,7 +22,9 @@ import { NUTRITION_STAGES } from "@/lib/configuration/nutrition-master";
 import { SPECIES_LABELS, FEEDING_SPECIES, type FeedingSpecies } from "@/lib/species";
 import { useCatalogoAlimentos, type FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
-import { CampoNumero, Chip, Paso } from "./Campo";
+import { CampoNumero, Chip, ENFOQUE, Paso } from "@/components/racion/Campo";
+import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
+import { moneda } from "@/lib/numeros-es-co";
 import { IconoAnimal, unidadDe } from "./iconos-animales";
 import { PasoAlimentos } from "./PasoAlimentos";
 import { MisAlimentosModal, type ItemAlimento } from "./MisAlimentosModal";
@@ -53,6 +55,10 @@ interface Formulario {
   precioProducido: number | null;
   /** Lo que el visitante tiene, produce o quiere usar: el resto del maestro no entra a la mezcla. */
   marcados: Marca[];
+  /** Precio escrito por alimento (`IG-013 → 1900`): entra al objetivo del optimador, no solo a la etiqueta. */
+  precios: Record<string, number>;
+  /** Filas sacadas del plato desde las tarjetas («Quitar»): el motor las descarta antes de optimar. */
+  excluidos: string[];
   /** Sello «a veces»: `estacionales ⊆ marcados`. */
   estacionales: string[];
 }
@@ -69,7 +75,13 @@ const INICIAL: Formulario = {
   precioProducido: null,
   marcados: [],
   estacionales: [],
+  precios: {},
+  excluidos: [],
 };
+
+/** El precio dicho en prosa para la franja del pie: se leen los datos que confirmaron la mezcla, no los que se
+ *  están digitando en este instante, para que la explicación no contradiga al número que está arriba. */
+const kiloDe = (v: number | null, cuandoFalta: string) => (v === null ? cuandoFalta : `${moneda(v)} el kilo`);
 
 /** Sin etapa no hay requerimientos; sin precio comprado no hay costo que declarar (la ruta lo exige). */
 const motivoSinConsulta = (f: Formulario): string | null => {
@@ -91,6 +103,10 @@ function aQuery(f: Formulario, verOpciones: boolean): string {
   if (f.fresco !== null) q.set("fresco", String(f.fresco));
   if (f.marcados.length > 0) q.set("disponibles", f.marcados.map((m) => m.id).join(","));
   if (f.estacionales.length > 0) q.set("estacionales", f.estacionales.join(","));
+  // `$0` no se manda: el motor lee cero como «sin precio registrado», no como «gratis» (`PRECIO_MIN` en diet-query).
+  const pares = Object.entries(f.precios).filter(([, v]) => v >= 1);
+  if (pares.length > 0) q.set("precios", pares.map(([id, v]) => `${id}:${v}`).join(","));
+  if (f.excluidos.length > 0) q.set("excluidos", f.excluidos.join(","));
   if (verOpciones) q.set("opciones", "1");
   return q.toString();
 }
@@ -109,6 +125,8 @@ export function RacionCalculator() {
   const [modalAbierto, setModalAbierto] = useState(false);
   /** Kilos declarados por fila: no viajan a ningún lado, solo alcanzan para los días de cobertura. */
   const [kilos, setKilos] = useState<Record<string, number | null>>({});
+  /** Bump al volver al ejemplo: fuerza el remontaje de los campos, que guardan su borrador escrito por dentro. */
+  const [revision, setRevision] = useState(0);
   const ultimo = useRef<Formulario>(INICIAL);
   const anunciado = useRef(false);
 
@@ -166,18 +184,54 @@ export function RacionCalculator() {
   /** Agregar abre «Mis alimentos»: la frecuencia y los kilos se responden con la fila todavía fresca. */
   const agregar = (fila: FilaAlimento) => {
     if (borrador.marcados.some((m) => m.id === fila.id)) return;
-    escribir({ marcados: [...ultimo.current.marcados, { id: fila.id, nombre: fila.nombre, pendiente: fila.pendiente }] }, true);
+    // Si la fila estaba quitada de la mezcla, volver a agregarla la devuelve: lo contrario sería una casilla
+    // marcada que sigue sin entrar y nadie entendería por qué.
+    escribir(
+      {
+        marcados: [...ultimo.current.marcados, { id: fila.id, nombre: fila.nombre, pendiente: fila.pendiente }],
+        excluidos: ultimo.current.excluidos.filter((x) => x !== fila.id),
+      },
+      true,
+    );
     setModalAbierto(true);
   };
 
-  const quitar = (id: string) =>
+  const quitar = (id: string) => {
+    const precios = { ...ultimo.current.precios };
+    delete precios[id];
     escribir(
       {
         marcados: ultimo.current.marcados.filter((m) => m.id !== id),
         estacionales: ultimo.current.estacionales.filter((x) => x !== id),
+        excluidos: ultimo.current.excluidos.filter((x) => x !== id),
+        precios,
       },
       true,
     );
+  };
+
+  /** Precio escrito desde la tarjeta del alimento; `null` devuelve la fila al precio promedio declarado. */
+  const fijarPrecio = (id: string, valor: number | null) => {
+    const precios = { ...ultimo.current.precios };
+    if (valor === null) delete precios[id];
+    else precios[id] = valor;
+    escribir({ precios }, true);
+  };
+
+  /** «Quitar» de la mezcla: la fila sigue en tu lista, pero el motor la descarta antes de optimar. */
+  const quitarFila = (id: string) =>
+    escribir({ excluidos: [...new Set([...ultimo.current.excluidos, id])] }, true);
+
+  /** Reemplazar = sacar esta fila y poner la otra entre lo que tienes: la cuenta sale al revés. */
+  const reemplazarFila = (id: string, nuevaId: string) => {
+    const actual = ultimo.current;
+    const nueva = filas.find((f) => f.id === nuevaId);
+    const marcados =
+      nueva && !actual.marcados.some((m) => m.id === nuevaId)
+        ? [...actual.marcados, { id: nueva.id, nombre: nueva.nombre, pendiente: nueva.pendiente }]
+        : actual.marcados;
+    escribir({ excluidos: [...new Set([...actual.excluidos, id])], marcados }, true);
+  };
 
   const marcarFrecuencia = (id: string, aVeces: boolean) => {
     const actuales = ultimo.current.estacionales;
@@ -211,6 +265,7 @@ export function RacionCalculator() {
     setEsEjemplo(true);
     setVerOpciones(false);
     setKilos({});
+    setRevision((r) => r + 1);
     ultimo.current = INICIAL;
     setBorrador(INICIAL);
     setConfirmado(INICIAL);
@@ -240,29 +295,31 @@ export function RacionCalculator() {
 
   return (
     <div className="mt-6">
-      <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-subtle)] px-4 py-3">
-        {esEjemplo ? (
-          <p className="flex-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            <b className="text-[var(--iw-semantic-status-warning)]">Ejemplo ilustrativo.</b> El precio de arranque es
-            de muestra. Escribe el tuyo —el de tu zona, no el de una bodega— y cambia los pasos: la mezcla se
-            recalcula sola.
-          </p>
-        ) : (
-          <p className="flex-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-            Nada de lo que escribes se guarda ni se asocia a una cuenta: la mezcla sale del maestro de alimentos
-            publicado y de los precios que indicas.
-          </p>
-        )}
+      {/* Una nota al margen, no un aviso en caja: el porqué completo de los números se lee en la franja del pie. */}
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="min-w-0 flex-1 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+          {esEjemplo ? (
+            <>
+              <b className="text-[var(--iw-semantic-status-warning)]">Ejemplo ilustrativo.</b> Los precios de arranque
+              son de muestra: escribe el tuyo —el de tu zona, no el de una bodega— y la mezcla se recalcula sola.
+            </>
+          ) : (
+            "Nada de lo que escribes se guarda ni se asocia a una cuenta."
+          )}
+        </p>
         <button
           type="button"
           onClick={volverAlEjemplo}
-          className="min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-strong)] px-3 text-sm font-semibold text-[var(--iw-semantic-text-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
+          className={`${ENFOQUE} inline-flex min-h-[var(--iw-size-touch-min)] shrink-0 items-center px-1 text-sm font-semibold text-[var(--iw-semantic-action-primary)] underline underline-offset-4`}
         >
           Volver al ejemplo
         </button>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+      {/* Dos columnas iguales: el resultado necesita el mismo aire que los pasos para que las tres tarjetas y las
+          tarjetas de ingrediente quepan legibles. `key={revision}` —los campos guardan su borrador por dentro, así
+          que «Volver al ejemplo» tiene que remontar la fila para que lo escrito desaparezca de la pantalla. */}
+      <div key={revision} className="grid items-start gap-5 lg:grid-cols-2">
         {/* `min-w-0` en las dos columnas: un `li` ancho de la lista de ingredientes empujaba la pista `auto`
             del grid y la pantalla de 360 px ganaba desplazamiento horizontal. */}
         <div className="min-w-0 space-y-4">
@@ -423,8 +480,12 @@ export function RacionCalculator() {
               etapaLabel={etapaElegida?.stageLabel ?? ""}
               unidad={unidad}
               animales={borrador.animales}
-              precioComprado={borrador.precioComprado}
-              precioProducido={borrador.precioProducido}
+              precioProducido={confirmado.precioProducido}
+              precios={confirmado.precios}
+              candidatos={filas}
+              onPrecio={fijarPrecio}
+              onQuitarFila={quitarFila}
+              onReemplazarFila={reemplazarFila}
               onRemedio={aplicarRemedio}
               idDeMarca={idDeMarca}
               onPedirOpciones={pedirOpciones}
@@ -433,7 +494,27 @@ export function RacionCalculator() {
         </div>
       </div>
 
+      {/* Una sola franja a lo ancho, debajo de las dos columnas: la mezcla se mira arriba y el método se consulta
+          abajo, sin toparse con cuatro párrafos entre el resultado y el botón de opciones. */}
+      {datos ? (
+        <FranjaMetodo
+          precioComprado={kiloDe(confirmado.precioComprado, "Sin dato")}
+          precioProducido={kiloDe(confirmado.precioProducido, "sin declarar")}
+          gramos={Math.round(datos.consumoDiarioGTalCual)}
+          secos={datos.materiaSecaDiaG === null ? null : Math.round(datos.materiaSecaDiaG)}
+          supuestos={datos.supuestos}
+          conteo={{
+            delMaestro: datos.filasDelMaestro,
+            consideradas: datos.filasConsideradas,
+            especie: SPECIES_LABELS[datos.especie].plural.toLowerCase(),
+          }}
+        />
+      ) : null}
+
       <MisAlimentosModal
+        // Misma razón que la grilla: los kilos guardan su borrador dentro del campo y «Volver al ejemplo» tiene
+        // que borrar lo escrito, no solo el estado.
+        key={revision}
         abierto={modalAbierto}
         onCerrar={() => setModalAbierto(false)}
         items={items}

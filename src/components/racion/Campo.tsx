@@ -2,7 +2,8 @@
 
 /**
  * Las piezas de formulario de la calculadora: un paso numerado, una píldora de elección y un número que se
- * escribe, se toca y se lee en español de Colombia.
+ * escribe, se toca y se lee en español de Colombia. Viven en `components/racion` porque las consumen las dos
+ * calculadoras —la pública y el formulador de la cuenta— y la interfaz tiene que ser la misma.
  *
  * Viven separadas del cuerpo de la calculadora porque los cinco pasos son la misma tarjeta con otro contenido y
  * los mismos controles, y porque el comportamiento delicado —el separador de miles dentro del campo, el ± que
@@ -81,6 +82,69 @@ export function Chip({
       {icono}
       {children}
     </button>
+  );
+}
+
+/**
+ * Número sin los ±: el campo chiquito de una fila.
+ *
+ * `CampoNumero` es la tarjeta de los cinco pasos; en la fila de un ingrediente o de «Mis alimentos» los botones
+ * sobran, pero la digitación delicada es la misma —el texto se guarda escrito, el separador de miles entra al
+ * salir y el recálculo se avisa, nunca por tecla—. Se escribe una vez acá para que las dos pantallas dactíleen
+ * igual.
+ */
+export function CampoCifra(props: {
+  /** Nombre accesible cuando no hay un `<label htmlFor>` propio (en la fila del precio no lo hay). */
+  label?: string;
+  id?: string;
+  describedBy?: string;
+  value: number | null;
+  /** Por tecla: alimenta el texto vivo del modal. No lanza consultas. */
+  onChange?: (value: number | null) => void;
+  /** Al salir del campo o con Enter: lo que debe leer quien recalcula la mezcla. */
+  onCommit?: (value: number | null) => void;
+  placeholder?: string;
+  prefijo?: string;
+  sufijo?: string;
+  /** Alto, ancho y tamaño de letra: el campo de una tarjeta no pesa lo mismo que el de un formulario. */
+  className?: string;
+}) {
+  const {
+    label, id, describedBy, value, onChange, onCommit, placeholder, prefijo, sufijo,
+    className = "h-9 w-20 text-sm",
+  } = props;
+  const [texto, setTexto] = useState(() => escribirEntero(value));
+
+  const decir = () => {
+    const valor = leerEntero(texto);
+    setTexto(escribirEntero(valor));
+    onCommit?.(valor);
+  };
+
+  return (
+    <span className="flex items-center gap-1 text-[var(--iw-semantic-text-secondary)]">
+      {prefijo ? <span aria-hidden="true">{prefijo}</span> : null}
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label={label}
+        aria-describedby={describedBy}
+        value={texto}
+        placeholder={placeholder ?? ""}
+        onChange={(e) => {
+          setTexto(e.target.value);
+          onChange?.(leerEntero(e.target.value));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") decir();
+        }}
+        onBlur={decir}
+        className={`${className} rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-1 text-center font-semibold tabular-nums text-[var(--iw-semantic-text-primary)] placeholder:font-normal placeholder:text-[var(--iw-semantic-text-secondary)] ${ENFOQUE}`}
+      />
+      {sufijo ? <span aria-hidden="true">{sufijo}</span> : null}
+    </span>
   );
 }
 
@@ -185,9 +249,11 @@ export function CampoNumero(props: {
               setTexto((t) => escribirEntero(leerEntero(t)));
               onCommit?.();
             }}
-            className={`h-[var(--iw-size-touch-min)] w-full rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] text-base font-semibold tabular-nums text-[var(--iw-semantic-text-primary)] placeholder:font-normal placeholder:text-[var(--iw-semantic-text-secondary)] ${ENFOQUE} ${
-              prefijo ? "pl-8" : "pl-3"
-            } ${sufijo ? "pr-12" : "pr-3"}`}
+            className={`h-[var(--iw-size-touch-min)] w-full rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] text-center text-base font-semibold tabular-nums text-[var(--iw-semantic-text-primary)] placeholder:font-normal placeholder:text-[var(--iw-semantic-text-secondary)] ${ENFOQUE} ${
+              // Centrado y con el mismo aire a los dos lados: el número se lee como una cifra, no como un campo
+              // de formulario, y el prefijo o el sufijo nunca lo empujan fuera del eje de la tarjeta.
+              prefijo || sufijo ? "px-8" : "px-3"
+            }`}
           />
           {sufijo ? (
             <span aria-hidden="true" className="pointer-events-none absolute right-3 text-sm text-[var(--iw-semantic-text-secondary)]">

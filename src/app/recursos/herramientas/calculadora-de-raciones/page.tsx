@@ -77,15 +77,22 @@ export default function CalculadoraDeRacionesPage() {
     >
       <RacionCalculator />
 
-      <section
-        aria-label="Cómo se calcula"
-        className="mt-6 overflow-hidden rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-surface)]"
-      >
-        <div className="flex flex-col items-center gap-3 border-b border-[var(--iw-semantic-border-default)] px-4 py-4 sm:flex-row sm:justify-between sm:px-5">
-          <div>
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">Cinco datos y una mezcla</h2>
-            <p className="mt-1 max-w-prose text-xs leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-              Los cinco datos que se escriben arriba y lo que sale de cada uno.
+      {/* La lectura quedó en lo que ninguna otra parte dice. Los cinco pasos ya están numerados en la pantalla, así
+          que la lista repetida sale del DOM visible y se conserva solo en el JSON-LD (`step:` más arriba), que es
+          donde le sirve a quien busca; el método corto vive en la franja del pie del resultado. Acá quedan la
+          matemática fina tras el disclosure y los límites que hay que conocer antes de confiar la cifra. */}
+      <section aria-label="Cómo se calcula y sus límites" className="mt-6 space-y-3">
+        <div className={`${CARD} flex flex-col items-start gap-4 sm:flex-row sm:items-center`}>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--iw-semantic-text-primary)]">
+              Cómo se llega a la mezcla
+            </h2>
+            <p className="mt-1 max-w-prose text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
+              La respuesta sale de resolver un optimizador, no de una tabla fija: se busca la combinación más barata
+              que cumple la etapa y se dice con qué supuestos se calculó. Los gramos que ves son los que pesas al
+              mezclar, y si lo que crías trae agua el peso se corrige hacia arriba para que alimente lo mismo que la
+              tabla de la etapa. Agrega lo que tienes: el catálogo completa al menor costo y lo que no pudo entrar se
+              explica con su motivo.
             </p>
           </div>
           <img
@@ -95,43 +102,6 @@ export default function CalculadoraDeRacionesPage() {
             height={160}
             className="h-[124px] w-auto shrink-0"
           />
-        </div>
-        <ol className="px-4 py-4 sm:px-5">
-          {STEPS.map((step, i) => (
-            <li key={step.name} className="grid grid-cols-[1.75rem_1fr] gap-x-3">
-              <span aria-hidden="true" className="flex flex-col items-center">
-                <span className="font-display text-2xl font-bold leading-none tabular-nums text-[var(--iw-semantic-accent-ochre)]">
-                  {i + 1}
-                </span>
-                {i < STEPS.length - 1 ? (
-                  <span className="mt-1.5 w-px grow bg-[var(--iw-semantic-border-default)]" />
-                ) : null}
-              </span>
-              <p className="pb-4 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-                <strong className="font-semibold">{step.name}</strong>: {step.detail}
-              </p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section aria-label="Cómo se calcula y sus límites" className="mt-6 space-y-3">
-        <div className={CARD}>
-          <p className="font-semibold text-[var(--iw-semantic-text-primary)]">
-            Cómo se llega a la mezcla
-          </p>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            La respuesta sale de resolver un optimizador, no de una tabla fija: se busca la combinación más barata
-            que cumple la etapa, y se dice con qué supuestos se calculó.
-          </p>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            Los gramos que ves son los que pesas al mezclar. Si marcas lo que crías y ese alimento trae agua, la
-            calculadora corrige el peso hacia arriba para que la ración alimente lo mismo que la tabla de la etapa.
-          </p>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-            Agrega lo que tienes y la mezcla lo incluye: el catálogo la completa al menor costo, y lo que no pudo
-            usar se explica con su motivo.
-          </p>
         </div>
         <details className={CARD}>
           <summary className="cursor-pointer font-semibold text-[var(--iw-semantic-text-primary)]">
@@ -163,33 +133,26 @@ export default function CalculadoraDeRacionesPage() {
             </p>
           </div>
         </details>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--iw-semantic-text-primary)]">
+        <ul className="grid gap-2 text-sm leading-relaxed text-[var(--iw-semantic-text-primary)] sm:grid-cols-2">
           <li>
-            El costo usa dos precios que tú declaras: el kilo de lo comprado y el kilo de lo que crías. Sigue sin ser
-            un precio por ingrediente —con los precios reales de tu bodega la mezcla puede cambiar—: esta respuesta es
-            el método, no tu factura.
-          </li>
-          <li>
-            Cuando falta un dato, la pantalla dice «Sin dato» y su motivo. Si una fila del maestro no tiene un
-            nutriente cargado, la calculadora lo anuncia y no afirma la cifra que no puede calcular. Con cuenta, esa
-            falta se ve en la pantalla de curación de tu granja.
+            El costo usa dos precios que tú declaras —el kilo comprado y el kilo de lo que crías—, no los de tu
+            bodega: con tus precios reales la mezcla puede cambiar. Esta respuesta es el método, no tu factura.
           </li>
           <li>
             La tabla nutricional queda del lado de la cuenta: aquí ves la mezcla y su costo; la concentración de
-            proteína, energía, calcio y fósforo por ingrediente y el contraste contra el rango de la etapa están en la
+            proteína, energía, calcio y fósforo por ingrediente y su contraste contra el rango de la etapa están en la
             calculadora de la app, junto con los precios reales de tu inventario.
           </li>
           <li>
-            No se estima la conversión alimenticia. Un FCR solo se puede escalar si se conoce la dieta que lo produjo,
-            y eso requiere los registros de tu lote.
+            Si falta un nutriente del maestro, la pantalla lo anuncia y no afirma la cifra que no puede calcular; con
+            cuenta esa falta se ve en la pantalla de curación de tu granja. Tampoco se estima la conversión
+            alimenticia: un FCR solo se escala si se conoce la dieta que lo produjo, y eso requiere tus registros.
           </li>
           <li>
-            La ración no reemplaza la formulación técnica ni la supervisión veterinaria: el maestro cubre especies y
-            etapas declaradas, y lo que no tiene curado lo muestra como falta en vez de rellenarlo.
-          </li>
-          <li>
-            Lo que escribes no se guarda ni se asocia a una cuenta; la consulta se limita por dirección IP para que la
-            herramienta siga abierta.
+            No reemplaza la formulación técnica ni la supervisión veterinaria: el maestro cubre especies y etapas
+            declaradas, y lo que no tiene curado lo muestra como falta en vez de rellenarlo. Lo que escribes no se
+            guarda ni se asocia a una cuenta; la consulta se limita por dirección IP para que la herramienta siga
+            abierta.
           </li>
         </ul>
       </section>

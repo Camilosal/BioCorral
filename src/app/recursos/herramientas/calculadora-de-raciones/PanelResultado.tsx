@@ -4,40 +4,25 @@
  * La columna del resultado: lo que sale de la calculadora, dicho en el orden en que se lee en el galpón.
  *
  * Tres cosas tienen que quedar a la vez en la pantalla sin que haya que bajar y subir: cuánto echa un animal,
- * cuánto es eso para el lote completo, y de qué está hecha la mezcla. Por eso las dos tarjetas grandes van
- * arriba (una clara por ave, una oscura por lote), la barra debajo da la proporción de un vistazo, y la lista por
- * ingrediente es lo que se pesa. El color de la barra no inventa categorías: el payload solo distingue lo que se
- * cría de lo que se compra, y esa es justamente la pregunta del productor.
+ * cuánto es eso para el lote completo, y cuánto del peso y de la plata sale de la finca. Las tres tarjetas van
+ * arriba, la barra debajo da la proporción de un vistazo, y las tarjetas por ingrediente son lo que se pesa —con
+ * su precio editable y sus botones de quitar/reemplazar, porque el productor itera la mezcla, no la lee una vez—.
+ *
+ * El método («¿Cómo se calculó?») y los supuestos ya no viven acá: se van a la franja del pie
+ * (`components/racion/FranjaMetodo`), a lo ancho, para que esta columna se lea de arriba abajo sin toparse con
+ * cuatro párrafos entre la mezcla y el botón de opciones.
  *
  * Ninguna cifra se rellena cuando falta el dato. Si no hay precio, si no hay cantidad de animales o si el motor
  * no encontró mezcla, la tarjeta dice «Sin dato» y por qué, en vez de mostrar un cero que nadie afirmó.
  */
-import { decimal, entero, moneda } from "@/lib/numeros-es-co";
-import { SPECIES_LABELS } from "@/lib/species";
-import { DIAS_DEL_MES, resumenRebano } from "@/lib/feeding/racion-rebano";
+import { resumenRebano } from "@/lib/feeding/racion-rebano";
 import { remediosProbados } from "@/lib/feeding/remedios";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
+import type { FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
+import { BarraMezcla, ListaIngredientes, type FilaIngrediente } from "@/components/racion/ListaIngredientes";
+import { TarjetasResumen } from "@/components/racion/TarjetasResumen";
+import { ENFOQUE } from "@/components/racion/Campo";
 import { OpcionesPanel } from "./OpcionesPanel";
-import { ENFOQUE } from "./Campo";
-
-/** Órdenes de la barra: ocho tonos del tema, en el mismo orden que la lista de ingredientes de abajo. */
-const COLORES = [
-  "var(--iw-color-forest)",
-  "var(--iw-color-ochre)",
-  "var(--iw-color-info)",
-  "var(--iw-color-terracotta)",
-  "var(--iw-color-success)",
-  "var(--iw-color-graphite)",
-  "var(--iw-color-warning)",
-  "var(--iw-color-outline-soft)",
-];
-
-export interface LineaIngrediente {
-  nombre: string;
-  pct: number;
-  gramos: number;
-  deLaFinca: boolean;
-}
 
 function Encabezado() {
   return (
@@ -69,9 +54,14 @@ export function PanelResultado(props: {
   etapaLabel: string;
   unidad: { singular: string; plural: string };
   animales: number | null;
-  /** El precio que se escribió, para repetirlo en «¿Cómo se calculó?» y que la cuenta sea auditable. */
-  precioComprado: number | null;
+  /** `true` cuando la mezcla salió sin forraje porque no se declaró a cuánto sale criarlo. */
   precioProducido: number | null;
+  /** Precio por fila escrito en las tarjetas (`IG-### → 1.900`): lo que la pantalla vuelve a mostrar escrito. */
+  precios: Record<string, number>;
+  candidatos: FilaAlimento[];
+  onPrecio: (id: string, valor: number | null) => void;
+  onQuitarFila: (id: string) => void;
+  onReemplazarFila: (id: string, nuevaId: string) => void;
   onRemedio: (id: string, accion: "a_veces" | "quitar") => void;
   /** El motor devuelve `noEntraron` nombrado, no con la id de la marca; sin ese cruce no hay remedio que aplicar. */
   idDeMarca: (nombre: string) => string | null;
@@ -83,8 +73,12 @@ export function PanelResultado(props: {
     etapaLabel,
     unidad,
     animales,
-    precioComprado,
     precioProducido,
+    precios,
+    candidatos,
+    onPrecio,
+    onQuitarFila,
+    onReemplazarFila,
     onRemedio,
     idDeMarca,
     onPedirOpciones,
@@ -94,8 +88,8 @@ export function PanelResultado(props: {
     return (
       <div className="space-y-3" aria-live="polite" aria-busy="true">
         <p className="text-sm text-[var(--iw-semantic-text-secondary)]">Calculando la mezcla…</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {[0, 1].map((i) => (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
             <div key={i} className="h-32 animate-pulse rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-subtle)]" />
           ))}
         </div>
@@ -108,20 +102,28 @@ export function PanelResultado(props: {
   const hayMezcla = datos.estado === "optimada";
   const grams = Math.round(datos.consumoDiarioGTalCual);
   const costo = datos.costo;
-  const lineas: LineaIngrediente[] = datos.mezcla.map((l) => ({
+  // Fuera de la cuenta no hay bodega que le gane al campo: toda fila publicada es editable por precio.
+  const filas: FilaIngrediente[] = datos.mezcla.map((l) => ({
+    id: l.id,
+    precioId: l.id,
     nombre: l.nombre,
     pct: l.participacionTalCualPct,
     gramos: l.gramosPorAnimalDia,
     deLaFinca: l.deLaFinca,
+    precioKg: l.precioKgAplicado,
+    editable: true,
+    declarado: precios[l.id] ?? null,
   }));
-  const etiquetaPrecio = precioComprado === null ? "Sin dato" : `${moneda(precioComprado)} el kilo`;
-  const etiquetaFinca = precioProducido === null ? "sin declarar" : `${moneda(precioProducido)} el kilo`;
   /** El dinero del lote lo arma el mismo helper puro que usa la app: el mes de 30 días no se vuelve a inventar aquí. */
   const lote =
-    hayMezcla && costo && animales
+    hayMezcla && costo && animales && datos.cuotaFrescaCosto !== null
       ? resumenRebano({
           costoAnimalDia: costo.animalDia,
-          gramosCompradosAnimalDia: lineas.filter((l) => !l.deLaFinca).reduce((s, l) => s + l.gramos, 0),
+          gramos: {
+            compra: filas.filter((f) => !f.deLaFinca).reduce((s, f) => s + f.gramos, 0),
+            finca: filas.filter((f) => f.deLaFinca).reduce((s, f) => s + f.gramos, 0),
+          },
+          cuotaFrescaCosto: datos.cuotaFrescaCosto,
           animales,
         })
       : null;
@@ -150,44 +152,30 @@ export function PanelResultado(props: {
           <p className="text-sm leading-relaxed text-[var(--iw-semantic-status-warning)]">{datos.motivo}</p>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Tarjeta
-            oscura={false}
-            titulo={`Por 1 ${unidad.singular}`}
-            grande={hayMezcla ? `${entero(grams)} g` : "Sin dato"}
-            lineas={
-              hayMezcla
-                ? [
-                    costo ? `${moneda(costo.animalDia)} al día` : "Sin dato de costo",
-                    costo ? `${moneda(costo.animalDia * DIAS_DEL_MES)} al mes` : null,
-                  ].filter((x): x is string => x !== null)
-                : ["Falta la mezcla para poder pesarla."]
-            }
-          />
-          <Tarjeta
-            oscura
-            titulo={`Todo el lote${animales ? ` (${entero(animales)} ${unidad.plural})` : ""}`}
-            grande={hayMezcla && animales ? `${entero(grams * animales)} g` : "Sin dato"}
-            lineas={
-              !animales
-                ? ["Escribe cuántos tienes en el paso 4."]
-                : lote
-                  ? [
-                      `${moneda(lote.costoDia)} al día`,
-                      `${moneda(lote.costoMes)} al mes`,
-                      lote.kilosAlMes === 0
-                        ? "No hay que comprar alimento: todo sale de lo que crías."
-                        : `${decimal(lote.kilosAlMes)} kg comprados al mes`,
-                    ]
-                  : ["La mezcla no cerró, así que no hay costo."]
-            }
-          />
-        </div>
+        <TarjetasResumen
+          hayMezcla={hayMezcla}
+          unidad={unidad}
+          gramos={grams}
+          animales={animales}
+          costo={costo}
+          lote={lote}
+          sinMezcla="Falta la mezcla para poder pesarla."
+          sinLote="Escribe cuántos tienes en el paso 4."
+          fincaSinDeclarar={precioProducido === null}
+        />
 
-        {hayMezcla && lineas.length > 0 ? (
+        {hayMezcla && filas.length > 0 ? (
           <>
-            <BarraMezcla lineas={lineas} />
-            <ListaIngredientes lineas={lineas} unidad={unidad} animales={animales} />
+            <BarraMezcla filas={filas} />
+            <ListaIngredientes
+              filas={filas}
+              unidad={unidad}
+              animales={animales}
+              candidatos={candidatos}
+              onPrecio={onPrecio}
+              onQuitar={onQuitarFila}
+              onReemplazar={onReemplazarFila}
+            />
           </>
         ) : null}
 
@@ -204,127 +192,8 @@ export function PanelResultado(props: {
           idDeMarca={idDeMarca}
         />
 
-        {datos.frescoPctTalCual === 0 && precioProducido === null ? (
-          <p className="text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-            Salió 0 % de lo que crías porque no dijiste cuánto te cuesta producirlo: al mismo precio que lo comprado,
-            un kilo de hoja rinde menos materia seca y el calculador prefiere comprar. Escribe «Cuánto te sale el kilo
-            de lo que crías» para ver qué parte de esta mezcla puedes cubrir criándola.
-          </p>
-        ) : null}
-
-        <ComoSeCalculo
-          precioComprado={etiquetaPrecio}
-          precioProducido={etiquetaFinca}
-          gramos={grams}
-          secos={datos.materiaSecaDiaG === null ? null : Math.round(datos.materiaSecaDiaG)}
-        />
-
-        <ul className="flex flex-col gap-2 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-          {datos.supuestos.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
-
         <OpcionesPanel opciones={datos.opciones} onPedir={onPedirOpciones} />
-
-        <p className="border-t border-[var(--iw-semantic-border-default)] pt-3 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
-          De {entero(datos.filasDelMaestro)} alimentos del maestro, {entero(datos.filasConsideradas)} pueden entrar
-          a la mezcla de {SPECIES_LABELS[datos.especie].plural.toLowerCase()}.
-        </p>
       </div>
-    </div>
-  );
-}
-
-function Tarjeta(props: { titulo: string; grande: string; lineas: string[]; oscura?: boolean }) {
-  const { titulo, grande, lineas, oscura } = props;
-  return (
-    <div
-      className={`rounded-[var(--iw-radius-card)] p-4 ${
-        oscura
-          ? "bg-[var(--iw-semantic-action-primary)] text-[var(--iw-semantic-action-primary-text)]"
-          : "bg-[var(--iw-semantic-bg-feature)] text-[var(--iw-semantic-text-primary)]"
-      }`}
-    >
-      <p className="text-sm font-bold">{titulo}</p>
-      <p className="mt-1 text-3xl font-bold tabular-nums">{grande}</p>
-      <ul className="mt-1 space-y-0.5 text-sm tabular-nums">
-        {lineas.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/**
- * La proporción de un vistazo. Es un solo elemento con su descripción en texto: la barra no añade información
- * que no esté en la lista de abajo, así que un lector de pantalla recibe los porcentajes dicho por dicho y no
- * veintidós segmentos sueltos sin nombre.
- */
-function BarraMezcla({ lineas }: { lineas: LineaIngrediente[] }) {
-  const descripcion = lineas.map((l) => `${l.nombre} ${Math.round(l.pct)} %`).join(", ");
-  return (
-    <div
-      role="img"
-      aria-label={`Proporción de la mezcla: ${descripcion}`}
-      className="flex h-7 gap-0.5 overflow-hidden rounded-[var(--iw-radius-control)]"
-    >
-      {lineas.map((l, i) => (
-        <div
-          key={`${l.nombre}-${i}`}
-          title={`${l.nombre} · ${decimal(l.pct)} %`}
-          style={{ width: `${l.pct}%`, background: COLORES[i % COLORES.length] }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function ListaIngredientes(props: {
-  lineas: LineaIngrediente[];
-  unidad: { singular: string; plural: string };
-  animales: number | null;
-}) {
-  const { lineas, unidad, animales } = props;
-  const total = lineas.reduce((s, l) => s + l.gramos, 0);
-  return (
-    <div>
-      <div className="flex items-center gap-2 border-b border-[var(--iw-semantic-border-default)] pb-1 text-xs font-bold text-[var(--iw-semantic-text-secondary)] sm:gap-3">
-        <span className="min-w-0 flex-1">Ingrediente</span>
-        <span className="w-14 shrink-0 text-right sm:w-16">1 {unidad.singular}</span>
-        <span className="w-16 shrink-0 text-right sm:w-20">Lote</span>
-      </div>
-      <ul>
-        {lineas.map((l, i) => (
-          <li key={`${l.nombre}-${i}`} className="flex items-center gap-2 border-b border-[var(--iw-semantic-border-default)] py-3 sm:gap-3">
-            <span
-              aria-hidden="true"
-              className="h-4 w-4 shrink-0 rounded-[var(--iw-radius-xs)]"
-              style={{ background: COLORES[i % COLORES.length] }}
-            />
-            <span className="min-w-0 flex-1">
-              {/* `anywhere`, no `break-words`: solo este cambia el ancho mínimo de la fila, que es lo que
-                  desborda la pantalla de 360 px cuando el maestro trae un nombre de una palabra larguísima. */}
-              <b className="text-sm [overflow-wrap:anywhere] text-[var(--iw-semantic-text-primary)]">{l.nombre}</b>
-              <span className="block text-xs text-[var(--iw-semantic-text-secondary)]">
-                {decimal(l.pct)} % · {l.deLaFinca ? "de tu finca" : "hay que comprarlo"}
-              </span>
-            </span>
-            <span className="w-14 shrink-0 text-right text-sm tabular-nums text-[var(--iw-semantic-text-primary)] sm:w-16">
-              {decimal(l.gramos)} g
-            </span>
-            <span className="w-16 shrink-0 text-right text-sm font-bold tabular-nums text-[var(--iw-semantic-text-primary)] sm:w-20">
-              {animales ? `${entero(l.gramos * animales)} g` : "—"}
-            </span>
-          </li>
-        ))}
-        <li className="flex items-center gap-2 pt-3 text-sm font-bold text-[var(--iw-semantic-text-primary)] sm:gap-3">
-          <span className="min-w-0 flex-1">La mezcla completa</span>
-          <span className="w-14 shrink-0 text-right tabular-nums sm:w-16">{decimal(total)} g</span>
-          <span className="w-16 shrink-0 text-right tabular-nums sm:w-20">{animales ? `${entero(total * animales)} g` : "—"}</span>
-        </li>
-      </ul>
     </div>
   );
 }
@@ -398,52 +267,5 @@ function AvisoNoEntraron(props: {
         </ul>
       ) : null}
     </div>
-  );
-}
-
-function ComoSeCalculo(props: {
-  precioComprado: string;
-  precioProducido: string;
-  gramos: number;
-  secos: number | null;
-}) {
-  const { precioComprado, precioProducido, gramos, secos } = props;
-  const pasos = [
-    ["Mira qué necesitan", "Proteína, energía, calcio, fósforo y fibra según la etapa, con los rangos que cita la plataforma."],
-    ["Revisa lo que tienes", "Todo lo que agregaste intenta entrar; el tope de uso de cada alimento y el máximo de lo criado siguen mandando."],
-    ["Busca lo más barato", `Completa con el catálogo al menor costo, con ${precioComprado} de lo comprado y ${precioProducido} de lo que crías.`],
-    [
-      "Ajusta el peso",
-      secos === null || secos === gramos
-        ? "Si la mezcla es seca, lo que pesa el balde es lo que dice la tabla de la etapa."
-        : `Si hay forraje con agua, suma gramos para que alimente lo mismo: de ${entero(gramos)} g, ${entero(secos)} g alimentan.`,
-    ],
-  ] as const;
-  return (
-    <details open className="border-t border-[var(--iw-semantic-border-default)] pt-3">
-      <summary className="min-h-[var(--iw-size-touch-min)] cursor-pointer font-display text-lg font-bold text-[var(--iw-semantic-text-primary)]">
-        ¿Cómo se calculó?
-      </summary>
-      <p className="mt-2 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
-        Como armar un mercado: que no falte nada y que salga lo más económico.
-      </p>
-      <ol className="mt-3 flex list-none flex-col gap-2 p-0">
-        {pasos.map(([titulo, detalle], i) => (
-          <li key={titulo} className="flex gap-3 rounded-[var(--iw-radius-control)] bg-[var(--iw-semantic-bg-feature)] p-3">
-            <b className="text-xl text-[var(--iw-semantic-action-primary)]" aria-hidden="true">
-              {i + 1}
-            </b>
-            <span className="text-sm leading-relaxed text-[var(--iw-semantic-text-primary)]">
-              <b>{titulo}</b>
-              <br />
-              {detalle}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-3 text-sm text-[var(--iw-semantic-text-secondary)]">
-        No reemplaza la asesoría veterinaria ni la cuenta de tu bodega.
-      </p>
-    </details>
   );
 }

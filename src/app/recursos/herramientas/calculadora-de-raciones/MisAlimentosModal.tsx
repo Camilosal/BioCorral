@@ -17,7 +17,8 @@
  */
 import { useEffect, useId, useMemo, useRef } from "react";
 import { X } from "lucide-react";
-import { entero, leerEntero, decimal } from "@/lib/numeros-es-co";
+import { entero, decimal } from "@/lib/numeros-es-co";
+import { CampoCifra } from "@/components/racion/Campo";
 import { DIAS_DEL_MES } from "@/lib/feeding/racion-rebano";
 import { unidadDe } from "./iconos-animales";
 import type { FeedingSpecies } from "@/lib/species";
@@ -137,20 +138,15 @@ export function MisAlimentosModal(props: {
                 <label htmlFor={`kg-${item.id}`} className="block text-xs font-semibold sm:text-right">
                   Cantidad disponible
                 </label>
-                <div className="mt-1 flex items-center gap-1">
-                  <input
+                <div className="mt-1">
+                  <CampoCifra
                     id={`kg-${item.id}`}
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    aria-describedby={`cob-${item.id}`}
-                    // Números cortos sin agrupar: reformar «20» a «2.0» mientras se escribe solo movería el cursor.
-                    value={item.kg === null ? "" : String(item.kg)}
-                    placeholder="kg"
-                    onChange={(e) => onKg(item.id, leerEntero(e.target.value))}
-                    className="h-[var(--iw-size-touch-min)] w-24 rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-2 text-center text-sm font-semibold tabular-nums placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
+                    describedBy={`cob-${item.id}`}
+                    value={item.kg}
+                    onChange={(v) => onKg(item.id, v)}
+                    sufijo="kg"
+                    className="h-[var(--iw-size-touch-min)] w-24 text-sm"
                   />
-                  <span className="text-sm">kg</span>
                 </div>
                 <p id={`cob-${item.id}`} className="mt-1 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
                   {cobertura.dias === null

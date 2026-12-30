@@ -9,8 +9,13 @@ import { describe, expect, it } from "vitest";
 const racionSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/RacionCalculator.tsx", "utf8");
 const panelSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/PanelResultado.tsx", "utf8");
 const pageSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/page.tsx", "utf8");
+const modalSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/MisAlimentosModal.tsx", "utf8");
 const opcionesSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/OpcionesPanel.tsx", "utf8");
 const pickerSource = readFileSync("src/components/FeedPicker.tsx", "utf8");
+const tarjetasSource = readFileSync("src/components/racion/TarjetasResumen.tsx", "utf8");
+const listaSource = readFileSync("src/components/racion/ListaIngredientes.tsx", "utf8");
+const franjaSource = readFileSync("src/components/racion/FranjaMetodo.tsx", "utf8");
+const campoSource = readFileSync("src/components/racion/Campo.tsx", "utf8");
 const clienteSource = readFileSync("src/lib/feeding/catalogo-alimentos-client.ts", "utf8");
 
 describe("pantalla pública: los 5 campos y su copia", () => {
@@ -60,6 +65,10 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     expect(posLectura).toBeGreaterThan(posHerramienta);
     expect(pageSource).toContain("Cómo se calcula (versión técnica)");
     expect(pageSource).not.toContain("Cuatro datos y una mezcla");
+    // Los cinco pasos ya no se repiten en la página: están numerados dentro de la calculadora y, acá, solo en el
+    // JSON-LD, que es donde le sirven a quien busca y no son un muro de texto antes del resultado.
+    expect(pageSource).not.toContain("Cinco datos y una mezcla");
+    expect(pageSource).toContain("STEPS.map");
     // La lectura acompaña la semántica nueva: lo que agregas entra y el catálogo completa.
     expect(pageSource).not.toContain("lo que no marcas no entra");
   });
@@ -96,12 +105,57 @@ describe("pantalla pública: los 5 campos y su copia", () => {
 
   it("la lista de ingredientes se pesa en el galpón sin desplazamiento horizontal", () => {
     // La columna de gramos es la que se pesa: si queda detrás de un scroll horizontal, no sirve a 360 px.
-    expect(panelSource).toContain("Ingrediente");
-    expect(panelSource).toContain("1 {unidad.singular}");
-    expect(panelSource).toContain("Lote");
-    expect(panelSource).not.toContain("overflow-x-auto");
+    expect(listaSource).toContain("Ingrediente");
+    expect(listaSource).toContain("1 {unidad.singular}");
+    expect(listaSource).toContain("lote:");
+    expect(listaSource).not.toContain("overflow-x-auto");
     // Sin cifra no se afirma un cero: la tarjeta dice «Sin dato» y por qué.
-    expect(panelSource).toContain("Sin dato");
+    expect(tarjetasSource).toContain("Sin dato");
+  });
+
+  it("tres tarjetas en fila, y el reparto de la plata lo afirma el motor", () => {
+    // Fila de tres dentro de la columna del resultado: se ordena por el ancho de la columna, no por la ventana,
+    // porque en el escritorio la columna es media pantalla y ahí tres tarjetas por viewport no caben legibles.
+    expect(tarjetasSource).toContain("@container");
+    expect(tarjetasSource).toContain("@md:grid-cols-3");
+    expect(tarjetasSource).toContain('"De tu finca / comprado"');
+    // El kilo comprado al mes salió de «Todo el lote»: esa tarjeta ya no habla de origen.
+    expect(tarjetasSource).not.toMatch(/Todo el lote[\s\S]{0,300}kg comprados/);
+    // La pantalla no reconstruye el reparto dividiendo cifras redondeadas: escala la cuota del perfil.
+    expect(panelSource).toContain("cuotaFrescaCosto");
+    expect(panelSource).toContain("resumenRebano({");
+    expect(tarjetasSource).toContain("plataFincaMes");
+  });
+
+  it("el método dejó la columna del resultado y es una franja al pie", () => {
+    // La columna del resultado ya no esconde nada tras un disclosure: esa marca es lo que se fue a la franja.
+    expect(panelSource).not.toMatch(/<details|<summary/);
+    expect(franjaSource).toContain("¿Cómo se calculó?");
+    expect(racionSource).toContain("<FranjaMetodo");
+    // La franja describe los precios que produjeron la mezcla mostrada, no los que se están digitando.
+    expect(racionSource).toContain("kiloDe(confirmado.precioComprado");
+    // Corte duro aprobado: una nota arriba, no una caja de dos párrafos.
+    expect(racionSource).not.toContain("mb-5 flex flex-wrap items-center gap-3");
+  });
+
+  it("el precio por fila y las exclusiones viajan en la consulta, con la gramática de la ruta", () => {
+    expect(racionSource).toContain('q.set("precios"');
+    expect(racionSource).toContain('q.set("excluidos"');
+    // `PRECIO_MIN = 1`: el motor lee 0 como «sin precio registrado», no como «gratis». No se manda.
+    expect(racionSource).toContain("v >= 1");
+    // Por fila: quitar y reemplazar sin salir de la tarjeta.
+    expect(listaSource).toContain("Quitar");
+    expect(listaSource).toContain("Reemplazar");
+  });
+
+  it("la digitación de un número se escribe una sola vez", () => {
+    expect(campoSource).toContain("export function CampoCifra");
+    expect(listaSource).toContain("<CampoCifra");
+    expect(modalSource).toContain("<CampoCifra");
+    // Ninguna fila vuelve a implementar su propio campo: si lo hiciera, perdería el separador de miles o el aviso.
+    expect(listaSource).not.toContain("<input");
+    expect(modalSource).not.toContain("<input");
+    expect(campoSource).toContain("text-center");
   });
 });
 
