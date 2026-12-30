@@ -185,11 +185,14 @@ describe("GET /api/formulador/dieta", () => {
     const body = JSON.parse(texto) as ResultadoCalculadora;
 
     // El redactor (`FINANCE_ONLY_FIELDS` en src/lib/api-handler.ts) borra la clave: no llega en cero ni tachada.
-    for (const clave of ["costoKgTalCual", "costoKgMateriaSeca", "costoPorKilogramoMateriaSeca"]) {
+    // `precioKgTalCual` por fila es el precio de compra que usó el motor —lo que la pantalla de mezcla necesita en
+    // la app y un operario sin finanzas no tiene por qué leer.
+    for (const clave of ["costoKgTalCual", "costoKgMateriaSeca", "costoPorKilogramoMateriaSeca", "precioKgTalCual"]) {
       expect(texto, clave).not.toContain(clave);
     }
     expect("costoKgTalCual" in body.formulacion.perfil!).toBe(false);
     expect("costoPorKilogramoMateriaSeca" in body.formulacion.lineas[0]).toBe(false);
+    expect("precioKgTalCual" in body.formulacion.lineas[0]).toBe(false);
     expect("costoKiloProducto" in body.conversion.huevo!).toBe(false);
 
     // Lo que el operario sí necesita para echar la mezcla sigue intacto.
@@ -204,6 +207,9 @@ describe("GET /api/formulador/dieta", () => {
     expect("costoKgTalCual" in conCostos.formulacion.perfil!).toBe(true);
     expect(typeof conCostos.formulacion.perfil!.costoKgTalCual).toBe("number");
     expect("costoPorKilogramoMateriaSeca" in conCostos.formulacion.lineas[0]).toBe(true);
+    // Con permiso de finanzas la fila muestra con qué precio se tarificó, que es lo que hace editable el precio
+    // por alimento sin tener que adivinar de dónde salió el número.
+    expect(typeof conCostos.formulacion.lineas[0].precioKgTalCual).toBe("number");
     // Sin lectura de lotes la clave existe y vale `null`: «no medido» no es lo mismo que «sin permiso».
     expect("costoKiloProducto" in conCostos.conversion.huevo!).toBe(true);
     expect(conCostos.conversion.huevo!.costoKiloProducto).toBeNull();
@@ -290,6 +296,30 @@ describe("despensa y opciones del lado de la cuenta", () => {
     }
   });
 
+  /**
+   * Los dos controles de fila del rediseño, del lado de la cuenta: el precio que el productor escribe para UN
+   * alimento y el botón de quitarlo del plato. Viajan por la misma query que la ruta pública y entran al motor por
+   * los mismos argumentos, así que lo que se prueba acá es que la ruta de la app no se quede atrás —que es justo
+   * como `excluidos` quedó inerte durante un sprint en la pantalla pública.
+   */
+  it("precios=IG-###:$ tasó esa fila y excluidos la saca del plato", async () => {
+    sesion("propietario");
+    const antes = await calcular(`${QUERY_BASE}&precio=2800`);
+    expect(antes.formulacion.lineas.length, "sin mezcla no hay fila que revaluar").toBeGreaterThan(1);
+    // Se escoge una fila tasada al promedio: sobre una con precio de saco el declarado pierde por contrato
+    // (probado en `tests/diet-calculator.test.ts`) y acá lo que se prueba es que la ruta lo haga llegar al motor.
+    const objetivo = antes.formulacion.lineas.find((l) => l.precioKgTalCual === 2800)?.ig;
+    expect(objetivo, "todas las filas servidas traen precio de bodega: no hay dónde probar el precio declarado")
+      .toBeTruthy();
+
+    const conPrecio = await calcular(`${QUERY_BASE}&precio=2800&precios=${objetivo}:1900`);
+    expect(conPrecio.formulacion.lineas.find((l) => l.ig === objetivo)?.precioKgTalCual).toBe(1900);
+
+    const sinFila = await calcular(`${QUERY_BASE}&precio=2800&excluidos=${objetivo}`);
+    expect(sinFila.formulacion.lineas.some((l) => l.ig === objetivo)).toBe(false);
+    expect(sinFila.descartes.some((d) => d.ig === objetivo && d.motivo.includes("excluida"))).toBe(true);
+  });
+
   it("las variantes llegan con opciones=1 y el operario no ve precios en ellas", async () => {
     sesion("operario");
     const res = await consultar(`${QUERY_BASE}&precio=2800&disponibles=IG-013,IG-045&opciones=1`);
@@ -298,7 +328,7 @@ describe("despensa y opciones del lado de la cuenta", () => {
     const body = JSON.parse(texto) as ResultadoCalculadora & { opciones: Array<{ resultado?: unknown }> };
     expect(body.opciones.length).toBeGreaterThan(0);
     // Las claves de costo de cualquier variante quedan rojadas con el mismo redactor de siempre.
-    for (const clave of ["costoKgTalCual", "costoKgMateriaSeca", "costoPorKilogramoMateriaSeca"]) {
+    for (const clave of ["costoKgTalCual", "costoKgMateriaSeca", "costoPorKilogramoMateriaSeca", "precioKgTalCual"]) {
       expect(texto, clave).not.toContain(clave);
     }
     sesion("propietario");

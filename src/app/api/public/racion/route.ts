@@ -43,8 +43,12 @@ export async function GET(req: NextRequest) {
       precioReferenciaKg: leida.consulta.precio!,
       // Opcional: lo que el visitante cría. Sin él, el forraje se valora al precio del saco y no entra.
       precioFincaKg: leida.consulta.finca,
+      // Opcional: lo que le cuesta un alimento concreto, fila por fila. Entra al optimador, no solo a la etiqueta.
+      precioKgPorId: leida.consulta.precios,
       disponibles: leida.consulta.disponibles,
       estacionales: leida.consulta.estacionales,
+      // «Quitar» de la mezcla: filas que el visitante saca del plato antes de optimar.
+      excluidos: leida.consulta.excluidos,
       opciones: leida.consulta.opciones,
     });
     return NextResponse.json(resultado, { headers: { "Cache-Control": "no-store" } });

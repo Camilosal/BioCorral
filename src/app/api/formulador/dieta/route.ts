@@ -41,11 +41,15 @@ export const GET = withApiHandler(async (req: NextRequest) => {
     precioReferenciaKg: consulta.precio,
     // Lo que la granja cría y no tiene registro en bodega: sin este precio se valoraría como si hubiera que comprarlo.
     precioFincaKg: consulta.finca,
+    // Precio fila por fila escrito en la pantalla («Mis alimentos»): entra al objetivo del LP, no solo a la etiqueta.
+    precioKgPorId: consulta.precios,
     fecha: consulta.fecha,
     sinReferencia: consulta.sinReferencia,
     // Lo que el productor tiene o quiere usar: sin esto, todas las filas formulables son candidatas.
     disponibles: consulta.disponibles,
     estacionales: consulta.estacionales,
+    // «Quitar» de la mezcla: filas sacadas del pool a propósito, con la respuesta en `descartes`.
+    excluidos: consulta.excluidos,
   };
 
   const resultado = await calcularRacion(base);

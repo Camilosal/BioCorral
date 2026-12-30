@@ -28,6 +28,24 @@ const PROHIBIDAS = [
   '"costoKgMateriaSeca":', '"filasConPrecioDeBodega":', '"conversion":', '"kiloRacion":',
 ] as const;
 
+/**
+ * El payload como texto, sin las ids que el contrato sí publica (`mezcla[].id`, `sugerencias[].id` y las de las
+ * variantes). Se exceptúan por una razón medida: `/api/public/alimentos` ya entrega esos códigos al picker, así
+ * que la fila de la mezcla no divulga nada nuevo y la pantalla los necesita para «Quitar» y «Reemplazar por…».
+ * La lista negra se aplica sobre el resto del cuerpo, que es donde vive lo que pertenece a la cuenta.
+ */
+const sinIds = (cuerpo: unknown): string => JSON.stringify(cuerpo, (clave, v) => (clave === "id" ? undefined : v));
+
+/** Fila «En Fresco» curada: sirve para armar el candado (obligada dentro con el fresco topado en 0). */
+async function idFresca(): Promise<string> {
+  const { items } = await getFeedMasterSnapshot();
+  const fresca = items.find((i) => i.rowRole === "alimento" && !i.isBlocked && i.dryMatterPct !== null
+    && i.crudeProteinDmPct !== null && i.energyKcalKgDm !== null && i.calciumDmPct !== null
+    && i.crudeFiberDmPct !== null && i.defaultCategory === "En Fresco");
+  if (!fresca) throw new Error("el maestro necesita una fila «En Fresco» curada para el contrato de la despensa");
+  return fresca.id;
+}
+
 beforeAll(async () => {
   await runPendingMigrations(pool);
 }, 180_000);
@@ -53,7 +71,11 @@ describe("el núcleo público formula sin tocar la granja", () => {
     // Con `feed_inventory` en el camino, dos filas de CI tienen precio real y la razón ya no sería 2.
     const barato = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 1000 });
     const caro = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2000 });
-    expect(caro.mezcla).toEqual(barato.mezcla);
+    // La columna de precio aplicado escala con lo declarado y sí cambia, así que se compara el plato sin ella: lo
+    // que este contrato afirma es que el dinero no movió ni una gramo de participación.
+    const plato = (m: typeof caro.mezcla) => m.map(({ precioKgAplicado: _omitido, ...l }) => l);
+    expect(plato(caro.mezcla)).toEqual(plato(barato.mezcla));
+    expect(caro.mezcla[0].precioKgAplicado / barato.mezcla[0].precioKgAplicado).toBeCloseTo(2, 9);
     expect(caro.costo!.kilo / barato.costo!.kilo).toBeCloseTo(2, 9);
     expect(caro.costo!.animalDia / barato.costo!.animalDia).toBeCloseTo(2, 9);
   });
@@ -80,16 +102,31 @@ describe("el núcleo público formula sin tocar la granja", () => {
 });
 
 describe("qué viaja en el resultado público", () => {
-  it("cada fila de la mezcla tiene nombre, porcentaje y gramos: ni ig ni nutrientes", async () => {
+  it("cada fila de la mezcla tiene id, nombre, porcentaje, gramos y precio aplicado: ni ig ni nutrientes", async () => {
     const r = await calcularRacionPublica({ especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800 });
     expect(Object.keys(r.mezcla[0]).sort()).toEqual(
-      ["deLaFinca", "gramosPorAnimalDia", "nombre", "participacionTalCualPct"],
+      ["deLaFinca", "gramosPorAnimalDia", "id", "nombre", "participacionTalCualPct", "precioKgAplicado"],
     );
-    const payload = JSON.stringify(r);
+    // La id viaja con la forma que esperan los controles de fila; `ig` —la clave interna del motor— sigue sin viajar.
+    for (const l of r.mezcla) expect(l.id).toMatch(/^IG-\d{3}$/);
+    const payload = sinIds(r);
     // La tabla nutricional es lo que se queda del lado de la cuenta: ninguna de estas claves puede aparecer.
     for (const prohibida of PROHIBIDAS) {
       expect(payload, `el payload público expone ${prohibida}`).not.toContain(prohibida);
     }
+  });
+
+  /**
+   * El precio por fila es la única cifra del motor que el público ve componente por componente, así que tiene que
+   * ser exactamente la que usó la optimización. Sin bodega inyectada no hay de dónde saquear un precio ajeno: las
+   * tres fuentes posibles son las que el visitante declaró, y eso es lo que este pin convierte en garantía.
+   */
+  it("el precio publicado por fila es el que usó el motor, y sin despensa solo puede ser el del visitante", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
+    });
+    expect(r.mezcla.length).toBeGreaterThan(1);
+    for (const l of r.mezcla) expect(l.precioKgAplicado, l.nombre).toBe(l.deLaFinca ? 400 : 2800);
   });
 
   it("solo afirma un costo si la mezcla existe", async () => {
@@ -181,6 +218,129 @@ describe("declarar lo que uno cría cambia la mezcla", () => {
     expect(supuestos).toContain("400");
     expect(supuestos).toContain("materia seca");
     expect(supuestos).toContain("no una cifra de compra");
+  });
+});
+
+/**
+ * La tercera tarjeta de la pantalla: cuánta plata se queda produciendo y cuánta hay que llevar al pueblo. No se
+ * arma sumando números en el navegador —eso duplicaría la tarificación del motor, que ya decide el precio por
+ * fila, el de finca y el de referencia—: sale de la parte del costo por kilo de materia seca que aporta cada
+ * origen, de modo que las dos mitades cuadran con `costo.animalDia` por construcción y no por redondeo.
+ */
+describe("el costo dividido entre lo propio y lo comprado", () => {
+  it("las dos mitades suman exactamente lo que cuesta el ave al día", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
+    });
+    expect(r.estado, `motivo: ${r.motivo ?? "—"}`).toBe("optimada");
+    expect(Object.keys(r.costoPorOrigen!).sort()).toEqual(["compradoDia", "frescoDia"]);
+    expect(r.costoPorOrigen!.frescoDia).toBeGreaterThan(0);
+    expect(r.costoPorOrigen!.compradoDia).toBeGreaterThan(0);
+    // Cuadran con el total redondeado a pesos —no con el total exacto—: es el número que la tarjeta imprime, y
+    // la mitad comprada se deriva como `total − fresco` justamente para que la suma no se descuadre al mostrarla.
+    expect(r.costoPorOrigen!.frescoDia + r.costoPorOrigen!.compradoDia).toBe(Math.round(r.costo!.animalDia));
+  });
+
+  it("sin forraje en el plato, el 100 % del costo es de compra y la clave no se omite", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 0,
+    });
+    expect(r.mezcla.some((l) => l.deLaFinca)).toBe(false);
+    expect(r.costoPorOrigen!.frescoDia).toBe(0);
+    expect(r.costoPorOrigen!.compradoDia).toBe(Math.round(r.costo!.animalDia));
+  });
+
+  /**
+   * Lo que la tarjeta tiene que decir con honestidad: el forraje es ligero y barato por kilo de materia seca, así
+   * que pesa mucho en la mezcla y poco en la plata. Si el día de mañana el porcentaje de costo superara al de
+   * peso con `finca` más barato que la referencia, algo se tarificó al revés.
+   */
+  it("la mitad de peso no es la mitad de la plata: el forraje pesa más de lo que cuesta", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, precioFincaKg: 400, frescoMaxPct: 20,
+    });
+    expect(r.frescoPctTalCual!).toBeGreaterThan(19.9);
+    expect(r.costoPorOrigen!.frescoDia / r.costo!.animalDia).toBeLessThan(r.frescoPctTalCual! / 100);
+  });
+
+  it("sin mezcla no se afirma un origen: la clave va en null, no en dos ceros", async () => {
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 0,
+      disponibles: [await idFresca()],
+    });
+    expect(r.estado).not.toBe("optimada");
+    expect(r.costo).toBeNull();
+    expect(r.costoPorOrigen).toBeNull();
+  });
+});
+
+/**
+ * El precio por alimento es lo que separa una calculadora de mercado de una simulación de la propia granja: el
+ * maíz del pueblo y el de la tienda de la esquina no cuestan igual, y el optimador decide con esa diferencia. Se
+ * fija el efecto, no el mecanismo: la fila sale con el precio escrito, la mezcla se mueve o se encarece, y el
+ * bloque de supuestos deja de afirmar el precio único que ya no usó.
+ */
+describe("el precio escrito por alimento entra al optimizador", () => {
+  const sinPrecios = () => calcularRacionPublica({
+    especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+  });
+
+  it("la fila declarada se publica con su precio y el resto conserva el promedio", async () => {
+    const objetivo = (await sinPrecios()).mezcla[0].id;
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+      precioKgPorId: new Map([[objetivo, 1900]]),
+    });
+    expect(r.mezcla.find((l) => l.id === objetivo)?.precioKgAplicado, `${objetivo} no quedó a $1.900`).toBe(1900);
+    for (const l of r.mezcla) {
+      if (l.id !== objetivo) expect(l.precioKgAplicado, `${l.nombre} no quedó al promedio`).toBe(2800);
+    }
+  });
+
+  it("los supuestos dejan de afirmar un precio único y dicen cuáles eran tuyos", async () => {
+    const objetivo = (await sinPrecios()).mezcla[0].id;
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+      precioKgPorId: new Map([[objetivo, 1900]]),
+    });
+    const dichos = r.supuestos.join(" ");
+    expect(dichos, "la pantalla sigue afirmando un precio único").not.toContain("precio único");
+    expect(dichos).toContain("1.900");
+    expect(dichos).toContain("2.800");
+  });
+
+  /**
+   * Con un solo promedio, el kilo de cualquier mezcla cuesta ese promedio: comparar costos entre dos corridas no
+   * prueba que el precio por fila haya entrado al LP. Lo que sí prueba es el plato —un forraje tasado barato
+   * entra, y al entrar abarata el kilo porque el motor minimise por materia seca—.
+   */
+  it("abaratar un forraje que hoy no entra lo mete en el plato y abarata la mezcla", async () => {
+    const fresca = await idFresca();
+    const unico = await sinPrecios();
+    expect(unico.mezcla.some((l) => l.id === fresca), "el forraje ya entraba al promedio: el caso no prueba nada")
+      .toBe(false);
+    const r = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, frescoMaxPct: 20,
+      precioKgPorId: new Map([[fresca, 300]]),
+    });
+    const servida = r.mezcla.find((l) => l.id === fresca);
+    expect(servida, "tasado a $300/kg el forraje sigue fuera de la mezcla").toBeDefined();
+    expect(servida!.precioKgAplicado).toBe(300);
+    expect(r.costo!.kilo).toBeLessThan(unico.costo!.kilo);
+  });
+
+  it("quitar un alimento lo saca del plato y el resto sigue cerrando", async () => {
+    const unico = await sinPrecios();
+    const objetivo = unico.mezcla[0].id;
+    const sin = await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, excluidos: [objetivo],
+    });
+    expect(sin.mezcla.some((l) => l.id === objetivo)).toBe(false);
+    expect(sin.estado, `motivo: ${sin.motivo ?? "—"}`).toBe("optimada");
+    // Sacar una opción del espacio factible nunca abarata el óptimo. Se compara con margen porque el simplex
+    // acumula ruido de 1e-12 en el objetivo y, con un solo promedio, un sustituto cuesta exactamente lo mismo.
+    expect(sin.costo!.kilo).toBeGreaterThanOrEqual(unico.costo!.kilo - 1e-6);
+    expect(sin.filasFuera).toBeGreaterThan(unico.filasFuera);
   });
 });
 
@@ -341,22 +501,15 @@ describe("la despensa viaja recortada al público", () => {
    * Un candado imposible: una fila «En Fresco» obligada dentro con el fresco topado en cero. Así el payload
    * trae bloqueo, motivo y remedios (con su id), que es lo que este contrato recorta para el visitante.
    */
-  const despensa = async (extra: Partial<Parameters<typeof calcularRacionPublica>[0]> = {}) => {
-    const { items } = await getFeedMasterSnapshot();
-    const fresca = items.find((i) => i.rowRole === "alimento" && !i.isBlocked && i.dryMatterPct !== null
-      && i.crudeProteinDmPct !== null && i.energyKcalKgDm !== null && i.calciumDmPct !== null
-      && i.crudeFiberDmPct !== null && i.defaultCategory === "En Fresco");
-    if (!fresca) throw new Error("el maestro necesita una fila «En Fresco» curada para el contrato de la despensa");
-    return calcularRacionPublica({
-      especie: "gallina",
-      stageKey: "gallina_postura",
-      precioReferenciaKg: 2800,
-      disponibles: [fresca.id],
-      frescoMaxPct: 0,
-      opciones: true,
-      ...extra,
-    });
-  };
+  const despensa = async (extra: Partial<Parameters<typeof calcularRacionPublica>[0]> = {}) => calcularRacionPublica({
+    especie: "gallina",
+    stageKey: "gallina_postura",
+    precioReferenciaKg: 2800,
+    disponibles: [await idFresca()],
+    frescoMaxPct: 0,
+    opciones: true,
+    ...extra,
+  });
 
   it("noEntraron, sugerencias y opciones: solo las claves que promete el contrato", async () => {
     const cuerpo = await despensa();
@@ -366,22 +519,27 @@ describe("la despensa viaja recortada al público", () => {
       expect(Object.keys(o).sort()).toEqual(["clave", "costo", "mezcla", "motivo", "titulo"]);
       if (o.mezcla === null) expect(o.costo).toBeNull();
       if (o.mezcla !== null) {
-        expect(Object.keys(o.mezcla[0]).sort()).toEqual(["deLaFinca", "gramosPorAnimalDia", "nombre", "participacionTalCualPct"]);
+        expect(Object.keys(o.mezcla[0]).sort()).toEqual(
+          ["deLaFinca", "gramosPorAnimalDia", "id", "nombre", "participacionTalCualPct", "precioKgAplicado"],
+        );
         expect(o.costo).not.toBeNull();
       }
     }
+    // La variante se recorta con la MISMA forma que la mezcla principal: si alguna clave viajara distinta, el
+    // panel de opciones pintaría un hueco en vez de una fila.
+    const conMezcla = cuerpo.opciones.filter((o) => o.mezcla !== null);
+    expect(conMezcla.length, "ninguna variante armó mezcla: no se está probando la proyección").toBeGreaterThan(0);
   });
 
-  it("el único IG- del payload es sugerencias[].id: la lista negra se aplica sin él, y sigue completa", async () => {
+  it("las únicas IG- del payload son las ids: la lista negra se aplica sobre el resto, y sigue completa", async () => {
     const cuerpo = await despensa();
     // Recorte exacto de lo único que el contrato deja viajar (spec §7.5): sin esto, la lista negra tumba el test
-    // por un id que la pantalla necesita para «Agregar y recalcular».
-    const recortado = JSON.parse(JSON.stringify(cuerpo)) as { sugerencias: Array<{ id?: string }> };
-    for (const s of recortado.sugerencias) delete s.id;
-    const texto = JSON.stringify(recortado);
+    // por unos ids que la pantalla necesita para «Agregar y recalcular» y «Quitar de la mezcla».
+    const texto = sinIds(cuerpo);
     for (const prohibida of PROHIBIDAS) expect(texto, prohibida).not.toContain(prohibida);
-    // Y el id sí viaja, con la forma que espera la pulsación de agregar.
+    // Y las ids sí viajan, con la forma que espera la pulsación.
     for (const s of cuerpo.sugerencias) expect(s.id).toMatch(/^IG-\d{3}$/);
+    for (const l of cuerpo.mezcla) expect(l.id).toMatch(/^IG-\d{3}$/);
   });
 
   it("el motivo de no-cierre con despensa nombra la salida de un toque, sin cifras ni nombres", async () => {
@@ -453,5 +611,35 @@ describe("la ruta pública lee la despensa desde la query", () => {
     expect(((await con.json()).opciones ?? []).length).toBeGreaterThanOrEqual(2);
     const sin = await consultar(`especie=gallina&etapa=gallina_postura&precio=2800&disponibles=${ids}`);
     expect((await sin.json()).opciones).toEqual([]);
+  });
+
+  /**
+   * Los dos parámetros nuevos viajan por query porque la pantalla los arma a partir de lo que el productor digita
+   * fila por fila. Se prueba la ruta y no solo el núcleo: un `precios` mal formado que llegara al motor no cambiaría
+   * nada en silencio, y la pantalla afirmaría un costo calculado con un precio que nadie aplicó.
+   */
+  it("precios=IG-###:$ llega a la fila y excluidos la saca", async () => {
+    const objetivo = (await calcularRacionPublica({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800,
+    })).mezcla[0].id;
+
+    const conPrecio = await consultar(`${Q_BASE}&precio=2800&precios=${objetivo}:1900`);
+    expect(conPrecio.status, await conPrecio.clone().text()).toBe(200);
+    const filas = (await conPrecio.json()).mezcla as Array<{ id: string; precioKgAplicado: number }>;
+    expect(filas.find((l) => l.id === objetivo)?.precioKgAplicado).toBe(1900);
+
+    const excluida = await consultar(`${Q_BASE}&precio=2800&excluidos=${objetivo}`);
+    expect(excluida.status, await excluida.clone().text()).toBe(200);
+    const sinFila = (await excluida.json()).mezcla as Array<{ id: string }>;
+    expect(sinFila.some((l) => l.id === objetivo)).toBe(false);
+  });
+
+  it("rechaza un precio sin su valor y una exclusión que no es un código", async () => {
+    const sinValor = await consultar(`${Q_BASE}&precio=2800&precios=IG-013`);
+    expect(sinValor.status).toBe(400);
+    expect((await sinValor.json()).error).toContain("IG-013");
+
+    expect((await consultar(`${Q_BASE}&precio=2800&excluidos=maiz`)).status).toBe(400);
+    expect((await consultar(`${Q_BASE}&precio=2800&precios=IG-999:1900`)).status).toBe(400);
   });
 });

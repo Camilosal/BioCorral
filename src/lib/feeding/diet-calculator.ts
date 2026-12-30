@@ -299,6 +299,14 @@ export function prepararCandidatos(args: {
    * por eso es un dato de entrada y no un truco del motor.
    */
   precioFincaKg?: number;
+  /**
+   * Precio por kilo declarado para UN alimento concreto, indexado por código del maestro o por clave de fila.
+   * Existe porque un promedio único no puede decir qué conviene mezclar: el maíz del pueblo a $1.900 y el de la
+   * tienda a $3.400 son dos mezclas distintas, y el LP solo lo sabe si se los dan por fila. Es el último precio
+   * que se consulta antes del promedio —un saco con precio registrado manda siempre— porque lo escrito a mano en
+   * la calculadora no es una compra registrada.
+   */
+  precioKgPorId?: ReadonlyMap<string, number>;
   /** Filas sacadas del pool a propósito (las variantes «sin X» del panel de opciones). Aceptan la clave o el IG. */
   excluidos?: ReadonlySet<string>;
 }): {
@@ -315,6 +323,8 @@ export function prepararCandidatos(args: {
   clavesPorMarca: Map<string, string[]>;
   /** Claves de fila cuyo precio salió de un registro de bodega, no del precio indicado por el usuario. */
   conPrecioDeBodega: Set<string>;
+  /** Claves de fila cuyo precio escribió el usuario para ESA fila, no el promedio que declaró para todo lo demás. */
+  conPrecioDeclarado: Set<string>;
 } {
   const ingredientes: IngredienteFormulable[] = [];
   const descartes: CandidaturaRechazada[] = [];
@@ -322,6 +332,7 @@ export function prepararCandidatos(args: {
   const procedencia = new Map<string, ProcedenciaFila>();
   const clavesPorMarca = new Map<string, string[]>();
   const conPrecioDeBodega = new Set<string>();
+  const conPrecioDeclarado = new Set<string>();
 
   const despensa = args.despensa ?? [];
   const excluidos = args.excluidos ?? new Set<string>();
@@ -416,9 +427,12 @@ export function prepararCandidatos(args: {
       });
       continue;
     }
-    const sinBodega = isFreshFeedCategory(fila.categoria)
-      ? args.precioFincaKg ?? args.precioReferenciaKg
-      : args.precioReferenciaKg;
+    const propio = args.precioKgPorId?.get(fila.clave)
+      ?? (fila.ig ? args.precioKgPorId?.get(fila.ig) : undefined);
+    const sinBodega = propio
+      ?? (isFreshFeedCategory(fila.categoria)
+        ? args.precioFincaKg ?? args.precioReferenciaKg
+        : args.precioReferenciaKg);
     ingredientes.push({
       ig: fila.clave, nombre: fila.nombre, clase: fila.ig, categoria: fila.categoria,
       materiaSecaPct: perfil.dryMatterPct!, proteinaDmPct: perfil.crudeProteinDmPct!,
@@ -452,9 +466,12 @@ export function prepararCandidatos(args: {
       rangoPublicado: fila.maestro?.publishedRange?.trim() || null,
     });
     if (fila.precioKgTalCual !== null) conPrecioDeBodega.add(fila.clave);
+    // Solo cuenta como «precio declarado por fila» el que de verdad se aplicó: con saco registrado, el número
+    // escrito en la calculadora quedó por debajo y afirmarlo sería mentirle al supuesto que lee el productor.
+    if (propio !== undefined && fila.precioKgTalCual === null) conPrecioDeclarado.add(fila.clave);
     if (fila.origen) origenes.set(fila.clave, fila.origen);
   }
-  return { ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega };
+  return { ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega, conPrecioDeclarado };
 }
 
 /**
@@ -719,6 +736,8 @@ export async function calcularRacion(args: {
    * docstring de `prepararCandidatos`.
    */
   precioFincaKg?: number;
+  /** Lo que el productor escribió para ESE alimento (`precios=IG-013:1900`). Ver el docstring de `prepararCandidatos`. */
+  precioKgPorId?: ReadonlyMap<string, number>;
   /** Corte para los datos de conversión; por defecto hoy. Formato `YYYY-MM-DD`. */
   fecha?: string;
   /** Sin lectura de lotes: la ración se formula igual y los bloques de conversión quedan vacíos. */
@@ -748,10 +767,10 @@ export async function calcularRacion(args: {
 
   const marcadas = args.disponibles ? new Set(args.disponibles) : undefined;
   const excluidos = args.excluidos ? new Set(args.excluidos) : undefined;
-  const { ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega } =
+  const { ingredientes, descartes, origenes, procedencia, clavesPorMarca, conPrecioDeBodega, conPrecioDeclarado } =
     prepararCandidatos({
     items, despensa, especie: args.especie, precioReferenciaKg: args.precioReferenciaKg,
-    precioFincaKg: args.precioFincaKg, excluidos,
+    precioFincaKg: args.precioFincaKg, precioKgPorId: args.precioKgPorId, excluidos,
   });
   const consumoDeclarado = args.consumoDiarioGTalCual
     ?? (etapa ? Math.round((etapa.dailyIntakeMinG + etapa.dailyIntakeMaxG) / 2) : 120);
@@ -793,11 +812,21 @@ export async function calcularRacion(args: {
 
   if (args.precioReferenciaKg && args.precioReferenciaKg > 0) {
     const sinPrecioBodega = ingredientes.filter((f) => f.precioKgTalCual > 0 && !conPrecioDeBodega.has(f.ig));
+    // Las filas con precio propio ya no son «valoradas al promedio», así que se sacan antes de contar las otras
+    // dos: si no, el supuesto afirmaría un promedio que el LP no usó para esas filas.
+    const conPrecioPropio = sinPrecioBodega.filter((f) => conPrecioDeclarado.has(f.ig));
+    const conPromedio = sinPrecioBodega.filter((f) => !conPrecioDeclarado.has(f.ig));
     // Con dos precios declarados, un solo supuesto diría una cifra que no es la que usó el LP: se separan.
     const conPrecioFinca = args.precioFincaKg && args.precioFincaKg > 0
-      ? sinPrecioBodega.filter((f) => isFreshFeedCategory(f.categoria))
+      ? conPromedio.filter((f) => isFreshFeedCategory(f.categoria))
       : [];
-    const conPrecioReferencia = sinPrecioBodega.length - conPrecioFinca.length;
+    const conPrecioReferencia = conPromedio.length - conPrecioFinca.length;
+    if (conPrecioPropio.length > 0) {
+      formulacion.supuestos.push(
+        `${conPrecioPropio.length} fila(s) se valoraron con el precio que escribiste para ese alimento, no con el `
+        + `promedio: la mezcla salió de tus precios, así que si cambian, cambia la mezcla.`,
+      );
+    }
     if (conPrecioReferencia > 0) {
       formulacion.supuestos.push(
         `${conPrecioReferencia} fila(s) sin precio de bodega se valoraron con el precio de referencia indicado ` +

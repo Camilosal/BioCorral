@@ -5,10 +5,10 @@
  * es el maestro de alimentos publicado. Un visitante no tiene bodega ni `app_settings`, y exponer esas tablas
  * sería peor que no responder: revelaría precios de compra de una granja ajena.
  *
- * El recorte del resultado es la parte que importa. Viaja la mezcla (nombre, %, gramos por ave) y el costo
- * derivado del precio que el visitante declaró; no viaja ninguna concentración nutricional, ni por ingrediente
- * ni de la ración completa, porque esa tabla —y el contraste contra el rango de la etapa— es lo que la app
- * entrega a quien registra su granja.
+ * El recorte del resultado es la parte que importa. Viaja la mezcla (qué alimento, %, gramos por ave y el precio
+ * con que se tasó) y el costo derivado de los precios que el visitante declaró; no viaja ninguna concentración
+ * nutricional, ni por ingrediente ni de la ración completa, porque esa tabla —y el contraste contra el rango de la
+ * etapa— es lo que la app entrega a quien registra su granja.
  */
 import { calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
@@ -26,6 +26,12 @@ const FUENTES_PUBLICAS: FuentesCalculadora = { valoresConfirmados: {}, despensa:
 const MONEDA = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 
 export interface LineaRacionPublica {
+  /**
+   * Código del maestro de la fila (`IG-013`). Es la segunda vez que el gancho público publica una id —el picker
+   * de `/api/public/alimentos` ya lo hace— y la pantalla la necesita para señalar qué fila se quita o se
+   * reemplaza sin depender del nombre, que se repite entre categorías.
+   */
+  id: string;
   nombre: string;
   /** % del peso de la mezcla, el número con el que se pesa al mezclar. */
   participacionTalCualPct: number;
@@ -37,6 +43,13 @@ export interface LineaRacionPublica {
    * productor es cuánto puede echar de lo que cría y cuánto tiene que comprar.
    */
   deLaFinca: boolean;
+  /**
+   * Lo que cuesta un kilo de ESTA fila en esta mezcla. Es el número con el que el optimador comparó, dicho de
+   * otra forma: si el visitante escribió un precio para este alimento, acá aparece; si no, el de finca o el
+   * promedio. Sin bodega inyectada no hay otra fuente posible, así que publicar la columna no divulga precios
+   * de nadie —y le permite a la pantalla confrontar «$1.900» con la mezcla que salió de ese $1.900.
+   */
+  precioKgAplicado: number;
 }
 
 export interface CostoReferencial {
@@ -44,6 +57,16 @@ export interface CostoReferencial {
   kilo: number;
   /** Lo que come un animal por día, veces ese precio. */
   animalDia: number;
+}
+
+/**
+ * Reparto del costo diario entre lo que la finca produce y lo que hay que comprar. Van redondeados a pesos y la
+ * segunda mitad se calcula como `total − fresco`, no sumando sus filas: así las dos cifras que lee el productor
+ * suman exactamente el total que ve arriba, en vez de diferir por un redondeo.
+ */
+export interface CostoPorOrigen {
+  frescoDia: number;
+  compradoDia: number;
 }
 
 export interface ResultadoRacionPublica {
@@ -74,6 +97,8 @@ export interface ResultadoRacionPublica {
   /** El tope que el visitante pidió (`null` si no pidió ninguno), para que la pantalla lo repita y no lo pierda. */
   frescoMaxPct: number | null;
   costo: CostoReferencial | null;
+  /** De la plata de `costo.animalDia`, cuánto sale de la finca y cuánto hay que comprar. `null` si no hubo mezcla. */
+  costoPorOrigen: CostoPorOrigen | null;
   supuestos: string[];
   /** Lo que marcaste y no entró a la mezcla, con el motivo en texto llano (sin códigos ni cifras). */
   noEntraron: Array<{ nombre: string; motivo: string }>;
@@ -144,8 +169,16 @@ export async function calcularRacionPublica(args: {
   precioReferenciaKg: number;
   /** Precio del alimento que el visitante cría; ve a las filas «En Fresco» y nunca pisa un precio de bodega. */
   precioFincaKg?: number;
+  /**
+   * Lo que al visitante le cuesta un kilo de un alimento concreto (`IG-013 → 1900`). Entra al objetivo del LP, no
+   * solo a la etiqueta: el maíz del pueblo y el de la tienda de la esquina no cuestan igual y la mezcla se decide
+   * con esa diferencia. Nunca pisa un precio de bodega —fuera de la cuenta no hay bodega que pisar.
+   */
+  precioKgPorId?: ReadonlyMap<string, number>;
   disponibles?: string[];
   estacionales?: string[];
+  /** Filas que el productor sacó del plato («Quitar»): el motor las descarta antes de optimizar. */
+  excluidos?: string[];
   opciones?: boolean;
 }): Promise<ResultadoRacionPublica> {
   const base = {
@@ -155,10 +188,12 @@ export async function calcularRacionPublica(args: {
     frescoMaxPct: args.frescoMaxPct,
     precioReferenciaKg: args.precioReferenciaKg,
     precioFincaKg: args.precioFincaKg,
+    precioKgPorId: args.precioKgPorId,
     sinReferencia: true as const,
     fuentes: FUENTES_PUBLICAS,
     disponibles: args.disponibles,
     estacionales: args.estacionales,
+    excluidos: args.excluidos,
   };
   const r = await calcularRacion(base);
 
@@ -166,22 +201,28 @@ export async function calcularRacionPublica(args: {
   const proyectar = (fuente: typeof r) => {
     const g = new Map((fuente.formulacion.gramosPorAnimal ?? []).map((x) => [x.ig, x.gramosTalCual]));
     const p = fuente.formulacion.perfil;
-    const kilo = p?.costoKgTalCual ?? null;
+    const animalDia = p ? (p.costoKgTalCual * fuente.consumoDiarioGTalCual) / 1000 : null;
+    // El reparto por origen usa las mismas cuotas que suman `costoKgMateriaSeca` (`x·precioKgMateriaSeca` por
+    // fila), así que no introduce un cálculo paralelo: es la parte del costo que ya está en la solución.
+    const cuotaFresca = p && (p.costoKgMateriaSeca ?? 0) > 0
+      ? fuente.formulacion.lineas
+        .filter((l) => isFreshFeedCategory(l.categoria))
+        .reduce((s, l) => s + l.costoPorKilogramoMateriaSeca, 0) / p.costoKgMateriaSeca
+      : 0;
+    const frescoDia = animalDia === null ? 0 : Math.round(animalDia * cuotaFresca);
     return {
       mezcla: p
         ? fuente.formulacion.lineas.map((l) => ({
+          id: l.ig,
           nombre: l.nombre,
           participacionTalCualPct: l.participacionTalCualPct,
           gramosPorAnimalDia: g.get(l.ig) ?? 0,
           deLaFinca: isFreshFeedCategory(l.categoria),
+          precioKgAplicado: l.precioKgTalCual,
         }))
         : null,
-      costo: p && kilo !== null
-        ? {
-          kilo,
-          animalDia: (kilo * fuente.consumoDiarioGTalCual) / 1000,
-        }
-        : null,
+      costo: p && animalDia !== null ? { kilo: p.costoKgTalCual, animalDia } : null,
+      costoPorOrigen: animalDia === null ? null : { frescoDia, compradoDia: Math.round(animalDia) - frescoDia },
     };
   };
 
@@ -195,6 +236,27 @@ export async function calcularRacionPublica(args: {
 
   const principal = proyectar(r);
   const estado = r.formulacion.estado;
+
+  // Filas cuyo precio escrito sí se aplicó —no las que el visitante digitó y el motor nunca usó porque esa fila no
+  // entró al plato—. Si no hay ninguna, el supuesto del promedio sigue siendo cierto y se dice como siempre.
+  const declarados = args.precioKgPorId ?? new Map<string, number>();
+  const valorados = (principal.mezcla ?? []).filter((l) => declarados.get(l.id) === l.precioKgAplicado);
+  const supuestoDePrecio = valorados.length === 0
+    ? args.precioFincaKg === undefined
+      ? `Todo el alimento se valoró al mismo precio ($${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg) porque sin cuenta no`
+        + " leemos tu bodega: con un precio único la mezcla favorece los ingredientes más secos por kilo, no los más"
+        + " baratos de tu región. Es un promedio del mercado que tú declaras, no una cifra de compra. Si quieres ver"
+        + " tu forraje en la mezcla, dime a cuánto te sale el kilo de lo que crías."
+      : `Comprado a $${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg y lo que tú crías a `
+        + `$${MONEDA.format(Math.round(args.precioFincaKg))}/kg:`
+        + " el forraje entra en la mezcla cuando sale más barato por kilo de materia seca, que es la unidad con la que"
+        + " compara el optimador. Un kilo de hoja al 20 % de materia seca rinde una quinta parte de kilo seco que un"
+        + " concentrado, así que solo conviene si tu costo de criarlo es bastante más bajo."
+    : `${valorados.length} alimento(s) se tasaron al precio que escribiste para cada uno (`
+      + `${valorados.map((l) => `${l.nombre}: $${MONEDA.format(l.precioKgAplicado)}/kg`).join(", ")})`
+      + ` y el resto al promedio de $${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg`
+      + `${args.precioFincaKg === undefined ? "" : ` y tu forraje a $${MONEDA.format(Math.round(args.precioFincaKg))}/kg`}:`
+        + " la herramienta no conoce tus facturas, así que esto es una simulación con tus números y no un precio de tienda.";
 
   return {
     estado,
@@ -218,17 +280,9 @@ export async function calcularRacionPublica(args: {
     frescoPctTalCual: r.formulacion.perfil?.frescoPctTalCual ?? null,
     frescoMaxPct: args.frescoMaxPct ?? null,
     costo: principal.costo,
+    costoPorOrigen: principal.costoPorOrigen,
     supuestos: [
-      args.precioFincaKg === undefined
-        ? `Todo el alimento se valoró al mismo precio ($${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg) porque sin cuenta no`
-          + " leemos tu bodega: con un precio único la mezcla favorece los ingredientes más secos por kilo, no los más"
-          + " baratos de tu región. Es un promedio del mercado que tú declaras, no una cifra de compra. Si quieres ver"
-          + " tu forraje en la mezcla, dime a cuánto te sale el kilo de lo que crías."
-        : `Comprado a $${MONEDA.format(Math.round(args.precioReferenciaKg))}/kg y lo que tú crías a `
-          + `$${MONEDA.format(Math.round(args.precioFincaKg))}/kg:`
-          + " el forraje entra en la mezcla cuando sale más barato por kilo de materia seca, que es la unidad con la que"
-          + " compara el optimador. Un kilo de hoja al 20 % de materia seca rinde una quinta parte de kilo seco que un"
-          + " concentrado, así que solo conviene si tu costo de criarlo es bastante más bajo.",
+      supuestoDePrecio,
       ...r.formulacion.supuestos.map(sinCodigosDelMaestro),
     ],
     noEntraron: r.noEntraron.map((n) => ({

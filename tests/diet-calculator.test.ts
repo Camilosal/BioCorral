@@ -160,6 +160,50 @@ describe("qué filas deja entrar la calculadora", () => {
     const sinReferencia = prepararCandidatos({ items, despensa: [], especie: "gallina", precioFincaKg: 400 });
     expect(sinReferencia.ingredientes.map((f) => f.precioKgTalCual)).toEqual([400, 0]);
   });
+
+  /**
+   * El precio por fila entra al optimizador porque la mezcla más barata de verdad depende del precio de cada
+   * alimento, no de un promedio: 1900 el maíz del pueblo y 3400 el de la tienda cambian qué conviene echar.
+   * Lo que se fija acá es el ORDEN de precedencia, que es donde se puede mentir —el mapa tiene que quedar por
+   * encima del promedio y por debajo de un saco registrado, nunca encima de este último.
+   */
+  it("el precio por fila le gana al promedio y pierde contra el saco registrado", () => {
+    const fresco = fila({ id: "IG-FRESCO", name: "Morera fresca", defaultCategory: "En Fresco", dryMatterPct: 25 });
+    const conc = fila({ id: "IG-CONC", name: "Maíz", defaultCategory: "Concentrado", dryMatterPct: 88 });
+    const items = [fresco, conc];
+    const propios = new Map([["IG-CONC", 1500], ["IG-FRESCO", 900]]);
+
+    const declarados = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400, precioKgPorId: propios,
+    });
+    expect(declarados.ingredientes.map((f) => f.precioKgTalCual)).toEqual([900, 1500]);
+
+    // Un saco con precio registrado es un dato de la bodega: lo que alguien digite en la calculadora no lo reescribe.
+    const conBodega = prepararCandidatos({
+      items, especie: "gallina", precioReferenciaKg: 2800, precioFincaKg: 400, precioKgPorId: propios,
+      despensa: [saco({
+        clave: "saco-morera", ig: "IG-FRESCO", nombre: "Morera del patio", categoria: "En Fresco",
+        perfil: { ...PERFIL, dryMatterPct: 25 }, precioKgTalCual: 1900,
+      })],
+    });
+    expect(conBodega.ingredientes.map((f) => f.precioKgTalCual)).toEqual([1900, 1500]);
+
+    // El saco registrado SIN precio sí es un hueco, y se llena por el código del maestro que comparte con la clase.
+    const sinPrecio = prepararCandidatos({
+      items, especie: "gallina", precioReferenciaKg: 2800, precioKgPorId: propios,
+      despensa: [saco({
+        clave: "saco-morera", ig: "IG-FRESCO", nombre: "Morera del patio", categoria: "En Fresco",
+        perfil: { ...PERFIL, dryMatterPct: 25 }, precioKgTalCual: null,
+      })],
+    });
+    expect(sinPrecio.ingredientes.map((f) => f.precioKgTalCual)).toEqual([900, 1500]);
+
+    // Una fila que nadie precio sigue valorándose como antes: el mapa es opcional por fila, no obligatorio.
+    const parcialmente = prepararCandidatos({
+      items, despensa: [], especie: "gallina", precioReferenciaKg: 2800, precioKgPorId: new Map([["IG-CONC", 1500]]),
+    });
+    expect(parcialmente.ingredientes.map((f) => f.precioKgTalCual)).toEqual([2800, 1500]);
+  });
 });
 
 /**

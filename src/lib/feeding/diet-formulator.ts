@@ -99,6 +99,12 @@ export interface LineaRacion {
   /** % de la mezcla en peso tal cual, el número que ve el granjero al pesar. */
   participacionTalCualPct: number;
   costoPorKilogramoMateriaSeca: number;
+  /**
+   * Precio por kilo tal cual con el que esta fila entró al objetivo del LP: el de la bodega si el saco lo tiene,
+   * si no el que el productor escribió para este alimento, si no el de finca o el de referencia. Viaja porque sin
+   * él la pantalla no puede decir «este alimento se te tasó a $X» y mostrar el precio editable con otro número.
+   */
+  precioKgTalCual: number;
   proteinaDmPct: number;
   energiaKcalKgDm: number;
   calcioDmPct: number;
@@ -528,6 +534,7 @@ export function formularDieta(args: {
       materiaSecaPct: f.materiaSecaPct,
       participacionTalCualPct: totalKgTalCual > 0 ? ((x[i] ?? 0) * (100 / f.materiaSecaPct)) / totalKgTalCual * 100 : 0,
       costoPorKilogramoMateriaSeca: (x[i] ?? 0) * (precioKgMateriaSeca[i] ?? 0),
+      precioKgTalCual: f.precioKgTalCual,
       proteinaDmPct: f.proteinaDmPct,
       energiaKcalKgDm: f.energiaKcalKgDm,
       calcioDmPct: f.calcioDmPct,
