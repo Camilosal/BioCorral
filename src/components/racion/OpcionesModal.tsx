@@ -6,7 +6,7 @@
  * El botón no dice qué calcula, y lo que calcula no es evidente: es la misma cuenta resuelta de nuevo con una
  * condición distinta —un alimento quitado, uno dejado de forzar, otro tope de fresco. En línea dentro del panel
  * de resultados se leía como un cuarto párrafo de la mezcla principal y nadie la confrontaba. Va en `<dialog>`
- * (el mismo patrón de `MisAlimentosModal`: encuadre de foco, bloqueo de la página y Esc ya los hace el
+ * (el mismo patrón de `AlimentosModal`: encuadre de foco, bloqueo de la página y Esc ya los hace el
  * navegador) con la explicación arriba, porque la pregunta antes de leer es «¿esto es otra ración o la misma
  * con otro nombre?».
  *

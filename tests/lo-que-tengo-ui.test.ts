@@ -3,13 +3,14 @@
  * Contrato de fuente de las dos pantallas de la calculadora (spec §5 y §6): las cadenas que la copia promete,
  * el orden herramienta→lectura y el dinero de rebaño por helper, nunca por cifra fija.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const racionSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/RacionCalculator.tsx", "utf8");
 const panelSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/PanelResultado.tsx", "utf8");
 const pageSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/page.tsx", "utf8");
-const modalSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/MisAlimentosModal.tsx", "utf8");
+const modalSource = readFileSync("src/components/racion/AlimentosModal.tsx", "utf8");
+const entradaSource = readFileSync("src/components/racion/AlimentosEntrada.tsx", "utf8");
 const opcionesSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/OpcionesPanel.tsx", "utf8");
 const pickerSource = readFileSync("src/components/FeedPicker.tsx", "utf8");
 const tarjetasSource = readFileSync("src/components/racion/TarjetasResumen.tsx", "utf8");
@@ -289,7 +290,6 @@ describe("pantalla pública: los 5 campos y su copia", () => {
  * protege es que la explicación siga existiendo (y accessible) y de que ya no ocupe pantalla.
  */
 describe("notas en tooltip, pasos al inicio y gancho legible", () => {
-  const pasoFuente = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/PasoAlimentos.tsx", "utf8");
   const excluidosFuente = readFileSync("src/components/racion/ListaExcluidos.tsx", "utf8");
 
   it("cada campo dice lo que es en un tooltip, no escrito debajo", () => {
@@ -298,7 +298,7 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     expect(campoSource).toContain("<Tooltip text={ayuda} />");
     expect(campoSource).not.toMatch(/text-xs[^"]*">\{ayuda\}/);
     // Las otras tres superficies de captura, igual.
-    expect(pasoFuente).toContain("<Tooltip");
+    expect(entradaSource).toContain("<Tooltip");
     expect(modalSource).toContain("<Tooltip");
     expect(excluidosFuente).toContain("<Tooltip");
   });
@@ -326,8 +326,8 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     // La repetición cortada: el precio del kilo ya se explica en su propia tarjeta, no dentro del FCR.
     expect(barraSource).not.toContain("Ese kilo de alimento vale");
     // El buscador prometía adminitrar tres cosas en «Mis alimentos»; la de cantidad ya no existe.
-    expect(pasoFuente).not.toContain("cuánto te queda");
-    expect(pasoFuente).toContain("la mezcla la arma solo el catálogo");
+    expect(entradaSource).not.toContain("cuánto te queda");
+    expect(entradaSource).toContain("la mezcla la arma solo el catálogo");
   });
 
   it("los pasos van en una fila debajo de la descripción, no en el encabezado", () => {
@@ -583,7 +583,6 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
  */
 describe("devolver un alimento quitado: las dos pantallas", () => {
   const appSource = readFileSync("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx", "utf8");
-  const pasoSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/PasoAlimentos.tsx", "utf8");
   const excluidosSource = readFileSync("src/components/racion/ListaExcluidos.tsx", "utf8");
 
   it("la lista compartida se renderiza en la pública y en la cuenta", () => {
@@ -595,12 +594,28 @@ describe("devolver un alimento quitado: las dos pantallas", () => {
     // Vacía, no ocupa pantalla: si no hay quite no hay sección que leer.
     expect(excluidosSource).toContain("if (filas.length === 0) return null;");
     // No la reimplementa ninguna de las dos: la espina compartida es `src/components/racion`.
-    expect(pasoSource).toContain('from "@/components/racion/ListaExcluidos"');
+    expect(entradaSource).toContain('from "@/components/racion/ListaExcluidos"');
     expect(appSource).toContain('from "@/components/racion/ListaExcluidos"');
-    expect(pasoSource).toContain("<ListaExcluidos");
+    expect(entradaSource).toContain("<ListaExcluidos");
     expect(appSource).toContain("<ListaExcluidos");
     // La cuenta tampoco ofrece ya el reemplazo: la tarjeta se quedó con precio y quitar, como la pública.
     expect(appSource).not.toContain("Reemplazar");
+  });
+
+  it("una sola calculadora: la copia privada de la pantalla pública ya no existe", () => {
+    // Pedido del 31-dic: los seleccionados van en modal, se puede abrir la ficha de cada alimento y el precio se
+    // escribe en la cuenta. Eso son tres señales más en la MISMA ventana, no una ventana paralela. Si vuelve a
+    // haber un archivo a medida en la carpeta de la herramienta, la regla del alimento (precio, origen,
+    // frecuencia) queda escrita dos veces y se desincroniza en el primer cambio de copia.
+    expect(existsSync("src/app/recursos/herramientas/calculadora-de-raciones/PasoAlimentos.tsx")).toBe(false);
+    expect(existsSync("src/app/recursos/herramientas/calculadora-de-raciones/MisAlimentosModal.tsx")).toBe(false);
+    expect(racionSource).toContain('from "@/components/racion/AlimentosEntrada"');
+    expect(racionSource).toContain('from "@/components/racion/AlimentosModal"');
+    // Lo que solo tiene la cuenta entra por prop opcional: la calculadora abierta no pasa ficha ni bodega y no ve
+    // esas filas, así que no hay necesidad de un segundo componente.
+    expect(modalSource).toContain("onAbrirFicha?: (id: string) => void");
+    expect(modalSource).toContain("guardandoPrecio?: boolean");
+    expect(entradaSource).toContain("enBodega?: string[]");
   });
 
   it("devolver es escribir `excluidos` sin esa clave, no re-agregar desde el buscador", () => {
@@ -620,7 +635,7 @@ describe("devolver un alimento quitado: las dos pantallas", () => {
     expect(modalSource).toContain("Agregar alimento");
     expect(modalSource).toContain("Agregar otro alimento");
     // El buscador es el contrato: el id lo publica el paso 3, la calculadora no lo vuelve a escribir a mano.
-    expect(pasoSource).toContain('export const ID_BUSCADOR = "calculadora-buscar"');
+    expect(entradaSource).toContain('export const ID_BUSCADOR = "calculadora-buscar"');
     expect(racionSource).toContain("document.getElementById(ID_BUSCADOR)?.focus()");
     expect(racionSource).not.toContain('getElementById("calculadora-buscar")');
   });

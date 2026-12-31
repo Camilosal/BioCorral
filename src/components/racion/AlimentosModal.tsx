@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * «Mis alimentos»: la lista de lo que uno cría o compra, abierta desde el paso 3.
+ * «Mis alimentos»: la lista de lo que uno cría o compra, abierta desde el buscador.
  *
  * Existe porque agregar un alimento y luego administrarlo son dos momentos distintos. Al agregar se busca en el
  * catálogo; después lo que se quiere ver es «¿qué tengo apuntado, cuánto me dura y cada cuánto se los doy?». La
@@ -13,12 +13,16 @@
  *
  * No hay campo de kilos en la ventana. Prometía «te dice cuántos días alcanzan» y decía una cifra falsa: la
  * mezcla se recalcula con cada cambio, así que los gramos por ave del día de hoy no son los del lunes, y un
- * «alcanza para 7,716 días» no le sirve a nadie para decidir. Lo que sí cambia la mezcla —el precio por kilo, si
+ * «alcanza para 7.716 días» no le sirve a nadie para decidir. Lo que sí cambia la mezcla —el precio por kilo, si
  * el alimento se cría o se compra, y cada cuánto se da— es lo que se edita acá.
  *
  * La marca de origen existe porque el catálogo clasifica por PRESENTACIÓN: una fila «En Fresco» puede comprarse
  * en la plaza y un maíz puede cosecharse acá. Sin la marca, el tope de la finca y el reparto del dinero se
  * calculan sobre lo que la categoría supone.
+ *
+ * Lo que solo aporta la cuenta va por props opcionales, no por componentes separados: el sello «en tu bodega», la
+ * nota de la escritura del precio y el botón de ficha. La calculadora abierta no los pasa y no los ve, así que la
+ * regla de un alimento (un precio, un origen, una frecuencia) vive una sola vez.
  */
 import { useEffect, useId, useRef } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -45,23 +49,36 @@ export interface ItemAlimento {
   gramosPorAnimal: number | null;
   /** El maestro todavía no le curó los datos duros: puede estar en la lista pero no en la mezcla. */
   pendiente: boolean;
+  /** La granja ya tiene saco de esta clase: el precio se lee de ahí y se escribe ahí, no en la sesión. */
+  enBodega?: boolean;
+  /** Texto dicho bajo el precio: confirmó la escritura al saco o nombró por qué no entró (solo la cuenta). */
+  notaPrecio?: string | null;
+  /** Se está guardando el precio en la ficha del saco: el campo se apaga para no escribir encima. */
+  guardandoPrecio?: boolean;
 }
 
-export function MisAlimentosModal(props: {
+export function AlimentosModal(props: {
   abierto: boolean;
   onCerrar: () => void;
   items: ItemAlimento[];
   especie: FeedingSpecies;
-  /** Precio por alimento: es el único campo de la ventana que cambia la mezcla, no solo la etiqueta. */
+  /**
+   * Precio por alimento: es el único campo de la ventana que cambia la mezcla, no solo la etiqueta. A dónde va
+   * escrito lo decide quien monta la ventana —en la pública queda en la sesión, en la cuenta se guarda en el
+   * saco—, así que el modal no sabe de endpoints ni de roles.
+   */
   onPrecio: (id: string, valor: number | null) => void;
   onFrecuencia: (id: string, aVeces: boolean) => void;
   /** Origen por alimento: cambia cuánto cuenta como tuyo y a qué precio se valora. */
   onOrigen: (id: string, criado: boolean) => void;
   onQuitar: (id: string) => void;
-  /** Volver al buscador del paso 3: la ventana administra lo agregado, agregar es lo que no podía hacerse desde acá. */
+  /** Volver al buscador: la ventana administra lo agregado, agregar es lo que no podía hacerse desde acá. */
   onAgregarOtro: () => void;
+  /** Abrir la tabla de datos del alimento. Ausente = la pantalla no tiene ficha qué mostrar. */
+  onAbrirFicha?: (id: string) => void;
 }) {
-  const { abierto, onCerrar, items, especie, onPrecio, onFrecuencia, onOrigen, onQuitar, onAgregarOtro } = props;
+  const { abierto, onCerrar, items, especie, onPrecio, onFrecuencia, onOrigen, onQuitar, onAgregarOtro, onAbrirFicha } =
+    props;
   const caja = useRef<HTMLDialogElement>(null);
   const titulo = useId();
   const unidad = unidadDe(especie);
@@ -73,7 +90,6 @@ export function MisAlimentosModal(props: {
     if (!abierto && el.open) el.close();
   }, [abierto]);
 
-
   const botonFrecuencia = (activo: boolean) =>
     `min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border-2 px-3 text-sm font-bold ${
       activo
@@ -81,8 +97,23 @@ export function MisAlimentosModal(props: {
         : "border-[var(--iw-semantic-border-strong)] bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-text-primary)]"
     } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]`;
 
-  /** El mismo botón de «Ver mi lista»: agregar se hace en el paso 3, así que este camino lleva de vuelta allá. */
+  /** El mismo botón de «Ver mi lista»: agregar se hace en el buscador, así que este camino lleva de vuelta allá. */
   const botonAgregar = `inline-flex min-h-[var(--iw-size-touch-min)] items-center justify-center gap-1.5 rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]`;
+
+  /** El nombre es el acceso a la ficha: «dar click al alimento y ver sus datos» no necesita un ícono aparte. */
+  const nombre = (item: ItemAlimento) =>
+    onAbrirFicha === undefined
+      ? <b className="text-sm">{item.nombre}</b>
+      : (
+        <button
+          type="button"
+          onClick={() => onAbrirFicha(item.id)}
+          title={`Ver los datos de ${item.nombre}`}
+          className="text-left text-sm font-bold text-[var(--iw-semantic-text-primary)] underline decoration-dotted underline-offset-4 hover:text-[var(--iw-semantic-action-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
+        >
+          {item.nombre}
+        </button>
+      );
 
   return (
     <dialog
@@ -103,7 +134,10 @@ export function MisAlimentosModal(props: {
 
       {items.length === 0 ? (
         <div className="mt-4">
-          <p className="text-sm">Todavía no agregas alimentos.</p>
+          <p className="text-sm">
+            Lista vacía: la mezcla se busca en todo el catálogo al menor costo. Agrega solo lo que de verdad les
+            das, que lo agregado se obliga a entrar.
+          </p>
           <button type="button" onClick={onAgregarOtro} className={`${botonAgregar} mt-3`}>
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             Agregar alimento
@@ -122,15 +156,22 @@ export function MisAlimentosModal(props: {
               }`}
             >
               <div className="min-w-0">
-                <b className="text-sm">{item.nombre}</b>
-                {item.pendiente ? (
-                  <Tooltip text={"Al catálogo le falta un nutriente obligatorio: está en tu lista pero no puede"
-                    + " entrar a la mezcla. Con cuenta se ve cuál falta y se cura."}>
-                    <span className="ml-1 text-xs text-[var(--iw-semantic-status-warning)] underline decoration-dotted underline-offset-2">
-                      dato pendiente
+                <span className="flex flex-wrap items-center gap-1">
+                  {nombre(item)}
+                  {item.enBodega ? (
+                    <span className="rounded-full border border-[var(--iw-semantic-border-default)] px-2 text-[11px] font-semibold text-[var(--iw-semantic-text-secondary)]">
+                      en tu bodega
                     </span>
-                  </Tooltip>
-                ) : null}
+                  ) : null}
+                  {item.pendiente ? (
+                    <Tooltip text={"Al catálogo le falta un nutriente obligatorio: está en tu lista pero no puede"
+                      + " entrar a la mezcla. Con cuenta se ve cuál falta y se cura."}>
+                      <span className="text-xs text-[var(--iw-semantic-status-warning)] underline decoration-dotted underline-offset-2">
+                        dato pendiente
+                      </span>
+                    </Tooltip>
+                  ) : null}
+                </span>
                 <p className="mt-0.5 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
                   {item.gramosPorAnimal === null
                     ? "Hoy no está en la mezcla."
@@ -144,9 +185,11 @@ export function MisAlimentosModal(props: {
                     Precio por kilo
                   </label>
                   <Tooltip
-                    text={item.precioKg === null
-                      ? "Vacío, la mezcla lo valora al precio de referencia del paso 3."
-                      : "La mezcla se tasa a este precio y puede salir otra combinación."}
+                    text={item.enBodega
+                      ? "Ya tienes saco de este alimento: lo que escribas acá actualiza la ficha de ese saco."
+                      : item.precioKg === null
+                        ? "Vacío, la mezcla lo valora al precio de referencia del paso 3."
+                        : "La mezcla se tasa a este precio y puede salir otra combinación."}
                   />
                 </span>
                 <div className="mt-1">
@@ -154,11 +197,17 @@ export function MisAlimentosModal(props: {
                     id={`precio-${item.id}`}
                     value={item.precioKg}
                     onCommit={(v) => onPrecio(item.id, v)}
+                    disabled={item.guardandoPrecio === true}
                     prefijo="$"
                     sufijo="/kg"
                     className="h-[var(--iw-size-touch-min)] w-24 text-sm"
                   />
                 </div>
+                {item.guardandoPrecio || item.notaPrecio ? (
+                  <p role="status" className="mt-1 text-right text-[11px] leading-snug text-[var(--iw-semantic-text-secondary)]">
+                    {item.guardandoPrecio ? "Guardando…" : item.notaPrecio}
+                  </p>
+                ) : null}
               </div>
 
               <div className="mt-2 sm:mt-0">

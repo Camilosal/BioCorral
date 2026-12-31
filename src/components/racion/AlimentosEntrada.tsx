@@ -1,12 +1,15 @@
 "use client";
 
 /**
- * El paso 3 de la calculadora: agregar lo que uno ya tiene.
+ * El paso de «qué les das», compartido por la calculadora pública y el formulador de la cuenta.
  *
  * Buscador corto, resultados cortos, y un botón que reabre la lista. No hay listado gigante ni rejilla de casillas
  * porque el productor no está explorando un catálogo: sabe qué le queda en el saco y quiere decirlo en dos toques.
  * Por eso la búsqueda es sobre el nombre y los alias regionales (maíz / choclo / elote), el resultado muestra
  * ocho filas y al agregar se abre «Mis alimentos», que es donde se responde lo demás.
+ *
+ * `enBodega` es el sello que solo tiene la cuenta: la clase ya tiene saco registrado, así que el precio no hay que
+ * escribirlo. Es un aviso, no un filtro —agregar sigue siendo decisión del productor—.
  */
 import { useState } from "react";
 import { Check, Plus } from "lucide-react";
@@ -22,12 +25,14 @@ import {
 /** El buscador es el único modo de agregar: «Mis alimentos» devuelve el foco acá, y el id es el contrato entre las dos ventanas. */
 export const ID_BUSCADOR = "calculadora-buscar";
 
-export function PasoAlimentos(props: {
+export function AlimentosEntrada(props: {
   filas: FilaAlimento[];
   cargando: boolean;
   marcados: string[];
   /** $/kg escritos en «Mis alimentos»: la píldora los repite para que se vea que el precio quedó. */
   precios: Record<string, number>;
+  /** Clases que ya tienen saco en la despensa de la granja (solo la cuenta las tiene). */
+  enBodega?: string[];
   /** Filas que el productor quitó del plato: acá es donde se ven y donde se deshacen. */
   quitados: Array<{ id: string; nombre: string }>;
   onAgregar: (fila: FilaAlimento) => void;
@@ -35,10 +40,11 @@ export function PasoAlimentos(props: {
   onDevolver: (id: string) => void;
   onDevolverTodos: () => void;
 }) {
-  const { filas, cargando, marcados, precios, quitados, onAgregar, onAbrirLista, onDevolver, onDevolverTodos } = props;
+  const { filas, cargando, marcados, precios, enBodega = [], quitados, onAgregar, onAbrirLista, onDevolver, onDevolverTodos } = props;
   const [q, setQ] = useState("");
   const resultados = filtrarAlimentos(filas, q);
   const llenos = marcados.length >= MAX_ALIMENTOS_MARCADOS;
+  const enBodegaSet = new Set(enBodega);
 
   return (
     <div>
@@ -98,6 +104,7 @@ export function PasoAlimentos(props: {
                       ? <span className="text-xs font-normal tabular-nums">· {moneda(precios[fila.id])}/kg</span>
                       : null}
                     {fila.pendiente ? <span className="text-xs font-normal">· dato pendiente</span> : null}
+                    {enBodegaSet.has(fila.id) ? <span className="text-xs font-normal">· en tu bodega</span> : null}
                   </button>
                 </li>
               );

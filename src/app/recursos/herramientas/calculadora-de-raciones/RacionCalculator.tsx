@@ -23,11 +23,11 @@ import { SPECIES_LABELS, FEEDING_SPECIES, unidadDe, type FeedingSpecies } from "
 import { useCatalogoAlimentos, type FilaAlimento } from "@/lib/feeding/catalogo-alimentos-client";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 import { CampoNumero, Chip, ENFOQUE, Paso } from "@/components/racion/Campo";
+import { AlimentosEntrada, ID_BUSCADOR } from "@/components/racion/AlimentosEntrada";
+import { AlimentosModal, type ItemAlimento } from "@/components/racion/AlimentosModal";
 import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
 import { moneda } from "@/lib/numeros-es-co";
 import { IconoAnimal } from "./iconos-animales";
-import { ID_BUSCADOR, PasoAlimentos } from "./PasoAlimentos";
-import { MisAlimentosModal, type ItemAlimento } from "./MisAlimentosModal";
 import { PanelResultado, PanelSinDato } from "./PanelResultado";
 
 /** Precio de muestra por kilo para que la herramienta muestre algo sin obligar a nadie a escribir primero: el
@@ -453,7 +453,7 @@ export function RacionCalculator() {
             titulo="Alimentos y precios"
             ayuda="Marca lo que ya tienes o das y escríbele el precio en la lista; lo que falta lo completa el catálogo al menor costo."
           >
-            <PasoAlimentos
+            <AlimentosEntrada
               filas={filas}
               cargando={catalogoCargando}
               marcados={borrador.marcados.map((m) => m.id)}
@@ -616,7 +616,7 @@ export function RacionCalculator() {
         />
       ) : null}
 
-      <MisAlimentosModal
+      <AlimentosModal
         // Misma razón que la grilla: cada campo guarda su borrador escrito por dentro y «Volver al ejemplo»
         // tiene que borrar lo escrito, no solo el estado.
         key={revision}

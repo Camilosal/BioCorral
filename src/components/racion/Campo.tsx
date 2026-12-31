@@ -136,10 +136,12 @@ export function CampoCifra(props: {
   ayuda?: string;
   /** Alto, ancho y tamaño de letra: el campo de una tarjeta no pesa lo mismo que el de un formulario. */
   className?: string;
+  /** Apagado mientras se escribe afuera: si alguien está guardando el precio, escribir encima perdería el turno. */
+  disabled?: boolean;
 }) {
   const {
     label, id, describedBy, value, onChange, onCommit, placeholder, prefijo, sufijo, ayuda,
-    className = "h-9 w-20 text-sm",
+    className = "h-9 w-20 text-sm", disabled = false,
   } = props;
   const [texto, setTexto] = useState(() => escribirEntero(value));
 
@@ -159,6 +161,7 @@ export function CampoCifra(props: {
         autoComplete="off"
         aria-label={label}
         aria-describedby={describedBy}
+        disabled={disabled}
         value={texto}
         placeholder={placeholder ?? ""}
         onChange={(e) => {
@@ -169,7 +172,7 @@ export function CampoCifra(props: {
           if (e.key === "Enter") decir();
         }}
         onBlur={decir}
-        className={`${className} rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-1 text-center font-semibold tabular-nums text-[var(--iw-semantic-text-primary)] placeholder:font-normal placeholder:text-[var(--iw-semantic-text-secondary)] ${ENFOQUE}`}
+        className={`${className} rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-input)] bg-[var(--iw-semantic-bg-surface)] px-1 text-center font-semibold tabular-nums text-[var(--iw-semantic-text-primary)] placeholder:font-normal placeholder:text-[var(--iw-semantic-text-secondary)] disabled:opacity-50 ${ENFOQUE}`}
       />
       {sufijo ? <span aria-hidden="true">{sufijo}</span> : null}
       {ayuda ? <Tooltip text={ayuda} /> : null}
