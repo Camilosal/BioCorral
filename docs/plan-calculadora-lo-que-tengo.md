@@ -417,8 +417,9 @@ Revisado el 2026-12-31 contra lo que quedó después de §11, §12 y las mejoras
 más cambió de estado y se dice cuánto:
 
 1. **Cantidades de inventario y duración real — ABIERTO, y ya no donde decía este renglón.** La cita estaba
-   desactualizada: `diasDeCobertura` **ya no existe** en
-   `src/app/recursos/herramientas/calculadora-de-raciones/MisAlimentosModal.tsx`. Se quitó la caja de kilos y la
+   desactualizada: `diasDeCobertura` **ya no existe** en la ventana de alimentos (el archivo citado,
+   `calculadora-de-raciones/MisAlimentosModal.tsx`, fue reemplazado por `src/components/racion/AlimentosModal.tsx`).
+   Se quitó la caja de kilos y la
    promesa de «alcanza para N días» porque la cifra era falsa —la mezcla se recalcula con cada cambio, así que los
    gramos de hoy no son los del lunes, y «alcanza para 7 716 días» no sirve para decidir (comentario en ese
    archivo, líneas 14-18)—. Lo que sí cerró `aab26af` es el otro lado del dato: la cuenta **lee** la despensa
@@ -460,7 +461,10 @@ más cambió de estado y se dice cuánto:
    `AlimentosModal` y `FichaAlimento` de `src/components/racion`, y `src/components/FeedPicker.tsx` se borró
    (estaba en el commit pero ninguna pantalla lo importaba). Lo que solo tiene la cuenta entra por props
    opcionales (`enBodega`, `notaPrecio`, `guardandoPrecio`, `onAbrirFicha`) y no por un segundo componente, para
-   que la regla del alimento —un precio, un origen, una frecuencia— siga escrita una vez.
+   que la regla del alimento —un precio, un origen, una frecuencia— siga escrita una vez. El primer commit dejó el
+   acceso solo desde «Ver mi lista»; `07f77e5` añade el que el pedido nombraba literalmente: el **nombre de la fila
+   dentro del plato** es botón y abre la misma ficha (`ListaIngredientes` gana `onAbrirFicha` opcional; la pública
+   no lo pasa, así que su renglón sigue siendo texto porque no hay saco de la finca que corregir sin sesión).
 9. **Duplicado de `ListaExcluidos` en la cuenta — CERRADO el 31-dic.** Se renderizaba dentro de la tarjeta del
    plato y también dentro del buscador compartido; quedó solo en `AlimentosEntrada`, que es la columna fija de las
    dos pantallas.
