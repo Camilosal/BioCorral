@@ -5,9 +5,10 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
-import { catalogos, feedInventory, feedMovements, feedPrograms } from "@/db/schema";
+import { catalogos, feedInventory, feedMovements, feedPrograms, feedMasterItems } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import {
+  CAMPOS_CRITICOS,
   resolveEffectiveFeedProfile,
   searchStandardFeedItems,
 } from "@/lib/feeding/standard-feed-catalog";
@@ -758,6 +759,29 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
         [ficha.defaultCategory, ficha.defaultFeedType],
       );
       invalidateFeedMasterCache();
+    }
+  });
+
+  // La lista crítica es una sola desde que `scripts/exportar-huecos-maestro.ts` la importa: la ficha, las columnas
+  // «informados/faltantes» del libro y la hoja de brechas leen del mismo arreglo. Se pincha el orden del CSV y que
+  // cada `columna` exista en `feed_master_items` —si una migración la renombra, el exportador tiene que romperse
+  // acá y no devolver una columna vacía que se lea como «no falta nada»—.
+  it("los siete campos críticos son una sola lista y apuntan a columnas reales del maestro", () => {
+    expect(CAMPOS_CRITICOS.map((c) => c.etiqueta)).toEqual([
+      "MS %",
+      "PB % MS",
+      "EM kcal/kg MS",
+      "Ca % MS",
+      "Lis dig % MS",
+      "Met+Cys dig % MS",
+      "P disp % MS",
+    ]);
+    const declaradas = new Set(
+      Object.values(feedMasterItems).map((c) => (c as { name?: string }).name).filter((n): n is string => !!n),
+    );
+    for (const c of CAMPOS_CRITICOS) {
+      expect(declaradas.has(c.columna), `falta la columna ${c.columna}`).toBe(true);
+      expect(c.fuente).toMatch(/^[a-z_]+$/);
     }
   });
 });

@@ -169,20 +169,28 @@ export function inferDefaultFeedType(entry: RawStandardFeedEntry): FeedTypeCurre
   return "Otro";
 }
 
+/**
+ * Los siete campos críticos, en el orden en que los lista el CSV
+ * (`docs/Catalogos/Catalogo Alimentos.csv`): son los que un formulador necesita para cerrar una ración,
+ * incluidos los aminoácidos digestibles. Fuente única de la lista —la ventana «Mis alimentos», las columnas
+ * «informados/faltantes» del libro y `scripts/exportar-huecos-maestro.ts` leen de acá—: replicar los siete
+ * ifs en el exportador era garantía de que el día que cambiara uno, la hoja de brechas mintiera.
+ *
+ * `columna` es el nombre en `feed_master_items` y `fuente` la llave dentro de `field_sources`, para que quien
+ * persiga un hueco vea el valor y la cita con la que se afirmó.
+ */
+export const CAMPOS_CRITICOS = [
+  { etiqueta: "MS %", campo: "dryMatterPct", columna: "dry_matter_pct", fuente: "dry_matter" },
+  { etiqueta: "PB % MS", campo: "crudeProteinDmPct", columna: "crude_protein_dm_pct", fuente: "crude_protein" },
+  { etiqueta: "EM kcal/kg MS", campo: "energyKcalKgDm", columna: "energy_kcal_kg_dm", fuente: "energy" },
+  { etiqueta: "Ca % MS", campo: "calciumDmPct", columna: "calcium_dm_pct", fuente: "calcium" },
+  { etiqueta: "Lis dig % MS", campo: "lysineDigDmPct", columna: "lysine_dig_dm_pct", fuente: "lysine" },
+  { etiqueta: "Met+Cys dig % MS", campo: "metCysDigDmPct", columna: "met_cys_dig_dm_pct", fuente: "met_cys" },
+  { etiqueta: "P disp % MS", campo: "availablePhosphorusDmPct", columna: "available_phosphorus_dm_pct", fuente: "available_phosphorus" },
+] as const;
+
 function collectMissingCriticalFields(entry: RawStandardFeedEntry): string[] {
-  const missing: string[] = [];
-  // Los siete campos críticos del catálogo, en el orden en que los lista el CSV
-  // (docs/Catalogos/Catalogo Alimentos.csv): son los que un formulador necesita
-  // para cerrar una ración, incluidos los aminoácidos digestibles. La misma lista
-  // es la que llena las columnas «Campos críticos informados/faltantes» del libro.
-  if (entry.dryMatterPct === null) missing.push("MS %");
-  if (entry.crudeProteinDmPct === null) missing.push("PB % MS");
-  if (entry.energyKcalKgDm === null) missing.push("EM kcal/kg MS");
-  if (entry.calciumDmPct === null) missing.push("Ca % MS");
-  if (entry.lysineDigDmPct === null) missing.push("Lis dig % MS");
-  if (entry.metCysDigDmPct === null) missing.push("Met+Cys dig % MS");
-  if (entry.availablePhosphorusDmPct === null) missing.push("P disp % MS");
-  return missing;
+  return CAMPOS_CRITICOS.filter((c) => entry[c.campo] === null).map((c) => c.etiqueta);
 }
 
 /** Curación de strings (descripción, imagen): null/undefined/'' según trim()

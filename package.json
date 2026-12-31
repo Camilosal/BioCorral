@@ -21,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "e2e:ci": "playwright test"
+    "e2e:ci": "playwright test",
+    "exportar:huecos-maestro": "tsx scripts/exportar-huecos-maestro.ts"
   },
   "dependencies": {
     "@types/uuid": "^10.0.0",
