@@ -1,0 +1,270 @@
+/**
+ * Guardar la mezcla elegida y activarla como programa de su etapa.
+ *
+ * El cuerpo del request trae la **cadena de consulta** de la calculadora, no las filas. Guardar lo que el
+ * navegador dice que vio permitiría registrar un plato que el motor no puede servir: recalculá con la misma
+ * consulta (`baseDesdeConsulta`) y las tres copias del número —`insumos`, `feed_diet_items`, `feed_programs`—
+ * salen de un solo cálculo. `docs/plan-dietas-guardadas.md` §4.1.
+ *
+ * Todo el reemplazo del programa va en una sola transacción, tomada con la misma llave adaptativa que usa el
+ * catch-up (`runProgram.ts`): activar mientras se materializa el día dejaría un programa a medias.
+ */
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { feedDiets, feedDietItems, feedInventory } from "@/db/schema";
+import { getCurrentFarmId } from "@/db/tenant-context";
+import { calcularRacion } from "@/lib/feeding/diet-calculator";
+import { baseDesdeConsulta, leerConsultaRacion, type ConsultaRacion } from "@/lib/feeding/diet-query";
+import { idsDelMaestro } from "@/lib/feeding/feed-master-repository";
+import { type ClientePrograma, reemplazarPrograma, validarPrograma } from "@/lib/feeding/program-apply";
+import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
+import { markFeedingProgramsReviewed } from "@/lib/feeding/review";
+import { resolverEtapaDeStageKey, type EtapaDeFinca } from "@/lib/feeding/stage-catalog-resolver";
+import { proximoDiaDeConsumo } from "@/lib/feeding/runProgram";
+import { hashExportToken } from "@/lib/export/auth";
+
+export type { ConsultaRacion };
+
+export type OrigenPrecio = "bodega" | "declarado" | "referencia";
+
+/** Fila ya reducida a lo que se persiste en `feed_diet_items`. */
+export type LineaGuardada = {
+  /** La clave de fila que usó el LP: `feed_inventory.id` si vino de la despensa, `IG-###` si vino del maestro. */
+  ig: string;
+  nombre: string;
+  gramosPorAnimal: number;
+  participacionTalCualPct: number;
+  precioKgTalCual: number;
+  deLaFinca: boolean;
+  origenPrecio: OrigenPrecio;
+  camposEstimados: string[];
+  /** Lo escribe `resolverSacos`: null hasta saber en qué saco de la finca cae la clase. */
+  feedInventoryId: string | null;
+};
+
+export type DietaConLineas = (typeof feedDiets.$inferSelect) & { lineas: LineaGuardada[] };
+
+export type GuardarDietaInput = {
+  nombre: string;
+  /** La cadena de consulta, tal cual la arma `aQuery`. No un objeto: ver §2.1 de la spec. */
+  consulta: string;
+  loteId: string | null;
+  animales: number;
+  origenBorradorToken: string | null;
+};
+
+export type ResultadoGuardado =
+  | { ok: true; dieta: DietaConLineas; descontaraDesde: string }
+  | { ok: false; status: 400 | 404; error: string }
+  | {
+    ok: false; status: 409; error: string;
+    motivo: "sin_etapa" | "ambigua" | "conflicto"; etapas: EtapaDeFinca[];
+  };
+
+const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PATRON_TOKEN = /^[A-Za-z0-9_-]{32}$/;
+
+/** `precios` es `ReadonlyMap`; JSON lo convierte en `{}`. Se aplan acá y solo acá. */
+function insumosDe(c: ConsultaRacion): Record<string, unknown> {
+  return { ...c, precios: c.precios === undefined ? null : Object.fromEntries(c.precios) };
+}
+
+/** Drizzle envuelve el error de Postgres en `Failed query: …` y el nombre de la restricción queda en `cause`. */
+function textoDelError(e: unknown): string {
+  const partes: string[] = [];
+  let actual: unknown = e;
+  for (let i = 0; i < 5 && actual; i++) {
+    partes.push(actual instanceof Error ? actual.message : String(actual));
+    actual = (actual as { cause?: unknown }).cause;
+  }
+  return partes.join(" ");
+}
+
+export function parsearPlato(body: unknown): { ok: true; input: GuardarDietaInput } | { ok: false; error: string } {
+  if (typeof body !== "object" || body === null) return { ok: false, error: "El cuerpo debe ser un objeto JSON." };
+  const b = body as Record<string, unknown>;
+  const nombre = typeof b.nombre === "string" ? b.nombre.trim() : "";
+  if (nombre.length === 0 || nombre.length > 120) return { ok: false, error: "Ponle un nombre a la mezcla (1 a 120 caracteres)." };
+  const consulta = typeof b.consulta === "string" ? b.consulta.trim() : "";
+  if (consulta.length === 0 || consulta.length > 4000) {
+    return { ok: false, error: "Falta `consulta`: sin la cadena de la calculadora no hay mezcla que recalcular." };
+  }
+  const animales = Number(b.animales);
+  if (!Number.isInteger(animales) || animales <= 0 || animales > 1_000_000) {
+    return { ok: false, error: "`animales` debe ser un entero mayor que 0." };
+  }
+  return {
+    ok: true,
+    input: {
+      nombre, consulta, animales,
+      loteId: typeof b.lote === "string" && PATRON_UUID.test(b.lote) ? b.lote : null,
+      origenBorradorToken: typeof b.origenBorradorToken === "string" && PATRON_TOKEN.test(b.origenBorradorToken)
+        ? b.origenBorradorToken : null,
+    },
+  };
+}
+
+/**
+ * Saco de cada fila. `linea.ig` es la clave que usó el LP: uuid ⇒ es `feed_inventory.id` (la fila es un saco de
+ * la finca); `IG-###` ⇒ puede que la finca ya tenga un saco de esa clase, y si no, se funda uno con el precio
+ * que el productor declaró para esa fila.
+ *
+ * La fila uuid ajena se rechaza en vez de ignorarse: aceptar una id que no es de la finca escribiría un
+ * programa que descuenta el inventario de otra granja.
+ */
+async function resolverSacos(
+  tx: ClientePrograma, farmId: string, lineas: LineaGuardada[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ids = lineas.map((l) => l.ig).filter((ig) => PATRON_UUID.test(ig));
+  const deLaFinca = ids.length === 0 ? [] : await tx.select({ id: feedInventory.id }).from(feedInventory)
+    .where(and(eq(feedInventory.farmId, farmId), inArray(feedInventory.id, ids)));
+  const validos = new Set(deLaFinca.map((f) => f.id));
+  const ajeno = lineas.find((l) => PATRON_UUID.test(l.ig) && !validos.has(l.ig));
+  if (ajeno) return { ok: false, error: `«${ajeno.nombre}» no es un alimento de tu inventario.` };
+
+  const clases = [...new Set(lineas.map((l) => l.ig).filter((ig) => !PATRON_UUID.test(ig)))];
+  const existentes = clases.length === 0 ? [] : await tx.select({
+    id: feedInventory.id, standardCatalogId: feedInventory.standardCatalogId,
+  }).from(feedInventory)
+    .where(and(eq(feedInventory.farmId, farmId), inArray(feedInventory.standardCatalogId, clases)));
+  const porClase = new Map(existentes.map((f) => [f.standardCatalogId as string, f.id]));
+
+  for (const linea of lineas) {
+    if (PATRON_UUID.test(linea.ig)) { linea.feedInventoryId = linea.ig; continue; }
+    const conocido = porClase.get(linea.ig);
+    if (conocido) { linea.feedInventoryId = conocido; continue; }
+    if (linea.precioKgTalCual <= 0) {
+      return { ok: false, error: `«${linea.nombre}» no tiene saco en tu inventario y no hay precio con el que fundarlo.` };
+    }
+    const [creado] = await tx.insert(feedInventory).values({
+      farmId, standardCatalogId: linea.ig, name: linea.nombre, unit: "kg",
+      costPerUnit: linea.precioKgTalCual.toFixed(4), currentStock: "0",
+    }).returning({ id: feedInventory.id });
+    porClase.set(linea.ig, creado.id);
+    linea.feedInventoryId = creado.id;
+  }
+  return { ok: true };
+}
+
+/**
+ * Filas del plato convertidas en entradas de programa. Dos filas pueden caer en el mismo saco (el maíz del
+ * lote y el maíz del catálogo) y `normalizeProgramEntries` rechaza repetir `feedId`, así que se suman acá.
+ * `percentage` en 0 no es un dato falso: le pide al normalizador que lo derive de los gramos.
+ */
+function fusionarPorSaco(lineas: LineaGuardada[]): { feedId: string; dailyAmountPerHen: number; percentage: number }[] {
+  const sumas = new Map<string, number>();
+  for (const l of lineas) {
+    if (l.feedInventoryId === null || l.gramosPorAnimal <= 0) continue;
+    sumas.set(l.feedInventoryId, (sumas.get(l.feedInventoryId) ?? 0) + l.gramosPorAnimal);
+  }
+  return [...sumas].map(([feedId, gramos]) => ({ feedId, percentage: 0, dailyAmountPerHen: gramos }));
+}
+
+export async function guardarYActivar(input: GuardarDietaInput): Promise<ResultadoGuardado> {
+  const farmId = getCurrentFarmId();
+
+  const leida = leerConsultaRacion(new URLSearchParams(input.consulta), {
+    precioObligatorio: false, idsDelMaestro: await idsDelMaestro(),
+  });
+  if (!leida.ok) return { ok: false, status: 400, error: leida.mensaje };
+  const consulta = leida.consulta;
+  if (!consulta.stageKey) return { ok: false, status: 400, error: "Di la etapa antes de guardar la mezcla." };
+
+  const resolucion = await resolverEtapaDeStageKey(farmId, consulta.especie, consulta.stageKey);
+  if (!resolucion.ok) {
+    const lista = resolucion.etapas.map((e) => e.value).join(", ");
+    return {
+      ok: false, status: 409, motivo: resolucion.motivo, etapas: resolucion.etapas,
+      error: resolucion.motivo === "ambigua"
+        ? `«${consulta.stageKey}» le cabe a más de una etapa tuya. Elige cuál: ${lista}.`
+        : `No tienes publicada la etapa «${consulta.stageKey}». Tus etapas de ${consulta.especie}: ${lista || "ninguna"}.`,
+    };
+  }
+
+  // Recálculo servidor: `insumos`, `feed_diet_items` y `feed_programs` salen del mismo número, no de tres
+  // declaraciones que puedan discrepar.
+  const racion = await calcularRacion(baseDesdeConsulta(consulta));
+  const perfil = racion.formulacion.perfil;
+  if (racion.formulacion.estado !== "optimada") {
+    return { ok: false, status: 400, error: racion.formulacion.motivo ?? "La mezcla no cerró con esos alimentos y precios." };
+  }
+  if (perfil === null) return { ok: false, status: 400, error: "La mezcla no tiene perfil: no hay costo que registrar." };
+
+  const gramos = racion.consumoDiarioGTalCual;
+  const linea: LineaGuardada[] = racion.formulacion.lineas.map((l) => {
+    const origen = racion.origenes.porIngrediente[l.ig];
+    const declarado = consulta.precios?.get(l.clase ?? l.ig) ?? consulta.precios?.get(l.ig);
+    return {
+      ig: l.ig, nombre: l.nombre,
+      gramosPorAnimal: (l.participacionTalCualPct / 100) * gramos,
+      participacionTalCualPct: l.participacionTalCualPct,
+      precioKgTalCual: l.precioKgTalCual, deLaFinca: l.deLaFinca,
+      origenPrecio: origen?.precioDeBodega ? "bodega" : declarado !== undefined ? "declarado" : "referencia",
+      camposEstimados: origen?.deFicha ?? [],
+      feedInventoryId: null,
+    };
+  });
+
+  const guardado = await db.transaction(async (tx) => {
+    // La misma llave adaptativa del catch-up (`runProgram.ts:106`): sin ella, guardar mientras se materializa
+    // el día deja un programa a medias.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"feed-program:" + farmId}, 0))`);
+    const resuelto = await resolverSacos(tx, farmId, linea);
+    if (!resuelto.ok) throw new Error(resuelto.error);
+
+    const [rev] = await tx.select({ n: sql<number>`coalesce(max(${feedDiets.revision}), 0)::int` }).from(feedDiets)
+      .where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.stageKey, consulta.stageKey!)));
+
+    // Degradar ANTES de insertar: el índice único parcial no es diferido, así que una segunda mezcla aún no
+    // nacida chocaría contra la activa si el orden fuera el inverso. Y degradar, no borrar: la historia de qué
+    // se dio de comer sobrevive al reemplazo (§2.1).
+    await tx.update(feedDiets).set({ estado: "reemplazada", updatedAt: new Date() })
+      .where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.stageCatalogoId, resolucion.stageCatalogoId),
+        eq(feedDiets.estado, "activa")));
+
+    const [dieta] = await tx.insert(feedDiets).values({
+      farmId, nombre: input.nombre, especie: consulta.especie, stageKey: consulta.stageKey!,
+      stageCatalogoId: resolucion.stageCatalogoId, batchId: input.loteId,
+      gramosPorAnimal: gramos.toFixed(2), animales: input.animales,
+      costoKgTalCual: perfil.costoKgTalCual.toFixed(4),
+      costoAnimalDia: costoAnimalDia(perfil.costoKgTalCual, gramos).toFixed(4),
+      insumos: insumosDe(consulta), revision: rev.n + 1, estado: "activa",
+      origenBorradorHash: input.origenBorradorToken ? hashExportToken(input.origenBorradorToken) : null,
+      activatedAt: new Date(),
+    }).returning();
+
+    await tx.insert(feedDietItems).values(linea.map((l, i) => ({
+      farmId, dietId: dieta.id, ordinal: i, ig: l.ig, feedInventoryId: l.feedInventoryId, nombre: l.nombre,
+      gramosPorAnimal: l.gramosPorAnimal.toFixed(2), participacionTalCualPct: l.participacionTalCualPct.toFixed(2),
+      precioKgTalCual: l.precioKgTalCual.toFixed(4), deLaFinca: l.deLaFinca,
+      origenPrecio: l.origenPrecio, camposEstimados: l.camposEstimados,
+    })));
+
+    const entradas = fusionarPorSaco(linea);
+    if (entradas.length === 0) throw new Error("El plato no tiene ninguna fila con gramos que servir.");
+    const valido = await validarPrograma(entradas, tx);
+    if (!valido.ok) throw new Error(valido.error);
+    await reemplazarPrograma(tx, resolucion.stageCatalogoId, valido.entries);
+    return { dieta, linea };
+  }).catch((e: unknown): { error: string; conflicto: boolean } => {
+    const msg = textoDelError(e);
+    // El índice único parcial es el backstop de dos guardados concurrentes, no el mecanismo.
+    if (/feed_diets_unica_activa_idx/.test(msg)) {
+      return { conflicto: true, error: "Otra mezcla se activó al mismo tiempo en esta etapa. Vuelve a intentar." };
+    }
+    return { conflicto: false, error: e instanceof Error ? e.message : msg };
+  });
+
+  if ("error" in guardado) {
+    return guardado.conflicto
+      ? { ok: false, status: 409, error: guardado.error, motivo: "conflicto", etapas: [] }
+      : { ok: false, status: 400, error: guardado.error };
+  }
+
+  await markFeedingProgramsReviewed(farmId);   // fuera de la transacción, como hace la ruta de programas hoy
+  return {
+    ok: true,
+    dieta: { ...guardado.dieta, lineas: guardado.linea },
+    descontaraDesde: await proximoDiaDeConsumo(),
+  };
+}

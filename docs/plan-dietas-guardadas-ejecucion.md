@@ -929,7 +929,7 @@ export async function guardarYActivar(input: GuardarDietaInput): Promise<Resulta
 export async function proximoDiaDeConsumo(client: Pick<typeof db, "select">): Promise<string>;  // en runProgram.ts
 ```
 
-- [ ] **Step 1: Extraer `baseDesdeConsulta`** — el mapeo `consulta` → args del motor vive hoy solo en
+- [x] **Step 1: Extraer `baseDesdeConsulta`** — el mapeo `consulta` → args del motor vive hoy solo en
   `api/formulador/dieta/route.ts:36-63`. Copiarlo a `saved-diets.ts` garantizaría que la calculadora y el
   guardado discrepen en cuanto alguien agregue un parámetro, así que se mueve, no se duplica. Al final de
   `src/lib/feeding/diet-query.ts`:
@@ -985,7 +985,7 @@ Y la ruta queda `const base = baseDesdeConsulta(consulta);` en lugar del objeto 
 eliminan; el `explorarOpciones` de la 66-71 sigue recibiendo el mismo `base`). `tests/formulador-dieta.test.ts`
 es la red de este refactor: no se le toca una aserción, se corre y tiene que seguir verde.
 
-- [ ] **Step 2: Extraer `proximoDiaDeConsumo` de `runFeedProgramCatchup`** — el día desde el que cobra el
+- [x] **Step 2: Extraer `proximoDiaDeConsumo` de `runFeedProgramCatchup`** — el día desde el que cobra el
   catch-up se necesita **antes** del clic (§4.2) y no puede escribirse dos veces. En
   `src/lib/feeding/runProgram.ts`, poner las líneas 110-121 dentro de una exportada y llamarla desde adentro:
 
@@ -1015,7 +1015,7 @@ Dentro de `runFeedProgramCatchup`, el bloque de `checkpointRow`/`lastRow`/`start
 lee su propio snapshot. `tests/formulador-dieta.test.ts` y cualquier prueba de `runProgram` se corren acá: si
 alguna falló, la extracción cambió de comportamiento y no es un refactor.
 
-- [ ] **Step 3: Pruebas que fallan** — `tests/dietas-guardadas-api.test.ts`. Sesión y finca aisladas con el
+- [x] **Step 3: Pruebas que fallan** — `tests/dietas-guardadas-api.test.ts`. Sesión y finca aisladas con el
   patrón de `tests/formulador-dieta.test.ts:26-47` (`vi.mock("@/lib/auth")`, `granja = crypto.randomUUID()`,
   alta en `farms`), purga en `afterAll`.
 
@@ -1174,11 +1174,11 @@ describe("POST /api/formulador/dietas", () => {
 });
 ```
 
-- [ ] **Step 4: Correr y confirmar el rojo** — `npx vitest run tests/dietas-guardadas-api.test.ts`. Esperado: el
+- [x] **Step 4: Correr y confirmar el rojo** — `npx vitest run tests/dietas-guardadas-api.test.ts`. Esperado: el
   primer `import` de `@/app/api/formulador/dietas/route` falla; cuando exista, el 403 por RBAC es el defecto de
   §6.3 de la spec y debe verse antes de agregar la línea de permiso.
 
-- [ ] **Step 5: Permisos y redacción de costos**
+- [x] **Step 5: Permisos y redacción de costos**
 
 `src/lib/api-rbac.ts`, en la rama de escritura **antes** de
 `if (startsWithPath(pathname, "/api/produccion")) return "production:write";` (línea 311), para que quede junto
@@ -1197,7 +1197,7 @@ if (startsWithPath(pathname, "/api/formulador")) return "production:write";
   "costoanimaldia",
 ```
 
-- [ ] **Step 6: `saved-diets.ts`** — el guardado vive en un módulo para poder probarlo sin HTTP y para que la
+- [x] **Step 6: `saved-diets.ts`** — el guardado vive en un módulo para poder probarlo sin HTTP y para que la
   ruta tenga tres líneas.
 
 ```ts
@@ -1414,7 +1414,7 @@ que T3 dejó exportado; `LineaGuardada` es mutable en `feedInventoryId` a propó
 `resolverSacos` una vez que conoce el saco), y `NormalizedProgramEntry` exige `percentage`, que
 `withDerivedPercentages` recalcula — poner 0 no es un dato falso: es «derívame el porcentaje».
 
-- [ ] **Step 7: La ruta** — `src/app/api/formulador/dietas/route.ts`
+- [x] **Step 7: La ruta** — `src/app/api/formulador/dietas/route.ts`
 
 ```ts
 /**
@@ -1446,11 +1446,11 @@ suposición. Si `withApiHandler` no expone `safeParseJson`, usar el parseo con `
 hermanas (`sed -n '1,40p' src/app/api/produccion/alimentacion/route.ts`) — **verificar antes de escribir**, no
 asumir el nombre.
 
-- [ ] **Step 8: Verde** — `npx vitest run tests/dietas-guardadas-api.test.ts tests/formulador-dieta.test.ts`,
+- [x] **Step 8: Verde** — `npx vitest run tests/dietas-guardadas-api.test.ts tests/formulador-dieta.test.ts`,
   luego `npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p tsconfig.cli.json` y
   `npx eslint src/lib/feeding/saved-diets.ts src/lib/feeding/diet-query.ts src/lib/feeding/runProgram.ts src/app/api/formulador/dieta/route.ts src/app/api/formulador/dietas/route.ts src/lib/api-rbac.ts src/lib/api-handler.ts tests/dietas-guardadas-api.test.ts`.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add src/lib/feeding/saved-diets.ts src/app/api/formulador/dietas/route.ts tests/dietas-guardadas-api.test.ts \
@@ -1458,6 +1458,47 @@ git add src/lib/feeding/saved-diets.ts src/app/api/formulador/dietas/route.ts te
         src/lib/api-rbac.ts src/lib/api-handler.ts
 git commit -m "feat(dietas): guardar la mezcla recalcula y reemplaza el programa de la etapa"
 ```
+
+> **Diferencias registradas al ejecutar Task 4.** Ninguna cambia el diseño; todas son del boceto contra el código real.
+>
+> 1. **`withApiHandler` no toma opciones.** La firma es `withApiHandler(handler)` —un argumento—. El Step 7
+>    escribía `{ permission: "production:write", audit: false }` y eso no compila. El permiso lo resuelve el
+>    envoltorio llamando `getApiPermission(pathname, method, body)`, así que la regla nueva vive en
+>    `src/lib/api-rbac.ts:310` (`/api/formulador` → `production:write` en el ramo de escritura; la lectura ya
+>    caía en `inventory:read` en la línea 155). `safeParseJson` sí existe y su `SyntaxError` lo traduce el
+>    propio envoltorio a 400, así que la ruta no necesita `try/catch`.
+> 2. **Degradar antes de insertar.** El índice único parcial `feed_diets_unica_activa_idx`
+>    `(farm_id, stage_catalogo_id) WHERE estado='activa'` no es diferido: el orden del boceto (insertar la
+>    activa y luego degradar la anterior) chocaba contra sí mismo en el segundo guardado. Se invirtió y se
+>    quitó el `ne(feedDiets.id, …)` que ya no hace falta.
+> 3. **`validarPrograma` recibe el arreglo**, no `{ entries }`. `normalizeProgramEntries` exige
+>    `Array.isArray(raw)`; pasarle el objeto devolvía «Agrega al menos un alimento al programa» —un 400 falso
+>    sobre un plato que sí cerró.
+> 4. **La mezcla del fixture no era la del boceto.** Con IG-012 (lombriz fresca) e IG-007 (larvas BSF) la
+>    postura no cierra. El maestro tiene **una sola** fila con fósforo disponible alto (IG-117, 13.7 % MS) y
+>    sin ella el LP rebota contra el piso de 0.4 % de la etapa; con maíz (IG-015) como grano energético sí
+>    cierra, en seis filas. La finca del test usa `crypto.randomUUID()` en lugar de la id fija `…00b2`, que ya
+>    había chocado contra `farms_pkey` en Task 1.
+> 5. **`disponibles` no encierra el pool: lo abre con piso.** `diet-calculator.ts:908-916` lo convierte en
+>    `forzados` («todos entran») y el catálogo completo termina la mezcla al mínimo costo. Consecuencias
+>    directas sobre las pruebas del Step 3:
+>    - `disponibles=IG-015` **no** es un plato imposible: cierra, y le agrega trigo, soya, carbonato y fosfato
+>      desde el maestro. El caso «mezcla que no cierra» se reescribió con `excluidos` de las filas proteicas
+>      (`SIN_PROTEINA`), donde el motor sí devuelve un 400 que nombra el cuello de botella («proteína: la fila
+>      que más aporta llega a 12.6 % MS (IG-019) y la etapa exige 17.5»).
+>    - El saco que era el programa viejo puede **volver** al programa nuevo (es parte del plato). Lo que se
+>      afirma entonces no es «el trigo desapareció» sino que la fila `100 %` anterior se fue y que las filas
+>      de `feed_programs` son exactamente los sacos de `feed_diet_items`, sumando 100 %.
+> 6. **RBAC: los negativos se piden con roles reales.** `normalizeRole` (`rbac.ts:152-158`) manda cualquier
+>    rol desconocido a `operario`, que **sí** tiene `production:write`; la aserción con `"visitor"` daba
+>    `true` y no era un bug. Ahora se itera sobre veterinario/comercial/financiero/directivo, y la anonimía se
+>    prueba por la ruta (401 y cero filas escritas), que es la frontera que le importa al productor. Se agregó
+>    además `costoanimaldia` a `FINANCE_ONLY_FIELDS` (`api-handler.ts`): es dinero por animal y día, no una
+>    métrica de mezcla.
+>
+> Evidencia: `tests/dietas-guardadas-api.test.ts` 8/8; `formulador-dieta` 21, `diet-query` 23,
+> `feed-program-catchup` 5, `feed-program-cron` 3, `racion-rebano` 8 —60 verdes— como red de las dos
+> extracciones (`baseDesdeConsulta`, `proximoDiaDeConsumo`).
 
 ---
 

@@ -16,7 +16,7 @@ import { withApiHandler } from "@/lib/api-handler";
 import { calcularRacion } from "@/lib/feeding/diet-calculator";
 import { explorarOpciones, type RespuestaFormulador } from "@/lib/feeding/diet-options";
 import { idsDelMaestro } from "@/lib/feeding/feed-master-repository";
-import { leerConsultaRacion } from "@/lib/feeding/diet-query";
+import { baseDesdeConsulta, leerConsultaRacion } from "@/lib/feeding/diet-query";
 
 export const dynamic = "force-dynamic";
 
@@ -32,31 +32,9 @@ export const GET = withApiHandler(async (req: NextRequest) => {
   }
   const consulta = leida.consulta;
 
-  const base = {
-    especie: consulta.especie,
-    stageKey: consulta.stageKey,
-    // El LP trabaja con fracciones; los gramos solo pesan en `gramosPorAnimal` y en el control de ingesta.
-    consumoDiarioGTalCual: consulta.gramos,
-    frescoMaxPct: consulta.fresco,
-    // Tope de lo criado en la finca —seco o fresco—, declarado por la granja. No es el de fresco: ver `diet-query.ts`.
-    fincaMaxPct: consulta.tope,
-    // Marca explícita de origen, fila por fila. Sin ella el motor deduce, y la deducción se equivoca cuando el
-    // forraje se compra en la plaza o el maíz se cría acá.
-    producidos: consulta.producidos,
-    comprados: consulta.comprados,
-    precioReferenciaKg: consulta.precio,
-    // Lo que la granja cría y no tiene registro en bodega: sin este precio se valoraría como si hubiera que comprarlo.
-    precioFincaKg: consulta.finca,
-    // Precio fila por fila escrito en la pantalla («Mis alimentos»): entra al objetivo del LP, no solo a la etiqueta.
-    precioKgPorId: consulta.precios,
-    fecha: consulta.fecha,
-    sinReferencia: consulta.sinReferencia,
-    // Lo que el productor tiene o quiere usar: sin esto, todas las filas formulables son candidatas.
-    disponibles: consulta.disponibles,
-    estacionales: consulta.estacionales,
-    // «Quitar» de la mezcla: filas sacadas del pool a propósito, con la respuesta en `descartes`.
-    excluidos: consulta.excluidos,
-  };
+  // El mapeo `consulta` → args del motor vive en `diet-query.ts` porque el guardado de la mezcla tiene que
+  // armar el mismo plato a partir de la misma cadena.
+  const base = baseDesdeConsulta(consulta);
 
   const resultado = await calcularRacion(base);
 

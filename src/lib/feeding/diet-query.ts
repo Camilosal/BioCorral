@@ -310,3 +310,61 @@ export function levantarExclusiones(args: {
     return clase === null || !tenidos.has(clase);
   });
 }
+
+/**
+ * Lo que `calcularRacion` recibe, derivado de la consulta ya validada. Vive junto al parseador —no junto a la
+ * ruta— porque dos caminos (el GET de `/api/formulador/dieta` y el guardado de la mezcla) tienen que armar
+ * exactamente el mismo plato a partir de la misma cadena. Duplicado el mapeo, el plato guardado empezaría a
+ * discrepar del mostrado en cuanto alguien agregue un parámetro a la consulta.
+ *
+ * Es un subconjunto de los argumentos del motor a propósito: `fuentes` y `maximoAlimentos` no se leen de la
+ * URL, los pone quien llama.
+ */
+export interface BaseRacion {
+  especie: FeedingSpecies;
+  stageKey?: string;
+  consumoDiarioGTalCual?: number;
+  frescoMaxPct?: number;
+  fincaMaxPct?: number;
+  producidos?: string[];
+  comprados?: string[];
+  precioReferenciaKg?: number;
+  precioFincaKg?: number;
+  precioKgPorId?: ReadonlyMap<string, number>;
+  fecha?: string;
+  sinReferencia: boolean;
+  disponibles?: string[];
+  estacionales?: string[];
+  excluidos?: string[];
+}
+
+export function baseDesdeConsulta(c: ConsultaRacion): BaseRacion {
+  return {
+    especie: c.especie,
+    stageKey: c.stageKey,
+    // El LP trabaja con fracciones; los gramos solo pesan en el control de ingesta y en la dosis servida.
+    consumoDiarioGTalCual: c.gramos,
+    frescoMaxPct: c.fresco,
+    // Tope de lo criado en la finca —seco o fresco—, declarado por la granja. No es el de fresco: `fresco`
+    // limita el agua del plato y `tope` de cuánto del plato sale de acá.
+    fincaMaxPct: c.tope,
+    // Marca explícita de origen, fila por fila. Sin ella el motor deduce, y la deducción se equivoca cuando el
+    // forraje se compra en la plaza o el maíz se cría acá.
+    producidos: c.producidos,
+    comprados: c.comprados,
+    // Precio por kilo para las filas sin bodega: es un supuesto declarado, no un dato de la granja.
+    precioReferenciaKg: c.precio,
+    // Lo que la granja cría y no tiene registro en bodega: sin este precio se valoraría como si hubiera que
+    // comprarlo, y el optimador dejaría fuera el grano que está curado y disponible.
+    precioFincaKg: c.finca,
+    // Precio fila por fila («Mis alimentos»): entra al objetivo del LP, no solo a la etiqueta.
+    precioKgPorId: c.precios,
+    fecha: c.fecha,
+    sinReferencia: c.sinReferencia,
+    // Lo que el productor tiene o quiere usar: sin esto, todas las filas formulables son candidatas.
+    disponibles: c.disponibles,
+    estacionales: c.estacionales,
+    // «Quitar» de la mezcla: filas sacadas del pool a propósito.
+    excluidos: c.excluidos,
+  };
+}

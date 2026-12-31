@@ -56,6 +56,8 @@ const FINANCE_ONLY_FIELDS = new Set([
   // precio de compra no. `producto` se quita entero porque lleva adentro el $/kilo de huevo o de canal que se
   // derivó de ese precio; sin precios no hay conversión que afirmar.
   "costokgtalcual", "costokgmateriaseca", "costoporkilogramomateriaseca", "costokiloproducto", "preciokgtalcual",
+  // Dinero por animal y día: es un costo, no una métrica de mezcla. Sin esto, un operario lo vería.
+  "costoanimaldia",
   "producto",
 ]);
 

@@ -305,6 +305,9 @@ export function getApiPermission(
   if (pathname === "/api/analisis/kpis/config") return "analytics:read";
   if (pathname === "/api/finanzas/prorrateo") return "finance:write";
   if (pathname === "/api/adjuntos") return "production:write";
+  // Guardar una mezcla escribe el programa de la etapa: `production:write`, el mismo predicado que la ruta de
+  // programas. Mirar un plato no es gestionar producción, por eso la lectura quedó en `inventory:read` arriba.
+  if (startsWithPath(pathname, "/api/formulador")) return "production:write";
   if (pathname === "/api/soporte/fallas" && verb !== "POST") return "operations:manage";
   if (startsWithPath(pathname, "/api/produccion")) return "production:write";
 
