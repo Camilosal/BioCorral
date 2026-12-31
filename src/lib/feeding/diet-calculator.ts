@@ -1099,11 +1099,21 @@ export async function calcularRacion(args: {
       clase: primera(sacosDe(marca), (c) => clases.get(c) ?? undefined) ?? (marca.startsWith("IG-") ? marca : null),
       motivo,
     });
-    const motivoDe = (marca: string): string => sacosDe(marca)
-      .map((c) => descartadas.get(c) ?? excluidas.get(c)).find((m) => m !== undefined)
-      ?? (estacional.has(marca)
-        ? "La marcaste como «a veces» y esta mezcla no la necesitó."
-        : "El optimador la dejó fuera de la mezcla que cierra con lo que marcaste.");
+    // Regla primero: si el alimento no puede entrar (ficha o pool), eso es lo que hay que decir, sin importar
+    // cómo se marcó. Después viene el caso «pudo entrar y no lo necesitaron», que desde que `formularDieta`
+    // nombra cada cero con «la mezcla óptima no le dio peso» se llevaba la línea «a veces» por delante y la
+    // dejaba inalcanzable. La marca no sacó el alimento: le permitió salir. Decirlo evita que se lea como veto.
+    const motivoDe = (marca: string): string => {
+      const regla = primera(sacosDe(marca), (c) => descartadas.get(c));
+      if (regla !== undefined) return regla;
+      const cero = primera(sacosDe(marca), (c) => excluidas.get(c));
+      if (cero === undefined) {
+        return estacional.has(marca)
+          ? "La marcaste como «a veces» y esta mezcla no la necesitó."
+          : "El optimador la dejó fuera de la mezcla que cierra con lo que marcaste.";
+      }
+      return estacional.has(marca) ? `La marcaste como «a veces» y ${cero}` : cero;
+    };
     const rechazadas = () => [...marcadas]
       .filter((marca) => sacosDe(marca).some((c) => descartadas.has(c) || excluidas.has(c)))
       .map((marca) => fila(marca, motivoDe(marca)));
