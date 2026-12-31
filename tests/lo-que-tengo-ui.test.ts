@@ -376,6 +376,22 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     // El formulario escribe las tres listas que el motor usó —no una instrucción tipo «úsala» que el motor ignore—.
     expect(racionSource).toContain("const { disponibles, estacionales, excluidos } = variante.aplicar");
     expect(racionSource).toContain("escribir({ marcados, estacionales, excluidos }, true)");
+    // Medido en producción: la ventana se abría al llegar los datos, así que el remontaje del panel después de
+    // aplicar la devolvía encima del plato recién elegido. La ventana es controlada —el panel no tiene estado
+    // propio, solo recibe `abierto`— y quien la abre es el callback que resuelve la consulta, no un efecto.
+    expect(opcionesSource).toContain("abierto: boolean;");
+    expect(opcionesSource).toContain("onAbrir: () => void;");
+    expect(opcionesSource).toContain("onCerrar: () => void;");
+    expect(opcionesSource).not.toContain("useState");
+    expect(opcionesSource).not.toContain("useEffect");
+    expect(opcionesSource).not.toContain("anteriores.current");
+    // Se cierra antes de aplicar: las tarjetas que se ven son las de la consulta nueva, no las de la anterior.
+    expect(opcionesSource).toContain("onCerrar();");
+    expect(panelSource).toContain("abierto={opcionesAbiertas}");
+    expect(racionSource).toContain("const [opcionesAbiertas, setOpcionesAbiertas] = useState(false);");
+    expect(racionSource).toContain("const pedidasPendientes = useRef(false);");
+    expect(racionSource).toContain("pedidasPendientes.current = true;");
+    expect(racionSource).toContain("if ((r.opciones?.length ?? 0) > 0) setOpcionesAbiertas(true);");
   });
 
   it("el aviso de que nada se guarda se dice una sola vez, y invita sin gritar", () => {

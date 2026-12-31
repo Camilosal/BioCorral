@@ -66,6 +66,10 @@ export function PanelResultado(props: {
   onPedirOpciones: () => void;
   /** «Usar esta mezcla» desde la ventana de alternativas: la variante elegida por su `id` pasa a ser la principal. */
   onAplicarMezcla: (id: string) => void;
+  /** La ventana de alternativas, controlada desde `RacionCalculator` (ver `OpcionesPanel`). */
+  opcionesAbiertas: boolean;
+  onAbrirOpciones: () => void;
+  onCerrarOpciones: () => void;
 }) {
   const {
     datos,
@@ -80,6 +84,9 @@ export function PanelResultado(props: {
     onRemedio,
     onPedirOpciones,
     onAplicarMezcla,
+    opcionesAbiertas,
+    onAbrirOpciones,
+    onCerrarOpciones,
   } = props;
 
   if (cargando && !datos) {
@@ -216,6 +223,9 @@ export function PanelResultado(props: {
           opciones={datos.opciones}
           onPedir={onPedirOpciones}
           onAplicar={onAplicarMezcla}
+          abierto={opcionesAbiertas}
+          onAbrir={onAbrirOpciones}
+          onCerrar={onCerrarOpciones}
         />
       </div>
     </div>

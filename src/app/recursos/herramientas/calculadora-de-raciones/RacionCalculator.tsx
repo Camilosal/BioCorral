@@ -143,6 +143,15 @@ export function RacionCalculator() {
   const [modalAbierto, setModalAbierto] = useState(false);
   /** Bump al volver al ejemplo: fuerza el remontaje de los campos, que guardan su borrador escrito por dentro. */
   const [revision, setRevision] = useState(0);
+  /** La ventana de alternativas, abierta por quien la pidió (ver `OpcionesPanel`). */
+  const [opcionesAbiertas, setOpcionesAbiertas] = useState(false);
+  /**
+   * «Pedí las alternativas» es una intención del usuario, no un estado del dato: el panel se desmonta mientras
+   * llega la consulta nueva, así que la orden tiene que vivir arriba y consumirse cuando la respuesta trae
+   * variantes. Medido en producción: con la ventana abriéndose al ver los datos, aplicar una mezcla la devolvía
+   * encima del plato recién elegido.
+   */
+  const pedidasPendientes = useRef(false);
   const ultimo = useRef<Formulario>(INICIAL);
   const anunciado = useRef(false);
 
@@ -185,6 +194,10 @@ export function RacionCalculator() {
       .then((r) => {
         if (control.signal.aborted) return;
         setRespuesta({ q: consulta, datos: r, error: null });
+        if (pedidasPendientes.current) {
+          pedidasPendientes.current = false;
+          if ((r.opciones?.length ?? 0) > 0) setOpcionesAbiertas(true);
+        }
         if (!anunciado.current) {
           anunciado.current = true;
           trackAnalyticsEvent("public_racion_calculada", { especie: r.especie, estado: r.estado });
@@ -295,6 +308,7 @@ export function RacionCalculator() {
   /** «Ver opciones» pide la capa de variantes y relanza; después cada cambio la trae incluida. */
   const pedirOpciones = () => {
     setVerOpciones(true);
+    pedidasPendientes.current = true;
     confirmar();
   };
 
@@ -577,6 +591,9 @@ export function RacionCalculator() {
               onRemedio={aplicarRemedio}
               onPedirOpciones={pedirOpciones}
               onAplicarMezcla={aplicarVariante}
+              opcionesAbiertas={opcionesAbiertas}
+              onAbrirOpciones={() => setOpcionesAbiertas(true)}
+              onCerrarOpciones={() => setOpcionesAbiertas(false)}
             />
           )}
         </div>

@@ -14,7 +14,7 @@
  * Lo que no entró y su remedio de un toque vive en `PanelResultado`, junto a la mezcla: separar la explicación del
  * número obligaba a bajar y subir para entender por qué faltaba un alimento.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { OpcionesModal, type VariantePresentable } from "@/components/racion/OpcionesModal";
 import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 
@@ -26,17 +26,16 @@ export function OpcionesPanel(props: {
    * se cierra: la mezcla buena se queda del lado de las tarjetas en lugar de pasar al plato.
    */
   onAplicar?: (id: string) => void;
+  /**
+   * Controlado desde arriba, como en `/formulador`. Medido en producción con la versión anterior —que abría la
+   * ventana al ver `opciones.length` pasar de cero—: aplicar una mezcla desmonta el panel mientras llega la
+   * consulta nueva, y el remontaje volvía a abrir la ventana encima del plato que se acaba de elegir.
+   */
+  abierto: boolean;
+  onAbrir: () => void;
+  onCerrar: () => void;
 }) {
-  const { opciones, onPedir, onAplicar } = props;
-  const [abierto, setAbierto] = useState(false);
-  const anteriores = useRef(0);
-
-  useEffect(() => {
-    // Se abre al llegar, no en cada cambio: si el productor cierra la ventana y toca otro campo, no se le
-    // devuelve encima.
-    if (opciones.length > 0 && anteriores.current === 0) setAbierto(true);
-    anteriores.current = opciones.length;
-  }, [opciones.length]);
+  const { opciones, onPedir, onAplicar, abierto, onAbrir, onCerrar } = props;
 
   const variantes = useMemo<VariantePresentable[]>(
     () => opciones.map((o) => ({
@@ -71,7 +70,7 @@ export function OpcionesPanel(props: {
       ) : (
         <button
           type="button"
-          onClick={() => setAbierto(true)}
+          onClick={onAbrir}
           className="mt-2 min-h-[var(--iw-size-touch-min)] rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)] bg-[var(--iw-semantic-bg-surface)] px-4 text-sm font-bold text-[var(--iw-semantic-action-primary)] hover:bg-[var(--iw-semantic-bg-feature)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]"
         >
           Ver las {opciones.length} mezclas alternativas
@@ -80,7 +79,7 @@ export function OpcionesPanel(props: {
 
       <OpcionesModal
         abierto={abierto}
-        onCerrar={() => setAbierto(false)}
+        onCerrar={onCerrar}
         opciones={variantes}
         puedeVerCostos
         onAplicar={
@@ -88,7 +87,7 @@ export function OpcionesPanel(props: {
             ? (id) => {
                 // Se cierra antes de aplicar: al cambiar las listas se recalculan las propias alternativas, y dejar
                 // la ventana abierta mostraría tarjetas de la consulta anterior.
-                setAbierto(false);
+                onCerrar();
                 onAplicar(id);
               }
             : undefined
