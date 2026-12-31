@@ -298,6 +298,24 @@ export function RacionCalculator() {
     confirmar();
   };
 
+  /**
+   * «Usar esta mezcla»: la alternativa elegada pasa a ser la principal. No se le pide al motor que la vuelva a
+   * sacar —se copian al formulario LAS MISMAS tres listas con las que se calculó (`aplicar`)—, así que la tarjeta
+   * que se vio es la que queda en pantalla. `disponibles: null` es el maestro abierto, y ahí la lista propia se
+   * vacía; `excluidos` reemplaza lo que había, porque el resolver también lo reemplazó.
+   */
+  const aplicarVariante = (id: string) => {
+    const variante = datos?.opciones.find((o) => o.id === id);
+    if (!variante?.mezcla) return;
+    const { disponibles, estacionales, excluidos } = variante.aplicar;
+    // Filtrar la lista actual conserva el nombre escrito por el visitante y su sello de fila pendiente. Los ids
+    // siempre vienen de ahí: toda variante se resolvió sobre un subconjunto de lo marcado, o sobre nada.
+    const marcados =
+      disponibles === null ? [] : ultimo.current.marcados.filter((m) => disponibles.includes(m.id));
+    escribir({ marcados, estacionales, excluidos }, true);
+    trackAnalyticsEvent("public_racion_variante_aplicada", { id });
+  };
+
   /** El remedio de un toque: el motor ya probó que con este cambio la mezcla cierra, así que se aplica y se
    *  recalcula solo, sin pulsar otra vez el botón de calcular. */
   const aplicarRemedio = (id: string, accion: "a_veces" | "quitar") => {
@@ -352,11 +370,13 @@ export function RacionCalculator() {
           {esEjemplo ? (
             <>
               <b className="text-[var(--iw-semantic-status-warning)]">Ejemplo ilustrativo.</b> Los precios de arranque
-              son de muestra: escribe el tuyo —el de tu zona, no el de una bodega— y la mezcla se recalcula sola.
+              son de muestra: escribe el tuyo —el de tu zona, no el de una bodega— y la mezcla sale con tus números.
             </>
           ) : (
-            "Nada de lo que escribes se guarda ni se asocia a una cuenta."
-          )}
+            <>Estás calculando con lo que escribiste, no con el ejemplo.</>
+          )}{" "}
+          <b className="text-[var(--iw-semantic-text-primary)]">Nada se guarda ni se asocia a una granja:</b> para eso
+          hace falta una cuenta, que es donde viven el inventario, los lotes y el historial.
         </p>
         <button
           type="button"
@@ -459,21 +479,7 @@ export function RacionCalculator() {
             </div>
           </Paso>
 
-          <Paso n={4} titulo="¿Cuántos tienes?" ayuda="Solo multiplica: el número nunca sale de este navegador.">
-            <CampoNumero
-              label={`Cantidad de ${unidad.plural}`}
-              sufijo={unidad.plural}
-              step={5}
-              min={1}
-              max={100000}
-              ejemplo="30"
-              value={borrador.animales}
-              onChange={(v) => escribir({ animales: v }, false)}
-              onCommit={confirmar}
-            />
-          </Paso>
-
-          <Paso n={5} titulo="Ración y topes de tu finca" ayuda="Opcional: se sale de lo que la etapa declara solo si tú lo dices.">
+          <Paso n={4} titulo="¿Cuántos y cuánto comen?" ayuda="Los dos números del plato: cuánto come una y cuántas eres.">
             <div className="grid gap-4 sm:grid-cols-2">
               <CampoNumero
                 label="Ración por animal (g/día)"
@@ -493,6 +499,22 @@ export function RacionCalculator() {
                     : undefined
                 }
               />
+              <CampoNumero
+                label={`Cantidad de ${unidad.plural}`}
+                sufijo={unidad.plural}
+                step={5}
+                min={1}
+                max={100000}
+                ejemplo="30"
+                value={borrador.animales}
+                onChange={(v) => escribir({ animales: v }, false)}
+                onCommit={confirmar}
+              />
+            </div>
+          </Paso>
+
+          <Paso n={5} titulo="Topes de tu finca" ayuda="Opcional: se sale de lo que la etapa declara solo si tú lo dices.">
+            <div className="grid gap-4 sm:grid-cols-2">
               <CampoNumero
                 label="Máximo de lo tuyo en la mezcla (%)"
                 sufijo="%"
@@ -554,6 +576,7 @@ export function RacionCalculator() {
               onQuitarFila={quitarFila}
               onRemedio={aplicarRemedio}
               onPedirOpciones={pedirOpciones}
+              onAplicarMezcla={aplicarVariante}
             />
           )}
         </div>

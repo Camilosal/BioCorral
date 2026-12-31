@@ -32,7 +32,7 @@ async function mezclaActual(disponibles: string[], estacionales?: string[]): Pro
   });
 }
 
-const BASE_OPTS = (disponibles: string[], estacionales?: string[]) => ({
+const BASE_OPTS = (disponibles?: string[], estacionales?: string[]) => ({
   especie: "gallina" as const,
   stageKey: "gallina_postura",
   precioReferenciaKg: 2800,
@@ -151,6 +151,40 @@ describe("explorarOpciones", () => {
     const claves = una.map((v) => v.clave);
     expect(claves.indexOf("sin_restriccion")).toBeGreaterThan(claves.lastIndexOf("plan_b"));
     expect(claves.indexOf("sin_estacional")).toBe(claves.length - 1);
+  });
+
+  /**
+   * El contrato de «Usar esta mezcla» (mejora de uso 2): lo que la pantalla escribe en el formulario son las tres
+   * listas que el motor usó (`aplicar`), así que re-resolver con ellas tiene que dar la misma mezcla al mismo
+   * precio. Si este renglón se rompe, la tarjeta promete una mezcla que la app no reproduce.
+   */
+  it("la tripleta `aplicar` reproduce la mezcla de su tarjeta", async () => {
+    const disponibles = await despensaQueCierra();
+    const r = await mezclaActual(disponibles);
+    const variantes = await explorarOpciones({
+      base: BASE_OPTS(disponibles),
+      mezcla: r.formulacion.lineas.map(({ ig, nombre }) => ({ ig, nombre })),
+    });
+    expect(variantes.length).toBeGreaterThan(1);
+
+    const senas = new Set<string>();
+    for (const v of variantes) {
+      // `clave` repite entre planes B (uno por fila): sin seña propia dos tarjetas serían la misma para la pantalla.
+      expect(senas.has(v.id), `seña repetida: ${v.id}`).toBe(false);
+      senas.add(v.id);
+      if (!v.resultado) continue;
+
+      const esperada = [...v.resultado.formulacion.lineas.map((l) => l.ig)].sort();
+      const repro = await calcularRacion({
+        ...BASE_OPTS(v.aplicar.disponibles ?? undefined),
+        estacionales: v.aplicar.estacionales.length > 0 ? v.aplicar.estacionales : undefined,
+        excluidos: v.aplicar.excluidos,
+      });
+      expect(repro.formulacion.estado, `${v.titulo}: ${repro.formulacion.motivo ?? "—"}`).toBe("optimada");
+      expect([...repro.formulacion.lineas.map((l) => l.ig)].sort()).toEqual(esperada);
+      expect(repro.formulacion.perfil?.costoKgMateriaSeca ?? 0)
+        .toBeCloseTo(v.resultado.formulacion.perfil?.costoKgMateriaSeca ?? 0, 4);
+    }
   });
 
   it("sin despensa no hay capa de opciones: la mezcla principal ya es sin restricción", async () => {

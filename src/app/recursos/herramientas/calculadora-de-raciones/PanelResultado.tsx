@@ -64,6 +64,8 @@ export function PanelResultado(props: {
   onQuitarFila: (id: string) => void;
   onRemedio: (id: string, accion: "a_veces" | "quitar") => void;
   onPedirOpciones: () => void;
+  /** «Usar esta mezcla» desde la ventana de alternativas: la variante elegida por su `id` pasa a ser la principal. */
+  onAplicarMezcla: (id: string) => void;
 }) {
   const {
     datos,
@@ -77,6 +79,7 @@ export function PanelResultado(props: {
     onQuitarFila,
     onRemedio,
     onPedirOpciones,
+    onAplicarMezcla,
   } = props;
 
   if (cargando && !datos) {
@@ -209,7 +212,11 @@ export function PanelResultado(props: {
           onRemedio={onRemedio}
         />
 
-        <OpcionesPanel opciones={datos.opciones} onPedir={onPedirOpciones} />
+        <OpcionesPanel
+          opciones={datos.opciones}
+          onPedir={onPedirOpciones}
+          onAplicar={onAplicarMezcla}
+        />
       </div>
     </div>
   );

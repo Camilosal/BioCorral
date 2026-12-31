@@ -425,6 +425,19 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[]; 
     lanzar(aQuery(form, true));
   };
 
+  /**
+   * «Usar esta mezcla»: la alternativa elegida pasa a ser la principal. No se le ordena al motor que la use —se
+   * escriben las mismas tres listas con las que se calculó (`aplicar`)—, así que la tarjeta que se vio en la ventana
+   * es la que queda en el plato y las alternativas se recalculan contra ella.
+   */
+  const aplicarVariante = (id: string) => {
+    const variante = (datos?.opciones ?? []).find((o) => o.id === id);
+    if (!variante?.resultado) return;
+    const { disponibles, estacionales, excluidos } = variante.aplicar;
+    setOpcionesAbiertas(false);
+    lanzarCon({ marcados: disponibles ?? [], estacionales, excluidos });
+  };
+
   const fijarPrecio = (clase: string, valor: number | null) => {
     const precios = { ...form.precios };
     if (valor === null) delete precios[clase];
@@ -450,6 +463,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[]; 
   /** Las variantes ya calculadas, reducidas a lo que la ventana muestra: renglones, plato y costo. */
   const variantes = useMemo<VariantePresentable[]>(
     () => (datos?.opciones ?? []).map((o) => ({
+      id: o.id,
       clave: o.clave,
       titulo: o.titulo,
       motivo: o.motivo,
@@ -1007,6 +1021,7 @@ export default function FormuladorRacionClient(props: { idsDeBodega?: string[]; 
                   onCerrar={() => setOpcionesAbiertas(false)}
                   opciones={variantes}
                   puedeVerCostos={puedeVerCostos}
+                  onAplicar={aplicarVariante}
                 />
               </div>
               </div>

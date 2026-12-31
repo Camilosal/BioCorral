@@ -17,6 +17,8 @@ const barraSource = readFileSync("src/components/racion/BarraPromedios.tsx", "ut
 const perfilSource = readFileSync("src/components/racion/PerfilMezcla.tsx", "utf8");
 const listaSource = readFileSync("src/components/racion/ListaIngredientes.tsx", "utf8");
 const franjaSource = readFileSync("src/components/racion/FranjaMetodo.tsx", "utf8");
+const ventanaSource = readFileSync("src/components/racion/OpcionesModal.tsx", "utf8");
+const dtoSource = readFileSync("src/lib/feeding/public-ration.ts", "utf8");
 const campoSource = readFileSync("src/components/racion/Campo.tsx", "utf8");
 const shellSource = readFileSync("src/components/LegalPage.tsx", "utf8");
 const clienteSource = readFileSync("src/lib/feeding/catalogo-alimentos-client.ts", "utf8");
@@ -33,8 +35,8 @@ describe("pantalla pública: los 5 campos y su copia", () => {
       "¿Qué crías?",
       "¿En qué etapa está?",
       "Alimentos y precios",
-      "¿Cuántos tienes?",
-      "Ración y topes de tu finca",
+      "¿Cuántos y cuánto comen?",
+      "Topes de tu finca",
     ];
     for (const campo of pasos) {
       expect(racionSource, campo).toContain(campo);
@@ -45,6 +47,17 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     // Ya no hay `<details>` que esconda la captura de animales ni el precio de finca: los dos están en el paso 3 y 4.
     expect(racionSource).not.toContain(">Ajustes<");
     expect(racionSource).toContain("¿Cuánto te sale el kilo de lo que crías?");
+
+    // Mejora de uso 1: los gramos viven con la cantidad —el paso 4 son los dos números del plato— y el paso 5 se
+    // queda solo con los topes. Se pesa por posición, no por ausencia de la cadena: la etiqueta tiene que seguir
+    // existiendo una sola vez en toda la pantalla.
+    expect(racionSource.match(/Ración por animal/g)?.length).toBe(1);
+    const paso4 = racionSource.slice(racionSource.indexOf("Paso n={4}"), racionSource.indexOf("Paso n={5}"));
+    const gramos = paso4.indexOf("Ración por animal (g/día)");
+    const conteo = paso4.indexOf("Cantidad de ${unidad.plural}");
+    expect(gramos, "los gramos salieron del paso 4").toBeGreaterThanOrEqual(0);
+    expect(conteo, "la cantidad salió del paso 4").toBeGreaterThanOrEqual(0);
+    expect(gramos, "los gramos no van al frente de la cantidad").toBeLessThan(conteo);
   });
 
   it("el precio se captura por kilo sin aritmética de bulto, y el dinero del rebaño usa el helper", () => {
@@ -238,6 +251,10 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     // Item 7 del pedido anterior: las notas eran un bloque sin título y con viñetas invisibles.
     expect(franjaSource).toContain("Lo que se tuvo en cuenta");
     expect(franjaSource).toContain("h-1.5 w-1.5 shrink-0 rounded-full");
+    // Mejora de uso 5: la lista larga se pliega. Lo que NO se pliega es la línea de origen, que es la que evita
+    // que la cifra quede huérfana: por eso sigue afirmada arriba, fuera del `<details>`.
+    expect(franjaSource).toContain("<details");
+    expect(franjaSource).toContain("<summary");
     expect(franjaSource).not.toContain('<span aria-hidden="true" className="text-[var(--iw-semantic-accent-ochre)]">');
     expect(racionSource).not.toContain("mb-5 flex flex-wrap items-center gap-3");
   });
@@ -330,8 +347,8 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
       "¿Qué crías?",
       "¿En qué etapa está?",
       "Alimentos y precios",
-      "¿Cuántos tienes?",
-      "Ración y topes de tu finca",
+      "¿Cuántos y cuánto comen?",
+      "Topes de tu finca",
     ]) {
       expect(pageSource, paso).toContain(paso);
       expect(racionSource, paso).toContain(paso);
@@ -344,6 +361,46 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     expect(racionSource).toContain("Crear mi granja gratis");
     // Viñetas reales, no el punto medio que casi no se veía.
     expect(racionSource).toContain("h-1.5 w-1.5 shrink-0 rounded-full");
+  });
+
+  it("una mezcla alternativa se puede quedar como la principal", () => {
+    // Mejora de uso 2: la ventana no puede ser solo un comparador que se lee y se cierra.
+    expect(ventanaSource).toContain("Usar esta mezcla");
+    expect(ventanaSource).toContain("onAplicar?: (id: string) => void");
+    expect(ventanaSource).toContain("key={o.id}");
+    expect(opcionesSource).toContain("onAplicar");
+    expect(racionSource).toContain("const aplicarVariante = (id: string) =>");
+    // Se aplica por seña y no por clase: hay un plan B por fila de la mezcla, todos con `clave: "plan_b"`.
+    expect(opcionesSource).toContain("id: o.id");
+    expect(dtoSource).toContain("id: v.id");
+    // El formulario escribe las tres listas que el motor usó —no una instrucción tipo «úsala» que el motor ignore—.
+    expect(racionSource).toContain("const { disponibles, estacionales, excluidos } = variante.aplicar");
+    expect(racionSource).toContain("escribir({ marcados, estacionales, excluidos }, true)");
+  });
+
+  it("el aviso de que nada se guarda se dice una sola vez, y invita sin gritar", () => {
+    // Mejora de uso 4: estaba en el pie de la ilustración, en la nota del formulario y en la lista de límites.
+    expect(racionSource.match(/Nada se guarda/g)?.length).toBe(1);
+    expect(racionSource).not.toContain("Nada de lo que escribes se guarda");
+    expect(pageSource).not.toContain("Nada se guarda");
+    expect(pageSource).not.toContain("no se guarda ni se asocia");
+    // La invitación indirecta: decir que la cuenta es lo que asocia los datos, no un botón de «regístrate».
+    expect(racionSource).toContain("hace falta una cuenta");
+    expect(racionSource).toContain("donde viven el inventario, los lotes y el historial");
+  });
+
+  it("el encabezado presenta la herramienta, no solo la tira de pasos", () => {
+    // Mejora de uso 3: la columna ancha del `<h1>` llevaba una frase y la tarjeta ilustrada colgaba más abajo.
+    expect(pageSource).toContain("intro={<IntroCalculadora />}");
+    expect(pageSource).toContain("No es una receta guardada");
+    expect(pageSource).toContain("Cuánto sale tu kilo de ración");
+    expect(pageSource).toContain("Qué pasa si te falta uno");
+    expect(pageSource).toContain("Cuánto tienes que comprar");
+    // El meta/JSON-LD sigue con su frase: la presentación larga es solo de pantalla, y el shell toma la cadena de
+    // `description` (una intro armada no sirve para el objeto estructurado).
+    expect(pageSource).toContain("buildPageMetadata({ title, description, path })");
+    expect(pageSource).toContain("description={description}");
+    expect(shellSource).toContain('typeof intro === "string" ? intro : undefined');
   });
 
   it("el bloque de límites tiene título, términos en negrita y cero siglas", () => {
@@ -363,10 +420,10 @@ describe("notas en tooltip, pasos al inicio y gancho legible", () => {
     expect(heading.startsWith("Calculadora de raciones")).toBe(true);
     expect(heading).not.toContain("abierta y sin cuenta");
     expect(pageSource).toMatch(/title=\{heading\}/);
-    // La introducción es una columna de lectura dentro de un contenedor el doble de ancho: el hueco ahora lo
-    // ocupa la franja de pasos y abajo del `<h1>` no queda una banda vacía que solo suma scroll.
+    // La introducción es una columna de lectura y la franja se toma el resto del contenedor: topar la segunda
+    // columna dejaba una banda vacía a la derecha cuando el cuerpo de la página va a todo el ancho.
     expect(shellSource).toContain("headerAside");
-    expect(shellSource).toContain("xl:grid-cols-[minmax(0,44rem)_minmax(0,22rem)]");
+    expect(shellSource).toContain("xl:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]");
   });
 });
 
@@ -396,6 +453,16 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     // El remedio de un toque también vive en esta pantalla, con la misma redacción que en la pública.
     expect(appSource).toContain("aplicarRemedio");
     expect(appSource).toContain("Darlo solo a veces");
+  });
+
+  it("la ventana de alternativas del lado de la cuenta distingue una tarjeta de otra", () => {
+    // `clave` repite entre planes B —hay uno por fila de la mezcla—, así que la lista usaba la clase como clave de
+    // React: dos tarjetas hermanas compartían seña y la ventana no las separaba.
+    expect(appSource).toContain("id: o.id");
+    // Y la ventana también ofrece quedarse con la alternativa, con la misma tripleta que la pantalla pública.
+    expect(appSource).toContain("const aplicarVariante = (id: string) =>");
+    expect(appSource).toContain("lanzarCon({ marcados: disponibles ?? [], estacionales, excluidos })");
+    expect(appSource).toContain("onAplicar={aplicarVariante}");
   });
 
   it("el resultado de la cuenta se arma con la espina compartida, no con una tabla propia", () => {

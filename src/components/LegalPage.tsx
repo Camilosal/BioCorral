@@ -20,7 +20,12 @@ export function PublicPageShell({
   children,
 }: {
   title: string;
-  intro?: string;
+  /**
+   * Debajo del `<h1>`. Una cadena sigue siendo el caso común y se comporta como párrafo; una página que necesite
+   * presentar la herramienta en varios párrafos y una lista pasa un bloque ya armado y el shell deja de pelearse
+   * con él por el ancho. El JSON-LD, que sí exige texto, solo toma la cadena.
+   */
+  intro?: React.ReactNode;
   path?: string;
   description?: string;
   pageType?: WebPageKind;
@@ -47,7 +52,7 @@ export function PublicPageShell({
     ? buildJsonLd({
       path,
       title,
-      description: description ?? intro,
+      description: description ?? (typeof intro === "string" ? intro : undefined),
       pageType,
       breadcrumbs: resolvedBreadcrumbs,
       extraNodes: extraJsonLdNodes,
@@ -96,11 +101,14 @@ export function PublicPageShell({
           {title}
         </h1>
         {intro || headerAside ? (
-          <div className="mt-2 grid items-start gap-5 xl:grid-cols-[minmax(0,44rem)_minmax(0,22rem)]">
+          // La columna ancha es de lectura (44 rem) y la angosta se toma el resto del contenedor: toparla dejaba
+          // una franja muerta a la derecha, y con `items-start` la tarjeta del lado quedaba a media altura del
+          // texto, así que el encabezado se leía desalineado.
+          <div className="mt-2 grid items-stretch gap-5 xl:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]">
             {intro && (
-              <p className="max-w-[var(--iw-size-reading,720px)] text-[var(--iw-semantic-text-secondary)] leading-relaxed">
-                {intro}
-              </p>
+              <div className="max-w-[var(--iw-size-reading,720px)] text-[var(--iw-semantic-text-secondary)] leading-relaxed">
+                {typeof intro === "string" ? <p>{intro}</p> : intro}
+              </div>
             )}
             {headerAside}
           </div>

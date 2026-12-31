@@ -13,7 +13,7 @@
 import {
   calcularRacion, MOTIVO_CAMBIOS_VARIOS, type FuentesCalculadora,
 } from "@/lib/feeding/diet-calculator";
-import { explorarOpciones, type VarianteCalculadora } from "@/lib/feeding/diet-options";
+import { explorarOpciones, type VarianteAplicable, type VarianteCalculadora } from "@/lib/feeding/diet-options";
 import { type CostoProducto } from "@/lib/feeding/costo-producto";
 import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
 import { cifrasDelPerfil, type PerfilCifras } from "@/lib/feeding/perfil-mezcla";
@@ -164,11 +164,15 @@ export interface ResultadoRacionPublica {
   sugerencias: Array<{ id: string; nombre: string; motivo: string }>;
   /** Variantes «ver opciones», pedidas con `opciones=1`. `mezcla`/`costo` son la misma forma recortada. */
   opciones: Array<{
+    /** Distingue una tarjeta de otra: `clave` repite entre los planes B, que son uno por fila de la mezcla. */
+    id: string;
     clave: string;
     titulo: string;
     motivo: string;
     mezcla: LineaRacionPublica[] | null;
     costo: CostoReferencial | null;
+    /** Las tres listas que el motor usó: «usar esta mezcla» las escribe en el formulario y la tarjeta se reproduce. */
+    aplicar: VarianteAplicable;
   }>;
 }
 
@@ -299,7 +303,7 @@ export async function calcularRacionPublica(args: {
     ? (await explorarOpciones({ base, mezcla: r.formulacion.lineas.map(({ ig, nombre }) => ({ ig, nombre })) }))
       .map((v: VarianteCalculadora) => {
         const { mezcla, costo } = v.resultado ? proyectar(v.resultado) : { mezcla: null, costo: null };
-        return { clave: v.clave, titulo: v.titulo, motivo: v.motivo, mezcla, costo };
+        return { id: v.id, clave: v.clave, titulo: v.titulo, motivo: v.motivo, mezcla, costo, aplicar: v.aplicar };
       })
     : [];
 

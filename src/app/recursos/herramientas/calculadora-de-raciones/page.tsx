@@ -46,21 +46,22 @@ const STEPS = [
       "no publica precios de alimento.",
   },
   {
-    name: "¿Cuántos tienes?",
-    corto: "Solo multiplica: da el costo del lote al día y al mes.",
+    name: "¿Cuántos y cuánto comen?",
+    corto: "Los gramos por animal y la cantidad: de los dos sale el costo del día.",
     detail:
-      "El número multiplica, no cambia la mezcla: con él salen los gramos del lote, lo que cuesta alimentarlo al día " +
-      "y al mes y los kilos que hay que comprar. Se queda en tu navegador.",
+      "La ración por animal y el número de animales. Vacíos, usan el punto medio de la ventana de la etapa; llenos," +
+      " mandas tú, porque nadie conoce el balde como quien echa. El número multiplica, no cambia la mezcla: con los" +
+      " dos salen los kilos del lote, lo que cuesta alimentarlo al día y al mes y lo que hay que comprar. Los gramos" +
+      " que ves son los que pesas al mezclar: si el plato trae agua, la calculadora sube el peso para que alimente lo" +
+      " mismo que la tabla de la etapa y separa cuánto es materia seca y cuánto agua.",
   },
   {
-    name: "Ración y topes de tu finca",
-    corto: "Opcional: tú mandas los gramos, cuánto de lo tuyo entra y cuánto fresco.",
+    name: "Topes de tu finca",
+    corto: "Opcional: cuánto de lo tuyo entra y cuánto fresco admite el plato.",
     detail:
-      "Los gramos por animal, el porcentaje máximo de lo que tú crías —seco o fresco, porque en la finca también se" +
-      " da maíz, sorgo o un deshidratado— y el porcentaje máximo de alimento con agua. Vacíos, usan la ventana y el" +
-      " tope de la etapa; llenos, obligan a la mezcla a respetar lo que tú mandas. Los gramos que ves son los que" +
-      " pesas al mezclar: si el plato trae agua, la calculadora sube el peso para que alimente lo mismo que la tabla" +
-      " de la etapa y separa cuánto es materia seca y cuánto agua.",
+      "El porcentaje máximo de lo que tú crías —seco o fresco, porque en la finca también se da maíz, sorgo o un" +
+      " deshidratado— y el porcentaje máximo de alimento con agua. Vacíos, usan el tope que declara la etapa; llenos," +
+      " obligan a la mezcla a respetar lo que tú mandas.",
   },
 ];
 
@@ -153,19 +154,77 @@ function PasosVisibles() {
   );
 }
 
+/** Lo que el productor se lleva de la herramienta, en tres frases que se pueden verificar en la misma pantalla. */
+const APORTES: Array<[string, string]> = [
+  [
+    "Cuánto sale tu kilo de ración",
+    "El costo por kilo, por animal al día y por lote al mes, tasado con los precios que tú escribiste —los de tu" +
+      " zona, no los de una casa comercial.",
+  ],
+  [
+    "Qué pasa si te falta uno",
+    "Las mezclas alternativas recalculan la cuenta sin cada alimento: dicen si la etapa cierra sin él, qué lo" +
+      " reemplaza y cuánto sube o baja.",
+  ],
+  [
+    "Cuánto tienes que comprar",
+    "Los kilos del lote al día y al mes, y hasta dónde puede llegar lo que crías en la finca sin que el plato deje" +
+      " de cumplir.",
+  ],
+];
+
+/**
+ * La presentación de la herramienta, en la columna ancha del encabezado.
+ *
+ * `description` —una frase, para el `<meta>` y el JSON-LD— no alcanza para explicar qué se calcula y contra qué, así
+ * que la pantalla la desarrolla acá: qué sale, por qué existe esto y con qué se queda quien la usa. Va en la
+ * columna de 44 rem frente a la tarjeta ilustrada: una sola línea dejaba un hueco que se leía como página mal
+ * cortada.
+ */
+function IntroCalculadora() {
+  return (
+    <>
+      <p>
+        Elige el animal y la etapa, di qué alimentos tienes y escribe cuánto te cuesta el kilo. La calculadora
+        resuelve en el momento <b className="text-[var(--iw-semantic-text-primary)]">la mezcla de menor costo que
+        cumple los rangos de proteína, energía, calcio, fósforo y fibra de esa etapa</b>, y te dice cuánto sale
+        alimentar el lote al día y al mes. No es una receta guardada: es el mismo optimizador de la app corriendo
+        sobre el maestro de alimentos, y se recalcula sola cada vez que cambias un precio o quitas un ingrediente.
+      </p>
+      <p>
+        Existe porque el alimento es la mitad o más de lo que cuesta producir y, aun así, es el número que menos se
+        puede revisar: las recetas vienen de afuera y el precio de la vereda no está en ninguna tabla. Acá el precio
+        lo pones tú, y la mezcla se arma contra esa cifra.
+      </p>
+      <ul className="mt-3 grid gap-2">
+        {APORTES.map(([titulo, detalle]) => (
+          <li key={titulo} className="flex gap-2">
+            <span aria-hidden="true" className={VIÑETA} />
+            <span className="min-w-0 flex-1">
+              <b className="text-[var(--iw-semantic-text-primary)]">{titulo}</b> — {detalle}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** La ilustración de la herramienta, ahora en el hueco del encabezado: adorna menos que un bloque de texto. */
 function FiguraIntro() {
   return (
-    <figure className="rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-3">
+    // La tarjeta se estira con la columna y el dibujo sube con ella: a 240 px fijos el encabezado quedaba corto
+    // frente a la introducción y la ilustración parecía pegada arriba de un espacio vacío.
+    <figure className="flex h-full flex-col items-center justify-center gap-3 rounded-[var(--iw-radius-card)] border border-[var(--iw-semantic-border-default)] bg-[var(--iw-semantic-bg-subtle)] p-4">
       <img
         src="/images/herramientas/calculadora-de-raciones.svg"
         alt=""
         width={240}
         height={160}
-        className="mx-auto h-auto w-full max-w-[15rem]"
+        className="h-auto w-full max-w-[30rem]"
       />
-      <figcaption className="mt-2 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
-        Nada se guarda: escribes tus precios, sale una mezcla y se recalcula sola cuando cambias uno.
+      <figcaption className="max-w-[26rem] text-center text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+        Escribes tus precios, sale una mezcla y se recalcula sola cuando cambias uno.
       </figcaption>
     </figure>
   );
@@ -177,7 +236,7 @@ export default function CalculadoraDeRacionesPage() {
   return (
     <PublicPageShell
       title={heading}
-      intro={description}
+      intro={<IntroCalculadora />}
       headerAside={<FiguraIntro />}
       path={path}
       description={description}
@@ -270,9 +329,9 @@ export default function CalculadoraDeRacionesPage() {
                   "declaradas en el maestro.",
               ],
               [
-                "Nada se guarda",
-                "Lo que escribes no se guarda ni se asocia a una cuenta. La consulta se limita por dirección IP para " +
-                  "que la herramienta siga abierta.",
+                "Se limita por IP",
+                "Para que la herramienta siga abierta a cualquiera, las consultas tienen un tope por dirección IP: si " +
+                  "aparece el aviso de esperar, vuelve en unos minutos.",
               ],
             ].map(([titulo, detalle]) => (
               <li key={titulo} className="flex gap-2">

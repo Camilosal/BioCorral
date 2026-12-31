@@ -568,7 +568,15 @@ describe("la despensa viaja recortada al público", () => {
     for (const n of cuerpo.noEntraron) expect(Object.keys(n).sort()).toEqual(["id", "motivo", "nombre"]);
     for (const s of cuerpo.sugerencias) expect(Object.keys(s).sort()).toEqual(["id", "motivo", "nombre"]);
     for (const o of cuerpo.opciones) {
-      expect(Object.keys(o).sort()).toEqual(["clave", "costo", "mezcla", "motivo", "titulo"]);
+      // `id` y `aplicar` viajaron el 2026-12-31 con «Usar esta mezcla»: `id` separa los planes B (todos comparten
+      // `clave` y la fila quitada), y `aplicar` son las tres listas con las que el motor calculó la tarjeta, que es
+      // lo que el formulario escribe al aplicarla. Son ids de alimento, que ya viajan en `mezcla` y `sugerencias`.
+      expect(Object.keys(o).sort()).toEqual(["aplicar", "clave", "costo", "id", "mezcla", "motivo", "titulo"]);
+      expect(Object.keys(o.aplicar).sort()).toEqual(["disponibles", "estacionales", "excluidos"]);
+      expect(o.aplicar.disponibles === null || Array.isArray(o.aplicar.disponibles), "`null` = maestro abierto")
+        .toBe(true);
+      expect(Array.isArray(o.aplicar.estacionales)).toBe(true);
+      expect(Array.isArray(o.aplicar.excluidos)).toBe(true);
       if (o.mezcla === null) expect(o.costo).toBeNull();
       if (o.mezcla !== null) {
         expect(Object.keys(o.mezcla[0]).sort()).toEqual([...CLAVES_FILA]);

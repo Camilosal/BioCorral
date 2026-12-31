@@ -8,9 +8,12 @@
  * pertenece a este pie es lo que cambia con cada consulta: con qué precio se tasó, cuántos gramos de los que pesas
  * son materia seca y cuántas filas del maestro tenían derecho a entrar.
  *
- * Los supuestos van abiertos, no escondidos: son la diferencia entre «tu mezcla costaría esto» y «esto cuesta en la
- * tienda», y nadie debe leer la cifra sin leer de dónde salió.
+ * Los supuestos van en acordeón cerrado, no en un bloque que ocupa más que la mezcla: son seis o siete renglones que
+ * se consultan una vez, no en cada lectura. Lo que nunca se pliega es la línea de abajo —«De dónde sale este
+ * número»—, que dice el precio con el que se tasó, cuántos gramos son agua y cuántas filas competían: sin esa frase
+ * la cifra quedaría huérfana de origen.
  */
+import { ChevronDown } from "lucide-react";
 import { entero } from "@/lib/numeros-es-co";
 
 export function FranjaMetodo(props: {
@@ -33,17 +36,25 @@ export function FranjaMetodo(props: {
       {/* Subítulo y viñetas reales: sin cabecera las notas se leían como un solo párrafo pegado al resto, y el
           punto medio era invisible a tamaño de letra. Van dichas por el motor, no resumidas por la pantalla. */}
       {supuestos.length > 0 ? (
-        <section
-          aria-labelledby="supuestos-titulo"
-          className="rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-feature)] p-3"
-        >
-          <h3
-            id="supuestos-titulo"
-            className="font-display text-base font-bold text-[var(--iw-semantic-text-primary)]"
-          >
-            Lo que se tuvo en cuenta
-          </h3>
-          <ul className="mt-1.5 flex flex-col gap-1.5 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
+        <details className="group rounded-[var(--iw-radius-card)] bg-[var(--iw-semantic-bg-feature)]">
+          {/* El conteo va dicho en la cabecera: quien no despliega sabe cuántas cosas se tuvieron en cuenta. */}
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5">
+            <h3
+              id="supuestos-titulo"
+              className="font-display text-base font-bold text-[var(--iw-semantic-text-primary)]"
+            >
+              Lo que se tuvo en cuenta
+            </h3>
+            <span className="text-xs font-semibold tabular-nums text-[var(--iw-semantic-text-secondary)]">
+              {entero(supuestos.length)}
+            </span>
+            <ChevronDown
+              size={19}
+              aria-hidden="true"
+              className="shrink-0 text-[var(--iw-semantic-action-primary)] motion-safe:transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <ul className="flex flex-col gap-1.5 px-3 pb-3 text-sm leading-relaxed text-[var(--iw-semantic-text-secondary)]">
             {supuestos.map((s) => (
               <li key={s} className="flex gap-2">
                 <span
@@ -54,7 +65,7 @@ export function FranjaMetodo(props: {
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       ) : null}
 
       <p className="mt-3 text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">

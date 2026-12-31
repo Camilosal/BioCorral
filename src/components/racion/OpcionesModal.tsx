@@ -11,12 +11,16 @@
  * con otro nombre?».
  *
  * Las dos pantallas que la usan —la calculadora abierta y el formulador de la cuenta— pasan la variante ya
- * reducida a nombre, porcentaje y costo. El modal no conoce ningún tipo del motor: lo que recibe son renglones.
+ * reducida a nombre, porcentaje y costo. El modal no conoce ningún tipo del motor: lo que recibe son renglones y,
+ * si la pantalla sabe aplicarlos, un `onAplicar` que devuelve la seña de la tarjeta elegida.
  */
 import { useEffect, useId, useRef } from "react";
 import { decimal, entero, moneda } from "@/lib/numeros-es-co";
 
 export interface VariantePresentable {
+  /** Señal única dentro de la consulta: separa un plan B de otro y es lo que se manda al aplicar. */
+  id: string;
+  /** La familia de la variante (`plan_b`, `sin_restriccion`, `sin_estacional`): se repite entre tarjetas. */
   clave: string;
   titulo: string;
   /** Por qué existe esta variante, en una línea: qué se cambió contra la mezcla de arriba. */
@@ -33,8 +37,13 @@ export function OpcionesModal(props: {
   opciones: VariantePresentable[];
   /** El rol que no lee finanzas ve los renglones sin el renglón de plata: no se inventa un costo. */
   puedeVerCostos: boolean;
+  /**
+   * Presente solo donde la variante se puede volver la mezcla principal. La tarjeta lo ofrece bajo su propia
+   * mezcla: lo que se lee acá es lo que queda arriba, no una sugerencia para volver al buscador.
+   */
+  onAplicar?: (id: string) => void;
 }) {
-  const { abierto, onCerrar, opciones, puedeVerCostos } = props;
+  const { abierto, onCerrar, opciones, puedeVerCostos, onAplicar } = props;
   const caja = useRef<HTMLDialogElement>(null);
   const titulo = useId();
 
@@ -64,7 +73,8 @@ export function OpcionesModal(props: {
       <p className="mt-1 text-sm leading-snug text-[var(--iw-semantic-text-secondary)]">
         No son recetas nuevas ni marcas recomendadas: es la misma cuenta de arriba, calculada otra vez con una
         condición cambiada. Cada tarjeta dice qué se cambió, con qué alimentos cierra y cuánto sale, para que la
-        diferencia se vea en plata y no en la intuición.
+        diferencia se vea en plata y no en la intuición. La que te sirva la puedes quedar: «Usar esta mezcla» la
+        sube al plato y el resto de la pantalla se recalcula con ella.
       </p>
 
       {opciones.length === 0 ? (
@@ -73,7 +83,7 @@ export function OpcionesModal(props: {
         <ul className="mt-4 flex flex-col gap-3">
           {opciones.map((o) => (
             <li
-              key={o.clave}
+              key={o.id}
               className={[
                 "rounded-[var(--iw-radius-control)] border border-[var(--iw-semantic-border-default)]",
                 "bg-[var(--iw-semantic-bg-subtle)] p-3",
@@ -109,6 +119,26 @@ export function OpcionesModal(props: {
                   {o.costoAnimalDia !== null && o.costoKilo !== null ? " · " : ""}
                   {o.costoKilo !== null ? `${moneda(o.costoKilo)} por kilo tal cual` : ""}
                 </p>
+              ) : null}
+
+              {/* Solo donde cerró: aplicar una tarjeta sin mezcla pondría el plato vacío y eso no se ofrece. */}
+              {onAplicar && o.mezcla !== null ? (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => onAplicar(o.id)}
+                    aria-label={`Usar esta mezcla: ${o.titulo}`}
+                    className={[
+                      "min-h-[var(--iw-size-touch-min)] px-4 text-sm font-bold",
+                      "rounded-[var(--iw-radius-control)] border-2 border-[var(--iw-semantic-action-primary)]",
+                      "bg-[var(--iw-semantic-bg-surface)] text-[var(--iw-semantic-action-primary)]",
+                      "hover:bg-[var(--iw-semantic-bg-feature)]",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iw-semantic-focus-ring)]",
+                    ].join(" ")}
+                  >
+                    Usar esta mezcla
+                  </button>
+                </div>
               ) : null}
             </li>
           ))}

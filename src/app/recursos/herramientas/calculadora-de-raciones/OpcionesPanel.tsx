@@ -21,8 +21,13 @@ import type { ResultadoRacionPublica } from "@/lib/feeding/public-ration";
 export function OpcionesPanel(props: {
   opciones: ResultadoRacionPublica["opciones"];
   onPedir: () => void;
+  /**
+   * Presente solo donde la variante se puede aplicar. Sin esto la ventana sigue siendo un comparador que se lee y
+   * se cierra: la mezcla buena se queda del lado de las tarjetas en lugar de pasar al plato.
+   */
+  onAplicar?: (id: string) => void;
 }) {
-  const { opciones, onPedir } = props;
+  const { opciones, onPedir, onAplicar } = props;
   const [abierto, setAbierto] = useState(false);
   const anteriores = useRef(0);
 
@@ -35,6 +40,7 @@ export function OpcionesPanel(props: {
 
   const variantes = useMemo<VariantePresentable[]>(
     () => opciones.map((o) => ({
+      id: o.id,
       clave: o.clave,
       titulo: o.titulo,
       motivo: o.motivo,
@@ -51,7 +57,8 @@ export function OpcionesPanel(props: {
     <section aria-label="Otras mezclas posibles" className="border-t border-[var(--iw-semantic-border-default)] pt-3">
       {/* Una sola pregunta, dos momentos: antes de pedirlas, el botón dice qué se calcula; después, cuántas hay. */}
       <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
-        Cada alternativa es la misma mezcla recalculada sin un ingrediente: dice si cierra sin él y cuánto cuesta.
+        {`Cada alternativa es la misma mezcla recalculada sin un ingrediente: dice si cierra sin él y cuánto` +
+          ` cuesta${onAplicar ? " —y la puedes dejar como tu mezcla principal." : "."}`}
       </p>
       {opciones.length === 0 ? (
         <button
@@ -76,6 +83,16 @@ export function OpcionesPanel(props: {
         onCerrar={() => setAbierto(false)}
         opciones={variantes}
         puedeVerCostos
+        onAplicar={
+          onAplicar
+            ? (id) => {
+                // Se cierra antes de aplicar: al cambiar las listas se recalculan las propias alternativas, y dejar
+                // la ventana abierta mostraría tarjetas de la consulta anterior.
+                setAbierto(false);
+                onAplicar(id);
+              }
+            : undefined
+        }
       />
     </section>
   );

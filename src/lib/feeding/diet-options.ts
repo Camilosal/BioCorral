@@ -6,12 +6,31 @@
  */
 import { calcularRacion, type ResultadoCalculadora } from "@/lib/feeding/diet-calculator";
 
+/**
+ * Lo que la variante le cambió a la consulta. No es una etiqueta para la pantalla: es el par de listas que el
+ * motor usó de verdad, así que «usar esta mezcla» reproduce la tarjeta en lugar de prometerla. `disponibles: null`
+ * significa abierta al maestro entero —lo que el productor desmarcó—, y `excluidos` reemplaza (no suma) la lista
+ * que venía, porque el resolver también la reemplaza.
+ */
+export type VarianteAplicable = {
+  disponibles: string[] | null;
+  estacionales: string[];
+  excluidos: string[];
+};
+
+/**
+ * Una variante, distinguida por `id` y no por `clave`: hay tantas tarjetas `plan_b` como filas en la mezcla, así que
+ * la clase no las separa. `id` es lo que usa la pantalla como clave de lista y como seña al aplicar una.
+ */
 export type VarianteCalculadora = {
+  /** Estable dentro de una consulta: `plan_b:<ig>` de la fila quitada, o el nombre de la variante general. */
+  id: string;
   clave: "plan_b" | "sin_restriccion" | "sin_estacional";
   titulo: string;
   motivo: string;
   /** `null` = «insustituible»/infeasible honesto (spec §4.1): sin mezcla, sin costo. */
   resultado: ResultadoCalculadora | null;
+  aplicar: VarianteAplicable;
 };
 
 export type RespuestaFormulador = ResultadoCalculadora & { opciones: VarianteCalculadora[] };
@@ -29,7 +48,7 @@ export async function explorarOpciones(args: {
     disponibles?: string[];
     estacionales?: string[];
     excluidos?: string[];
-  }): Promise<ResultadoCalculadora> => {
+  }): Promise<{ resultado: ResultadoCalculadora; aplicar: VarianteAplicable }> => {
     const r = await calcularRacion({
       ...args.base,
       disponibles: extra.disponibles,
@@ -39,7 +58,16 @@ export async function explorarOpciones(args: {
       // recorta igual, para que `conversion` sea null y no un «sin referencia» que nadie pidió.
       sinReferencia: true,
     });
-    return { ...r, conversion: { carne: null, huevo: null } };
+    return {
+      resultado: { ...r, conversion: { carne: null, huevo: null } },
+      // Se devuelve LA MISMA lista que se le pasó al motor: si alguien cambia una de las dos y olvida la otra, la
+      // tarjeta dejaría de reproducirse al aplicarla.
+      aplicar: {
+        disponibles: extra.disponibles ?? null,
+        estacionales: extra.estacionales ?? [],
+        excluidos: extra.excluidos ?? [],
+      },
+    };
   };
 
   const variantes: VarianteCalculadora[] = [];
@@ -49,47 +77,57 @@ export async function explorarOpciones(args: {
     const sinFila = disponibles.filter((ig) => ig !== fila.ig);
     const estacionalesSinFila = (args.base.estacionales ?? []).filter((ig) => ig !== fila.ig);
     // `excluidos` es la garantía: el pool abierto la traería de vuelta como completado barato.
-    const r = await resolver({ disponibles: sinFila, estacionales: estacionalesSinFila, excluidos: [fila.ig] });
+    const { resultado: r, aplicar } = await resolver({
+      disponibles: sinFila,
+      estacionales: estacionalesSinFila,
+      excluidos: [fila.ig],
+    });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
+      id: `plan_b:${fila.ig}`,
       clave: "plan_b",
       titulo: `Sin ${fila.nombre}`,
       motivo: cierra
         ? `La mezcla cierra sin esta fila: otra combinación de lo que marcaste cumple la etapa.`
         : `Sin ${fila.nombre} es insustituible con lo que tienes: la mezcla no cierra.`,
       resultado: cierra ? r : null,
+      aplicar,
     });
   }
 
   // 2. La más barata sin restricción: enseña cuánto cuesta limitarse (spec §4.2).
   {
-    const r = await resolver({ disponibles: undefined, estacionales: undefined });
+    const { resultado: r, aplicar } = await resolver({ disponibles: undefined, estacionales: undefined });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
+      id: "sin_restriccion",
       clave: "sin_restriccion",
       titulo: "Lo más barato del maestro",
       motivo: cierra
         ? "Esta mezcla usa todo el maestro, sin limitarte a lo que marcaste: es la referencia para saber cuánto cuesta limitarse."
         : "Sin tu lista el motor tampoco encontró mezcla para esta etapa.",
       resultado: cierra ? r : null,
+      aplicar,
     });
   }
 
   // 3. Sin lo estacional: solo si hay al menos un chip «a veces» (spec §4.3).
   const estacionales = args.base.estacionales ?? [];
   if (estacionales.length > 0) {
-    const r = await resolver({
+    const { resultado: r, aplicar } = await resolver({
       disponibles: disponibles.filter((ig) => !estacionales.includes(ig)),
       excluidos: estacionales,
     });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
+      id: "sin_estacional",
       clave: "sin_estacional",
       titulo: "Sin lo estacional",
       motivo: cierra
         ? "La mezcla cierra sin lo que marcaste como «a veces»: es el plan para cuando no lo consigas."
         : "Sin lo estacional la mezcla no cierra con lo que queda en tu lista.",
       resultado: cierra ? r : null,
+      aplicar,
     });
   }
 

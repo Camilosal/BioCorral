@@ -777,7 +777,9 @@ describe("la tabla de la mezcla cabe en un teléfono", () => {
     // mientras la columna del peso se niega a aplastarse (`shrink-0`).
     expect(racionSource + panelSource + listaSource).not.toContain("overflow-x-auto");
     expect(listaSource).toContain("[overflow-wrap:anywhere]");
-    expect(listaSource).toContain('className="shrink-0 text-right"');
+    // La columna del peso negó la contracción con un ancho fijo encima (`w-[4.5rem]`), así que la clase se busca
+    // suelta: exigir la cadena completa del `className` ataba la prueba a un detalle de tipografía.
+    expect(listaSource).toContain("shrink-0 text-right");
   });
 
   it("el encabezado denso es opcional y no mueve las otras tablas", () => {
