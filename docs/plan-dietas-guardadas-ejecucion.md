@@ -694,6 +694,18 @@ resolver sea puro y se pueda probar sin UI.
 
 - [ ] **Step 5: Commit** — `git commit -m "feat(dietas): resuelve la etapa de finca desde la clave canónica, preguntando en el empate"`
 
+**Diferencias contra lo escrito aquí, registradas al ejecutar:**
+- El cuarto caso del borrador («resuelve la especie de una fila legacy sin `tipo`» sembrando `Postura gallina`
+  20-null) era **auto-derrotado**: dejaba dos filas con la misma ventana abierta y el siguiente `it` de gallina
+  empataba contra `Infinity`, así que pedía `ok: true` donde el resolver correctamente devuelve `ambigua`. La
+  fila legacy se sembró en el `beforeAll` (`Postura`, `tipo: null`) y el caso comprueba las cuatro etapas juntas.
+- Se cambió `r.etapas.map((e) => e.value).sort()).toEqual(["Juvenil","Levante"])` por un narrowed
+  `if (!r.ok)`, porque `etapas` no existe en la rama `ok: true` y `tsc` lo rechaza.
+- Caso nuevo: una etapa con `isActive = false` no se ofrece aunque encaje perfecto (§2.4 exige filtrar por
+  activa; sin el caso, quitar el `eq(catalogos.isActive, true)` del resolver no rompía nada).
+- El cuarto parámetro se tipó `ClienteLectura = Pick<typeof db, "select">` (el truco de
+  `program-validation.ts:7`) en lugar de `DbLike`/`typeof db`; los tres argumentos del llamado no cambian.
+
 ---
 
 ### Task 3: Extraer `validarPrograma` / `reemplazarPrograma` y que la ruta existente los consuma
