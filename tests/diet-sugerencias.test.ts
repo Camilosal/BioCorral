@@ -52,7 +52,11 @@ async function despensaPobreEnProteina(): Promise<{ ig: string; tope: number }[]
   return ingredientes
     .filter((f) => f.precioKgTalCual > 0 && f.fibraDmPct !== null
       && (f.proteinaDmPct ?? 0) > 0 && (f.proteinaDmPct ?? 0) < (ETAPA.proteinDmMinPct ?? 0)
-      && (f.maximoInclusionPct ?? 100) >= 6)
+      && (f.maximoInclusionPct ?? 100) >= 6
+      // Fuera las bolsas de balanceado de otra etapa: un plato lleva un solo concentrado desde `80b5ead`, así
+      // que marcar IG-003 (levante) en postura se responde con «es balanceado de otra etapa», no con un piso.
+      // Acá se prueba que el catálogo completa la proteína, y eso necesita filas que el pool pueda admitir.
+      && !(f.etapasCubiertas?.length && !f.etapasCubiertas.includes(ETAPA.stageKey)))
     .sort((a, b) => (b.proteinaDmPct ?? 0) - (a.proteinaDmPct ?? 0))
     .slice(0, 3)
     .map((f) => ({ ig: f.ig, tope: f.maximoInclusionPct ?? 100 }));

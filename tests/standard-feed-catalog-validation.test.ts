@@ -8,6 +8,7 @@ import { runPendingMigrations } from "@/db/migrate-prod";
 import { catalogos, feedInventory, feedMovements, feedPrograms, feedMasterItems } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import {
+  buildStandardFeedItem,
   CAMPOS_CRITICOS,
   resolveEffectiveFeedProfile,
   searchStandardFeedItems,
@@ -143,38 +144,37 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     // ficha no publica aminoácidos ni fósforo disponible.
     const tresDeRelleno = ["Lis dig % MS", "Met+Cys dig % MS", "P disp % MS"];
 
-    // IG-001 dejó de ser el ejemplo de fila vacía: `TANDAS.concentrados` la curó con los siete campos citados.
-    // IG-009 (prepupas secas de BSF) tampoco es ya el hueco total que era el 28-dic: la fila trae MS 91,7 ·
-    // PB 41,1 · EM 4 804,02 · Ca 3,3, medido 29-dic-2026 igual en `gallinero_ci`, `el_gallinero_test` y la base
-    // de producción, así que le falta exactamente el trío de relleno. El hueco total lo clava ahora IG-030
-    // (semillas de calabaza), primera fila publicada de rol `alimento` con los siete campos vacíos —41 así,
-    // reproducir con `SELECT count(*) FROM feed_master_items WHERE dry_matter_pct IS NULL AND
-    // crude_protein_dm_pct IS NULL AND energy_kcal_kg_dm IS NULL AND calcium_dm_pct IS NULL AND
-    // lysine_dig_dm_pct IS NULL AND met_cys_dig_dm_pct IS NULL AND available_phosphorus_dm_pct IS NULL`—.
-    expect((await findStandardFeedByIdAsync("IG-030"))?.missingCriticalFields).toEqual(criticosEnOrdenDelCsv);
-    expect((await findStandardFeedByIdAsync("IG-009"))?.missingCriticalFields).toEqual(tresDeRelleno);
-    expect((await findStandardFeedByIdAsync("IG-001"))?.missingCriticalFields,
-      "el concentrado curado sigue sin entrar al formulador").toEqual([]);
-    // IG-015/IG-021/IG-024 traen los siete medidos: no falta ninguno.
-    for (const id of ["IG-015", "IG-021", "IG-024"]) {
-      expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([]);
+    // Qué fila está curada es dato y cambia la vez siguiente que alguien escribe una columna; qué reporta la
+    // ficha cuando la columna está vacía es mecánica. Este bloque se re-apuntó cuatro veces (IG-001, IG-009,
+    // IG-011 e IG-030) por confundir las dos cosas, y el rojo del 31-dic era el pin, no la ficha: IG-030 ya trae
+    // MS · PB · EM · Ca medidos. Se prueba la mecánica apagándole los campos a una fila real, así no envejece.
+    const snapshot = await getFeedMasterSnapshot({ bypassCache: true });
+    const base = snapshot.items.find((i) => i.missingCriticalFields.length === 0);
+    expect(base, "el maestro tiene al menos una fila con los siete campos").toBeDefined();
+
+    type CampoCritico = (typeof CAMPOS_CRITICOS)[number]["campo"];
+    const apagar: Partial<Record<CampoCritico, null>> = {};
+    for (const c of CAMPOS_CRITICOS) apagar[c.campo] = null;
+    expect(buildStandardFeedItem({ ...base!, ...apagar }).missingCriticalFields).toEqual(criticosEnOrdenDelCsv);
+
+    // El bug que originó la prueba: la lista omitía los dos aminoácidos digestibles, y una fila sin Lis/Met+Cys
+    // ni fósforo disponible se pintaba como completa. Cada etiqueta por separado, además, para que un intercambio
+    // entre las dos vecinas («Met+Cys» por «Lis») se vea y no pase como hueco correcto.
+    expect(buildStandardFeedItem({
+      ...base!, lysineDigDmPct: null, metCysDigDmPct: null, availablePhosphorusDmPct: null,
+    }).missingCriticalFields).toEqual(tresDeRelleno);
+    expect(buildStandardFeedItem({ ...base!, metCysDigDmPct: null }).missingCriticalFields)
+      .toEqual(["Met+Cys dig % MS"]);
+    expect(buildStandardFeedItem({ ...base!, lysineDigDmPct: null }).missingCriticalFields)
+      .toEqual(["Lis dig % MS"]);
+
+    // Sobre las filas vivas queda la forma, no el contenido: ninguna etiqueta inventada, ningún orden distinto
+    // al del CSV. Cuánto falta en cada fila ya no se pincha acá —eso lo lee quien cura en
+    // `npm run exportar:huecos-maestro`—.
+    for (const item of snapshot.items) {
+      expect(criticosEnOrdenDelCsv.filter((e) => item.missingCriticalFields.includes(e)), item.id)
+        .toEqual(item.missingCriticalFields);
     }
-    // Las cinco filas de insectos: la lista ya no es uniforme desde que las tandas del maestro curaron
-    // aminoácidos sobre ficha publicada, y el pin va por fila —medido contra `feed_master_items` y contra el
-    // mismo dump el 2026-12-26—. Lo que se prueba acá no es cuántos faltan (eso es dato, cambia al curar) sino
-    // que el hueco se reporta y en el orden del CSV: IG-123 deja el hueco en el medio de la lista y sigue
-    // devolviendo la etiqueta exacta de `Met+Cys`, no las de al lado. `IG-011` ya no sirve de ancla: `0072` le
-    // publicó `met_cys_dig_dm_pct = 0.92`, valor idéntico medido hoy en `gallinero_ci` y en la base viva.
-    for (const id of ["IG-007", "IG-008"]) {
-      expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual([]);
-    }
-    for (const id of ["IG-010", "IG-013"]) {
-      expect((await findStandardFeedByIdAsync(id))?.missingCriticalFields).toEqual(tresDeRelleno);
-    }
-    expect((await findStandardFeedByIdAsync("IG-011"))?.missingCriticalFields).toEqual([]);
-    expect((await findStandardFeedByIdAsync("IG-123"))?.missingCriticalFields).toEqual([
-      "Met+Cys dig % MS",
-    ]);
   });
 
   it("precarga ficha estandarizada al crear alimento y bloquea ingredientes NO USAR", async () => {
