@@ -66,7 +66,7 @@ create table if not exists public.feed_diets (
   insumos jsonb not null,
   revision integer not null default 1,
   estado varchar(12) not null default 'guardada',
-  origen_borrador_hash char(64),
+  origen_borrador_hash varchar(64),
   created_by uuid references public.users(id) on delete set null,
   created_at timestamp not null default now(),
   updated_at timestamp not null default now(),
@@ -90,11 +90,15 @@ Por qué cada columna, y por qué no más:
   etapa muere, la dieta queda huérfana de etapa pero viva como testimonio, y el índice
   parcial de unicidad simplemente deja de aplicarle (dos `null` conviven en un índice único de Postgres, que
   es correcto: sin etapa no hay programa que pisar).
+- **`revision`.** Crece de uno por `(farm_id, stage_key)`. La pantalla lista «Postura · rev 3 (activa)», y el
+  historial de una etapa se lee sin tabla aparte.
 - **`insumos jsonb`.** Es la consulta validada entera (`disponibles`, `excluidos`, `precios`, `fresco`,
   `tope`, `opciones`, `gramos`), no el resultado. Con el resultado solo se podría mostrar el plato; con la
-  consulta se puede recalcular dentro de seis meses y ver qué cambió.
-- **`revision`.** Por `(farm_id, stage_key)`单调 creciente. La pantalla lista «Postura · rev 3 (activa)», y el
-  historial de una etapa se lee sin tabla aparte.
+  consulta se puede recalcular dentro de seis meses y ver qué cambió. Se guarda **normalizada**:
+  `ConsultaRacion.precios` es `ReadonlyMap` (`diet-query.ts:87`) y un `Map` serializado a JSON es `{}`, así que
+  `insumos` registra `precios` como objeto plano `{ "IG-012": 2100 }` y se reconstruye con `new Map(Object.entries(…))`
+  al re-importar. Guardar `JSON.stringify(consulta)` a secas habría perdido los precios escritos fila por fila,
+  que son justo los que cambian la mezcla.
 - **`costo_kg_tal_cual` / `costo_animal_dia`.** Se guardan porque son la promesa económica que motivó el
   cambio: si mañana el precio del maíz sube, hay que poder decir «esta mezcla se activó costando X».
 - **`origen_borrador_hash`.** Liga la dieta guardada con el `public_ration_drafts.token_hash` del que vino,
@@ -111,7 +115,7 @@ create table if not exists public.feed_diet_items (
                                           '00000000-0000-0000-0000-000000000001'::uuid),
   diet_id uuid not null references public.feed_diets(id) on delete cascade,
   ordinal smallint not null,
-  ig varchar(12) not null,
+  ig varchar(40) not null,
   feed_inventory_id uuid references public.feed_inventory(id) on delete set null,
   nombre varchar(200) not null,
   gramos_por_animal numeric(6,2) not null,
@@ -159,12 +163,12 @@ las demás y la llenan el GUC de sesión.
 ```sql
 create table if not exists public.public_ration_drafts (
   id uuid primary key default gen_random_uuid(),
-  token_hash char(64) not null unique,
+  token_hash varchar(64) not null unique,
   token_prefix varchar(12) not null,
-  consulta jsonb not null,
+  consulta text not null,
   resultado jsonb not null,
   nombre varchar(120),
-  ip_hash char(64) not null,
+  ip_hash varchar(64) not null,
   expires_at timestamptz not null,
   claimed_farm_id uuid,
   claimed_diet_id uuid,
@@ -184,14 +188,19 @@ puede prometer que esa finca exista mañana.
   **no tiene `farm_id`** —no hay finca todavía— y una FK suya hacia una tabla que sí lo tiene activaría el
   aborto del purgado de fincas. Son punteros informativos; lo que se borra en cascada es lo otro. Antes de
   escribir esta línea se verificó el invariante (0 de 107) y no se decidió por gusto.
+- Los hashes son `varchar(64)`, no `char(64)`: `char` rellena con espacios y Drizzle leería la clave con
+  relleno, que es una diferencia invisible hasta que una comparación falla. El largo real (sha256 en hex) ya
+  lo fija la app.
 - `token_hash` (sha256 del token) y nunca el token: si alguien lee la tabla, no obtiene acceso a los
   borradores. El token se entrega una sola vez, en la respuesta del POST.
 - `ip_hash` = HMAC con `RATE_LIMIT_HMAC_SECRET` (el mismo material que `buildRateLimitKey`), no la IP cruda:
   es dato personal de un visitante anónimo y solo se necesita para agrupar abuso.
 - `expires_at` = 90 días. Se purga con `delete … where expires_at < now()` en la misma ruta que crea, sin
   cron nuevo.
-- `consulta` y `resultado` se guardan los dos: la consulta es lo que se importa al crear cuenta; el resultado
-  es lo que el visitante vio y lo que hace creíble el enlace compartido.
+- `consulta` es **`text`**, no `jsonb`: guarda la cadena exacta que arma `aQuery`, que es lo que `/formulador`
+  va a meter en `new URLSearchParams(...)`. Guardarla como objeto obligaría a aplanar `precios` (`ReadonlyMap`)
+  y a reconstruirlo al leer, dos conversiones para conservar un dato que ya es una cadena. `resultado` sí es
+  `jsonb`: es lo que el visitante vio y lo que hace creíble el enlace compartido.
 
 ## 3. El resolver de etapa: `(especie, stage_key) → catalogos.id`
 
@@ -233,81 +242,106 @@ válida».
 
 Seis rutas. La séptima que contempló el diseño (`POST /api/formulador/dietas/desde-borrador`) se eliminó:
 era un segundo camino de escritura, más débil que el primero. Importar un borrador ahora solo rellena el
-formulario y recalcula con la despensa real; el写 final es siempre `POST /api/formulador/dietas`. Así el
+formulario y recalcula con la despensa real; el guardado final es siempre `POST /api/formulador/dietas`. Así el
 precio declarado por un anónimo nunca entra en un saco sin que la pantalla lo muestre recalculado.
 
 ### 4.1 `POST /api/formulador/dietas` — guardar y activar
 
 `withApiHandler`, permiso `production:write` (nueva línea en la rama de escritura de `api-rbac.ts`, ver §6).
-Cuerpo:
+
+**El cuerpo lleva la consulta, no la mezcla.** Esto es lo contrario de lo que decía el primer borrador de esta
+spec, y cambió por dos motivos concretos, no por gusto:
+
+- `ConsultaRacion.precios` es `ReadonlyMap<string, number>` (`src/lib/feeding/diet-query.ts:87`). Serializado,
+  un `Map` es `{}`: mandar la consulta como objeto habría guardado un plato **sin** los precios que el productor
+  escribió fila por fila. Lo que sí viaja íntegro es la forma canónica — la cadena que `aQuery`
+  (`FormuladorRacionClient.tsx:142-161`) ya arma y que `/api/formulador/dieta` ya parsea. Un solo parser
+  (`leerConsultaRacion`) para las tres calculadoras, cero validación duplicada.
+- Si el cliente manda las filas, el servidor persiste gramos y precios que **él** declaró, y de ahí salen el saco
+  que se funda y la dosis que se le descuenta del inventario. Recalcular con `calcularRacion` sobre la consulta
+  hace que `feed_diets.insumos`, `feed_diet_items` y `feed_programs` sean tres lecturas del mismo cálculo, no
+  tres declaraciones que pueden discrepar.
 
 ```jsonc
 {
   "nombre": "Postura económica 2026-12",
-  "especie": "gallina",
-  "stageKey": "gallina_postura",
-  "lote": "8b1c…",                    // opcional, broiler_batches.id
-  "animales": 120,
-  "gramosPorAnimal": 118,
-  "consulta": { /* la consulta validada de diet-query, tal cual */ },
-  "lineas": [
-    { "ig": "IG-012", "clase": "IG-012", "nombre": "Maíz amarillo", "gramosPorAnimal": 55,
-      "participacionTalCualPct": 46.6, "precioKgTalCual": 2100, "deLaFinca": true,
-      "origenPrecio": "bodega", "camposEstimados": [] }
-  ],
-  "costoKgTalCual": 2035.4,
-  "costoAnimalDia": 240.2,
-  "origenBorradorToken": "rac_…"      // opcional; la marca como reclamada
+  "consulta": "especie=gallina&etapa=gallina_postura&gramos=118&precios=IG-012%3A2100",
+  "lote": "8b1c…",                 // opcional, broiler_batches.id
+  "animales": 120,                 // metadato nada más: viaja en la URL para no perderse al recargar
+  "origenBorradorToken": "rac_…"   // opcional; la marca como reclamada
 }
 ```
 
-Validaciones y orden dentro de una transacción que toma
+`especie`, `stageKey`, `gramosPorAnimal`, `costoKgTalCual` y `costoAnimalDia` **no** vienen del cliente: salen
+de la consulta validada y del recálculo. Un cuerpo que prometa `costoKgTalCual: 0` no tiene cómo ser verdad.
+
+Orden, todo dentro de una transacción que toma
 `pg_advisory_xact_lock(hashtextextended('feed-program:' + farmId, 0))` — la **misma llave** que
 `runProgram.ts:106`, para que una activación no se intercale con un catch-up en curso:
 
-1. `lineas` no vacía, ≤ 40 filas, cada `gramosPorAnimal ≤ 9999.99` (respeta `MAX_GRAMS` y el tope de
-   ingredientes que ya fija `dieta-disponibles.test.ts`).
-2. `resolverEtapaDeStageKey` → si no es `ok`, **409** con `{ error, motivo, etapas }`.
-3. Insertar/identificar sacos: por cada línea con `clase` no nula, buscar
-   `feed_inventory` de la finca con `standard_catalog_id = clase`; si no hay, crearlo con `unit='kg'`,
-   `currentStock=0` y `costPerUnit = precioKgTalCual`. Los campos que escribe son los que ya escribe
-   `guardarEnInventario` (`FormuladorRacionClient.tsx:372-400`), no una regla nueva. Las líneas sin `clase`
-   (producto propio declarado a mano) **requieren** `feed_inventory_id` explícito o se rechazan con 400 que
-   nombra la fila: sin saco no hay programa.
-4. `insert feed_diets` con `revision = max(revision)+1` de `(farm_id, stage_key)` e `estado='activa'`, más
-   sus `feed_diet_items`.
-5. `update feed_diets set estado='reemplazada', updated_at=now() where farm_id=… and stage_catalogo_id=…
+1. `leerConsultaRacion(new URLSearchParams(body.consulta), { precioObligatorio: false, idsDelMaestro: await idsDelMaestro() })`
+   → si no es `ok`, **400** con `leida.mensaje` tal cual. `precioObligatorio: false` porque dentro de la app la
+   despensa sí tiene precios; es el mismo argumento que usa `api/formulador/dieta/route.ts:24-28`.
+2. Recalcular: `calcularRacion(baseDesdeConsulta(leida.consulta))`. `baseDesdeConsulta` se **extrae** de las
+   líneas 40-60 de esa misma ruta (el mapeo `consulta` → args del motor) para que el guardado no copie el
+   mapeo: copiarlo es garantizar que la calculadora y el guardado discrepen cuando alguien agregue un parámetro.
+   Si `formulacion.estado !== "optimada"` → **400** con `formulacion.motivo` (no se activa una mezcla que no
+   cerró) y si `formulacion.perfil` es `null` → 400, porque sin perfil no hay costo que registrar.
+3. `resolverEtapaDeStageKey(farmId, consulta.especie, consulta.stageKey)` → si no es `ok`, **409** con
+   `{ error, motivo, etapas }`. Sin `stageKey` en la consulta, **400** «di la etapa antes de guardar» — la
+   calculadora siempre lo manda (`aQuery` línea 143), así que un ausencia es un cliente roto, no una etapa
+   legítima.
+4. Sacos: para cada `linea` de `formulacion.lineas`, `clase = linea.clase ?? (/^IG-\d+$/i.test(linea.ig) ? linea.ig : null)`.
+   Con clase, buscar el saco de la finca por `standard_catalog_id` y, si no está, crearlo con `unit='kg'`,
+   `currentStock=0` y `costPerUnit = linea.precioKgTalCual` — los cinco campos que ya manda
+   `guardarEnInventario` (`FormuladorRacionClient.tsx:386-395`), no una regla nueva. Si `ig` ya es un uuid, **es**
+   el saco: se verifica que sea de esta finca; si no, 400 nombrando la fila.
+5. `insert feed_diets` con `revision = max(revision)+1` de `(farm_id, stage_key)` e `estado='activa'`, con
+   `gramos_por_animal = consulta.gramos` (o `consumoDiarioGTalCual` si la compensación por humedad lo cambió:
+   se guarda lo que se va a servir, que es lo que el motor sirvió) y sus `feed_diet_items`, renglón por renglón
+   del recálculo: `gramos_por_animal = participacionTalCualPct / 100 × consumoDiarioGTalCual` (la misma
+   expresión de `diet-calculator.ts:1038`), `precio_kg_tal_cual = linea.precioKgTalCual`, y `origen_precio`
+   derivado sin inventar: `origenes.porIngrediente[ig]?.precioDeBodega` → `bodega`; si no, la fila tenía precio
+   escrito en `consulta.precios` → `declarado`; si no, `referencia`.
+   `costo_animal_dia = costoAnimalDia(perfil.costoKgTalCual, consumoDiarioGTalCual)`
+   (`src/lib/feeding/racion-rebano.ts:16`), no una cuenta paralela.
+6. `update feed_diets set estado='reemplazada', updated_at=now() where farm_id=… and stage_catalogo_id=…
    and estado='activa' and id <> nuevo` — dentro de la misma transacción, para que el índice único parcial
    sea el backstop y no el mecanismo.
-6. Reemplazo del programa: **reutilizar la lógica de la ruta existente**, no copiarla. Se extrae
-   `aplicarProgramaEtapa(tx, stageCatalogoId, entries)` a `src/lib/feeding/program-apply.ts` y la consumen
-   tanto `produccion/etapas/[id]/programa` como esta ruta. Las entradas son
-   `{ feedId: sacoResuelto, dailyAmountPerHen: gramosPorAnimal }` en gramos —`normalizeProgramEntries`
-   (`src/lib/feeding/program-validation.ts:22-37`) exige `0 < gramos ≤ 9999.99` y **rechaza repetir un
-   `feedId`**— así que antes de aplicar hay que: (a) tirar las líneas con `gramosPorAnimal = 0`, que son
-   instantánea del plato pero no van al comedero (si todas son 0, 400), y (b) **sumar** las líneas que
-   resuelven al mismo saco, que es lo que pasa cuando un producto propio y su clase caen en la misma ficha.
-   El porcentaje lo deriva `withDerivedPercentages` y la suma da 100,00 con el residuo en el mayor componente.
-   Los ítems se guardan los dos, sin fundir: lo que se pesó es historia; lo que se fusiona es la dosis.
-7. `markFeedingProgramsReviewed(farmId)` al cerrar la transacción (fuera de `tx`, como hace hoy la ruta).
+7. Reemplazo del programa con la lógica **extraída** de la ruta existente (`src/lib/feeding/program-apply.ts`,
+   ver §6.1), no copiada: `validarPrograma(entradas, tx)` y `reemplazarPrograma(tx, stageCatalogoId, entries)`.
+   Las entradas son `{ feedId: sacoResuelto, dailyAmountPerHen: gramosPorAnimal }` en gramos —
+   `normalizeProgramEntries` (`program-validation.ts:22-37`) exige `0 < gramos ≤ 9999.99` y **rechaza repetir un
+   `feedId`**— así que antes de aplicar hay que: (a) tirar las líneas con `gramos = 0`, que son instantánea del
+   plato pero no van al comedero (si todas son 0, 400), y (b) **sumar** las líneas que resuelven al mismo saco,
+   que es lo que pasa cuando un producto propio y su clase caen en la misma ficha. El porcentaje lo deriva
+   `withDerivedPercentages` y la suma da 100,00 con el residuo en el mayor componente. Los ítems se guardan los
+   dos, sin fundir: lo que se pesó es historia; lo que se fusiona es la dosis.
+8. `markFeedingProgramsReviewed(farmId)` al cerrar la transacción (fuera de `tx`, como hace hoy la ruta).
 
 Respuesta 201: la dieta con sus ítems, el programa aplicado y `{"descontaraDesde": "2026-12-31"}` leído del
-checkpoint efectivo, para que el diálogo de confirmación pueda decir desde cuándo cobra.
+checkpoint efectivo (`proximoDiaDeConsumo`, §6.7), para que el diálogo pueda decir desde cuándo cobra **antes**
+de que el productor le dé a guardar — por eso la misma pantalla lo pide en el `GET` de §4.2.
 
-Errores: 400 (filas inválidas, línea sin saco), 404 (lote inexistente), 409 (etapa no resuelta o concurrente
-que violó la unicidad), 429 si el rol no puede escribir.
+Errores: 400 (consulta inválida, mezcla que no cierra, línea sin saco, etapa ausente), 404 (lote inexistente),
+409 (etapa no resuelta o concurrente que violó la unicidad), 403 si el rol no puede escribir.
 
 ### 4.2 `GET /api/formulador/dietas`
 
 Permiso `inventory:read` (cubierto por la línea existente `api-rbac.ts:155`). Query: `etapa=<stageKey>` y/o
-`lote=<id>`; sin filtros devuelve las activas y las 20 más recientes. Proyecta el DTO con los nombres que
-`FINANCE_ONLY_FIELDS` ya redacta (`costoKgTalCual`, `precioKgTalCual`) más `costoAnimalDia`, que hay que
-añadir a ese `Set` (una línea, con prueba que lo fije). Nunca devuelve `insumos` crudo en la lista: es un
-blob grande y lo que se lee en una lista es el plato, no la receta.
+`lote=<id>`; sin filtros devuelve las activas y las 20 más recientes. Responde
+`{ descontaraDesde, dietas: DietaResumen[] }` — `descontaraDesde` es **de nivel finca** (sale del checkpoint, no
+de la dieta), y viaja acá precisamente para que el diálogo de §7 pueda nombrar el día antes de que el productor
+haga clic: el `POST` ya no puede decírselo, porque para entonces ya escribió.
+
+Proyecta el DTO con los nombres que `FINANCE_ONLY_FIELDS` ya redacta (`costoKgTalCual`, `precioKgTalCual`) más
+`costoAnimalDia`, que hay que añadir a ese `Set` (una línea, con prueba que lo fije). Nunca devuelve `insumos`
+crudo en la lista: es un blob grande y lo que se lee en una lista es el plato, no la receta. Una sola consulta
+con `leftJoin(feedDietItems)` y agrupación en memoria, no N+1.
 
 ### 4.3 `POST /api/formulador/dietas/[id]/activar`
 
-`production:write`. Vuelve a aplicar una dieta vieja: misma transacción y mismo orden de §4.1 pasos 3-7, con
+`production:write`. Vuelve a aplicar una dieta vieja: misma transacción y mismo orden de §4.1 pasos 4-8, con
 la diferencia de que los ítems ya tienen `feed_inventory_id` y solo hay que revalidar que el saco exista, no
 crearlo. Si un saco fue borrado, se reintenta la resolución por `ig`; si tampoco hay clase, **409** nombrando
 la fila: «Maíz amarillo ya no tiene ficha en tu inventario». No se activa un programa con huecos.
@@ -320,11 +354,22 @@ borrar la activa dejaría `feed_programs` apuntando a un plato que nadie registr
 
 ### 4.5 `POST /api/public/racion/guardar`
 
-Sin sesión, fuera de `withApiHandler` igual que `api/public/racion/route.ts`, con `rateLimitResponse` en el
-namespace **`public-racion-draft`**, ventana 1 h, **5 por IP**. Reutiliza `leerConsultaRacion` con
-`precioObligatorio: true` e `idsDelMaestro`, recalcula con `calcularRacionPublica` (el servidor no confía en
-el `resultado` que envía el cliente: se guarda lo que él calcula, y si el cliente mandó un `resultado`
-distinto se ignora en silencio), inserta el borrador y devuelve `{ token, enlace, expiraEn }`.
+Sin sesión, fuera de `withApiHandler` igual que `api/public/racion/route.ts`, con `rateLimitResponse`
+(`src/lib/rate-limit.ts:202`, opciones `{ namespace, windowMs, maxAttempts, message }` —`RateLimitOptions` está
+en la línea 6) en el namespace **`public-racion-draft`**, ventana 1 h, **5 por IP**.
+
+Cuerpo: `{ consulta: string, nombre: string | null }`, donde `consulta` es la cadena que ya arma
+`RacionCalculator.tsx:109-131` (`aQuery`). Reutiliza `leerConsultaRacion` con `precioObligatorio: true` (fuera
+de la app no hay bodega: sin precio declarado no hay costo posible) e `idsDelMaestro`, y **recalcula** con
+`calcularRacionPublica` (`src/lib/feeding/public-ration.ts:223`): el servidor no confía en el `resultado` que
+envía el cliente —no lo acepta siquiera—, se guarda lo que él calculó, así el enlace no puede mostrar una mezcla
+con números inventados. Inserta el borrador y devuelve `{ token, enlace, expiraEn }`.
+
+El token es `crypto.randomBytes(24).toString("base64url")` (32 chars) y lo que se guarda es
+`hashExportToken(token)` (`src/lib/export/auth.ts:119-121`) más `tokenPrefix` de 12 para mostrarlo; la tabla
+nunca ve el token. `ip_hash` sale de `buildRateLimitKey("public-racion-draft-ip", getClientIp(req))`
+(`rate-limit.ts:81,58`), el HMAC que ya existe — no un hash paralelo. En la misma llamada se purga
+`delete … where expires_at < now()`, sin cron nuevo.
 
 El cuerpo no acepta `farm_id`, `email` ni ningún identificador: no hay nada que validar todavía.
 
@@ -332,21 +377,28 @@ El cuerpo no acepta `farm_id`, `email` ni ningún identificador: no hay nada que
 
 Mismo namespace y límite. Busca por `hashExportToken(token)` —reutilizar la función, no escribir un sha256
 paralelo—, devuelve 410 si `expires_at` pasó, 404 si no existe (mismo cuerpo y mismo tiempo de respuesta para
-no regalar un oráculo de enumeración) y 200 con `{ nombre, consulta, resultado, reclamada: bool }`.
+no regalar un oráculo de enumeración) y 200 con `{ nombre, consulta, resultado, reclamada: bool }`. `consulta`
+devuelve la cadena guardada, que es lo que `/formulador` mete en `new URLSearchParams(...)` para reconstruir el
+formulario.
 
 ## 5. Pantalla
 
 Mínimo que cierra el ciclo; no hay pantallas nuevas.
 
-- **`/formulador`**: botón **«Guardar y activar»** en la tarjeta del plato, con diálogo de confirmación que
-  nombre las dos consecuencias duras (§7), y debajo del plato la lista de mezclas de esa etapa (nombre,
-  revisión, estado, gramos/animal, $/animal/día) con «Activar» en las inactivas.
-- **`/inventarios/alimentación`** junto a `ApplyFeedingProgram`: «viene de la mezcla *Postura económica* ·
-  deshacer». «Deshacer» activa la revisión `reemplazada` anterior si existe; si no, lleva a la pantalla de
-  programas para escribir a mano. No promete borrar consumos ya materializados.
-- **Calculadora pública**: «Guardar mi mezcla» → muestra el enlace con el token una sola vez, con el texto de
-  que caduca en 90 días. Si llega con `?borrador=`, `/registro` y `/formulador` lo leen, rellenan el
-  formulario y recalculan.
+- **`/formulador`**: botón **«Guardar y activar»** en la tarjeta del plato, visible solo con
+  `canPerformAction(role, "production:write")` (`useAppRole()` y `canPerformAction` ya importados en
+  `FormuladorRacionClient.tsx:25-26`; la variable existente `puedeRegistrar`, línea 175, **no** sirve: mezcla
+  leer finanzas con registrar un saco). El payload es `{ nombre, consulta, lote, animales }` con la cadena que
+  ya está en el estado `consulta` (línea 251 la usa para `apiFetch("/api/formulador/dieta?…")`) — no se arma
+  otra representación de la consulta en la pantalla. Diálogo de confirmación con las tres consecuencias duras
+  (§7) y el día de `descontaraDesde` leído del `GET`; debajo del plato, la lista de mezclas de esa etapa
+  (nombre, revisión, estado, gramos/animal, $/animal/día) con «Activar» en las inactivas.
+- **`/inventarios/alimentación`** junto a `ApplyFeedingProgram` (`src/app/(app)/inventarios/alimentacion/_components/ApplyFeedingProgram.tsx:8-41`):
+  «viene de la mezcla *Postura económica* · deshacer». «Deshacer» activa la revisión `reemplazada` anterior si
+  existe; si no, lleva a la pantalla de programas para escribir a mano. No promete borrar consumos ya
+  materializados.
+- **Calculadora pública** (`RacionCalculator.tsx`, que es el cliente; `page.tsx` solo monta): «Guardar mi
+  mezcla» → muestra el enlace con el token una sola vez, con el texto de que caduca en 90 días.
 
 ## 6. Registro y guardas
 
@@ -388,7 +440,22 @@ Mínimo que cierra el ciclo; no hay pantallas nuevas.
    Abrir `"/api/public/racion/"` como prefijo sería más corto y está descartado: volvería pública, en silencio,
    cualquier ruta que alguien agregue debajo en el futuro. Las rutas autenticadas de `/api/formulador/dietas`
    **no** van en ninguna de las dos listas.
-5. **`src/lib/api-handler.ts`** — `"costoanimaldia"` en `FINANCE_ONLY_FIELDS`.
+5. **`src/proxy.ts` — llevar el borrador a través del login.** `/login` solo respeta `?next=` y lo sanea a
+   mismo origen (`src/app/login/page.tsx:145-149`), así que sin esto el enlace del borrador se cae en `/inicio`
+   y el flujo «creo cuenta desde el enlace» muere ahí. El precedente es exactamente `/escanear`:
+   `proxy.ts:120-122` redirige `/escanear` con `?next=` armado. Igual para `/formulador` cuando la URL trae
+   `borrador=`: redirigir a `/login?next=%2Fformulador%3Fborrador%3D<token>` (el token va codificado, y el
+   predicado sigue siendo `startsWithPath`, no una comparación de cadena completa).
+6. **`src/lib/api-handler.ts`** — `"costoanimaldia"` en `FINANCE_ONLY_FIELDS`.
+7. **`src/lib/feeding/runProgram.ts`** — extraer el día de descuento. `runFeedProgramCatchup` lo calcula desde
+   dentro (líneas 100-130: `max(appSettings['feeding.program_checkpoint_date'], MAX(feed_movements.date))`, más
+   el `for` que salta días con `consumo_manual`). Ese cálculo se necesita **antes** de hacer clic, en el `GET`
+   de §4.2, y no puede duplicarse. Se extrae a
+   ```ts
+   export async function proximoDiaDeConsumo(client: Pick<typeof db, "select">, farmId: string): Promise<string>;
+   ```
+   y `runFeedProgramCatchup` pasa a llamarla, de modo que la fecha que ve el productor en el diálogo sea la
+   misma que va a usar el motor. Sin esto, la pantalla afirmaría un día que el motor puede no respetar.
 
 ## 7. Riesgos que el diálogo de confirmación tiene que decir
 
@@ -432,32 +499,44 @@ TDD, una prueba escrita antes de cada implementación. Suite focal, no completa.
 - **Nunca** inserta en `catalogos`: conteo idéntico antes y después del caso `sin_etapa`.
 
 **`tests/dietas-guardadas-api.test.ts`**
-- `POST /api/formulador/dietas` con la mezcla de una sola línea: 201, una `feed_diets`, sus ítems,
-  `feed_programs` reemplazado (filas viejas fuera), la dieta anterior `reemplazada`, y el saco creado con
-  `current_stock = 0` y `unit = 'kg'`.
+- `POST /api/formulador/dietas` con `{ nombre, consulta, lote, animales }` de una mezcla de una sola línea:
+  201, una `feed_diets`, sus ítems, `feed_programs` reemplazado (filas viejas fuera), la dieta anterior
+  `reemplazada`, y el saco creado con `current_stock = 0` y `unit = 'kg'`.
+- **El servidor recalcula:** enviar la misma `consulta` con un `lineas` inventado en el cuerpo (o con gramajes
+  distintos) guarda lo que calculó `calcularRacion`, no lo que pidió el cliente. Esta prueba es la que fija el
+  contrato de §4.1; si alguien vuelve a aceptar filas del cliente, falla acá.
+- `consulta` ilegible (falta `gramos`, precio mal formado) → 400 con el `mensaje` de `leerConsultaRacion`.
+- Formulación no optimada (restrição imposible con esos precios) → 400 con el `motivo`.
 - Un segundo guardado de la misma etapa no deja dos activas.
-- Línea sin `clase` ni `feed_inventory_id` → 400 que nombra la fila.
+- Etapa no publicada en la finca → 409 que nombra las etapas existentes y no deja dieta ni programa tocados.
 - Rol `operario` (sin `production:write`) → 403 en POST; rol sin `finance:read` en GET ve `costoKgTalCual` y
   `costoAnimalDia` redactados, y el plato igual.
 - `DELETE` de la activa → 409; tras activar otra → 204 y sus ítems desaparecen por cascade.
 - `activar` con un saco borrado y sin clase → 409 nombrando el alimento.
+- `GET /api/formulador/dietas` devuelve `descontaraDesde` igual a `proximoDiaDeConsumo(farmId)` y una sola
+  consulta SQL para dieta + ítems (pin: el conteo de `feed_diets` leídos es el de las filas, no 1+N).
 - Activación y catch-up: tras guardar, `runFeedProgramCatchup` materializa `consumo_programa` con los gramos
   de la dieta (esta es la prueba que cierra «guardar = activar», y es obligatoria).
 
 **`tests/public-racion-borrador.test.ts`**
-- POST anónimo → 200 con token de 32 chars base64url; la tabla guarda sha256, nunca el token (aserción
-  directa sobre `token_hash`).
+- POST anónimo con `{ consulta, nombre }` → 200 con token de 32 chars base64url; la tabla guarda sha256, nunca
+  el token (aserción directa sobre `token_hash`).
 - El `resultado` enviado por el cliente no se persiste: se persiste el recalculado (mandar un costo
   imposible y comprobar el guardado).
+- **Ida y vuelta de `consulta`:** `GET /api/public/racion/guardar/<token>` devuelve la misma cadena que se
+  envió, y pasarla por `new URLSearchParams(...)` + `leerConsultaRacion` reconstruye `precios` como `Map` con
+  las claves y valores originales (no `{}` — el bug de serialización de §2.1).
 - Sexta creación desde la misma IP en la ventana → 429.
 - GET con token caducado → 410; token inexistente → 404 con el mismo cuerpo que caducado.
 - `expires_at` ≈ now + 90 días.
 
 **Pins de UI** (en `tests/lo-que-tengo-ui.test.ts`, que ya es el archivo de esta pantalla):
-- `FormuladorRacionClient.tsx` contiene «Guardar y activar» y el texto del riesgo 1 y del riesgo 2.
-- `PanelResultado.tsx` (pública) **no** contiene «Guardar y activar»: sin cuenta no hay programa que
-  activar, y un botón que no puede cumplir es un botón mentiroso.
+- `FormuladorRacionClient.tsx` contiene «Guardar y activar» y el texto del riesgo 1 y del riesgo 2, y el botón
+  está condicionado a `canPerformAction(role, "production:write")` —no a `puedeRegistrar`—.
+- `RacionCalculator.tsx` (pública) **no** contiene «Guardar y activar» y sí «Guardar mi mezcla»: sin cuenta no
+  hay programa que activar, y un botón que no puede cumplir es un botón mentiroso.
 - Ninguna de las dos pantallas nombra una segunda calculadora: el pin de «una sola calculadora» sigue verde.
+- `src/proxy.ts` lleva `next` con `borrador=` hacia `/login` (pin de la línea, como el de `/escanear`).
 
 ## 9. Criterio de aceptación
 
@@ -500,3 +579,12 @@ TDD, una prueba escrita antes de cada implementación. Suite focal, no completa.
 6. El límite del borrador es 5/h por IP, más estricto que los 60/15min del cálculo (`public/racion/route.ts`),
    porque escribe.
 7. Ninguna pantalla nueva: las mezclas guardadas viven debajo del plato de `/formulador`.
+8. El cuerpo de `POST /api/formulador/dietas` lleva la **cadena de consulta** (`consulta`, la misma que arma
+   `aQuery`), no una lista de filas calculadas: el servidor parsea y recalcula. Cuesta una formulación extra
+   por guardado; a cambio hay un solo origen de verdad, la `consulta` es lo que ya está en la URL y en el
+   borrador, y se elimina el bug de `Map` → `{}` al serializar (§2.1, §4.1).
+9. `proxy.ts` lleva `next` con `borrador=` al login (§6.5) en vez de hacer que `/formulador` redirija por su
+   cuenta: el saneamiento de mismo origen ya existe en `/login` y reimplementarlo en la pantalla sería una
+   segunda política de redirect que alguien tendrá que mantener alineada.
+10. `proximoDiaDeConsumo` se **extrae** de `runFeedProgramCatchup` en lugar de volver a escribir la fórmula en
+    la ruta de lectura (§6.7): el día que promete el diálogo tiene que salir del mismo código que lo cumple.
