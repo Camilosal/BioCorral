@@ -18,7 +18,7 @@ import { runWithFarmContext } from "@/db/tenant-context";
 import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { runFeedProgramCatchup } from "@/lib/feeding/runProgram";
 import { todayColombiaIso } from "@/lib/date-validation";
-import { POST } from "@/app/api/formulador/dietas/route";
+import { GET, POST } from "@/app/api/formulador/dietas/route";
 import { createTestFarmLocation, purgeTestFarm } from "./helpers";
 
 const mockedSession = vi.hoisted(() => ({
@@ -71,6 +71,12 @@ async function post(body: unknown, role = "propietario") {
 
 const plato = (nombre: string, consulta = MEZCLA, extra: Record<string, unknown> = {}) =>
   post({ nombre, consulta, animales: 120, ...extra });
+
+async function get(q = "", role = "propietario") {
+  sesion(role);
+  const res = await GET(new NextRequest(`http://localhost/api/formulador/dietas${q}`));
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
 
 beforeAll(async () => {
   await runPendingMigrations(pool);
@@ -222,5 +228,67 @@ describe("POST /api/formulador/dietas", () => {
       expect(consumos.every((c) => items.some((i) => i.feedInventoryId === c.feedId))).toBe(true);
       expect(consumos.reduce((a, c) => a + Number(c.quantity), 0)).toBeGreaterThan(0);
     });
+  });
+});
+describe("GET /api/formulador/dietas", () => {
+  it("lista la etapa con sus renglones y el día desde el que cobra", async () => {
+    const { json } = await plato("Listada");
+    const r = await get("?etapa=gallina_postura");
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json.descontaraDesde).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const encontrada = r.json.dietas.find((d: { id: string }) => d.id === json.dieta.id);
+    expect(encontrada, "la mezcla guardada no apareció en su etapa").toBeTruthy();
+    expect(encontrada.lineas.length).toBeGreaterThan(0);
+    expect(encontrada.activatedAt).toBeTruthy();
+    expect(encontrada.insumos).toBeUndefined();      // la cadena cruda no viaja para pintar una lista
+  });
+
+  it("sin filtro: a lo sumo una activa por etapa y la lista acotada", async () => {
+    const r = await get();
+    expect(r.status).toBe(200);
+    expect(r.json.dietas.length).toBeLessThanOrEqual(20);
+    const activasPorEtapa = new Map<string, number>();
+    for (const d of r.json.dietas.filter((d: { estado: string }) => d.estado === "activa")) {
+      activasPorEtapa.set(d.stageKey, (activasPorEtapa.get(d.stageKey) ?? 0) + 1);
+    }
+    expect([...activasPorEtapa.values()].every((n) => n <= 1)).toBe(true);
+  });
+
+  it("quien no lee finanzas ve el plato sin dinero", async () => {
+    const conDinero = await get("?etapa=gallina_postura");
+    expect(conDinero.json.dietas[0].costoKgTalCual).toBeTruthy();
+
+    const r = await get("?etapa=gallina_postura", "operario");
+    expect(r.status).toBe(200);                      // ver qué se da no es leer finanzas
+    for (const d of r.json.dietas) {
+      expect(d.costoKgTalCual).toBeUndefined();
+      expect(d.costoAnimalDia).toBeUndefined();
+      expect(d.lineas.every((l: { precioKgTalCual?: number }) => l.precioKgTalCual === undefined)).toBe(true);
+      expect(d.lineas.length).toBeGreaterThan(0);    // redactar no es negar la mezcla
+    }
+  });
+
+  it("una sola consulta para dietas y renglones, sin importar cuántas haya", async () => {
+    await plato("Otra");
+    const spy = vi.spyOn(db, "select");
+    const una = await get();
+    const consultas = spy.mock.calls.length;
+    spy.mockRestore();
+
+    await plato("Y otra");
+    const spy2 = vi.spyOn(db, "select");
+    const dos = await get();
+    const consultas2 = spy2.mock.calls.length;
+    spy2.mockRestore();
+
+    expect(dos.json.dietas.length).toBeGreaterThan(una.json.dietas.length);
+    expect(consultas2, "el listado crece una consulta por dieta: es N+1").toBe(consultas);
+  });
+
+  it("`lote` ilegible se rechaza antes de tocar la tabla", async () => {
+    const r = await get("?lote=no-es-uuid");
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain("lote");
   });
 });

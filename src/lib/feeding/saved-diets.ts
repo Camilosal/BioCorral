@@ -9,7 +9,7 @@
  * Todo el reemplazo del programa va en una sola transacción, tomada con la misma llave adaptativa que usa el
  * catch-up (`runProgram.ts`): activar mientras se materializa el día dejaría un programa a medias.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { feedDiets, feedDietItems, feedInventory } from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
@@ -61,7 +61,8 @@ export type ResultadoGuardado =
     motivo: "sin_etapa" | "ambigua" | "conflicto"; etapas: EtapaDeFinca[];
   };
 
-const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** `lote` y `id` de dieta llegan por URL y se comparan antes de tocar la tabla. */
+export const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PATRON_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 
 /** `precios` es `ReadonlyMap`; JSON lo convierte en `{}`. Se aplan acá y solo acá. */
@@ -97,7 +98,7 @@ export function parsearPlato(body: unknown): { ok: true; input: GuardarDietaInpu
     ok: true,
     input: {
       nombre, consulta, animales,
-      loteId: typeof b.lote === "string" && PATRON_UUID.test(b.lote) ? b.lote : null,
+      loteId: typeof b.lote === "string" && ES_UUID.test(b.lote) ? b.lote : null,
       origenBorradorToken: typeof b.origenBorradorToken === "string" && PATRON_TOKEN.test(b.origenBorradorToken)
         ? b.origenBorradorToken : null,
     },
@@ -115,14 +116,14 @@ export function parsearPlato(body: unknown): { ok: true; input: GuardarDietaInpu
 async function resolverSacos(
   tx: ClientePrograma, farmId: string, lineas: LineaGuardada[],
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const ids = lineas.map((l) => l.ig).filter((ig) => PATRON_UUID.test(ig));
+  const ids = lineas.map((l) => l.ig).filter((ig) => ES_UUID.test(ig));
   const deLaFinca = ids.length === 0 ? [] : await tx.select({ id: feedInventory.id }).from(feedInventory)
     .where(and(eq(feedInventory.farmId, farmId), inArray(feedInventory.id, ids)));
   const validos = new Set(deLaFinca.map((f) => f.id));
-  const ajeno = lineas.find((l) => PATRON_UUID.test(l.ig) && !validos.has(l.ig));
+  const ajeno = lineas.find((l) => ES_UUID.test(l.ig) && !validos.has(l.ig));
   if (ajeno) return { ok: false, error: `«${ajeno.nombre}» no es un alimento de tu inventario.` };
 
-  const clases = [...new Set(lineas.map((l) => l.ig).filter((ig) => !PATRON_UUID.test(ig)))];
+  const clases = [...new Set(lineas.map((l) => l.ig).filter((ig) => !ES_UUID.test(ig)))];
   const existentes = clases.length === 0 ? [] : await tx.select({
     id: feedInventory.id, standardCatalogId: feedInventory.standardCatalogId,
   }).from(feedInventory)
@@ -130,7 +131,7 @@ async function resolverSacos(
   const porClase = new Map(existentes.map((f) => [f.standardCatalogId as string, f.id]));
 
   for (const linea of lineas) {
-    if (PATRON_UUID.test(linea.ig)) { linea.feedInventoryId = linea.ig; continue; }
+    if (ES_UUID.test(linea.ig)) { linea.feedInventoryId = linea.ig; continue; }
     const conocido = porClase.get(linea.ig);
     if (conocido) { linea.feedInventoryId = conocido; continue; }
     if (linea.precioKgTalCual <= 0) {
@@ -265,6 +266,75 @@ export async function guardarYActivar(input: GuardarDietaInput): Promise<Resulta
   return {
     ok: true,
     dieta: { ...guardado.dieta, lineas: guardado.linea },
+    descontaraDesde: await proximoDiaDeConsumo(),
+  };
+}
+
+/**
+ * Fila de `feed_diet_items` reducida al renglón que pinta la pantalla. Vive en un solo sitio porque `activarDieta`
+ * necesita la misma forma: si la lista y la reactivación proyectaran distinto, el productor reactivaría algo que
+ * no es lo que vio.
+ */
+export function proyectarLinea(item: typeof feedDietItems.$inferSelect): LineaGuardada {
+  return {
+    ig: item.ig, nombre: item.nombre, gramosPorAnimal: Number(item.gramosPorAnimal),
+    participacionTalCualPct: Number(item.participacionTalCualPct),
+    precioKgTalCual: item.precioKgTalCual === null ? 0 : Number(item.precioKgTalCual),
+    deLaFinca: item.deLaFinca, origenPrecio: item.origenPrecio as OrigenPrecio,
+    camposEstimados: (item.camposEstimados as string[]) ?? [], feedInventoryId: item.feedInventoryId,
+  };
+}
+
+/**
+ * Lo que la pantalla pinta. Las claves de dinero van en camelCase exacto porque `FINANCE_ONLY_FIELDS` compara en
+ * minúsculas sobre las claves de la respuesta (`api-handler.ts:43`), y `insumos` no sale: la cadena cruda de la
+ * consulta ya quedó en la tabla para recomputar, no para re-pintar.
+ */
+export type DietaResumen = {
+  id: string; nombre: string; especie: string; stageKey: string; revision: number; estado: string;
+  gramosPorAnimal: string; animales: number; costoKgTalCual: string; costoAnimalDia: string;
+  createdAt: string; activatedAt: string | null; lineas: LineaGuardada[];
+};
+
+/**
+ * Mezclas de la finca, más nuevas primero, con `descontaraDesde` al lado: la lista existe para responder «qué
+ * estoy dando y desde cuándo me lo cobran», y separar las dos respuestas invita a que el día-prometido discrepe
+ * del que el catch-up cumple.
+ *
+ * Una sola consulta con `leftJoin` porque la pantalla se abre en el galpón con señal mala: un `select` de renglones
+ * por dieta sería N+1 sobre un listado que el productor mira de paso.
+ */
+export async function listarDietas(
+  filtro: { stageKey?: string; loteId?: string }, limite = 20,
+): Promise<{ dietas: DietaResumen[]; descontaraDesde: string }> {
+  const farmId = getCurrentFarmId();
+  const condiciones = [eq(feedDiets.farmId, farmId)];
+  if (filtro.stageKey) condiciones.push(eq(feedDiets.stageKey, filtro.stageKey));
+  if (filtro.loteId) condiciones.push(eq(feedDiets.batchId, filtro.loteId));
+
+  const filas = await db.select({ dieta: feedDiets, item: feedDietItems }).from(feedDiets)
+    .leftJoin(feedDietItems, and(eq(feedDietItems.dietId, feedDiets.id), eq(feedDietItems.farmId, farmId)))
+    .where(and(...condiciones))
+    // `createdAt`, no `revision`: la revisión numera una etapa, así que ordenar por ella cruzaría las etapas y
+    // el recorte de la cláusula `limit` se llevaría los platos viejos de una etapa antes que los de otra.
+    .orderBy(desc(feedDiets.createdAt))
+    .limit(limite * 40);
+
+  const porDieta = new Map<string, DietaResumen>();
+  for (const f of filas) {
+    if (!f.dieta) continue;
+    const existente = porDieta.get(f.dieta.id) ?? {
+      id: f.dieta.id, nombre: f.dieta.nombre, especie: f.dieta.especie, stageKey: f.dieta.stageKey,
+      revision: f.dieta.revision, estado: f.dieta.estado, gramosPorAnimal: f.dieta.gramosPorAnimal,
+      animales: f.dieta.animales, costoKgTalCual: f.dieta.costoKgTalCual,
+      costoAnimalDia: f.dieta.costoAnimalDia, createdAt: f.dieta.createdAt.toISOString(),
+      activatedAt: f.dieta.activatedAt?.toISOString() ?? null, lineas: [] as LineaGuardada[],
+    };
+    if (f.item) existente.lineas.push(proyectarLinea(f.item));
+    porDieta.set(f.dieta.id, existente);
+  }
+  return {
+    dietas: [...porDieta.values()].slice(0, limite),
     descontaraDesde: await proximoDiaDeConsumo(),
   };
 }

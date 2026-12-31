@@ -1527,7 +1527,7 @@ export async function listarDietas(
 ): Promise<{ dietas: DietaResumen[]; descontaraDesde: string }>;
 ```
 
-- [ ] **Step 1: Pruebas** — pegadas al archivo existente, reutilizando `post` y `GRANJA`.
+- [x] **Step 1: Pruebas** — pegadas al archivo existente, reutilizando `post` y `GRANJA`.
 
 ```ts
 describe("GET /api/formulador/dietas", () => {
@@ -1576,9 +1576,9 @@ describe("GET /api/formulador/dietas", () => {
 });
 ```
 
-- [ ] **Step 2: Rojo** — `GET` no exportado.
+- [x] **Step 2: Rojo** — `GET` no exportado.
 
-- [ ] **Step 3: Implementar** — un `leftJoin` + agrupación en memoria; el `select` de `feed_diet_items` por
+- [x] **Step 3: Implementar** — un `leftJoin` + agrupación en memoria; el `select` de `feed_diet_items` por
   dieta sería N+1 sobre una pantalla que se abre en el galpón con señal mala.
 
 ```ts
@@ -1647,12 +1647,32 @@ export const GET = withApiHandler(async (req: NextRequest) => {
 }, { permission: "inventory:read", audit: false });
 ```
 
-- [ ] **Step 4: Verde**, tsc ×2, eslint, commit
+- [x] **Step 4: Verde**, tsc ×2, eslint, commit
 
 ```bash
 git add src/lib/feeding/saved-diets.ts src/app/api/formulador/dietas/route.ts tests/dietas-guardadas-api.test.ts
 git commit -m "feat(dietas): la lista de mezclas de la etapa dice desde cuándo cobra"
 ```
+
+> **Diferencias registradas al ejecutar Task 5.**
+>
+> 1. **El `GET` no recibe opciones del envoltorio.** Mismo hallazgo que en Task 4: la firma es
+>    `withApiHandler(handler)`. Y no había que declarar `inventory:read` —`api-rbac.ts:155` ya lo aplica por
+>    prefijo a todo `/api/formulador`—, así que el único cambio de permisos del task es el que hizo Task 4 en el
+>    ramo de escritura.
+> 2. **Orden por `createdAt`, no por `revision`.** `revision` numera una etapa: ordenar por ella cruzaba etapas y
+>    el recorte del `limit` se llevaba los platos viejos de una etapa antes que los recientes de otra. La
+>    agrupación en memoria conserva el orden de la consulta y recorta a `limite` sin re-ordenar.
+> 3. **El anti-N+1 se afirma distinto.** El boceto pedía `toHaveBeenCalledTimes(2)`, pero el día de descuento
+>    cuesta dos lecturas más (`appSettings` y `MAX(date)` dentro de `proximoDiaDeConsumo`). Lo que importa no es
+>    el número sino que no crezca: la prueba guarda una mezcla, cuenta las consultas, guarda otra y exige el
+>    mismo número con más dietas en la tabla.
+> 4. **`ES_UUID` sale de `saved-diets.ts`** y lo reusa la ruta. El boceto escribía una segunda copia de la
+>    expresión regular en el handler; dos patrones de uuid pueden discrepar, y Task 6 necesita el mismo.
+> 5. **Los helpers del boceto no existían** (`sembrarSaco`, `consultaDe`, `rol` mutable). El `describe` nuevo usa
+>    los del archivo —`plato`, `sesion`, un `get(q, role)`— y la misma `MEZCLA` que ya cierra.
+>
+> Evidencia: `tests/dietas-guardadas-api.test.ts` 13/13 (8 del POST + 5 del GET).
 
 ---
 
