@@ -413,8 +413,8 @@ resultado); entre tareas, solo tests focales.
 
 ## 9. Diferido (explícito, no olvidado)
 
-Revisado el 2026-12-30 contra lo que quedó después de §11 y §12; dos renglones cambiaron de estado y se dice
-cuánto:
+Revisado el 2026-12-31 contra lo que quedó después de §11, §12 y las mejoras de uso de la pública; un renglón
+más cambió de estado y se dice cuánto:
 
 1. **Cantidades de inventario y duración real — ABIERTO, y ya no donde decía este renglón.** La cita estaba
    desactualizada: `diasDeCobertura` **ya no existe** en
@@ -432,11 +432,28 @@ cuánto:
    sin existir es un **mínimo por fila** (`el LP solo conoce maximoInclusionPct`): forzar la entrada no fija cuánto.
 3. **Estacionalidad regional curada** en el maestro (hoy es declaración del productor, §2.6).
 4. **Chips de etapa en jerga** («recría», «pico de postura»): la etapa sigue siendo el selector de hoy.
-5. **Aplicar una variante con un botón** (ajustar `disponibles` automáticamente para «usar este plan»).
+5. **Aplicar una variante con un botón — CERRADO el 2026-12-31.** La tarjeta de alternativa tiene «Usar esta
+   mezcla» (`components/racion/OpcionesModal.tsx`), en las dos pantallas. Lo que escribe no es una orden que el
+   motor ignore: el explorador publica el trío exacto con que calculó esa variante (`aplicar.disponibles` /
+   `.estacionales` / `.excluidos`) y el formulario lo vuelca tal cual, por eso la prueba de ida y vuelta puede
+   comparar los `ig` ordenados y el `costoKgMateriaSeca` en vez de conformarse con «probablemente salga igual»
+   (`tests/diet-options.test.ts`). Con eso se cerraron también dos huecos que hacían inútil el botón: en el estado
+   por defecto de la calculadora (catálogo abierto, `disponibles` vacío) `explorarOpciones` salía antes de
+   buscarlas y no había nada que aplicar, y las variantes no heredaban los descartes que el productor ya había
+   hecho —aplicar una tarjeta devolvía ingredientes que él había quitado a propósito.
 6. **El tope de 10 alimentos no es un campo del formulario**: vive en `MAXIMO_ALIMENTOS_POR_MEZCLA`. Subirlo no
    es un preference del productor —la mezcla sigue cerrando igual de barata con más renglones—, y el motivo del
    tope es que el plato se pueda pesar en el galpón: más de diez filas vuelve el reparto lento y propenso a error.
    Si alguna vez se ofrece, tiene que ser con esa advertencia, no como un número suelto.
+
+Abiertos que esta tanda **no** cerró, para que no se lean como hechos: **(a)** la mezcla buena no se queda
+guardada —aplicar una alternativa cambia el plato de la sesión, no crea una formulación en `feed_diets`, así que
+se pierde al cerrar la pestaña; **(b)** la marca «de mi finca» de la calculadora pública no aterriza en
+`feed_inventory` cuando el productor se registra, porque la pública no tiene cuenta ni sesión que la escriba; y
+**(c)** la ventana de alternativas es controlada desde `RacionCalculator` (el panel ya no decide cuándo se abre),
+que es lo que impide que reaparezca encima del plato recién elegido —medido en producción con el diseño anterior,
+`dialogoCerrado: false`— pero deja como contrato de fuente, no como prueba de render, porque no hay arnés de React en
+el repo.
 
 ## 10. Decisiones tomadas en nombre del usuario (para vetar)
 
