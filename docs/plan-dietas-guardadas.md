@@ -107,6 +107,8 @@ Por qué cada columna, y por qué no más:
 ```sql
 create table if not exists public.feed_diet_items (
   id uuid primary key default gen_random_uuid(),
+  farm_id uuid not null default coalesce(nullif(current_setting('app.current_farm_id', true), '')::uuid,
+                                          '00000000-0000-0000-0000-000000000001'::uuid),
   diet_id uuid not null references public.feed_diets(id) on delete cascade,
   ordinal smallint not null,
   ig varchar(12) not null,
@@ -144,6 +146,14 @@ activarse es un hecho histórico aunque el saco cambie.
 `gramosPorAve.get(l.ig) ?? 0`); lo que no admite el motor es enviarla al programa, y por eso §4.1 paso 6 la
 descarta antes de aplicar. La tabla guarda lo que se vio, el programa escribe lo que se come.
 
+**`farm_id` acá no es redundancia con el cascade de `diet_id`.** Medido sobre `el_gallinero`: de las **107**
+FKs que apuntan a una tabla con `farm_id`, **cero** salen de una tabla que no lo tenga. Es un invariante
+forzado por `prepare_farm_lifecycle_purge` (`drizzle/0036_farm_lifecycle.sql:292-319`): cuando el hijo no tiene
+`farm_id`, la función no puede distinguir un cruce de inquilino de una referencia normal y aborta con
+`FARM_LIFECYCLE_CROSS_TENANT_REFERENCE`, o sea que **borrar una finca dejaría de ser posible** en cuanto
+alguien tuviera una dieta guardada. La columna además es gratis: la escribe el mismo `farmIdCol()` que escriben
+las demás y la llenan el GUC de sesión.
+
 ### 2.3 `public_ration_drafts` — el plato de quien no tiene cuenta
 
 ```sql
@@ -157,7 +167,7 @@ create table if not exists public.public_ration_drafts (
   ip_hash char(64) not null,
   expires_at timestamptz not null,
   claimed_farm_id uuid,
-  claimed_diet_id uuid references public.feed_diets(id) on delete set null,
+  claimed_diet_id uuid,
   created_at timestamptz not null default now(),
   constraint public_ration_drafts_nombre_check check (nombre is null or char_length(nombre) <= 120)
 );
@@ -170,6 +180,10 @@ create index if not exists public_ration_drafts_ip_idx on public_ration_drafts (
 consumidor tendría que manejar. `claimed_farm_id` es `uuid` sin FK: la tabla vive antes que la sesión y no
 puede prometer que esa finca exista mañana.
 
+- `claimed_farm_id` y `claimed_diet_id` son `uuid` pelados, sin FK, por la misma razón que §2.2: esta tabla
+  **no tiene `farm_id`** —no hay finca todavía— y una FK suya hacia una tabla que sí lo tiene activaría el
+  aborto del purgado de fincas. Son punteros informativos; lo que se borra en cascada es lo otro. Antes de
+  escribir esta línea se verificó el invariante (0 de 107) y no se decidió por gusto.
 - `token_hash` (sha256 del token) y nunca el token: si alguien lee la tabla, no obtiene acceso a los
   borradores. El token se entrega una sola vez, en la respuesta del POST.
 - `ip_hash` = HMAC con `RATE_LIMIT_HMAC_SECRET` (el mismo material que `buildRateLimitKey`), no la IP cruda:
@@ -342,7 +356,9 @@ Mínimo que cierra el ciclo; no hay pantallas nuevas.
    - `feed_diets` no tiene las 3 columnas ancla (`insumos`, `estado`, `stage_catalogo_id`);
    - existe más de una dieta `activa` por `(farm_id, stage_catalogo_id)` (no debe poder, pero si un despliegue
      a medias lo permitió, el índice único partial lo descubre acá antes de que la app escriba);
-   - algún `feed_diet_items.origen_precio` sale del vocabulario.
+   - algún `feed_diet_items.origen_precio` sale del vocabulario;
+   - `feed_diet_items` no tiene columna `farm_id` —el invariante de §2.2, que sin él rompe el purgado de
+     fincas y solo se ve cuando ya es caro de corregir—.
    El archivo, una vez aplicado, **no se toca**: `migrate-prod.ts` guarda sha256 por archivo y editarlo
    Invalida el registro. Se abre 0084 si hace falta cambiar algo.
 2. **`src/db/migrate-prod.ts`** — exportar `FEED_DIETS_MIGRATION_FILE = "drizzle/0083_dietas_guardadas.sql"`
@@ -402,6 +418,11 @@ TDD, una prueba escrita antes de cada implementación. Suite focal, no completa.
 - Borrar un saco deja `feed_diet_items.feed_inventory_id` nulo y conserva `ig` y el `nombre`.
 - `public_ration_drafts` acepta una fila sin `farm_id` (no existe la columna: aserción por catálogo de
   `information_schema.columns`, no por prueba de inserción).
+- **El purgado de finas sigue funcionando con datos en las tablas nuevas**: sembrar una dieta activa con sus
+  ítems y su borrador reclamado, correr `purgeTestFarm(granja)` de `tests/helpers.ts` y exigir que termine sin
+  `FARM_LIFECYCLE_CROSS_TENANT_REFERENCE` y que `feed_diets`/`feed_diet_items` queden en cero. Esta es la
+  prueba que habría fallado con el diseño de `feed_diet_items` sin `farm_id`, y es la que hay que correr
+  primero (§2.2).
 
 **`tests/stage-catalog-resolver.test.ts`** — la parte con criterio:
 - sembrado canónico: las cuatro etapas de `gallina` resuelven a su fila, sin ambigüedad.
