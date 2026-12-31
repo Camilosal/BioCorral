@@ -1043,6 +1043,7 @@ export default function FormuladorRacionClient(props: {
                         animales={form.animales}
                         onPrecio={fijarPrecio}
                         onQuitar={quitarFila}
+                        onAbrirFicha={(clase) => setFichaDe(clase)}
                         editarPrecio
                       />
                     </>

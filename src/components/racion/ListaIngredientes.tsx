@@ -153,8 +153,13 @@ function LineaIngrediente(props: {
   editarPrecio: boolean;
   onPrecio: (precioId: string, valor: number | null) => void;
   onQuitar: (id: string) => void;
+  /**
+   * Abrir la ficha del alimento. Se pasa solo donde hay una ficha de finca que revisar: fuera de la cuenta no hay
+   * saco que editar, y un nombre que no lleva a ningún lado es un botón mentiroso.
+   */
+  onAbrirFicha?: (clase: string) => void;
 }) {
-  const { fila, color, unidad, animales, editarPrecio, onPrecio, onQuitar } = props;
+  const { fila, color, unidad, animales, editarPrecio, onPrecio, onQuitar, onAbrirFicha } = props;
   const nota = notaDelRenglón(fila, unidad.singular);
   const lote = animales ? ` En el lote son ${entero(fila.gramos * animales)} g.` : "";
   const ayudaGramos = fila.precioKg === null
@@ -171,9 +176,24 @@ function LineaIngrediente(props: {
         style={{ background: color }}
       />
       {/* `anywhere`, no `break-words`: un nombre de una palabra larguísima es lo que desborda la pantalla de 360 px. */}
-      <b className="min-w-0 flex-1 truncate text-sm leading-snug [overflow-wrap:anywhere] text-[var(--iw-semantic-text-primary)]">
-        {fila.nombre}
-      </b>
+      {onAbrirFicha && fila.precioId !== null ? (
+        /* El nombre es el único acceso directo a la ficha desde el plato: la pregunta «este número, ¿de dónde
+           salió?» se hace leyendo la mezcla, no antes de armarla. Sin clase vinculada no hay ficha qué armar. */
+        <button
+          type="button"
+          onClick={() => onAbrirFicha(fila.precioId as string)}
+          title={`Ver y corregir los datos de ${fila.nombre}`}
+          className={`min-w-0 flex-1 truncate text-left text-sm font-bold leading-snug underline decoration-dotted
+            decoration-1 underline-offset-2 [overflow-wrap:anywhere] hover:decoration-2
+            text-[var(--iw-semantic-text-primary)] ${ENFOQUE}`}
+        >
+          {fila.nombre}
+        </button>
+      ) : (
+        <b className="min-w-0 flex-1 truncate text-sm leading-snug [overflow-wrap:anywhere] text-[var(--iw-semantic-text-primary)]">
+          {fila.nombre}
+        </b>
+      )}
       {nota ? (
         <Tooltip text={nota.texto}>
           <span
@@ -228,13 +248,15 @@ export function ListaIngredientes(props: {
   animales: number | null;
   onPrecio: (precioId: string, valor: number | null) => void;
   onQuitar: (id: string) => void;
+  /** Se baja a cada línea: con ficha disponible, el nombre del alimento deja de ser texto. */
+  onAbrirFicha?: (clase: string) => void;
   /**
    * `true` solo dentro de la cuenta: ahí la fila puede venir de un saco y no hay paso 3 donde escribir su precio.
    * Fuera, el precio ya se declaró al agregar el alimento y repetirlo en la mezcla era un campo de más.
    */
   editarPrecio?: boolean;
 }) {
-  const { filas, unidad, animales, onPrecio, onQuitar, editarPrecio = false } = props;
+  const { filas, unidad, animales, onPrecio, onQuitar, onAbrirFicha, editarPrecio = false } = props;
   const [todo, setTodo] = useState(false);
   const visibles = todo ? filas : filas.slice(0, FILAS_A_LA_VISTA);
   const total = filas.reduce((s, l) => s + l.gramos, 0);
@@ -261,6 +283,7 @@ export function ListaIngredientes(props: {
             editarPrecio={editarPrecio}
             onPrecio={onPrecio}
             onQuitar={onQuitar}
+            onAbrirFicha={onAbrirFicha}
           />
         ))}
       </ul>

@@ -637,6 +637,12 @@ describe("devolver un alimento quitado: las dos pantallas", () => {
     expect(modalSource).toContain("onAbrirFicha?: (id: string) => void");
     expect(modalSource).toContain("guardandoPrecio?: boolean");
     expect(entradaSource).toContain("enBodega?: string[]");
+    // Y no solo desde el modal: el nombre de la fila en el plato abre la misma ficha, que es donde se hace la
+    // pregunta «este número de dónde salió». En la pantalla pública el prop no se pasa, así que su renglón sigue
+    // siendo texto —no hay saco de la finca que corregir fuera de la cuenta.
+    expect(listaSource).toContain("onAbrirFicha?: (clase: string) => void");
+    expect(appSource).toContain("onAbrirFicha={(clase) => setFichaDe(clase)}");
+    expect(panelSource).not.toContain("onAbrirFicha");
   });
 
   it("la ficha escribe el saco por la autoridad de inventarios y vaciar una cifra no miente", () => {
