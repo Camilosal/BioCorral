@@ -118,13 +118,35 @@ Crear `tests/dietas-guardadas-migracion.test.ts`. El esqueleto de sesión y migr
 ```ts
 // tests/dietas-guardadas-migracion.test.ts
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import crypto from "node:crypto";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
-import { catalogos, feedDiets, feedDietItems, farms, feedInventory, publicRationDrafts } from "@/db/schema";
+import { catalogos, feedDiets, feedDietItems, farms, publicRationDrafts } from "@/db/schema";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { purgeTestFarm } from "./helpers";
 
-const GRANJA = "00000000-0000-0000-0000-0000000000b1";
+// `randomUUID` y no una constante: si el proceso muere antes del `afterAll` la finca queda sembrada, y un
+// `farms_pkey` duplicado en el `beforeAll` silenciaría los seis casos.
+const GRANJA = crypto.randomUUID();
+const Borradores: string[] = [];
+
+/** Drizzle envuelve el error de Postgres en `Failed query: …` y el nombre de la restricción queda en `cause`
+ *  (`node_modules/src/pg-core/session.ts:73`), así que mirar solo `error.message` no prueba nada. */
+function textoDelError(e: unknown): string {
+  const partes: string[] = [];
+  let actual: unknown = e;
+  for (let i = 0; i < 5 && actual; i++) {
+    partes.push(actual instanceof Error ? actual.message : String(actual));
+    actual = (actual as { cause?: unknown }).cause;
+  }
+  return partes.join(" ");
+}
+
+async function chocaCon(p: Promise<unknown>, constraint: string): Promise<void> {
+  const error = await p.then(() => null, (e: unknown) => e);
+  expect(error, `se esperaba un rechazo por ${constraint}`).toBeTruthy();
+  expect(textoDelError(error)).toContain(constraint);
+}
 
 async function columnas(tabla: string): Promise<Set<string>> {
   const res = await db.execute(sql`
@@ -142,6 +164,9 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
+  // El borrador no tiene `farm_id`, así que `purgeTestFarm` no lo toca: se borra a mano o la prueba choca
+  // contra su propio índice único en la corrida siguiente.
+  await db.delete(publicRationDrafts).where(inArray(publicRationDrafts.id, Borradores)).catch(() => undefined);
   await purgeTestFarm(GRANJA).catch(() => undefined);
 });
 ```
@@ -157,9 +182,12 @@ async function sembrarEtapa(value: string, min: number | null, max: number | nul
   return fila.id;
 }
 
-async function insertarDieta(stageCatalogoId: string, estado: "guardada" | "activa", revision: number) {
+async function insertarDieta(
+  stageCatalogoId: string, estado: "guardada" | "activa", revision: number,
+  stageKey = "gallina_postura",
+) {
   const [fila] = await db.insert(feedDiets).values({
-    farmId: GRANJA, nombre: `Dieta ${revision}`, especie: "gallina", stageKey: "gallina_postura",
+    farmId: GRANJA, nombre: `Dieta ${revision}`, especie: "gallina", stageKey,
     stageCatalogoId, gramosPorAnimal: "118.00", animales: 120,
     costoKgTalCual: "2035.4000", costoAnimalDia: "240.2000",
     insumos: { consulta: true }, revision, estado,
@@ -184,12 +212,19 @@ describe("0083 — dieta guardada", () => {
     const etapa = await sembrarEtapa("Postura", 20, null);
     await insertarDieta(etapa, "activa", 1);
     await insertarDieta(etapa, "guardada", 2);
-    await expect(insertarDieta(etapa, "activa", 3)).rejects.toThrow(/feed_diets_unica_activa_idx|duplicate/i);
+    await chocaCon(insertarDieta(etapa, "activa", 3), "feed_diets_unica_activa_idx");
+  });
+
+  it("dos etapas distintas de la misma finca sí conviven activas", async () => {
+    const postura = await sembrarEtapa("Postura alterna", 20, null);
+    const levante = await sembrarEtapa("Levante alterno", 6, 18);
+    await expect(insertarDieta(postura, "activa", 1)).resolves.toBeTruthy();
+    await expect(insertarDieta(levante, "activa", 1, "gallina_levante")).resolves.toBeTruthy();
   });
 
   it("borrar la etapa deja la dieta viva y huérfana de etapa", async () => {
     const etapa = await sembrarEtapa("Levante", 6, 18);
-    const dieta = await insertarDieta(etapa, "activa", 1);
+    const dieta = await insertarDieta(etapa, "activa", 1, "gallina_levante");
     await db.delete(catalogos).where(eq(catalogos.id, etapa));
     const [viva] = await db.select().from(feedDiets).where(eq(feedDiets.id, dieta));
     expect(viva).toBeTruthy();
@@ -197,8 +232,45 @@ describe("0083 — dieta guardada", () => {
     expect(viva.stageKey).toBe("gallina_levante");
   });
 
+  it("el renglón guarda la instantánea y el ordinal no se repite en el mismo plato", async () => {
+    const etapa = await sembrarEtapa("Producción", 25, null);
+    const dieta = await insertarDieta(etapa, "guardada", 1);
+    await db.insert(feedDietItems).values([
+      { farmId: GRANJA, dietId: dieta, ordinal: 0, ig: "00000000-0000-0000-0000-0000000000d1",
+        nombre: "Maíz amarillo molido", gramosPorAnimal: "96.50", participacionTalCualPct: "81.80",
+        precioKgTalCual: "1200.0000", deLaFinca: false, origenPrecio: "bodega" },
+      // Fila del maestro sin ficha de bodega: `ig` es el código `IG-###`, no un uuid, y el plato puede llegar
+      // a 40 ingredientes, así que el ancho tiene que dar para la cadena larga.
+      { farmId: GRANJA, dietId: dieta, ordinal: 1, ig: `IG-9001-${"l".repeat(30)}`,
+        nombre: "Núcleo vitaminado largo para probar el ancho de la clave", gramosPorAnimal: "21.50",
+        participacionTalCualPct: "18.20", origenPrecio: "declarado" },
+    ]);
+    const items = await db.select().from(feedDietItems).where(eq(feedDietItems.dietId, dieta));
+    expect(items).toHaveLength(2);
+    expect(items[1].feedInventoryId).toBeNull();
+    expect(items[1].precioKgTalCual).toBeNull();
+    expect(items[0].camposEstimados).toEqual([]);
+    await chocaCon(db.insert(feedDietItems).values({
+      farmId: GRANJA, dietId: dieta, ordinal: 0, ig: "IG-0002", nombre: "Repetido",
+      gramosPorAnimal: "1.00", participacionTalCualPct: "1.00", origenPrecio: "referencia",
+    }), "feed_diet_items_ordinal_unique");
+  });
+
   it("el borrador anónimo no tiene columna farm_id", async () => {
     expect(await columnas("public_ration_drafts")).not.toContain("farm_id");
+    // Token aleatorio y borrado explícito en el `afterAll`: al no tener `farm_id`, `purgeTestFarm` no lo toca.
+    // Lo único que limpia estos renglones en producción es el barrido por `expires_at` del propio POST.
+    const hash = crypto.createHash("sha256").update(crypto.randomUUID()).digest("hex");
+    const [fila] = await db.insert(publicRationDrafts).values({
+      tokenHash: hash, tokenPrefix: hash.slice(0, 12), consulta: "especie=gallina&etapa=gallina_postura",
+      resultado: { plato: true }, ipHash: hash, expiresAt: new Date(Date.now() + 86_400_000),
+    }).returning({ id: publicRationDrafts.id });
+    expect(fila.id).toBeTruthy();
+    Borradores.push(fila.id);
+    await chocaCon(db.insert(publicRationDrafts).values({
+      tokenHash: hash, tokenPrefix: hash.slice(0, 12), consulta: "x", resultado: {}, ipHash: hash,
+      expiresAt: new Date(),
+    }), "public_ration_drafts_token_hash_key");
   });
 });
 ```
@@ -218,16 +290,20 @@ guarda. El cuerpo:
 
 ```sql
 -- drizzle/0083_dietas_guardadas.sql
--- Dietas guardadas: el plato que la calculadora eligió deja de ser efímero (§docs/plan-dietas-guardadas.md).
+-- Dietas guardadas: el plato que la calculadora eligió deja de ser efímero (docs/plan-dietas-guardadas.md).
 -- `feed_diets` guarda la intención con su consulta (`insumos`), `feed_diet_items` la instantánea renglón por
 -- renglón y `public_ration_drafts` el plato de quien todavía no tiene cuenta.
 --
--- `feed_diet_items` lleva `farm_id` aunque cuelgue de `feed_diets`, y `public_ration_drafts` no declara
--- ninguna FK a tabla con `farm_id`: medido sobre `el_gallinero`, de las 107 FKs que apuntan a una tabla con
--- `farm_id`, cero salen de una tabla que no lo tenga. `prepare_farm_lifecycle_purge`
--- (drizzle/0036_farm_lifecycle.sql:292-319) aborta con FARM_LIFECYCLE_CROSS_TENANT_REFERENCE cuando el hijo
--- no puede declarar su inquilino, así que una hija sin `farm_id` habría dejado de poder borrar cualquier
--- finca con mezclas guardadas.
+-- Por qué `feed_diet_items` lleva `farm_id` aunque cuelgue de `feed_diets`, y por qué `public_ration_drafts`
+-- no declara ninguna FK a tabla con `farm_id`. Medido sobre `el_gallinero`: de las 107 FKs que apuntan a una
+-- tabla con `farm_id`, cero salen de una tabla que no lo tenga. `prepare_farm_lifecycle_purge`
+-- (drizzle/0036_farm_lifecycle.sql:292-319) aborta con FARM_LIFECYCLE_CROSS_TENANT_REFERENCE cuando el hijo no
+-- puede declarar su inquilino, así que una hija sin `farm_id` habría dejado de poder borrar cualquier finca
+-- con mezclas guardadas. El borrador anónimo se salva porque no referencia a ninguna tabla particionada.
+--
+-- `stage_catalogo_id` es `on delete set null` y no `cascade`: borrar la etapa del catálogo no borra la memoria
+-- de lo que se dio de comer. La dieta conserva su `stage_key`, que es lo que la pantalla necesita para volver
+-- a ofrecerla.
 
 --> statement-breakpoint
 create table if not exists public.feed_diets (
@@ -263,6 +339,8 @@ create index if not exists feed_diets_stage_idx on public.feed_diets (farm_id, s
 create index if not exists feed_diets_batch_idx on public.feed_diets (batch_id) where batch_id is not null;
 
 --> statement-breakpoint
+-- Una sola dieta activa por etapa y finca. Parcial: las `guardada` y las `reemplazada` se acumulan sin tope
+-- porque son el historial que la pantalla lista.
 create unique index if not exists feed_diets_unica_activa_idx
   on public.feed_diets (farm_id, stage_catalogo_id) where estado = 'activa';
 
@@ -273,6 +351,8 @@ create table if not exists public.feed_diet_items (
                                           '00000000-0000-0000-0000-000000000001'::uuid),
   diet_id uuid not null references public.feed_diets(id) on delete cascade,
   ordinal smallint not null,
+  -- `varchar(40)` y no 12: la clave de renglón es el uuid del saco de la finca (36) para lo comprado y el
+  -- código `IG-###` para lo que solo existe en el maestro. Un ancho de catálogo cortaría los uuid.
   ig varchar(40) not null,
   feed_inventory_id uuid references public.feed_inventory(id) on delete set null,
   nombre varchar(200) not null,
@@ -299,6 +379,8 @@ create table if not exists public.public_ration_drafts (
   id uuid primary key default gen_random_uuid(),
   token_hash varchar(64) not null unique,
   token_prefix varchar(12) not null,
+  -- Cadena canónica tal cual la arma `aQuery`, no un objeto: `ConsultaRacion.precios` es un `ReadonlyMap` y
+  -- serializado daría `{}`, con lo que el precio que el visitante editó se perdería al guardar.
   consulta text not null,
   resultado jsonb not null,
   nombre varchar(120),
@@ -371,6 +453,7 @@ export const feedDiets = pgTable("feed_diets", {
   animales: integer("animales").notNull(),
   costoKgTalCual: numeric("costo_kg_tal_cual", { precision: 12, scale: 4 }).notNull(),
   costoAnimalDia: numeric("costo_animal_dia", { precision: 12, scale: 4 }).notNull(),
+  // La consulta que produjo el plato (`ConsultaRacion` + resultado), para poder recomputarlo igual.
   insumos: jsonb("insumos").notNull(),
   revision: integer("revision").default(1).notNull(),
   estado: varchar("estado", { length: 12 }).default("guardada").notNull(),
@@ -382,7 +465,7 @@ export const feedDiets = pgTable("feed_diets", {
 }, (t) => [
   index("feed_diets_stage_idx").on(t.farmId, t.stageKey, t.revision),
   index("feed_diets_batch_idx").on(t.batchId),
-  // El idioma partial ya existe en el archivo (línea 1028): `.where(sql…)` sobre un índice único.
+  // El idioma partial ya está en el archivo (línea 1028): `.where(sql…)` sobre un índice único.
   uniqueIndex("feed_diets_unica_activa_idx").on(t.farmId, t.stageCatalogoId)
     .where(sql`${t.estado} = 'activa'`),
   check("feed_diets_estado_check", sql`${t.estado} in ('guardada', 'activa', 'reemplazada')`),
@@ -393,6 +476,7 @@ export const feedDietItems = pgTable("feed_diet_items", {
   farmId: farmIdCol(),
   id: uuid("id").defaultRandom().primaryKey(),
   dietId: uuid("diet_id").references(() => feedDiets.id, { onDelete: "cascade" }).notNull(),
+  // `integer` sobre una columna `smallint`: `smallint` no está en los imports y el ancho lo fija la BD.
   ordinal: integer("ordinal").notNull(),
   ig: varchar("ig", { length: 40 }).notNull(),
   feedInventoryId: uuid("feed_inventory_id").references(() => feedInventory.id, { onDelete: "set null" }),
@@ -448,7 +532,7 @@ export const FEED_DIETS_MIGRATION_FILE = "drizzle/0083_dietas_guardadas.sql";
 
 - [ ] **Step 6: Correr la prueba focal**
 
-Run: el comando canónico con `tests/dietas-guardadas-migracion.test.ts`. Expected: PASS (4 casos).
+Run: el comando canónico con `tests/dietas-guardadas-migracion.test.ts`. Expected: PASS (6 casos).
 
 - [ ] **Step 7: Validar y commitear**
 

@@ -974,6 +974,81 @@ export const feedPrograms = pgTable("feed_programs", {
   uniqueIndex("feed_program_stage_feed_idx").on(t.stageCatalogoId, t.feedId),
 ]);
 
+// ─── Dietas guardadas (docs/plan-dietas-guardadas.md) ───
+export const feedDiets = pgTable("feed_diets", {
+  farmId: farmIdCol(),
+  id: uuid("id").defaultRandom().primaryKey(),
+  nombre: varchar("nombre", { length: 120 }).notNull(),
+  especie: varchar("especie", { length: 20 }).notNull(),
+  stageKey: varchar("stage_key", { length: 40 }).notNull(),
+  // `set null`, no `cascade`: borrar la etapa no borra el registro de lo que se dio de comer (§2.1).
+  stageCatalogoId: uuid("stage_catalogo_id").references(() => catalogos.id, { onDelete: "set null" }),
+  batchId: uuid("batch_id").references(() => broilerBatches.id, { onDelete: "set null" }),
+  gramosPorAnimal: numeric("gramos_por_animal", { precision: 6, scale: 2 }).notNull(),
+  animales: integer("animales").notNull(),
+  costoKgTalCual: numeric("costo_kg_tal_cual", { precision: 12, scale: 4 }).notNull(),
+  costoAnimalDia: numeric("costo_animal_dia", { precision: 12, scale: 4 }).notNull(),
+  // La consulta que produjo el plato (`ConsultaRacion` + resultado), para poder recomputarlo igual.
+  insumos: jsonb("insumos").notNull(),
+  revision: integer("revision").default(1).notNull(),
+  estado: varchar("estado", { length: 12 }).default("guardada").notNull(),
+  origenBorradorHash: varchar("origen_borrador_hash", { length: 64 }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  activatedAt: timestamp("activated_at"),
+}, (t) => [
+  index("feed_diets_stage_idx").on(t.farmId, t.stageKey, t.revision),
+  index("feed_diets_batch_idx").on(t.batchId),
+  // El idioma partial ya está en el archivo (línea 1028): `.where(sql…)` sobre un índice único.
+  uniqueIndex("feed_diets_unica_activa_idx").on(t.farmId, t.stageCatalogoId)
+    .where(sql`${t.estado} = 'activa'`),
+  check("feed_diets_estado_check", sql`${t.estado} in ('guardada', 'activa', 'reemplazada')`),
+  check("feed_diets_animales_check", sql`${t.animales} > 0`),
+]);
+
+export const feedDietItems = pgTable("feed_diet_items", {
+  farmId: farmIdCol(),
+  id: uuid("id").defaultRandom().primaryKey(),
+  dietId: uuid("diet_id").references(() => feedDiets.id, { onDelete: "cascade" }).notNull(),
+  // `integer` sobre una columna `smallint`: `smallint` no está en los imports y el ancho lo fija la BD.
+  ordinal: integer("ordinal").notNull(),
+  ig: varchar("ig", { length: 40 }).notNull(),
+  feedInventoryId: uuid("feed_inventory_id").references(() => feedInventory.id, { onDelete: "set null" }),
+  nombre: varchar("nombre", { length: 200 }).notNull(),
+  gramosPorAnimal: numeric("gramos_por_animal", { precision: 6, scale: 2 }).notNull(),
+  participacionTalCualPct: numeric("participacion_tal_cual_pct", { precision: 5, scale: 2 }).notNull(),
+  precioKgTalCual: numeric("precio_kg_tal_cual", { precision: 12, scale: 4 }),
+  deLaFinca: boolean("de_la_finca").default(false).notNull(),
+  origenPrecio: varchar("origen_precio", { length: 12 }).notNull(),
+  camposEstimados: jsonb("campos_estimados").default(sql`'[]'::jsonb`).notNull(),
+}, (t) => [
+  uniqueIndex("feed_diet_items_ordinal_unique").on(t.dietId, t.ordinal),
+  index("feed_diet_items_ig_idx").on(t.ig),
+  index("feed_diet_items_saco_idx").on(t.feedInventoryId),
+  check("feed_diet_items_origen_check", sql`${t.origenPrecio} in ('bodega', 'declarado', 'referencia')`),
+]);
+
+// Sin `farmId`: no hay finca todavía (§2.3). Por eso mismo no declara FK a ninguna tabla que sí la tenga.
+export const publicRationDrafts = pgTable("public_ration_drafts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  tokenPrefix: varchar("token_prefix", { length: 12 }).notNull(),
+  // Cadena canónica tal cual la arma `aQuery`: sin conversión y sin el `Map`→`{}` (§2.1).
+  consulta: text("consulta").notNull(),
+  resultado: jsonb("resultado").notNull(),
+  nombre: varchar("nombre", { length: 120 }),
+  ipHash: varchar("ip_hash", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  claimedFarmId: uuid("claimed_farm_id"),
+  claimedDietId: uuid("claimed_diet_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("public_ration_drafts_token_hash_key").on(t.tokenHash),
+  index("public_ration_drafts_expires_idx").on(t.expiresAt),
+  index("public_ration_drafts_ip_idx").on(t.ipHash, t.createdAt),
+]);
+
 // ─── Gallinaza: factores de producción ───
 export const manureFactors = pgTable("manure_factors", {
   farmId: farmIdCol(),

@@ -126,6 +126,9 @@ export const FEED_MASTER_CONCENTRATE_FIBER_MIGRATION_FILE =
 export const FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE =
   "drizzle/0082_concentrado_por_etapa.sql";
 
+/** Dietas guardadas: `feed_diets`, `feed_diet_items` y el borrador anónimo sin cuenta. */
+export const FEED_DIETS_MIGRATION_FILE = "drizzle/0083_dietas_guardadas.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -220,6 +223,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_INVENTORY_UNA_TABLA_MIGRATION_FILE,
   FEED_MASTER_CONCENTRATE_FIBER_MIGRATION_FILE,
   FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE,
+  FEED_DIETS_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
