@@ -43,7 +43,8 @@ const flag = (name: string) => process.argv.includes(`--${name}`);
 if (flag("ayuda") || flag("help")) {
   console.log(
     "exportar-huecos-maestro.ts [--db-url <url>] [--salida <ruta>] [--solo-publicadas] [--xlsx]\n" +
-      "  Sin --db-url usa CONTROL_DATABASE_URL (producción) o DATABASE_URL.",
+      "  Sin --db-url usa CONTROL_DATABASE_URL (producción) o DATABASE_URL.\n" +
+      "  Las filas «NO USAR» no entran a la hoja (se cuentan en el resumen): no son candidatas a curar.",
   );
   process.exit(0);
 }
@@ -103,6 +104,14 @@ async function main(): Promise<void> {
   const { rows } = await pool.query<Fila>(consulta);
   await pool.end();
 
+  // «NO USAR» sale de la hoja: el maestro publicó esas filas para decir por qué algo no se echa (IG-027 soya
+  // cruda, IG-106 aguacate), no para que alguien les busque proteína. Son 10 de 126 filas y siete de los diez
+  // huecos de campos nucleares, o sea la mayor parte del ruido de la primera versión de esta hoja. Se cuentan
+  // en el resumen para que la hoja no se encoja en silencio; la fila sigue en `feed_master_items`, que es lo
+  // que hace que el bloqueador funcione.
+  const bloqueadas = rows.filter((r) => texto(r["sanitary_status"]) === "NO USAR");
+  const filas = rows.filter((r) => texto(r["sanitary_status"]) !== "NO USAR");
+
   const encabezados = [
     "id",
     "alimento",
@@ -134,7 +143,7 @@ async function main(): Promise<void> {
   );
 
   type Celda = string | number | null;
-  const cuerpo: Celda[][] = rows.map((r): Celda[] => {
+  const cuerpo: Celda[][] = filas.map((r): Celda[] => {
     const fuentes = objeto(r["field_sources"]);
     const faltan: string[] = [];
     const celdas: (string | number | null)[] = [];
@@ -184,7 +193,10 @@ async function main(): Promise<void> {
   writeFileSync(destino, rowsToCsv(encabezados, cuerpo), "utf8");
 
   const conHuecos = cuerpo.filter((r) => (r[encabezados.indexOf("nº faltan")] as number) > 0).length;
-  console.log(`filas leídas: ${rows.length} · con al menos un hueco: ${conHuecos} · completas: ${rows.length - conHuecos}`);
+  console.log(
+    `filas en la hoja: ${filas.length} · con al menos un hueco: ${conHuecos} · completas: ${filas.length - conHuecos}` +
+      ` · fuera por NO USAR: ${bloqueadas.length} (leídas ${rows.length})`,
+  );
   console.log("huecos por campo (entre las filas que sí se ofrecen al productor):");
   for (const [etiqueta, n] of porCampo) {
     console.log(`  ${etiqueta.padEnd(18)} ${String(n.falta).padStart(3)}   (publicadas: ${n.faltaYSale})`);
