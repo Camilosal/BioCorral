@@ -225,11 +225,17 @@ productor pequeño, a menudo con el teléfono al sol. Se aplica la identidad Agr
 
 ## 6. `/formulador` (app autenticada)
 
-1. **Panel de despensa** sobre la pantalla existente: lista de lo que hay en bodega
-   (`feed_inventory.standard_catalog_id` ya se lee hoy para precios, `cargarPreciosPorKilo`,
-   `diet-calculator.ts:99-114`) **premarcado**, más búsqueda del maestro completo con el mismo picker del
-    público. La página (server component) pasa los ids de bodega al cliente como props; no se inventa otra
-   fuente.
+1. **Panel de despensa** sobre la pantalla existente: lo que hay en bodega
+   (`feed_inventory.standard_catalog_id`, leído por `leerDespensa`) es **sello y atajo, no lista de candidatas**.
+   Marcar un alimento lo *fuerza* dentro del plato —`disponibles` restringe el pool y fija piso de inclusión—, así
+   que premarcar la bodega obligaba a mezclar todos los sacos de la granja aunque existiera un grano más barato y
+   cumplidor: la calculadora dejaba de calcular. Hoy la bodega aparece como `· en tu bodega` en el buscador y como
+   el botón «Usar solo mis…» para quien de verdad quiere eso; el formulario arranca abierto al catálogo completo.
+   La página (server component) sigue pasando los ids de bodega como props y añade los lotes vivos
+   (`leerLotesVivos`, `src/lib/feeding/lote-etapa.ts`), que resuelven especie, etapa y número de animales.
+   El sentido contrario también está cerrado: una fila `porConseguir` se registra en el inventario desde la misma
+   tarjeta (`POST /api/produccion/alimentacion`, `unit: "kg"`, el $/kg que declara el productor y
+   `currentStock: 0` — no se inventa stock) y la mezcla se recalcula con ese precio.
 2. **La consulta gana `disponibles=IG-013,IG-045`** en `GET /api/formulador/dieta`, con el mismo validador
    compartido. La respuesta muestra `fueraDeTuLista`, `noEntraron`, `brechas`, `sugerencias` y `opciones`
    junto a las tablas que ya existen (mezcla, ancla, conversión, descartes).
@@ -410,11 +416,16 @@ resultado); entre tareas, solo tests focales.
 Revisado el 2026-12-30 contra lo que quedó después de §11 y §12; dos renglones cambiaron de estado y se dice
 cuánto:
 
-1. **Cantidades de inventario y duración real — PARCIAL.** La mecánica existe y está a la vista:
-   `diasDeCobertura` (`MisAlimentosModal.tsx:44`) cruza los kilos escritos por fila con los gramos de la mezcla y
-   el número de animales, y dice «alcanza para N días» o qué falta. Lo que **no** se cerró es el origen del dato:
-   en la cuenta sigue sin leerse el stock real del saco (`feed_inventory`), así que los días se calculan sobre lo
-   que el productor escribe en la sesión, no sobre lo que hay en bodega.
+1. **Cantidades de inventario y duración real — ABIERTO, y ya no donde decía este renglón.** La cita estaba
+   desactualizada: `diasDeCobertura` **ya no existe** en
+   `src/app/recursos/herramientas/calculadora-de-raciones/MisAlimentosModal.tsx`. Se quitó la caja de kilos y la
+   promesa de «alcanza para N días» porque la cifra era falsa —la mezcla se recalcula con cada cambio, así que los
+   gramos de hoy no son los del lunes, y «alcanza para 7 716 días» no sirve para decidir (comentario en ese
+   archivo, líneas 14-18)—. Lo que sí cerró `aab26af` es el otro lado del dato: la cuenta **lee** la despensa
+   (sello «en tu bodega», atajo «Usar solo mis…») y **escribe** en ella (registrar la fila que falta con su clase,
+   su $/kg y `currentStock: 0`). Lo que sigue abierto es el cálculo de días contra el stock real: necesita decidir
+   en qué unidad se cuenta cada saco (`kg` frente al `bulto` histórico de 40 kg) y qué lote consume qué clases,
+   que no es una columna que ya exista.
 2. **Inclusión forzada — CERRADO.** El chip `Permanente` de la ventana «Mis alimentos» fuerza la fila dentro del
    plato (`diet-calculator.ts:839-846`, `forzadas = marcadas.filter((m) => !estacional.has(m))`); `A veces` se
    prefiere sin exigirla, y si esta mezcla no lo necesitó se dice con su motivo en vez de reclamarse. Lo que sigue
@@ -527,6 +538,12 @@ es el límite de este tipo de prueba — hay que correr el verificador de tipos,
 `tests/costo-producto.test.ts` verdes; `eslint` sin errores en los 12 archivos tocados (queda el aviso preexistente
 del `<img>` de la ilustración); en vivo, la página pública en 200 con el título nuevo, la franja de pasos y el
 bloque de límites, y los 18 chunks del resultado compilados con la copia nueva. La verificación visual del panel de
-resultado se hizo contra producción después del despliegue (§13 en `docs/deployment.md`), porque en desarrollo la
-ruta `/api/public/racion` responde 503: `.env.local` no define `RATE_LIMIT_HMAC_SECRET` ni el Redis del límite y el
-validador lanza `RateLimitStoreUnavailable` antes de calcular.
+resultado se hizo contra producción después del despliegue (§13 en `docs/deployment.md`). El motivo declarado
+entonces —que `/api/public/racion` respondía 503 por faltar `RATE_LIMIT_HMAC_SECRET`— **estaba mal medido**: en
+no-producción sin host de Redis el límite se abre (`src/lib/rate-limit.ts:169-174`), así que el cortocircuito no
+es ese. Medido el 2026-12-31 sobre el mismo `next dev -p 3005`: `/api/health` responde `{"ok":false}` en 500 y
+`/api/public/alimentos` en 503, mientras el `DATABASE_URL` de `.env.local` conecta bien desde el host. El bloqueo
+real son las variables que ese archivo no define —`TENANT_DATABASE_URL` y `CONTROL_DATABASE_URL`—, que hacen que
+`runtimePool` rechace conectar antes de cualquier consulta (`src/db/runtime-pool.ts:36-42`, «es obligatorio»).
+Queda como hueco de configuración local, no del producto: para ver la pantalla en desarrollo hay que definir esas
+dos URLs con roles que pasen la verificación de `runtimePool`.
