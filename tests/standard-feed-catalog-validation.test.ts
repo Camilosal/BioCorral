@@ -363,6 +363,37 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       }),
     );
     expect(blockedConfigProg.status).toBe(400);
+
+    // ── Andamio del refactor a `program-apply`. Fija el rechazo por alimento repetido y, sobre todo, la
+    // invariant que hace seguro mover el código: un 400 NO toca el programa que ya estaba. Si validación y
+    // escritura llegaran a fundirse dentro de una transacción, este es el caso que se cae.
+    const antesDelRechazo = await db
+      .select({ id: feedPrograms.id })
+      .from(feedPrograms)
+      .where(eq(feedPrograms.stageCatalogoId, createdStage.id));
+    expect(antesDelRechazo.length, "el POST legítimo de Maíz 115 g dejó programa").toBeGreaterThan(0);
+
+    const repetidoRes = await programaPost(
+      new NextRequest(`http://localhost:3000/api/produccion/etapas/${createdStage.id}/programa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entries: [
+            { feedId: createdMaize.id, dailyAmountPerHen: "50" },
+            { feedId: createdMaize.id, dailyAmountPerHen: "30" },
+          ],
+        }),
+      }),
+      { params: Promise.resolve({ id: createdStage.id }) },
+    );
+    expect(repetidoRes.status).toBe(400);
+    expect((await repetidoRes.json()).error).toContain("No repitas un alimento");
+
+    const despuesDelRechazo = await db
+      .select({ id: feedPrograms.id })
+      .from(feedPrograms)
+      .where(eq(feedPrograms.stageCatalogoId, createdStage.id));
+    expect(despuesDelRechazo.map((r) => r.id).sort()).toEqual(antesDelRechazo.map((r) => r.id).sort());
   });
 
   it("evalúa dietas de conejos/cuyes por fibra mínima y reporta el campo que un perfil típico no publica", async () => {

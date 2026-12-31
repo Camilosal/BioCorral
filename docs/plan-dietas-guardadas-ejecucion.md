@@ -110,7 +110,7 @@ Modificar:
   `feedDietItems.{id,farmId,dietId,ordinal,ig,feedInventoryId,nombre,gramosPorAnimal,participacionTalCualPct,precioKgTalCual,deLaFinca,origenPrecio,camposEstimados}`,
   `publicRationDrafts.{id,tokenHash,tokenPrefix,consulta,resultado,nombre,ipHash,expiresAt,claimedFarmId,claimedDietId,createdAt}`.
 
-- [ ] **Step 1: Escribir la prueba que falla**
+- [x] **Step 1: Escribir la prueba que falla**
 
 Crear `tests/dietas-guardadas-migracion.test.ts`. El esqueleto de sesión y migración es el de
 `tests/formulador-dieta.test.ts:11,60-61` y `tests/feed-master-write-route.test.ts`:
@@ -278,12 +278,12 @@ describe("0083 — dieta guardada", () => {
 Nada de `set_config` manual: `farmId` se pasa en cada `values`, que es lo que `farmIdCol()` habría puesto por
 el GUC dentro de la app.
 
-- [ ] **Step 2: Correr y confirmar el rojo**
+- [x] **Step 2: Correr y confirmar el rojo**
 
 Run: `NODE_ENV=test DATABASE_URL=$(grep '^DATABASE_URL=' .env.local | cut -d= -f2- | sed 's|/el_gallinero$|/el_gallinero_test|') npx vitest run tests/dietas-guardadas-migracion.test.ts`
 Expected: FAIL — `feed_diets` no existe / los exports de `@/db/schema` son `undefined`.
 
-- [ ] **Step 3: Escribir la migración**
+- [x] **Step 3: Escribir la migración**
 
 `drizzle/0083_dietas_guardadas.sql` — DDL exactamente como §2 de la spec, más los comentarios del porqué y la
 guarda. El cuerpo:
@@ -431,7 +431,7 @@ begin
 end $$;
 ```
 
-- [ ] **Step 4: Declarar el esquema Drizzle**
+- [x] **Step 4: Declarar el esquema Drizzle**
 
 En `src/db/schema.ts`, tras el bloque de `feedPrograms`. `smallint` y `numeric` ya están disponibles:
 `numeric` sí está importado (línea 11); `smallint` **no** está en la lista de imports (verificar con
@@ -520,7 +520,7 @@ Nota: el índice único parcial de Drizzle declarado así **no** genera el `crea
 SQL del Step 3; la declaración existe para que las consultas y las pruebas de comportamiento se escriban con
 tipos.
 
-- [ ] **Step 5: Registrar la migración**
+- [x] **Step 5: Registrar la migración**
 
 En `src/db/migrate-prod.ts`, después de `FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE` (línea 127) y al final
 de `ORDERED_MIGRATION_SCRIPTS`:
@@ -530,11 +530,11 @@ de `ORDERED_MIGRATION_SCRIPTS`:
 export const FEED_DIETS_MIGRATION_FILE = "drizzle/0083_dietas_guardadas.sql";
 ```
 
-- [ ] **Step 6: Correr la prueba focal**
+- [x] **Step 6: Correr la prueba focal**
 
 Run: el comando canónico con `tests/dietas-guardadas-migracion.test.ts`. Expected: PASS (6 casos).
 
-- [ ] **Step 7: Validar y commitear**
+- [x] **Step 7: Validar y commitear**
 
 ```bash
 npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p tsconfig.cli.json
@@ -564,7 +564,7 @@ git commit -m "feat(dietas): 0083 crea las tablas de mezclas guardadas y su borr
   ): Promise<ResolucionEtapa>;
   ```
 
-- [ ] **Step 1: Prueba que falla** — `tests/stage-catalog-resolver.test.ts`
+- [x] **Step 1: Prueba que falla** — `tests/stage-catalog-resolver.test.ts`
 
 ```ts
 const sembrar = (value: string, tipo: string | null, min: number | null, max: number | null) =>
@@ -602,9 +602,9 @@ it("resuelve la especie de una fila legacy sin `tipo`", async () => {
 });
 ```
 
-- [ ] **Step 2: Correr y ver el rojo** (`Cannot find module '@/lib/feeding/stage-catalog-resolver'`).
+- [x] **Step 2: Correr y ver el rojo** (`Cannot find module '@/lib/feeding/stage-catalog-resolver'`).
 
-- [ ] **Step 3: Implementar** — `src/lib/feeding/stage-catalog-resolver.ts`
+- [x] **Step 3: Implementar** — `src/lib/feeding/stage-catalog-resolver.ts`
 
 ```ts
 /**
@@ -690,9 +690,9 @@ En el caso `sin_etapa` de una especie que no tiene ninguna etapa publicada, `eta
 pantalla dice «ninguna de esa especie» — el texto vive en `saved-diets.ts` (Task 4), no acá, para que el
 resolver sea puro y se pueda probar sin UI.
 
-- [ ] **Step 4: Verde**, luego `npx tsc --noEmit -p tsconfig.json` y `npx eslint src/lib/feeding/stage-catalog-resolver.ts tests/stage-catalog-resolver.test.ts`.
+- [x] **Step 4: Verde**, luego `npx tsc --noEmit -p tsconfig.json` y `npx eslint src/lib/feeding/stage-catalog-resolver.ts tests/stage-catalog-resolver.test.ts`.
 
-- [ ] **Step 5: Commit** — `git commit -m "feat(dietas): resuelve la etapa de finca desde la clave canónica, preguntando en el empate"`
+- [x] **Step 5: Commit** — `git commit -m "feat(dietas): resuelve la etapa de finca desde la clave canónica, preguntando en el empate"`
 
 **Diferencias contra lo escrito aquí, registradas al ejecutar:**
 - El cuarto caso del borrador («resuelve la especie de una fila legacy sin `tipo`» sembrando `Postura gallina`
@@ -731,7 +731,7 @@ resolver sea puro y se pueda probar sin UI.
   `program-validation.ts:7` (`Pick<typeof db, "select" | "update">`), ampliado a lo que este módulo usa: acepta
   `db` o una transacción sin recurrir a `any`.
 
-- [ ] **Step 1: Andamio que permite mover el código sin miedo** — dos casos nuevos en el `describe` ya existente,
+- [x] **Step 1: Andamio que permite mover el código sin miedo** — dos casos nuevos en el `describe` ya existente,
   pegados al bloque de la 343, reutilizando `createdStage` y `createdMaize` del mismo ámbito. El primero fija el
   rechazo del duplicado; el segundo es la invariant real de este refactor: **un 400 no toca lo que había**.
 
@@ -759,7 +759,7 @@ const despuesDelRechazo = await db.select({ id: feedPrograms.id }).from(feedProg
 expect(despuesDelRechazo.map((r) => r.id).sort()).toEqual(antesDelRechazo.map((r) => r.id).sort());
 ```
 
-- [ ] **Step 2: Rojo** — el andamio del Step 1 pasa contra la ruta de hoy, así que no es rojo; el rojo es
+- [x] **Step 2: Rojo** — el andamio del Step 1 pasa contra la ruta de hoy, así que no es rojo; el rojo es
   `tests/program-apply.test.ts` (nuevo) importando `@/lib/feeding/program-apply`, módulo que todavía no existe:
 
 ```ts
@@ -777,7 +777,7 @@ describe("program-apply", () => {
 });
 ```
 
-- [ ] **Step 3: Mover** la validación y el reemplazo de `programa/route.ts:51-82` a `program-apply.ts` como
+- [x] **Step 3: Mover** la validación y el reemplazo de `programa/route.ts:51-82` a `program-apply.ts` como
   **dos** funciones, no una. El motivo es concreto y es la trampa de este refactor: hoy la ruta responde 400
   *sin abrir transacción*; si validación y escritura van fundidas en una sola función, la ruta se ve obligada a
   meter el 400 dentro de `db.transaction` y comunicarlo con un `throw` empaquetado — peor de lo que hay.
@@ -850,12 +850,24 @@ return NextResponse.json(inserted, { status: 201 });
 Task 4 llama estas dos funciones con el mismo `tx` de su transacción, que es el caso por el que existen
 separadas: validar dentro de la llave adaptativa y reemplazar sin salir de ella.
 
-- [ ] **Step 4: Verde** en los tres bloques — el andamio del Step 1, `tests/program-apply.test.ts` y el
+- [x] **Step 4: Verde** en los tres bloques — el andamio del Step 1, `tests/program-apply.test.ts` y el
   `describe` completo de `standard-feed-catalog-validation.test.ts` — sin tocar ninguna aserción existente.
 
-- [ ] **Step 5: Commit** — `git commit -m "refactor(dietas): el reemplazo del programa de etapa vive en program-apply"`
+- [x] **Step 5: Commit** — `git commit -m "refactor(dietas): el reemplazo del programa de etapa vive en program-apply"`
 
----
+
+> **Diferencias contra lo escrito aquí, registradas al ejecutar:**
+> - El andamio del Step 1 quedó **dentro** del `it` de la 180 (justo antes de su cierre), no como un `it` nuevo:
+>   `createdStage` y `createdMaize` son locales de ese bloque y en un `describe` hermano no existirían. El texto
+>   de las aserciones es el del plan.
+> - `tests/program-apply.test.ts` no se quedó en el caso único del boceto: son 7 (4 de `validarPrograma` —
+>   dosis de cero, alimento inexistente, bloqueado `NO USAR` nombrado en el mensaje, porcentajes derivados de
+>   los gramos — y 3 de `reemplazarPrograma` — reemplazo total, **transacción revertida deja el programa
+>   anterior intacto**, y aislamiento entre etapas). El segundo es la propiedad que Task 4 va a usar literalmente.
+> - Llamado con `db` directa en los tests, además de con `tx`, para que `ClientePrograma` demuestre aceptar las
+>   dos formas sin `any`.
+> - La ruta quedó `db.transaction((tx) => reemplazarPrograma(...))` sin `async` en el callback, y perdió los
+>   imports de `program-validation` que ya no usa.
 
 ### Task 4: `POST /api/formulador/dietas` — guardar y activar
 
