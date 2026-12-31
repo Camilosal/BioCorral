@@ -42,7 +42,13 @@ export async function explorarOpciones(args: {
   mezcla: ReadonlyArray<{ ig: string; nombre: string }>;
 }): Promise<VarianteCalculadora[]> {
   const disponibles = args.base.disponibles ?? [];
-  if (disponibles.length === 0) return []; // sin despensa la mezcla principal ya es «sin restricción»
+  const excluidosBase = args.base.excluidos ?? [];
+  /**
+   * Con la despensa marcada, el plan B recorta el pool; con el maestro abierto (así arranca la calculadora desde
+   * que la mezcla manda sobre el inventario) no hay pool que recortar y la variante se hace solo prohibiendo la
+   * fila. Salir antes cuando `disponibles` estaba vacío dejaba el botón «Ver mezclas alternativas» sin respuesta.
+   */
+  const poolAbierto = disponibles.length === 0;
 
   const resolver = async (extra: {
     disponibles?: string[];
@@ -76,11 +82,12 @@ export async function explorarOpciones(args: {
   for (const fila of args.mezcla) {
     const sinFila = disponibles.filter((ig) => ig !== fila.ig);
     const estacionalesSinFila = (args.base.estacionales ?? []).filter((ig) => ig !== fila.ig);
-    // `excluidos` es la garantía: el pool abierto la traería de vuelta como completado barato.
+    // `excluidos` es la garantía: el pool abierto la traería de vuelta como completado barato. Se heredan los
+    // descartes que el productor ya había hecho —si no, aplicar la tarjeta los resucitaría.
     const { resultado: r, aplicar } = await resolver({
-      disponibles: sinFila,
+      disponibles: poolAbierto ? undefined : sinFila,
       estacionales: estacionalesSinFila,
-      excluidos: [fila.ig],
+      excluidos: [...excluidosBase, fila.ig],
     });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
@@ -88,16 +95,25 @@ export async function explorarOpciones(args: {
       clave: "plan_b",
       titulo: `Sin ${fila.nombre}`,
       motivo: cierra
-        ? `La mezcla cierra sin esta fila: otra combinación de lo que marcaste cumple la etapa.`
+        ? poolAbierto
+          ? "La mezcla cierra sin esta fila: otra combinación del maestro cumple la etapa."
+          : "La mezcla cierra sin esta fila: otra combinación de lo que marcaste cumple la etapa."
         : `Sin ${fila.nombre} es insustituible con lo que tienes: la mezcla no cierra.`,
       resultado: cierra ? r : null,
       aplicar,
     });
   }
 
-  // 2. La más barata sin restricción: enseña cuánto cuesta limitarse (spec §4.2).
-  {
-    const { resultado: r, aplicar } = await resolver({ disponibles: undefined, estacionales: undefined });
+  // 2. La más barata sin restricción: enseña cuánto cuesta limitarse (spec §4.2). Con el maestro ya abierto la
+  // tarjeta sería idéntica a la mezcla principal, así que no se ofrece.
+  if (!poolAbierto) {
+    // Abre el pool pero respeta los descartes: «no limitarte a lo que marcaste» no significa devolver lo que
+    // quitaste a propósito.
+    const { resultado: r, aplicar } = await resolver({
+      disponibles: undefined,
+      estacionales: undefined,
+      excluidos: excluidosBase,
+    });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
       id: "sin_restriccion",
@@ -115,8 +131,8 @@ export async function explorarOpciones(args: {
   const estacionales = args.base.estacionales ?? [];
   if (estacionales.length > 0) {
     const { resultado: r, aplicar } = await resolver({
-      disponibles: disponibles.filter((ig) => !estacionales.includes(ig)),
-      excluidos: estacionales,
+      disponibles: poolAbierto ? undefined : disponibles.filter((ig) => !estacionales.includes(ig)),
+      excluidos: [...excluidosBase, ...estacionales],
     });
     const cierra = r.formulacion.estado === "optimada";
     variantes.push({
@@ -125,7 +141,9 @@ export async function explorarOpciones(args: {
       titulo: "Sin lo estacional",
       motivo: cierra
         ? "La mezcla cierra sin lo que marcaste como «a veces»: es el plan para cuando no lo consigas."
-        : "Sin lo estacional la mezcla no cierra con lo que queda en tu lista.",
+        : poolAbierto
+          ? "Sin lo estacional la mezcla no cierra con lo que queda del maestro."
+          : "Sin lo estacional la mezcla no cierra con lo que queda en tu lista.",
       resultado: cierra ? r : null,
       aplicar,
     });

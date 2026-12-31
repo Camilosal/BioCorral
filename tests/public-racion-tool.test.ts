@@ -673,6 +673,25 @@ describe("la ruta pública lee la despensa desde la query", () => {
   });
 
   /**
+   * El estado de arranque de la calculadora: catálogo abierto, sin `disponibles`. Si ahí `opciones` viene vacío,
+   * el botón «Ver mezclas alternativas» no hace nada visible y la mejora de «quedarse con una alternativa» muere
+   * justo donde llega todo el mundo.
+   */
+  it("con el catálogo abierto también hay alternativas, una por fila de la mezcla", async () => {
+    const res = await consultar("especie=gallina&etapa=gallina_postura&precio=2800&opciones=1");
+    expect(res.status).toBe(200);
+    const cuerpo = await res.json();
+    expect(cuerpo.estado).toBe("optimada");
+    const filas = (cuerpo.mezcla ?? []).map((m: { id: string }) => m.id);
+    expect(filas.length).toBeGreaterThan(1);
+    expect((cuerpo.opciones ?? []).length).toBe(filas.length);
+    for (const o of cuerpo.opciones) {
+      expect(o.aplicar.disponibles).toBeNull();
+      expect(o.id).toBe(`plan_b:${o.aplicar.excluidos[o.aplicar.excluidos.length - 1]}`);
+    }
+  });
+
+  /**
    * Los dos parámetros nuevos viajan por query porque la pantalla los arma a partir de lo que el productor digita
    * fila por fila. Se prueba la ruta y no solo el núcleo: un `precios` mal formado que llegara al motor no cambiaría
    * nada en silencio, y la pantalla afirmaría un costo calculado con un precio que nadie aplicó.

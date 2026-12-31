@@ -187,13 +187,53 @@ describe("explorarOpciones", () => {
     }
   });
 
-  it("sin despensa no hay capa de opciones: la mezcla principal ya es sin restricción", async () => {
+  /**
+   * La calculadora arranca con el catálogo abierto (la mezcla manda sobre el inventario), así que `disponibles`
+   * llega vacío. Si ahí se devuelve `[]`, el botón «Ver mezclas alternativas» queda mudo: el productor lo pulsa y
+   * no cambia nada en la pantalla. Con el maestro abierto la variante no recorta un pool, prohíbe la fila.
+   */
+  it("con el maestro abierto hay un plan B por fila y ninguna tarjeta «sin restricción»", async () => {
+    const libre = await calcularRacion({
+      especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true, fuentes: FUENTES,
+    });
+    expect(libre.formulacion.estado).toBe("optimada");
+    const mezcla = libre.formulacion.lineas.map(({ ig, nombre }) => ({ ig, nombre }));
+    expect(mezcla.length).toBeGreaterThan(1);
+
     const variantes = await explorarOpciones({
       base: {
-        especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true, fuentes: FUENTES,
+        especie: "gallina", stageKey: "gallina_postura", precioReferenciaKg: 2800, sinReferencia: true,
+        fuentes: FUENTES,
       },
-      mezcla: [{ ig: "IG-013", nombre: "Maíz amarillo" }],
+      mezcla,
     });
-    expect(variantes).toEqual([]);
+
+    expect(variantes.length).toBe(mezcla.length);
+    expect(variantes.every((v) => v.clave === "plan_b")).toBe(true);
+    expect(variantes.some((v) => v.clave === "sin_restriccion")).toBe(false);
+    for (const [i, v] of variantes.entries()) {
+      expect(v.id).toBe(`plan_b:${mezcla[i].ig}`);
+      // `disponibles: null` = el maestro sigue abierto; lo único que cambia es la fila prohibida.
+      expect(v.aplicar.disponibles).toBeNull();
+      expect(v.aplicar.excluidos).toEqual([mezcla[i].ig]);
+      if (v.resultado) {
+        expect(v.resultado.formulacion.lineas.some((l) => l.ig === mezcla[i].ig), v.titulo).toBe(false);
+      }
+    }
+  });
+
+  it("las variantes heredan los descartes que el productor ya había hecho", async () => {
+    const disponibles = await despensaQueCierra();
+    const descartado = disponibles[0];
+    const r = await mezclaActual(disponibles.filter((ig) => ig !== descartado), undefined);
+    const variantes = await explorarOpciones({
+      base: { ...BASE_OPTS(disponibles), excluidos: [descartado] },
+      mezcla: r.formulacion.lineas.map(({ ig, nombre }) => ({ ig, nombre })),
+    });
+    expect(variantes.length).toBeGreaterThan(0);
+    for (const v of variantes) {
+      // Aplicar la tarjeta no debe devolver a la bodega lo que se quitó a propósito.
+      expect(v.aplicar.excluidos, `${v.titulo} pierde el descarte`).toContain(descartado);
+    }
   });
 });
