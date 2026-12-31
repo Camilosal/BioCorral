@@ -12,12 +12,12 @@ const pageSource = readFileSync("src/app/recursos/herramientas/calculadora-de-ra
 const modalSource = readFileSync("src/components/racion/AlimentosModal.tsx", "utf8");
 const entradaSource = readFileSync("src/components/racion/AlimentosEntrada.tsx", "utf8");
 const opcionesSource = readFileSync("src/app/recursos/herramientas/calculadora-de-raciones/OpcionesPanel.tsx", "utf8");
-const pickerSource = readFileSync("src/components/FeedPicker.tsx", "utf8");
 const tarjetasSource = readFileSync("src/components/racion/TarjetasResumen.tsx", "utf8");
 const barraSource = readFileSync("src/components/racion/BarraPromedios.tsx", "utf8");
 const perfilSource = readFileSync("src/components/racion/PerfilMezcla.tsx", "utf8");
 const listaSource = readFileSync("src/components/racion/ListaIngredientes.tsx", "utf8");
 const franjaSource = readFileSync("src/components/racion/FranjaMetodo.tsx", "utf8");
+const fichaSource = readFileSync("src/components/racion/FichaAlimento.tsx", "utf8");
 const ventanaSource = readFileSync("src/components/racion/OpcionesModal.tsx", "utf8");
 const dtoSource = readFileSync("src/lib/feeding/public-ration.ts", "utf8");
 const campoSource = readFileSync("src/components/racion/Campo.tsx", "utf8");
@@ -110,22 +110,24 @@ describe("pantalla pública: los 5 campos y su copia", () => {
     // obligar dentro de la mezcla. Los botones de un toque llegan con la captura de la Task C.
     expect(opcionesSource).not.toContain("Agregar y recalcular");
     expect(opcionesSource).toContain("Ver mezclas alternativas");
-    expect(pickerSource).toContain("a veces");
+    expect(modalSource).toContain("a veces");
   });
 
-  it("el buscador agrega uno por uno y «Tu lista» siempre está a la vista, sin listado gigante", () => {
-    expect(pickerSource).toContain("Tu lista");
-    expect(pickerSource).toContain("Escribe");
+  it("el buscador agrega uno por uno y la lista siempre está a la vista, sin listado gigante", () => {
+    // El buscador y la ventana son las dos capas de la misma regla: «Ver mi lista (n)» es la prueba de que lo
+    // agregado quedó en la sesión, y la ventana es donde se administra. El picker de la app ya no existe.
+    expect(entradaSource).toContain("Ver mi lista");
+    expect(modalSource).toContain("Escribe");
     // Máximo ocho resultados a la vez: el buscador no vuelve a ser el listado gigante de siempre. El tope vive
-    // en el cliente compartido del catálogo, que es lo que recorta tanto al picker de la app como al paso 3, y no
-    // es un argumento que la pantalla pueda subir: una sola fuente para las dos.
-    expect(pickerSource).toContain("filtrarAlimentos");
+    // en el cliente compartido del catálogo, que es lo que recorta a las dos pantallas, y no es un argumento que
+    // la interfaz pueda subir: una sola fuente para las dos.
+    expect(entradaSource).toContain("filtrarAlimentos");
     expect(clienteSource).toContain("slice(0, RESULTADOS_A_LA_VISTA)");
     expect(clienteSource).toContain("RESULTADOS_A_LA_VISTA = 8");
     // Quitar y el sello viven por producto, sobre la lista que no se va al buscar otra palabra.
-    expect(pickerSource).toContain("Quitar");
+    expect(modalSource).toContain("Quitar");
     // La copia vieja mentía: con el pool abierto el catálogo también entra a la mezcla.
-    expect(pickerSource).not.toContain("Lo demás no entra a la mezcla");
+    expect(entradaSource + modalSource).not.toContain("Lo demás no entra a la mezcla");
   });
 
   it("las sugerencias ofrecen el remedio probado como botón de un toque, por igualdad con el motor", () => {
@@ -503,9 +505,18 @@ describe("formulador autenticado: la despensa del lado de la cuenta", () => {
     // El precio por fila y el quitar también llegaron a la cuenta.
     expect(appSource).toContain('q.set("precios"');
     expect(appSource).toContain('q.set("excluidos"');
-    // Editable lo decide el rol, la clase y si el saco ya tiene precio de bodega: cualquiera de las tres que se
-    // pierda vuelve a ofrecer editar un número que el motor no va a usar.
-    expect(appSource).toMatch(/editable: puedeVerCostos && l\.clase !== null && origenes\[l\.ig\]\?\.precioDeBodega !== true/);
+    // Editable lo deciden el rol y que la fila tenga clase del maestro, que es lo que da saco donde escribir. La
+    // regla vieja apagaba el campo en las filas de bodega «porque el precio no se usa» y ese era el defecto: el
+    // número del saco ya le ganaba al escrito (`diet-calculator`: `fila.precioKgTalCual ?? sinBodega`), así que la
+    // pantalla mostraba una cifra que nadie podía corregir. Ahora se corrige en su sitio.
+    expect(appSource).toMatch(/editable: puedeVerCostos && l\.clase !== null/);
+    // Y el destino es el saco, por la misma autoridad que usa inventarios —no un precio paralelo que solo viviría
+    // en la URL—: `PUT` con el id, refresco de página (el sello «en tu bodega» depende del precio) y de mezcla.
+    expect(appSource).toContain('apiFetch("/api/produccion/alimentacion"');
+    expect(appSource).toContain('method: "PUT"');
+    expect(appSource).toContain("router.refresh()");
+    // Vaciar el campo NO borra el número de la finca: eso solo se hace en la ficha, donde se ve qué se tira.
+    expect(appSource).toContain("if (valor === null) delete precios[clase];");
     // El método vive en la franja del pie: la cuenta ya no repite los supuestos en su propia card.
     expect(appSource).not.toContain("Supuestos que usamos");
     // Y el mes de 30 días sigue teniendo una sola fuente también del lado de la cuenta.
@@ -593,11 +604,16 @@ describe("devolver un alimento quitado: las dos pantallas", () => {
     expect(excluidosSource).toContain("Devolver todos");
     // Vacía, no ocupa pantalla: si no hay quite no hay sección que leer.
     expect(excluidosSource).toContain("if (filas.length === 0) return null;");
-    // No la reimplementa ninguna de las dos: la espina compartida es `src/components/racion`.
+    // No la reimplementa ninguna de las dos: la espina compartida es `src/components/racion` y la monta UNA vez
+    // el buscador (`AlimentosEntrada`), que es lo que consumen las dos pantallas. Duplicarla en la cuenta volvía
+    // a dar dos listas de quitados en la misma pantalla.
     expect(entradaSource).toContain('from "@/components/racion/ListaExcluidos"');
-    expect(appSource).toContain('from "@/components/racion/ListaExcluidos"');
     expect(entradaSource).toContain("<ListaExcluidos");
-    expect(appSource).toContain("<ListaExcluidos");
+    // La cuenta le pasa los dos mandos: por fila y en bloque. Sin ellos la lista compartida no tendría cómo
+    // deshacer el quite desde el formulador.
+    expect(appSource).toContain('from "@/components/racion/AlimentosEntrada"');
+    expect(appSource).toContain("onDevolver={devolverFila}");
+    expect(appSource).toContain("onDevolverTodos={devolverTodas}");
     // La cuenta tampoco ofrece ya el reemplazo: la tarjeta se quedó con precio y quitar, como la pública.
     expect(appSource).not.toContain("Reemplazar");
   });
@@ -605,17 +621,39 @@ describe("devolver un alimento quitado: las dos pantallas", () => {
   it("una sola calculadora: la copia privada de la pantalla pública ya no existe", () => {
     // Pedido del 31-dic: los seleccionados van en modal, se puede abrir la ficha de cada alimento y el precio se
     // escribe en la cuenta. Eso son tres señales más en la MISMA ventana, no una ventana paralela. Si vuelve a
-    // haber un archivo a medida en la carpeta de la herramienta, la regla del alimento (precio, origen,
-    // frecuencia) queda escrita dos veces y se desincroniza en el primer cambio de copia.
+    // haber un archivo a medida —en la carpeta de la herramienta o un buscador propio de la cuenta—, la regla
+    // del alimento (precio, origen, frecuencia) queda escrita dos veces y se desincroniza al cambio de copia.
     expect(existsSync("src/app/recursos/herramientas/calculadora-de-raciones/PasoAlimentos.tsx")).toBe(false);
     expect(existsSync("src/app/recursos/herramientas/calculadora-de-raciones/MisAlimentosModal.tsx")).toBe(false);
+    expect(existsSync("src/components/FeedPicker.tsx")).toBe(false);
     expect(racionSource).toContain('from "@/components/racion/AlimentosEntrada"');
     expect(racionSource).toContain('from "@/components/racion/AlimentosModal"');
+    // La cuenta consume las mismas tres piezas, no una versión suya de cada una.
+    expect(appSource).toContain('from "@/components/racion/AlimentosEntrada"');
+    expect(appSource).toContain('from "@/components/racion/AlimentosModal"');
+    expect(appSource).toContain('from "@/components/racion/FichaAlimento"');
     // Lo que solo tiene la cuenta entra por prop opcional: la calculadora abierta no pasa ficha ni bodega y no ve
     // esas filas, así que no hay necesidad de un segundo componente.
     expect(modalSource).toContain("onAbrirFicha?: (id: string) => void");
     expect(modalSource).toContain("guardandoPrecio?: boolean");
     expect(entradaSource).toContain("enBodega?: string[]");
+  });
+
+  it("la ficha escribe el saco por la autoridad de inventarios y vaciar una cifra no miente", () => {
+    // `feed_inventory.cost_per_unit/current_stock/min_stock` son `notNull().default("0")` y la ruta los lee con
+    // `?? existente`: mandarle `null` no borra nada. Si la ficha enviara `null`, su subtítulo prometería un
+    // borrado que nunca ocurre y el productor seguiría viendo el precio viejo.
+    expect(fichaSource).toContain('const CERO_AL_BORRAR = new Set(["costPerUnit", "currentStock", "minStock"])');
+    expect(fichaSource).toContain("CERO_AL_BORRAR.has(clave) ? 0 : null");
+    // Los ocho nutrientes sí admiten vacío: ahí `null` es de veras «devuelve el número al maestro».
+    expect(fichaSource).toContain('"dryMatterPct" | "crudeProteinPct"');
+    // No hay un segundo motor de escritura ni una segunda ficha: la hoja llama al `PUT` de inventarios, manda
+    // SOLO lo tocado y reutiliza `FeedFichaModal` para la lectura con su procedencia por cifra.
+    expect(fichaSource).toContain("onGuardar: (id: string, cambios: CambiosSaco) => Promise<string | null>");
+    expect(fichaSource).toContain('from "@/components/feeding/FeedFichaModal"');
+    expect(fichaSource).toContain("<FeedFichaModal");
+    // El maestro se enlaza con la clase buscada: curar IG-013 no debería exigir escribirlo otra vez.
+    expect(fichaSource).toContain("/configuracion/maestro-alimentos?q=");
   });
 
   it("devolver es escribir `excluidos` sin esa clave, no re-agregar desde el buscador", () => {
@@ -673,8 +711,8 @@ describe("formulador de la cuenta: la calculadora manda sobre el inventario, no 
     expect(appSource).toContain("Abrir al catálogo completo");
     expect(appSource).toContain("Usar solo mis");
     // La copia vieja prometía que la lista vacía no mezclaba nada; ahora dice lo contrario, que es lo cierto.
-    expect(pickerSource).toContain("Lista vacía: la mezcla se busca en todo el catálogo");
-    expect(pickerSource).toContain("en tu bodega");
+    expect(modalSource).toContain("Lista vacía: la mezcla se busca en todo el catálogo");
+    expect(entradaSource + modalSource).toContain("en tu bodega");
   });
 
   it("el lote vivo trae la etapa y cuántos animales hay, en vez de pedirlos de memoria", () => {

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { canPerformAction } from "@/lib/rbac";
+import { canManagePlatformTenants } from "@/lib/superadmin-tenants";
 import { runWithFarmContext } from "@/db/tenant-context";
 import { leerDespensa } from "@/lib/feeding/ficha-repository";
 import { leerLotesVivos } from "@/lib/feeding/lote-etapa";
@@ -31,7 +32,13 @@ export default async function FormuladorPage() {
   // `/analisis/reportes`).
   return (
     <Suspense fallback={<div className="p-8 text-center text-[var(--iw-semantic-text-secondary)]">Cargando la calculadora…</div>}>
-      <FormuladorRacionClient idsDeBodega={clasesDeBodega} lotes={lotes} />
+      <FormuladorRacionClient
+        idsDeBodega={clasesDeBodega}
+        lotes={lotes}
+        // El maestro se lee en la ficha y no se edita acá: quien puede curarlo recibe el enlace a su pantalla, que
+        // escribe con candado de última edición. El mismo gate de `/configuracion/maestro-alimentos`, no uno nuevo.
+        puedeCurarMaestro={canManagePlatformTenants(user)}
+      />
     </Suspense>
   );
 }

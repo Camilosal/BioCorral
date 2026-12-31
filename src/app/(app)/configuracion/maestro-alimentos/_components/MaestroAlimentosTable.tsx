@@ -293,13 +293,16 @@ const SECCIONES: Array<{ titulo: string; ayuda: string; campos: CampoEditable[] 
  * estado de campo — el repo no tiene primitiva de toast y un 400 que nombra la celda es más útil que una
  * banda que desaparece.
  */
-export default function MaestroAlimentosTable() {
+export default function MaestroAlimentosTable(props: {
+  /** Búsqueda traída por URL (`?q=IG-013`): quien llega desde la ficha de un alimento ya dijo cuál quiere curar. */
+  initialQuery?: string;
+}) {
   const [items, setItems] = useState<MaestroItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [forbiddenMessage, setForbiddenMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busqueda, setBusqueda] = useState("");
+  const [busqueda, setBusqueda] = useState(props.initialQuery ?? "");
   const [grupoFiltro, setGrupoFiltro] = useState("all");
   const [cicloFiltro, setCicloFiltro] = useState<"all" | "published" | "retirada">("all");
   const [editando, setEditando] = useState<MaestroItem | null>(null);

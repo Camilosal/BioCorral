@@ -446,6 +446,25 @@ más cambió de estado y se dice cuánto:
    tope es que el plato se pueda pesar en el galpón: más de diez filas vuelve el reparto lento y propenso a error.
    Si alguna vez se ofrece, tiene que ser con esa advertencia, no como un número suelto.
 
+7. **El precio escrito en el formulador vive en la sesión (`precios=`), no en la bodega — CERRADO el 31-dic.** El
+   productor lo pidió como defecto («cambiar el precio de los alimentos seleccionados») y lo era: la fila de un saco
+   registrado ni siquiera ofrecía el campo editable, porque el motor siempre prefirió el número del saco
+   (`diet-calculator.ts:509`, `fila.precioKgTalCual ?? sinBodega ?? 0`) sobre lo escrito en pantalla. Ahora la
+   pantalla lee la despensa (`GET /api/produccion/alimentacion?days=30`), resuelve el saco de la clase
+   (`sacoDe`, con preferencia por el que tiene stock) y escribe por la misma autoridad que inventarios
+   (`PUT /api/produccion/alimentacion`, convirtiendo $/kg ↔ la unidad del costal con `normalizeFeedQuantityToKg`),
+   refresca página y mezcla, y **dice** cuando el número no pudo quedar guardado —rol sin permiso, sin saco, o
+   unidad que no declara su peso— en vez de callarlo.
+8. **Los seleccionados se administran en la ventana compartida, y la ficha de cada alimento se abre desde su
+   nombre — CERRADO el 31-dic.** `/formulador` dejó de tener buscador propio: consume `AlimentosEntrada`,
+   `AlimentosModal` y `FichaAlimento` de `src/components/racion`, y `src/components/FeedPicker.tsx` se borró
+   (estaba en el commit pero ninguna pantalla lo importaba). Lo que solo tiene la cuenta entra por props
+   opcionales (`enBodega`, `notaPrecio`, `guardandoPrecio`, `onAbrirFicha`) y no por un segundo componente, para
+   que la regla del alimento —un precio, un origen, una frecuencia— siga escrita una vez.
+9. **Duplicado de `ListaExcluidos` en la cuenta — CERRADO el 31-dic.** Se renderizaba dentro de la tarjeta del
+   plato y también dentro del buscador compartido; quedó solo en `AlimentosEntrada`, que es la columna fija de las
+   dos pantallas.
+
 Abiertos que esta tanda **no** cerró, para que no se lean como hechos: **(a)** la mezcla buena no se queda
 guardada —aplicar una alternativa cambia el plato de la sesión, no crea una formulación en `feed_diets`, así que
 se pierde al cerrar la pestaña; **(b)** la marca «de mi finca» de la calculadora pública no aterriza en
@@ -453,7 +472,15 @@ se pierde al cerrar la pestaña; **(b)** la marca «de mi finca» de la calculad
 **(c)** la ventana de alternativas es controlada desde `RacionCalculator` (el panel ya no decide cuándo se abre),
 que es lo que impide que reaparezca encima del plato recién elegido —medido en producción con el diseño anterior,
 `dialogoCerrado: false`— pero deja como contrato de fuente, no como prueba de render, porque no hay arnés de React en
-el repo.
+el repo. **(d)** la ficha del formulador muestra el maestro y no lo edita: `MaestroAlimentosTable` escribe con
+`expectedUpdatedAt` y exige fuente por número; reimplementar ese candado dentro de la calculadora partiría la
+curaduría en dos pantallas que se pisan. Quien puede curar el maestro recibe el enlace a su pantalla (el mismo gate
+de `/configuracion/maestro-alimentos`, `canManagePlatformTenants`, dicho desde el servidor) y llega **con la clase
+buscada** (`?q=IG-013`, sembrado en el mismo `useState` que escribe el productor, como `initialQuery` del
+inventario de alimentación). **(e)** la
+ficha no funda un saco que no existe: sin `feed_inventory.id` no hay editor, y el alta sigue viviendo en «Qué hay
+que conseguir», que ya pide clase, $/kg y stock inicial. Dos caminos de alta en la misma pantalla serían dos
+validaciones del mismo número.
 
 ## 10. Decisiones tomadas en nombre del usuario (para vetar)
 
