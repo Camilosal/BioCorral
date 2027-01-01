@@ -9,7 +9,7 @@
  * Todo el reemplazo del programa va en una sola transacción, tomada con la misma llave adaptativa que usa el
  * catch-up (`runProgram.ts`): activar mientras se materializa el día dejaría un programa a medias.
  */
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { feedDiets, feedDietItems, feedInventory } from "@/db/schema";
 import { getCurrentFarmId } from "@/db/tenant-context";
@@ -63,6 +63,10 @@ export type ResultadoGuardado =
 
 /** `lote` y `id` de dieta llegan por URL y se comparan antes de tocar la tabla. */
 export const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Un id imposible y un id que no es de esta finca son la misma noticia para el productor; la ruta y el lib la
+ *  comparten para que la pantalla no muestre dos redacciones del mismo 404. */
+export const NO_EXISTE = { error: "Esa mezcla no existe en tu finca." };
 const PATRON_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 
 /** `precios` es `ReadonlyMap`; JSON lo convierte en `{}`. Se aplan acá y solo acá. */
@@ -161,6 +165,19 @@ function fusionarPorSaco(lineas: LineaGuardada[]): { feedId: string; dailyAmount
   return [...sumas].map(([feedId, gramos]) => ({ feedId, percentage: 0, dailyAmountPerHen: gramos }));
 }
 
+/**
+ * Transacción tomada con la misma llave adaptativa del catch-up (`runProgram.ts`): activar mientras se
+ * materializa el día dejaría un programa a medias. Un solo sitio escribe el `pg_advisory_xact_lock` porque
+ * guardar, reactivar y cobrar el día tienen que pelearse por la MISMA llave; si una de las tres se toma la
+ * transacción por su cuenta, las escrituras del programa de una etapa se entrelazan.
+ */
+export async function conLockDePrograma<T>(farmId: string, fn: (tx: ClientePrograma) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"feed-program:" + farmId}, 0))`);
+    return fn(tx);
+  });
+}
+
 export async function guardarYActivar(input: GuardarDietaInput): Promise<ResultadoGuardado> {
   const farmId = getCurrentFarmId();
 
@@ -206,10 +223,7 @@ export async function guardarYActivar(input: GuardarDietaInput): Promise<Resulta
     };
   });
 
-  const guardado = await db.transaction(async (tx) => {
-    // La misma llave adaptativa del catch-up (`runProgram.ts:106`): sin ella, guardar mientras se materializa
-    // el día deja un programa a medias.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"feed-program:" + farmId}, 0))`);
+  const guardado = await conLockDePrograma(farmId, async (tx) => {
     const resuelto = await resolverSacos(tx, farmId, linea);
     if (!resuelto.ok) throw new Error(resuelto.error);
 
@@ -337,4 +351,92 @@ export async function listarDietas(
     dietas: [...porDieta.values()].slice(0, limite),
     descontaraDesde: await proximoDiaDeConsumo(),
   };
+}
+
+/**
+ * Reactivar una mezcla guardada. **No recalcula**: re-aplica la instantánea de `feed_diet_items`, que es lo que el
+ * productor vio cuando eligió. Recalcular con la bodega de hoy serviría un plato distinto del que aprobó —y con
+ * precio distinto— sin avisarle nada.
+ *
+ * Lo que sí puede haber cambiado es el mundo alrededor del plato: el saco se retiró de Inventarios o la etapa
+ * perdió su publicación. Esos casos son 409, no 400; el productor no escribió nada malo en esta petición.
+ */
+export async function activarDieta(id: string): Promise<ResultadoGuardado> {
+  const farmId = getCurrentFarmId();
+  const [dieta] = await db.select().from(feedDiets)
+    .where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.id, id)));
+  if (!dieta) return { ok: false, status: 404, error: NO_EXISTE.error };
+  // `stage_catalogo_id` es `on delete set null`: si la etapa se borró, el programa no tiene a quién escribirse.
+  // Se saca a constante porque el narrowing de una propiedad no sobrevive al closures de la transacción.
+  const stageId = dieta.stageCatalogoId;
+  if (!stageId) {
+    return {
+      ok: false, status: 409, motivo: "sin_etapa", etapas: [],
+      error: `La mezcla «${dieta.nombre}» perdió su etapa: vuelve a calcularla.`,
+    };
+  }
+  const items = await db.select().from(feedDietItems)
+    .where(and(eq(feedDietItems.farmId, farmId), eq(feedDietItems.dietId, id)));
+  const lineas = items.map(proyectarLinea);
+
+  // `feed_inventory_id` es `on delete set null`, así que el plato queda sin saco cuando el productor lo retira de
+  // Inventarios. Reaplicar sin esa fila serviría una mezcla distinta a la que eligió, por eso se pregunta.
+  const huerfana = lineas.find((l) => l.gramosPorAnimal > 0 && l.feedInventoryId === null);
+  if (huerfana) {
+    return {
+      ok: false, status: 409, motivo: "conflicto", etapas: [],
+      error: `«${huerfana.nombre}» ya no tiene saco en tu inventario: calcula una mezcla nueva.`,
+    };
+  }
+
+  const activada = await conLockDePrograma<{ dieta: DietaConLineas; descontaraDesde: string }>(farmId, async (tx) => {
+    const entradas = fusionarPorSaco(lineas);
+    if (entradas.length === 0) throw new Error("Esta mezcla no tiene ninguna fila con gramos que servir.");
+    const valido = await validarPrograma(entradas, tx);
+    if (!valido.ok) throw new Error(valido.error);
+
+    // Degradar a las demás ANTES de promover: el índice único parcial no es diferido, así que en el orden
+    // inverso el `UPDATE` chocaría contra la activa. `ne(id)` deja fuera la que se va a promover, para que
+    // reactivar la mezcla que ya manda sea un solo write en vez de degradarse y volverse a subir.
+    await tx.update(feedDiets).set({ estado: "reemplazada", updatedAt: new Date() })
+      .where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.stageCatalogoId, stageId),
+        eq(feedDiets.estado, "activa"), ne(feedDiets.id, id)));
+    const [promovida] = await tx.update(feedDiets)
+      .set({ estado: "activa", activatedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.id, id))).returning();
+    if (!promovida) throw new Error("Esa mezcla se retiró mientras la activabas.");
+
+    await reemplazarPrograma(tx, stageId, valido.entries);
+    return { dieta: { ...promovida, lineas }, descontaraDesde: await proximoDiaDeConsumo(tx) };
+  }).catch((e: unknown): { ok: false; status: 409; error: string; motivo: "conflicto"; etapas: EtapaDeFinca[] } => ({
+    ok: false, status: 409, motivo: "conflicto", etapas: [],
+    error: e instanceof Error ? e.message : textoDelError(e),
+  }));
+
+  if (!("dieta" in activada)) return activada;
+  await markFeedingProgramsReviewed(farmId);
+  return { ok: true, ...activada };
+}
+
+/**
+ * Retirar una mezcla del historial. La que está alimentando no se toca: borrarla dejaría el programa de la etapa
+ * sin la dieta que lo escribió, y el catch-up seguiría cobrando un plato que ya nadie puede nombrar.
+ */
+export async function borrarDieta(
+  id: string,
+): Promise<{ ok: true } | { ok: false; status: 404 | 409; error: string }> {
+  const farmId = getCurrentFarmId();
+  const [dieta] = await db.select({ id: feedDiets.id, nombre: feedDiets.nombre, estado: feedDiets.estado })
+    .from(feedDiets).where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.id, id)));
+  if (!dieta) return { ok: false, status: 404, error: NO_EXISTE.error };
+  if (dieta.estado === "activa") {
+    return {
+      ok: false, status: 409,
+      error: `«${dieta.nombre}» está alimentando ahora mismo: activa otra mezcla antes de retirarla.`,
+    };
+  }
+  // Los renglones caen por `on delete cascade`; el `farm_id` del filtro es lo que impide retirar la mezcla de
+  // otra finca con solo adivinar su id.
+  await db.delete(feedDiets).where(and(eq(feedDiets.farmId, farmId), eq(feedDiets.id, id)));
+  return { ok: true };
 }

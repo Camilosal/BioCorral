@@ -1694,7 +1694,7 @@ export async function activarDieta(id: string): Promise<ResultadoGuardado>;
 export async function borrarDieta(id: string): Promise<{ ok: true } | { ok: false; status: 404 | 409; error: string }>;
 ```
 
-- [ ] **Step 1: Pruebas**
+- [x] **Step 1: Pruebas**
 
 ```ts
 describe("reactivar y retirar", () => {
@@ -1754,9 +1754,9 @@ const borrar = async (id: string) => {
 };
 ```
 
-- [ ] **Step 2: Rojo.**
+- [x] **Step 2: Rojo.**
 
-- [ ] **Step 3: Implementar.** `activarDieta` **no** recalcula: re-aplica la instantánea que se guardó, que es
+- [x] **Step 3: Implementar.** `activarDieta` **no** recalcula: re-aplica la instantánea que se guardó, que es
   lo que el productor vio cuando eligió. Y `conLockDePrograma` reemplaza el `tx.execute` suelto de T4 para que
   la llave esté escrita una vez.
 
@@ -1858,8 +1858,43 @@ export const DELETE = withApiHandler(async (_req: NextRequest, { params }: { par
 Si `withApiHandler` no pasa el segundo argumento con `{ params }` a este tipo de handler, seguir la firma exacta
 de `src/app/api/produccion/etapas/[id]/programa/route.ts` (que ya es una ruta con parámetro y ya funciona).
 
-- [ ] **Step 4: Verde**, tsc ×2, eslint, commit
+- [x] **Step 4: Verde**, tsc ×2, eslint, commit
   `git commit -m "feat(dietas): reactivar reaplica la instantánea y retirar protege la activa"`
+
+**Diferencias registradas al ejecutar Task 6**
+
+1. **El chequeo del saco colgante del sketch era inalcanzable.** `feed_diet_items.feed_inventory_id` es
+   `on delete set null` (0083), así que la consulta «¿estos ids siguen vivos?» nunca devuelve un faltante: la fila
+   queda con `null`. Se reemplazó por el invariante real —renglón con gramos y `feedInventoryId === null`⇒ el plato
+   cambió desde que se guardó— y el 409 nombra el alimento. Cuesta cero lecturas en vez de una sobre el pool.
+2. **La prueba simula el retiro del saco, no lo borra.** `update feed_diet_items set feed_inventory_id = null`
+   reproduce exactamente lo que Postgres hace solo; borrar los sacos chocaría contra las FK de `feed_programs` y
+   `feed_movements` que sembraron los casos anteriores del mismo archivo.
+3. **`withApiHandler` no recibe opciones.** El sketch pasaba `{ permission: "production:write", audit: false }`;
+   la firma es de un argumento y el permiso lo resuelve `getApiPermission` por prefijo (`api-rbac.ts:310`).
+4. **`validarPrograma` recibe el array**, no `{ entries }` — el mismo defecto que en Task 4, repetido en el
+   sketch de Task 6. Acá se corrigió antes de escribir la prueba.
+5. **`ES_UUID` y `NO_EXISTE` se exportan desde `saved-diets.ts`** en lugar de re-declararse en cada ruta, por la
+   misma razón que `validarPrograma` en Task 4: dos regex o dos textos del 404 se desincronizan y la pantalla
+   muestra dos mensajes para el mismo hecho. La prueba exige que inexistente, malformado y de otra finca den
+   literalmente el mismo mensaje.
+6. **El `select` de renglones filtra por finca además del RLS** (`farmId` + `dietId`), y `proyectarLinea` se
+   reutiliza sin copia local.
+7. **`guardarYActivar` pasó a tomar la transacción con `conLockDePrograma`**: la llave adaptativa queda escrita
+   en un solo sitio. Un test de red (reactivar y luego guardar) fue el que forzó este punto, ver 8.
+8. **Se añadió una prueba que el plan no tenía**: «guardar sigue siendo activar». `ne(id)` en la degradación es lo
+   que impide que dos activas choquen contra `feed_diets_unica_activa_idx` cuando un `POST` guarda sobre una
+   mezcla reactivada; sin él, `rev` ya es activa y el `INSERT` con la nueva activa choca. Ninguna prueba del repo
+   cubría ese interlock: `formulador-dieta.test.ts` solo importa el `GET` de `/api/formulador/dieta`, así que el
+   `POST` de mezclas solo corría bajo su propio archivo.
+9. **Rojo del Paso 2 confirmado como `Cannot find package`** de las dos rutas nuevas: ningún otro archivo del
+   repo ejercitaba el contrato, así que no había forma de que pasara en verde.
+10. **Queda sin prueba, a propósito:** el guard `if (!promovida)` (la mezcla se retiró entre la lectura y el
+    `UPDATE`) necesita concurrencia real; su mensaje no es parte del contrato estable y el 409 lo cubre igual.
+11. **`tsc` atrapó lo que las pruebas no podían:** el narrowing de `dieta.stageCatalogoId` no sobrevive al
+    closure de la transacción (TS pierde el narrowing de propiedades a través de funciones), así que el
+    `stageId` local es obligatorio antes de `and()`/`reemplazarPrograma`. El sketch del plan lo resolvía con
+    `!`; se prefirió la constante para que el null siga siendo imposible por tipos y no por promesa.
 
 ---
 

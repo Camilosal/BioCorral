@@ -1,6 +1,8 @@
 // tests/dietas-guardadas-api.test.ts
 /**
- * Contrato de `POST /api/formulador/dietas`: guardar la mezcla elegida y activarla como programa de su etapa.
+ * Contrato de las rutas de mezclas guardadas: `POST /api/formulador/dietas` guarda la mezcla elegida y la activa
+ * como programa de su etapa, `GET` las lista, `POST .../[id]/activar` re-aplica la instantánea de una ya guardada
+ * y `DELETE .../[id]` la retira del historial.
  *
  * Lo que se prueba acá es lo que el productor no puede verificar por su cuenta: que el plato guardado es el que
  * el motor recalcula (no el que el navegador dice que vio), que activar reemplaza el programa anterior de la
@@ -9,7 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
@@ -19,6 +21,8 @@ import { getApiPermission, hasApiPermission } from "@/lib/api-rbac";
 import { runFeedProgramCatchup } from "@/lib/feeding/runProgram";
 import { todayColombiaIso } from "@/lib/date-validation";
 import { GET, POST } from "@/app/api/formulador/dietas/route";
+import { POST as ACTIVAR } from "@/app/api/formulador/dietas/[id]/activar/route";
+import { DELETE as BORRAR } from "@/app/api/formulador/dietas/[id]/route";
 import { createTestFarmLocation, purgeTestFarm } from "./helpers";
 
 const mockedSession = vi.hoisted(() => ({
@@ -290,5 +294,146 @@ describe("GET /api/formulador/dietas", () => {
     const r = await get("?lote=no-es-uuid");
     expect(r.status).toBe(400);
     expect(r.json.error).toContain("lote");
+  });
+});
+describe("reactivar y retirar", () => {
+  const activar = async (id: string, role = "propietario") => {
+    sesion(role);
+    const res = await ACTIVAR(new NextRequest(`http://localhost/api/formulador/dietas/${id}/activar`, { method: "POST" }),
+      { params: Promise.resolve({ id }) });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  };
+  const borrar = async (id: string, role = "propietario") => {
+    sesion(role);
+    const res = await BORRAR(new NextRequest(`http://localhost/api/formulador/dietas/${id}`, { method: "DELETE" }),
+      { params: Promise.resolve({ id }) });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  };
+
+  /** El plato tal como quedó escrito: saco -> gramos sumados. */
+  const instantanea = async (dietId: string) => {
+    const items = await db.select().from(feedDietItems).where(eq(feedDietItems.dietId, dietId));
+    const porSaco = new Map<string, number>();
+    for (const i of items) {
+      if (i.feedInventoryId === null || Number(i.gramosPorAnimal) <= 0) continue;
+      porSaco.set(i.feedInventoryId, (porSaco.get(i.feedInventoryId) ?? 0) + Number(i.gramosPorAnimal));
+    }
+    return { items, porSaco };
+  };
+
+  const programaDeEtapa = () => db.select().from(feedPrograms).where(eq(feedPrograms.stageCatalogoId, etapa));
+
+  it("reactivar degrada la actual y vuelve a servir la instantánea de la reemplazada", async () => {
+    const a = await plato("R-A");
+    const b = await plato("R-B");
+    expect(a.status, JSON.stringify(a.json)).toBe(201);
+    expect(b.status, JSON.stringify(b.json)).toBe(201);
+
+    const { porSaco } = await instantanea(a.json.dieta.id);
+    const res = await activar(a.json.dieta.id);
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    expect(res.json.dieta.estado).toBe("activa");
+
+    const [rev] = await db.select().from(feedDiets).where(eq(feedDiets.id, a.json.dieta.id));
+    const [degradada] = await db.select().from(feedDiets).where(eq(feedDiets.id, b.json.dieta.id));
+    expect(rev.estado).toBe("activa");
+    expect(degradada.estado).toBe("reemplazada");
+
+    // El programa de la etapa volvió a ser el plato A, saco por saco y gramo por gramo.
+    const despues = await programaDeEtapa();
+    expect(despues.map((d) => d.feedId).sort()).toEqual([...porSaco.keys()].sort());
+    for (const d of despues) expect(Number(d.dailyAmountPerHen)).toBeCloseTo(porSaco.get(d.feedId)!, 1);
+  });
+
+  it("no recalcula: una bodega más cara no cambia lo que se guardó", async () => {
+    const { json } = await plato("R-Precio");
+    expect(json.dieta.costoKgTalCual).toBeTruthy();
+    const { porSaco } = await instantanea(json.dieta.id);
+    const [saco] = porSaco.keys();
+    const [antes] = await db.select({ costPerUnit: feedInventory.costPerUnit }).from(feedInventory)
+      .where(eq(feedInventory.id, saco));
+
+    await runWithFarmContext(GRANJA, async () => {
+      await db.update(feedInventory).set({ costPerUnit: "999999" }).where(eq(feedInventory.id, saco));
+      const res = await activar(json.dieta.id);
+      expect(res.status, JSON.stringify(res.json)).toBe(200);
+      expect(res.json.dieta.costoKgTalCual).toBe(json.dieta.costoKgTalCual);   // el costo es el de la fila, no del día
+
+      const despues = await programaDeEtapa();
+      expect(despues.map((d) => d.feedId).sort()).toEqual([...porSaco.keys()].sort());
+      await db.update(feedInventory).set({ costPerUnit: antes.costPerUnit }).where(eq(feedInventory.id, saco));
+    });
+  });
+
+  it("renglón sin saco: 409 que nombra el alimento y deja el programa intacto", async () => {
+    const { json } = await plato("R-Huerfana");
+    const antes = await programaDeEtapa();
+    const [linea] = await db.select().from(feedDietItems)
+      .where(and(eq(feedDietItems.dietId, json.dieta.id), sql`${feedDietItems.gramosPorAnimal} > 0`))
+      .orderBy(desc(feedDietItems.gramosPorAnimal)).limit(1);
+
+    await runWithFarmContext(GRANJA, async () => {
+      // `feed_inventory_id` es `on delete set null`, así que así se ve el plato cuando el productor retira el saco.
+      await db.update(feedDietItems).set({ feedInventoryId: null }).where(eq(feedDietItems.id, linea.id));
+      const res = await activar(json.dieta.id);
+      expect(res.status).toBe(409);
+      expect(res.json.error).toContain(linea.nombre);
+      expect((await programaDeEtapa()).map((d) => `${d.feedId}:${d.percentage}`).sort())
+        .toEqual(antes.map((d) => `${d.feedId}:${d.percentage}`).sort());
+    });
+  });
+
+  it("quien no gestiona producción no reactiva ni retira", async () => {
+    const { json } = await plato("R-Rol");
+    expect((await activar(json.dieta.id, "financiero")).status).toBe(403);
+    expect((await borrar(json.dieta.id, "veterinario")).status).toBe(403);
+    expect((await borrar(json.dieta.id)).status).toBe(409);   // es la activa: el 409 manda sobre el permiso
+  });
+
+  it("no se retira la mezcla que está alimentando hoy", async () => {
+    const { json } = await plato("R-Activa");
+    const res = await borrar(json.dieta.id);
+    expect(res.status).toBe(409);
+    expect(res.json.error).toBeTruthy();
+    const [sigue] = await db.select({ id: feedDiets.id }).from(feedDiets).where(eq(feedDiets.id, json.dieta.id));
+    expect(sigue).toBeTruthy();
+  });
+
+  it("guardar sigue siendo activar: el POST reemplaza el programa que reactivó la ruta de atrás", async () => {
+    const vieja = await plato("R-Vieja");
+    expect((await activar(vieja.json.dieta.id)).status).toBe(200);           // único POST que no recalcularía
+
+    const nueva = await plato("R-Nueva");
+    expect(nueva.status, JSON.stringify(nueva.json)).toBe(201);
+    const [reativada] = await db.select().from(feedDiets).where(eq(feedDiets.id, vieja.json.dieta.id));
+    expect(reativada.estado).toBe("reemplazada");                           // si se quedó activa, hay dos activas
+    expect(await db.select({ id: feedDiets.id }).from(feedDiets)
+      .where(and(eq(feedDiets.farmId, GRANJA), eq(feedDiets.estado, "activa")))).toHaveLength(1);
+
+    const { porSaco } = await instantanea(nueva.json.dieta.id);
+    const despues = await programaDeEtapa();
+    expect(despues.map((d) => d.feedId).sort()).toEqual([...porSaco.keys()].sort());
+  });
+
+  it("retirar una reemplazada se lleva sus renglones por cascade", async () => {
+    const a = await plato("R-C1");
+    await plato("R-C2");
+    expect((await borrar(a.json.dieta.id)).status).toBe(204);
+    expect(await db.select().from(feedDietItems).where(eq(feedDietItems.dietId, a.json.dieta.id))).toHaveLength(0);
+    expect(await db.select({ id: feedDiets.id }).from(feedDiets).where(eq(feedDiets.id, a.json.dieta.id))).toHaveLength(0);
+  });
+
+  it("una mezcla ajena, inexistente o malformada responde 404 con el mismo mensaje", async () => {
+    const otra = crypto.randomUUID();
+    const mensajes = [];
+    for (const id of [otra, "no-es-uuid"]) {
+      const res = await borrar(id);
+      expect(res.status).toBe(404);
+      mensajes.push(res.json.error);
+      const act = await activar(id);
+      expect(act.status).toBe(404);
+      mensajes.push(act.json.error);
+    }
+    expect(new Set(mensajes).size).toBe(1);                     // la pantalla no distingue "no tuya" de "no existe"
   });
 });
