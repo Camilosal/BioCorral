@@ -538,7 +538,7 @@ En vivo, sobre la imagen nueva: `NEXT_PUBLIC_IWAGRANJA_BUILD_REVISION` = `07f77e
 
 Retroceso: `/tmp/compose.env.pre-07f77e5.bak` (5 líneas) y la imagen **`biocorral-app:cedafe1` sigue instalada** —a diferencia de la tanda de `cedafe1`, ahora hay a qué volver con un solo `up -d`. Disco tras el build: 90 % usado, 20 GB libres. Las dos imágenes de 1,74 GB (`cedafe1`, `07f77e5`) esperan autorización para podar la vieja; el worktree de compilación `/tmp/build-07f77e5` (37 MB, detached, sin cambios) se retiró.
 
-### Incremento del 2027-01-01 (**sin desplegar**): mezclas guardadas — el enlace anónimo, la mezcla activada y su origen en el inventario
+### Incremento del 2027-01-01 (registro al cerrar Task 10; se desplegó después, ver el último apartado): mezclas guardadas — el enlace anónimo, la mezcla activada y su origen en el inventario
 
 Rango `c2a5eeb~1..HEAD`: diez commits, 40 archivos, 3 320 inserciones y 192 supresiones sobre `src`, `tests` y `docs` (medido antes de escribir esta bitácora; los nueve commits previos solos son 35 / 3 290 / −182). Spec `docs/plan-dietas-guardadas.md`, ejecución `docs/plan-dietas-guardadas-ejecucion.md` con su bloque de diferencias por task. **No hay imagen nueva ni cambio en producción**: este registro cierra el código, no un despliegue.
 
@@ -553,7 +553,7 @@ Rango `c2a5eeb~1..HEAD`: diez commits, 40 archivos, 3 320 inserciones y 192 supr
 **Esquema, que es lo que hay que saber antes de autorizar un deploy.** `drizzle/0083_dietas_guardadas.sql` **no está aplicado**: `el_gallinero` tiene **0 de las 3 tablas nuevas** y su último migración registrada es `drizzle/0083_maestro_completo_llenado.sql` del 2027-01-01. Ojo con la trampa del `.env.local`: `DATABASE_URL` apunta a `127.0.0.1:5432/el_gallinero` y ese puerto **es el contenedor de producción** (`docker port sostenibilidad_db` → `5432/tcp -> 127.0.0.1:5432`; mismo `current_database`, mismos 95 esquemas públicos), así que **no existe una BD de desarrollo separada** donde probar: desde este checkout se toca producción. Lo que sí tiene las tablas es `el_gallinero_test`, el servidor donde corrieron las pruebas de API. Conviven dos archivos `0083_*`: el mío está en git y el de la otra sesión no, y `runPendingMigrations` ordena por nombre de archivo (`getOrderedMigrationScripts`), así que `dietas_guardadas` entra antes y `maestro_completo_llenado` ya figura aplicado y se salta —el orden no rompe, pero **el repo a `HEAD` no reproduce el esquema de producción**, porque las dos migraciones `maestro_*` están fuera de git. Eso se resuelve antes del despliegue y la decisión de renombrar le pertenece a quien las escribió.
 
 **Retroceso.** Nada desplegado: no hay imagen previa que recuperar ni `compose.env` que respaldar. Hoy el retroceso es `git revert` de los diez commits; la migración, al no estar aplicada, no exige dump. Para el despliegue sí: `pg_dump` de `sostenibilidad_db/el_gallinero` antes de aplicar 0083; el cambio es aditivo (tablas nuevas, ninguna columna ajena tocada), así que retroceder la app deja las tablas intactas y vacías.
-### Cierre del mismo incremento (2027-01-01): entra **0085** con 0083 — sigue **sin desplegar**
+### Cierre del mismo incremento (2027-01-01): entra **0085** junto con 0083 (todavía sin imagen; el despliegue está al final)
 
 La corrida completa que el plan exigía al cerrar la rama pagó su costo: `24 archivos fallidos | 178 pasados`,
 `53 casos fallidos | 1 731 pasados`, 1 552 s. Quince de los 53 eran del mismo tronco y eran míos:
@@ -595,3 +595,59 @@ dos configuraciones y `eslint` de los archivos tocados, **exit 0**. Quedan por f
 ambiental de `superadmin-tenants` por agotamiento de conexiones y los siete casos de `diet-options` que necesitan
 más de los 30 s del techo configurado.
 
+### Despliegue del 2027-01-01: `biocorral-app:46eecff` — mezclas guardadas vivas en biocorral.iwage.co
+
+Rango `07f77e5..46eecff`: **16 commits, 40 archivos, 6 635 inserciones y 118 supresiones** contados uno por uno: diez de
+código del incremento (`c2a5eeb`…`21d8c9d`), cuatro de spec y plan (`77c86ca`, `f54081e`, `896b39b`, `635c2cf`), uno
+de bitácora previa (`17f9415`) y el vestido 0085 (`46eecff`). Imagen de 1,75 GB
+construida desde worktree desprendido (`git worktree add --detach /tmp/build-46eecff 46eecff`,
+`docker build --build-arg BUILD_REVISION=46eecff`, `BUILD=0`, ~19 min). El orden fue el de la regla de la tanda
+`80b5ead`: **primero migrar, después cambiar imagen**, porque el código nuevo lee `feed_diets` y sin las tablas la
+ruta caería con `42703`.
+
+**Respaldo y migración, en ese orden.** `docker exec sostenibilidad_db pg_dump -U admin -Fc el_gallinero` →
+`backups/db/pre-0085_dietas_rls-2027-01-01_0227.dump` (3 378 323 B; lo único que dijo fue el aviso conocido de
+`collation version mismatch`). La migración corrió contra la base viva desde `/tmp/migrate-46eecff` —worktree
+limpio del commit, con su copia de `.env.local` y `node_modules` enlazado— y **no** desde el árbol de trabajo, que
+tiene los dos `0083/0084_maestro_*` sin rastrear: correr desde ahí habría vuelto a aplicar sobre producción una
+migración de datos ajena cuyo checksum puede no coincidir con el de la que se aplicó. Resultado
+`npm run db:migrate`: `Aplicadas: 2, Omitidas (sin cambios): 88` (`drizzle/0083_dietas_guardadas.sql`,
+`drizzle/0085_dietas_rls_y_purgador.sql`); segunda corrida `Aplicadas: 0, Omitidas: 90`. Estado medido en la base
+viva: `feed_diets` y `feed_diet_items` `rls=t/forzado=t`, `public_ration_drafts` `f/f`, 4 policies, 2 triggers
+`farm_lifecycle_write_guard`, `has_table_privilege` → purgador `true`, control sobre el borrador `true`, tenant
+`false`. Las tablas de mezclas están **vacías** (0 filas), así que el cambio no tocó dato de ninguna granja. El
+worktree de migración se retiró con su copia del `.env.local` dentro.
+
+**Cambio de imagen.** `BIOCORRAL_IMAGE` de
+`/home/ubuntu/negocio/secrets/biocorral-compose/compose.env` de `biocorral-app:07f77e5` a `biocorral-app:46eecff`,
+previo respaldo `/tmp/compose.env.pre-46eecff.bak` (mismas 5 claves, verificado por `diff` de nombres).
+`docker compose --env-file …/compose.env -f deploy/biocorral.production.yml up -d --wait` → `app`, `scheduler`,
+`valkey` y `proxy` **Healthy**; el servicio `app` y el `scheduler` comparten `${BIOCORRAL_IMAGE}`, así que la
+sonda nocturna quedó en el mismo código.
+
+**Salud en vivo, medida desde el dominio y no desde el laboratorio.** `/` 200, `/formulador` 200, `/api/health`
+200, `/login?next=%2Fformulador` 200. El camino anónimo —que es el que estaba roto y solo se veía en producción—
+probado de punta a punta: `POST /api/public/racion/guardar` con `especie=gallina&etapa=gallina_postura&…&precio=2500`
+devolvió **200** con `{"ok":true,"token":"Vfgy…layy","enlace":"/formulador?borrador=Vfgy…layy",
+"expiraEn":"2027-04-01T02:45:04.862Z"}` —noventa días, 32 caracteres, y el pool de control escribiendo sin
+contexto de granja; antes del fix esto era un 500 en el primer click—. `GET` del token devolvió 200 con la cadena
+de consulta y el costo recalculado por el servidor (`kilo 2423,96`), y un token inexistente del mismo largo
+respondió **404** con el cuerpo genérico, así que no se pueden enumerar enlaces. El rechazo por precio faltante
+también se vio en vivo con su mensaje real (400 «Escribe el precio de referencia por kilo…»), y la fila de prueba
+se borró después: la tabla quedó en 0 renglones.
+
+**Lo que NO se probó en vivo, dicho en claro.** Todo lo que exige sesión quedó verificado solo contra la base de
+pruebas: `POST/GET /api/formulador/dietas`, `/[id]/activar`, el `DELETE` que protege la activa, la nota de origen
+en Inventarios con su «Deshacer», y la pasada autenticada de `/formulador` a 1 440 px que viene pendiente desde
+`aab26af`. Fabricar una cuenta de demostración escribiría datos reales en la finca de alguien, así que se prefiere
+reportar el hueco a llenarlo con datos inventados. El reclamo del borrador al crear cuenta tampoco está: las
+columnas `claimed_farm_id` y `claimed_diet_id` viajan sin escritor (§12.9 de la spec).
+
+**Retroceso.** Volver a `BIOCORRAL_IMAGE=biocorral-app:07f77e5` con la copia de `compose.env` y `up -d --wait`: la
+imagen vieja sigue instalada y las tablas nuevas, al estar vacías, no estorban a ningún código anterior. Si además
+se quisiera desvestir la base, son `DROP POLICY`/`DROP TRIGGER` y los `REVOKE` de 0085 —no hace falta, y hay dump
+de por medio.
+
+**Disco.** El build dejó **91 % usado, 19 GB libres**. Siguen instaladas a la espera de autorización para podar
+`biocorral-app:cedafe1` (1,74 GB, ya sin uso) y `07f77e5` (1,74 GB, que es el retroceso de esta tanda y no se toca
+hasta confirmar que 46eecff aguanta).
