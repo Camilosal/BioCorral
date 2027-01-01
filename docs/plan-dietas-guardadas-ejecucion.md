@@ -2512,7 +2512,7 @@ archivo ya tiene un helper para armar `next`, usarlo en vez de reescribir el `UR
   (§9.1), `docs/deployment.md`
 - Test: pins en `tests/lo-que-tengo-ui.test.ts`
 
-- [ ] **Step 1: Pins** — la nota nombra la mezcla de origen y «Deshacer» declara lo que puede hacer:
+- [x] **Step 1: Pins** — la nota nombra la mezcla de origen y «Deshacer» declara lo que puede hacer:
 
 ```ts
 const apply = leer("src/app/(app)/inventarios/alimentacion/_components/ApplyFeedingProgram.tsx");
@@ -2521,23 +2521,23 @@ expect(apply).toContain("Deshacer");
 expect(apply).toContain("no borra los consumos ya registrados");   // no promete borrar el pasado
 ```
 
-- [ ] **Step 2: Rojo.**
+- [x] **Step 2: Rojo.**
 
-- [ ] **Step 3: Implementar** — leer `GET /api/formulador/dietas` (sin filtro: ya trae la activa) y mostrar
+- [x] **Step 3: Implementar** — leer `GET /api/formulador/dietas` (sin filtro: ya trae la activa) y mostrar
   `viene de la mezcla «{nombre}» · rev {revision}` junto al programa servido. «Deshacer» reactiva la
   `reemplazada` de mayor `revision` de esa etapa vía `POST .../[id]/activar`; si no hay anterior, el botón se
   vuelve un enlace a la pantalla de programas para escribir a mano. Nunca promete borrar consumos materializados.
 
-- [ ] **Step 4: Verde** (focal: `tests/dietas-guardadas-api.test.ts`,
+- [x] **Step 4: Verde** (focal: `tests/dietas-guardadas-api.test.ts`,
   `tests/public-racion-borrador.test.ts`, `tests/lo-que-tengo-ui.test.ts`, `tests/formulador-dieta.test.ts`),
   tsc ×2, eslint.
 
-- [ ] **Step 5: Documentar con la verdad de la corrida** — en `docs/deployment.md`, el registro de este
+- [x] **Step 5: Documentar con la verdad de la corrida** — en `docs/deployment.md`, el registro de este
   incremento: qué quedó implementado, qué parcial, qué diferido (las cuatro cosas de §10 de la spec), y las
   salidas reales de los comandos de verificación de este plan (tests focal, tsc, eslint), no las pretendidas.
   En `docs/plan-calculadora-lo-que-tengo.md` §9.1, cerrar el hueco con la ruta que lo cubre.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add "src/app/(app)/inventarios/alimentacion/_components/ApplyFeedingProgram.tsx" \
@@ -2545,6 +2545,30 @@ git add "src/app/(app)/inventarios/alimentacion/_components/ApplyFeedingProgram.
         tests/lo-que-tengo-ui.test.ts
 git commit -m "feat(dietas): el inventario dice de qué mezcla viene el programa servido"
 ```
+
+**Diferencias registradas al ejecutar Task 10**
+
+1. **El pin del estado vacío había que re-escribirlo.** El plan pedía `expect(apply).toMatch(/activa\s*&&/)`,
+   que nunca casa: en la pantalla la condición se lee `dietas !== null && activas.length === 0`. El pin quedó
+   sobre esa forma, y el del botón sobre `/estado === "activa"/`, que sí existe. Un pin inventado sobre sintaxis
+   supuesta es roja por la razón equivocada y no enseña nada.
+2. **`etapaLegible` no estaba en el plan.** `stageKey` es `gallina_postura`: en pantalla la etapa se dice con su
+   etiqueta maestra (`NUTRITION_STAGES`), y si la lista no la conoce se muestra la llave antes que inventarse un
+   nombre. Se importó `@/lib/configuration/nutrition-master`, no una copia local de las etiquetas.
+3. **La recarga de la lista es un contador (`recarga`), no dependencias de `message`/`working`.** Atar el efecto
+   a `message` relucía la lista en cada tecleo del flujo; el contador sube solo después de aplicar y de deshacer,
+   que es cuando el origen cambió de verdad.
+4. **No se reutilizó `diaLegible` de `DietasGuardadas`.** Importar desde `_components` del formulador al de
+   inventarios acopla dos pantallas por una utilidad de tres líneas; la nota del inventario no muestra fechas,
+   así que el import simplemente no hace falta.
+5. **§10 de la spec tiene cinco puntos diferidos, no cuatro** como decía este paso. La bitácora los lista los
+   cinco; el desajuste es del plan, no de la spec.
+6. **El `git add` del Step 6 no incluía este archivo de ejecución.** Se añade junto con el commit, como en los
+   nueve tasks anteriores, para que los ticks y las diferencias no queden colgando en el árbol.
+7. **La falla roja que quedó en la corrida focal es ajena y se reportó sin tocarla** (materia seca
+   `0.9698125262326247` contra `> 0.98`, `tests/formulador-dieta.test.ts:107`), causada por las migraciones
+   `maestro_*` que otra sesión aplicó a `el_gallinero_test` y que no están en git. Aflojar la aserción habría
+   sido esconder un dato bajo un test.
 
 ---
 

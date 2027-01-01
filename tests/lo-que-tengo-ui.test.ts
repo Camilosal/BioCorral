@@ -859,3 +859,22 @@ describe("la mezcla pública se enlaza y llega rellena a la app", () => {
     expect(paginaFuente).toContain("/login?next=");
   });
 });
+
+describe("el inventario dice de qué mezcla viene el programa servido", () => {
+  const apply = leer("src/app/(app)/inventarios/alimentacion/_components/ApplyFeedingProgram.tsx");
+
+  it("nombra la mezcla de origen y declara qué hace «Deshacer»", () => {
+    expect(apply).toContain("viene de la mezcla");
+    expect(apply).toContain("Deshacer");
+    expect(apply).toContain("no borra los consumos ya registrados");   // no promete borrar el pasado
+    expect(apply).toContain('"/api/formulador/dietas"');
+    expect(apply).toContain("/activar");
+    expect(apply).toContain("/produccion?tab=alimentacion");           // sin mezcla anterior: a escribir a mano
+  });
+
+  it("no inventa un origen cuando no lo hay", () => {
+    // La nota solo se pinta con una dieta activa leída; sin sesión de datos no hay nombre que mostrar.
+    expect(apply).toMatch(/dietas !== null &&/);
+    expect(apply).toMatch(/estado === "activa"/);
+  });
+});

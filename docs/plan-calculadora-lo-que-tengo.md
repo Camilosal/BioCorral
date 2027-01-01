@@ -426,7 +426,12 @@ más cambió de estado y se dice cuánto:
    (sello «en tu bodega», atajo «Usar solo mis…») y **escribe** en ella (registrar la fila que falta con su clase,
    su $/kg y `currentStock: 0`). Lo que sigue abierto es el cálculo de días contra el stock real: necesita decidir
    en qué unidad se cuenta cada saco (`kg` frente al `bulto` histórico de 40 kg) y qué lote consume qué clases,
-   que no es una columna que ya exista.
+   que no es una columna que ya exista. **Parcialmente cerrado el 2027-01-01 con las mezclas guardadas**: la
+   cifra diaria ya no depende de la pantalla —`GET /api/formulador/dietas` entrega `gramosPorAnimal`, `animales`
+   y `descontaraDesde` de la dieta activa de la etapa (`src/lib/feeding/saved-diets.ts`), que es exactamente el
+   denominador que faltaba y sale del mismo código que el catch-up cumple. Lo que sigue abierto es lo que este
+   incremento no toca: la unidad en que se cuenta cada saco (`kg` frente al `bulto` histórico de 40 kg) y qué
+   lote consume qué clases.
 2. **Inclusión forzada — CERRADO.** El chip `Permanente` de la ventana «Mis alimentos» fuerza la fila dentro del
    plato (`diet-calculator.ts:839-846`, `forzadas = marcadas.filter((m) => !estacional.has(m))`); `A veces` se
    prefiere sin exigirla, y si esta mezcla no lo necesitó se dice con su motivo en vez de reclamarse. Lo que sigue

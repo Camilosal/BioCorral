@@ -583,8 +583,19 @@ TDD, una prueba escrita antes de cada implementación. Suite focal, no completa.
    `aQuery`), no una lista de filas calculadas: el servidor parsea y recalcula. Cuesta una formulación extra
    por guardado; a cambio hay un solo origen de verdad, la `consulta` es lo que ya está en la URL y en el
    borrador, y se elimina el bug de `Map` → `{}` al serializar (§2.1, §4.1).
-9. `proxy.ts` lleva `next` con `borrador=` al login (§6.5) en vez de hacer que `/formulador` redirija por su
-   cuenta: el saneamiento de mismo origen ya existe en `/login` y reimplementarlo en la pantalla sería una
-   segunda política de redirect que alguien tendrá que mantener alineada.
+9. **Corregido al ejecutar (Task 9): el `next` lo pone la página, no `proxy.ts`.** `/formulador` no está en
+   `APP_ROUTE_PREFIXES` (`src/lib/app-routes.ts`), así que el proxy la deja pasar sin mirar la cookie y el único
+   portero es el `redirect("/login")` de `src/app/(app)/formulador/page.tsx`. Lo que sí se conservó de la
+   decisión original es no reimplementar el saneamiento: la página arma `/login?next=/formulador?borrador=…` y
+   `/login` (`:145-149`) decide si el destino es del mismo origen. Poner la rama en el proxy habría sido código
+   muerto y el token se habría perdido igual.
+11. La pública construye el enlace absoluto en el navegador (`window.location.origin` + el `enlace` relativo del
+    servidor) y su botón no promete activar nada: sin granja no hay inventario que descontar. El `expiraEn` que
+    devuelve la ruta no se pinta —«90 días» es la promesa útil; una fecha invita a esperar al día 91—.
+12. La trazabilidad de Inventarios lee `GET /api/formulador/dietas` **sin filtro** (la respuesta ya trae la
+    activa) y se calla cuando no puede leer: un origen inventado engaña más que un origen ausente, y el rol con
+    `production:write` pero sin `inventory:read` vería un error falso. «Deshacer» reactiva la `reemplazada` de
+    mayor revisión de esa etapa; si no la hay, se vuelve enlace a `/produccion?tab=alimentacion`. Nunca borra lo
+    materializado.
 10. `proximoDiaDeConsumo` se **extrae** de `runFeedProgramCatchup` en lugar de volver a escribir la fórmula en
     la ruta de lectura (§6.7): el día que promete el diálogo tiene que salir del mismo código que lo cumple.
