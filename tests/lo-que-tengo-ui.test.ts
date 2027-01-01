@@ -30,6 +30,9 @@ const animalesSource = readFileSync(
   "utf8",
 );
 
+/** Archivo que puede no existir todavía: el rojo debe nombrar qué falta, no tumbar la colección del archivo. */
+const leer = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+
 describe("pantalla pública: los 5 campos y su copia", () => {
   it("el camino feliz son cinco pasos a la vista, en orden, sin ajustes escondidos", () => {
     const pasos = [
@@ -761,5 +764,57 @@ describe("formulador de la cuenta: la calculadora manda sobre el inventario, no 
     // `producto` no es un nombre genérico: sale de la mezcla con el precio de compra adentro, así que el redactor
     // lo quita entero (la clave anidada `costoKg` no está en la lista de campos financieros).
     expect(redaccionSource).toMatch(/FINANCE_ONLY_FIELDS = new Set\(\[[\s\S]*"producto",\s*\]\)/);
+  });
+});
+
+describe("guardar y activar la mezcla desde /formulador", () => {
+  const appFuente = leer("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx");
+  const confirmarFuente = leer("src/app/(app)/formulador/_components/ConfirmarGuardado.tsx");
+  const listaFuente = leer("src/app/(app)/formulador/_components/DietasGuardadas.tsx");
+
+  it("el botón lo ve quien escribe producción, no quien ve finanzas", () => {
+    // Predicado propio: `puedeRegistrar` ya existe en la pantalla y mezcla `finance:read`, con lo que el rol que
+    // lee finanzas sin escribir producción vería un botón que le responde 403.
+    expect(appFuente).toContain('const puedeGuardar = canPerformAction(role, "production:write")');
+    expect(appFuente).toMatch(/\{puedeGuardar && \(/);
+    expect(appFuente).not.toContain("puedeRegistrar && <ConfirmarGuardado");
+    expect(appFuente).toContain("<ConfirmarGuardado");
+    // La lista se recoloca con `key` porque el componente es el único que sabe recargar su propio `GET`.
+    expect(appFuente).toContain("<DietasGuardadas");
+    expect(appFuente).toContain("key={listaKey}");
+  });
+
+  it("guardar habla con la ruta que activa y promete el día antes del clic", () => {
+    expect(appFuente).toContain('"/api/formulador/dietas"');
+    expect(appFuente).toContain('method: "POST"');
+    // El día sale del GET, no de un «mañana» inventado en la pantalla: es el mismo que va a cumplir el catch-up.
+    expect(appFuente).toContain("useDescontaraDesde");
+    expect(appFuente).toContain("descontaraDesde");
+    // `animales` llega nulo cuando la etapa se escribió a mano: la ruta lo rechaza con un mensaje técnico, así que
+    // la pantalla no deja llegar al clic.
+    expect(appFuente).toMatch(/disabled=\{!hayAnimales\}/);
+  });
+
+  it("la confirmación nombra los tres riesgos y no se destraba sin nombre", () => {
+    expect(confirmarFuente).toContain("Guardar y activar");
+    expect(confirmarFuente).toContain("todos los lotes de esa etapa");
+    expect(confirmarFuente).toContain("puede quedar en negativo");
+    expect(confirmarFuente).toContain("consumo manual");
+    // `<dialog>` nativo (patrón `OpcionesModal`): encuadre de foco, bloqueo de página y Esc los hace el navegador.
+    expect(confirmarFuente).toContain("<dialog");
+    expect(confirmarFuente).toContain("showModal()");
+    expect(confirmarFuente).toMatch(/disabled=\{cargando \|\| nombre\.trim\(\)\.length === 0\}/);
+  });
+
+  it("la lista carga en un efecto y reactiva por la ruta que degrada la activa", () => {
+    expect(listaFuente).toMatch(/useEffect\(\(\) => \{[\s\S]*?apiFetch\(/);
+    // Fuera de pantalla no hay derecho a escribir estado: el cleanup corta la promesa que llegue tarde.
+    expect(listaFuente).toContain("vivo = false");
+    expect(listaFuente).toContain('import type { DietaResumen } from "@/lib/feeding/saved-diets"');
+    expect(listaFuente).toContain("/activar");
+  });
+
+  it("sin cuenta no hay programa que activar: la pública no ofrece este botón", () => {
+    expect(racionSource).not.toContain("Guardar y activar");
   });
 });

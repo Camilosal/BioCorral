@@ -2165,7 +2165,7 @@ export default async function GET(req: NextRequest, { params }: { params: Promis
 - **No** consume `puedeRegistrar` (línea 175): esa variable mezcla `finance:read` con `production:write`, y un
   rol que ve finanzas pero no escribe producción vería un botón que le devuelve 403.
 
-- [ ] **Step 1: Pins de fuente** en `tests/lo-que-tengo-ui.test.ts`, con los mismos helpers de lectura de
+- [x] **Step 1: Pins de fuente** en `tests/lo-que-tengo-ui.test.ts`, con los mismos helpers de lectura de
   archivo que ya usa la tanda anterior:
 
 ```ts
@@ -2183,9 +2183,9 @@ expect(cliente).toContain("<DietasGuardadas");
 expect(publica).not.toContain("Guardar y activar");            // sin cuenta no hay programa que activar
 ```
 
-- [ ] **Step 2: Rojo.**
+- [x] **Step 2: Rojo.**
 
-- [ ] **Step 3: `ConfirmarGuardado.tsx`** — `<dialog>` nativo (foco, Esc y `showModal()` gratis), nombra los
+- [x] **Step 3: `ConfirmarGuardado.tsx`** — `<dialog>` nativo (foco, Esc y `showModal()` gratis), nombra los
   tres riesgos y el día que devolvió el `GET`, y el botón destrabado solo después de escribir el nombre:
 
 ```tsx
@@ -2232,7 +2232,7 @@ export default function ConfirmarGuardado({
 }
 ```
 
-- [ ] **Step 4: `DietasGuardadas.tsx`** — una fila por mezcla, con «Activar» en las inactivas. La carga va en
+- [x] **Step 4: `DietasGuardadas.tsx`** — una fila por mezcla, con «Activar» en las inactivas. La carga va en
   un `useEffect` con `useState` de estado (el patrón de `useCatalogoAlimentos`), **nunca** `setState` durante el
   render: `react-hooks/set-state-in-effect` es error en este repo.
 
@@ -2257,7 +2257,7 @@ export function DietasGuardadas({ etapa, onCambiar }: { etapa: string; onCambiar
 `DietaResumen` se importa como tipo desde `@/lib/feeding/saved-diets` — la pantalla no reinventa la forma que
 devuelve el `GET`.
 
-- [ ] **Step 5: Cablear en `FormuladorRacionClient.tsx`** — en la tarjeta del plato (el bloque `Tu mezcla
+- [x] **Step 5: Cablear en `FormuladorRacionClient.tsx`** — en la tarjeta del plato (el bloque `Tu mezcla
   para:` de la 994, después de `ListaIngredientes` de la 1040), sin tocar el `grid lg:grid-cols-2` de la 811:
 
 ```tsx
@@ -2295,8 +2295,42 @@ El botón vive dentro del `if (puedeGuardar)` y abre `setDialogo(true)`; `<Dieta
 debajo del plato. `useDescontaraDesde` es un `useEffect` + `apiFetch` de 12 líneas en el mismo archivo, no un
 hook nuevo en `src/lib`: solo lo consume esta pantalla.
 
-- [ ] **Step 6: Verde**, tsc ×2, eslint de los tres archivos de pantalla y del test, commit
+- [x] **Step 6: Verde**, tsc ×2, eslint de los tres archivos de pantalla y del test, commit
   `git commit -m "feat(dietas): la calculadora de la app guarda y activa la mezcla elegida"`
+
+**Diferencias registradas al ejecutar Task 8**
+
+1. **`useDescontaraDesde` y `diaLegible` viven en `DietasGuardadas.tsx`, no en `FormuladorRacionClient.tsx`.** El
+   plan pedía el hook en el cliente para que la confirmación nombrara el día; ponerlo ahí duplicaba el formateo,
+   porque la lista también pinta ese día. Un solo dueño del `YYYY-MM-DD` → «5 de feb»: la lista exporta
+   `diaLegible`, el hook lee la misma ruta y el cliente solo lo llama.
+2. **El anclaje al mediodía no es decorado.** `new Date("2027-01-05")` se interpreta en UTC y Colombia es UTC−5,
+   así que la ventana habría prometido el día anterior al que el catch-up descuenta. Se parsea
+   `${fecha}T12:00:00` (el arreglo que ya usan `KpiWidgetCard.tsx:550` y `finanzas/personal/page.tsx:800`) y un
+   sello que sí trae hora (`activatedAt`) se deja tal cual: ese ya viene con su zona.
+3. **`guardando` ya existía en el cliente** (línea 217, registrar un saco en inventario): el nombre del boceto
+   choca y no compila. El estado nuevo es `guardandoDieta`.
+4. **`cargando` se deriva, no se escribe en el efecto.** La lista se recoloca tras activar, y llamar a `setEstado`
+   en el cuerpo del efecto cae en `react-hooks/set-state-in-effect` (error en este repo). Comparar la tanda leída
+   contra la pedida da el mismo indicador sin escribir estado de forma sincrónica.
+5. **La fila puede no traer costo.** El `GET` retira `costoAnimalDia` para quien no lee finanzas —la clave
+   desaparece aunque el tipo la declare obligatoria—; el boceto pintaba `moneda(d.costoAnimalDia)` y con
+   `undefined` sale `$0`, un precio falso. Ahora dice «sin costo a la vista».
+6. **La unidad sale de la especie de cada fila.** «g/ave/día» sobre una mezcla de conejos es un dato falso, y la
+   lista puede traer varias especies porque el filtro `etapa` es opcional. Se usa `SPECIES_LABELS[…].singular`
+   después de `isFeedingSpecies`.
+7. **El botón se apaga sin número de animales.** `form.animales` llega `null` cuando la etapa se escribió a mano y
+   la ruta responde «`animales` debe ser un entero mayor que 0»: un mensaje de contrato, no de pantalla. Se corta
+   antes del clic y se dice qué falta.
+8. **`onActivada` llama `refrescar()` además de `router.refresh()`.** Reactivar desde la lista cambia el programa
+   de la etapa; si el plato en pantalla no se vuelve a pedir, la pantalla seguiría mostrando la mezcla vieja como
+   si fuera la que se está dando.
+9. **Un pin del plan estaba verde antes de que existiera la función.** `expect(cliente).toContain('canPerformAction(role,
+   "production:write")')` ya lo cumplía la línea 177 dentro de `puedeRegistrar`, así que no probaba nada. Se apretó
+   a `const puedeGuardar = …` y `{puedeGuardar && (}`, que sí son rojos sin el cambio.
+10. **El campo usa `Input` de `@/components/ui`**, no un `<input>` con `stone-300` como el boceto: la identidad de
+    este repo es de tokens (`--iw-semantic-*`) y `Input` ya trae etiqueta, ayuda, `aria-invalid` y anillo de foco.
+    Enter confirma, para no obligar a devolver la mano al ratón.
 
 ---
 

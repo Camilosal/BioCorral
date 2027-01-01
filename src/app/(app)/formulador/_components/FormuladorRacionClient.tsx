@@ -47,6 +47,8 @@ import { BarraPromedios } from "@/components/racion/BarraPromedios";
 import { PerfilMezcla } from "@/components/racion/PerfilMezcla";
 import { cifrasDelPerfil } from "@/lib/feeding/perfil-mezcla";
 import type { LoteFormulador } from "@/lib/feeding/lote-etapa";
+import ConfirmarGuardado from "./ConfirmarGuardado";
+import { DietasGuardadas, diaLegible, useDescontaraDesde } from "./DietasGuardadas";
 
 /**
  * El redactor por rol (`src/lib/api-handler.ts`) elimina la clave entera cuando el usuario no lee finanzas, así
@@ -173,6 +175,10 @@ export default function FormuladorRacionClient(props: {
   // Registrar un saco es escribir en la bodega (`/api/produccion/alimentacion` pide `production:write`) y es
   // escribir un precio, así que necesitan los dos permisos: el rol que no ve finanzas tampoco funda fichas tasadas.
   const puedeRegistrar = puedeVerCostos && canPerformAction(role, "production:write");
+  // Guardar y activar NO usa ese predicado compuesto: escribir el programa de la etapa es `production:write` y
+  // nada más. Con `puedeRegistrar`, el rol que lee finanzas pero no escribe producción vería un botón que le
+  // responde 403, y el que escribe producción sin leer finanzas no vería uno que sí puede usar.
+  const puedeGuardar = canPerformAction(role, "production:write");
   const idsDeBodega = props.idsDeBodega ?? [];
   const lotes = props.lotes ?? [];
 
@@ -240,6 +246,54 @@ export default function FormuladorRacionClient(props: {
   const [guardandoPrecio, setGuardandoPrecio] = useState<Record<string, boolean>>({});
   /** Lo que la escritura respondió, dicho bajo el precio: guardado en el saco, o por qué no entró. */
   const [notaPrecio, setNotaPrecio] = useState<Record<string, string | null>>({});
+
+  /** Guardar y activar: la ventana, el nombre que se escribe en ella y lo que respondió el servidor. */
+  const [dialogo, setDialogo] = useState(false);
+  const [nombreMezcla, setNombreMezcla] = useState("");
+  const [guardandoDieta, setGuardandoDieta] = useState(false);
+  const [avisoDieta, setAvisoDieta] = useState<{ texto: string; malo: boolean } | null>(null);
+  /** Sube tras guardar para que la lista se lea de nuevo: sin esto quedaría sin la mezcla recién creada. */
+  const [listaKey, setListaKey] = useState(0);
+  /** El día prometido antes del clic: es el que el catch-up va a cumplir, así que se lee, no se deduce. */
+  const descuento = useDescontaraDesde(form.etapa);
+  // Sin número de animales no hay programa que escalar y la ruta lo rechaza con su mensaje técnico; la pantalla
+  // lo dice antes del clic. Puede venir nula cuando la etapa se escribió a mano y no se eligió lote.
+  const hayAnimales = typeof form.animales === "number" && form.animales > 0;
+
+  /**
+   * Guarda el plato que está en pantalla y lo vuelve el programa de su etapa.
+   *
+   * Manda la `consulta` de la URL, no las filas que se ven: el servidor recalcula sobre su propia bodega, así que
+   * lo activado es lo que el motor puede servir. Si el motor no cierra (etapa ambigua, fila sin saco), el error
+   * dice lo que pasó y la pantalla no finge que guardó.
+   */
+  async function confirmarGuardado() {
+    if (!consulta) return;
+    setGuardandoDieta(true);
+    try {
+      const res = await apiFetch("/api/formulador/dietas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre: nombreMezcla.trim(), consulta, lote: form.lote, animales: form.animales,
+        }),
+      });
+      const cuerpo = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(cuerpo?.error ?? `No se pudo guardar (HTTP ${res.status}).`);
+      setDialogo(false);
+      setNombreMezcla("");
+      setAvisoDieta({
+        texto: `Guardada y activada. Descuenta desde ${diaLegible(cuerpo?.descontaraDesde) ?? cuerpo?.descontaraDesde}.`,
+        malo: false,
+      });
+      setListaKey((k) => k + 1);
+      router.refresh();
+    } catch (e) {
+      setAvisoDieta({ texto: e instanceof Error ? e.message : "No se pudo guardar.", malo: true });
+    } finally {
+      setGuardandoDieta(false);
+    }
+  }
 
   /** Nombres del maestro para «Mis alimentos» y «Quitados de la mezcla»: ya están en caché porque el buscador los pidió igual. */
   const { filas: candidatas, cargando: cargandoCatalogo } = useCatalogoAlimentos(form.especie);
@@ -1046,6 +1100,39 @@ export default function FormuladorRacionClient(props: {
                         onAbrirFicha={(clase) => setFichaDe(clase)}
                         editarPrecio
                       />
+
+                      {/* Guardar es activar: el botón no guarda un borrador, reemplaza el programa de la etapa, así
+                          que la ventana dice las tres consecuencias antes de escribir y solo la abre quien puede
+                          escribir producción. */}
+                      {puedeGuardar && (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Button onClick={() => setDialogo(true)} disabled={!hayAnimales}>Guardar y activar</Button>
+                          <p className="text-xs leading-snug text-[var(--iw-semantic-text-secondary)]">
+                            {hayAnimales
+                              ? <>Guarda este plato como el programa de {datos.etapa?.stageLabel ?? "la etapa"} y empieza a descontar tus sacos.</>
+                              : "Escribe cuántos animales tienes, arriba, para poder activar la mezcla."}
+                          </p>
+                          {avisoDieta && (
+                            <p
+                              role="status"
+                              className={`w-full text-sm ${avisoDieta.malo
+                                ? "text-[var(--iw-semantic-status-danger)]"
+                                : "text-[var(--iw-semantic-status-success)]"}`}
+                            >
+                              {avisoDieta.texto}
+                            </p>
+                          )}
+                          <ConfirmarGuardado
+                            abierto={dialogo}
+                            nombre={nombreMezcla}
+                            descuento={descuento}
+                            cargando={guardandoDieta}
+                            onNombre={setNombreMezcla}
+                            onCerrar={() => setDialogo(false)}
+                            onConfirmar={() => void confirmarGuardado()}
+                          />
+                        </div>
+                      )}
                     </>
                   )}
 
@@ -1115,6 +1202,18 @@ export default function FormuladorRacionClient(props: {
                   )}
                 </div>
               </Card>
+
+              {/* Lo que la etapa ya tiene guardado, pegado al plato: la pregunta natural después de ver la mezcla
+                  es «¿y esto reemplaza a qué?». Al activar desde acá se vuelve a leer la mezcla, porque cambió el
+                  programa de la etapa y lo que está en pantalla dejó de ser lo que se está dando. */}
+              <DietasGuardadas
+                key={listaKey}
+                etapa={form.etapa}
+                onActivada={() => {
+                  router.refresh();
+                  refrescar();
+                }}
+              />
 
               {datos.porConseguir.length > 0 && (
                 <Card>
