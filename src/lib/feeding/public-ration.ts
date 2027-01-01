@@ -18,6 +18,7 @@ import { type CostoProducto } from "@/lib/feeding/costo-producto";
 import { costoAnimalDia } from "@/lib/feeding/racion-rebano";
 import { cifrasDelPerfil, type PerfilCifras } from "@/lib/feeding/perfil-mezcla";
 import type { FeedingSpecies } from "@/lib/species";
+import type { ConsultaRacion } from "@/lib/feeding/diet-query";
 
 /**
  * Sin parámetros confirmados y sin despensa: el LP del visitante solo conoce el precio único que él escribe y las
@@ -26,6 +27,32 @@ import type { FeedingSpecies } from "@/lib/species";
  */
 const FUENTES_PUBLICAS: FuentesCalculadora = { valoresConfirmados: {}, despensa: [] };
 
+/**
+ * Consulta ya validada → argumentos de `calcularRacionPublica`. Vive al lado del calculador porque la ruta pública
+ * y el borrador guardado tienen que servir EL MISMO plato: dos copias de esta lista se desincronizan en cuanto
+ * alguien agrega un parámetro a la consulta, y el enlace del visitante mostraría otros números que la calculadora
+ * de la que salió.
+ */
+export function argsPublicosDesde(c: ConsultaRacion): Parameters<typeof calcularRacionPublica>[0] {
+  return {
+    especie: c.especie,
+    stageKey: c.stageKey,
+    consumoDiarioGTalCual: c.gramos,
+    frescoMaxPct: c.fresco,
+    fincaMaxPct: c.tope,
+    producidos: c.producidos,
+    comprados: c.comprados,
+    // Las dos rutas públicas llaman al validador con `precioObligatorio: true`, que es lo que hace posible
+    // afirmar el precio acá: sin él no hay costo que calcular y la consulta se rechaza antes.
+    precioReferenciaKg: c.precio!,
+    precioFincaKg: c.finca,
+    precioKgPorId: c.precios,
+    disponibles: c.disponibles,
+    estacionales: c.estacionales,
+    excluidos: c.excluidos,
+    opciones: c.opciones,
+  };
+}
 /** El precio se lee en prosa, no en una consola: "$2.800/kg" como en cualquier otra parte de la pantalla. */
 const MONEDA = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 

@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimitResponse } from "@/lib/rate-limit";
 import { leerConsultaRacion } from "@/lib/feeding/diet-query";
 import { idsDelMaestro } from "@/lib/feeding/feed-master-repository";
-import { calcularRacionPublica } from "@/lib/feeding/public-ration";
+import { argsPublicosDesde, calcularRacionPublica } from "@/lib/feeding/public-ration";
 
 export const dynamic = "force-dynamic";
 
@@ -34,27 +34,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: leida.mensaje }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
 
-    const resultado = await calcularRacionPublica({
-      especie: leida.consulta.especie,
-      stageKey: leida.consulta.stageKey,
-      consumoDiarioGTalCual: leida.consulta.gramos,
-      frescoMaxPct: leida.consulta.fresco,
-      // Tope de lo criado acá, seco o fresco. Va aparte del de fresco: el forraje limita el agua, este limita la finca.
-      fincaMaxPct: leida.consulta.tope,
-      producidos: leida.consulta.producidos,
-      comprados: leida.consulta.comprados,
-      // Obligatorio en esta ruta: sin él no hay costo que calcular, y el validador ya lo rechazó.
-      precioReferenciaKg: leida.consulta.precio!,
-      // Opcional: lo que el visitante cría. Sin él, el forraje se valora al precio del saco y no entra.
-      precioFincaKg: leida.consulta.finca,
-      // Opcional: lo que le cuesta un alimento concreto, fila por fila. Entra al optimador, no solo a la etiqueta.
-      precioKgPorId: leida.consulta.precios,
-      disponibles: leida.consulta.disponibles,
-      estacionales: leida.consulta.estacionales,
-      // «Quitar» de la mezcla: filas que el visitante saca del plato antes de optimar.
-      excluidos: leida.consulta.excluidos,
-      opciones: leida.consulta.opciones,
-    });
+    const resultado = await calcularRacionPublica(argsPublicosDesde(leida.consulta));
     return NextResponse.json(resultado, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json(

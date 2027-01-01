@@ -1922,7 +1922,7 @@ export async function leerBorrador(token: string):
     | { ok: false; status: 404 | 410 }>;
 ```
 
-- [ ] **Step 1: Pruebas** — sin sesión (no hay `vi.mock` de auth: la ruta no la consulta).
+- [x] **Step 1: Pruebas** — sin sesión (no hay `vi.mock` de auth: la ruta no la consulta).
 
 ```ts
 // tests/public-racion-borrador.test.ts
@@ -2004,10 +2004,10 @@ describe("borrador anónimo", () => {
 });
 ```
 
-- [ ] **Step 2: Rojo** y anotar el motivo exacto: si la prueba llegara a la ruta pero el proxy la cortara, el
+- [x] **Step 2: Rojo** y anotar el motivo exacto: si la prueba llegara a la ruta pero el proxy la cortara, el
   rojo diría 307/401 — eso es lo que prueba que el alta del Step 3 no es decorativa.
 
-- [ ] **Step 3: Alta en el proxy** (verificado en §6.4 de la spec: `PUBLIC_EXACT` es igualdad, `PUBLIC_PREFIXES`
+- [x] **Step 3: Alta en el proxy** (verificado en §6.4 de la spec: `PUBLIC_EXACT` es igualdad, `PUBLIC_PREFIXES`
   es `startsWith` sin normalizar):
 
 ```ts
@@ -2018,7 +2018,7 @@ describe("borrador anónimo", () => {
 "/api/public/racion/guardar/",
 ```
 
-- [ ] **Step 4: `ration-drafts.ts`**
+- [x] **Step 4: `ration-drafts.ts`**
 
 ```ts
 // src/lib/feeding/ration-drafts.ts
@@ -2075,7 +2075,7 @@ export async function leerBorrador(token: string) {
 }
 ```
 
-- [ ] **Step 5: Las dos rutas** — sin `withApiHandler` (no hay sesión que consultar), con `rateLimitResponse`
+- [x] **Step 5: Las dos rutas** — sin `withApiHandler` (no hay sesión que consultar), con `rateLimitResponse`
   en el namespace `public-racion-draft`, ventana 1 h, 5 por IP, igual que `api/public/racion/route.ts:15-35`:
 
 ```ts
@@ -2116,8 +2116,38 @@ export default async function GET(req: NextRequest, { params }: { params: Promis
 }
 ```
 
-- [ ] **Step 6: Verde**, tsc ×2, eslint de los cuatro archivos, commit
+- [x] **Step 6: Verde**, tsc ×2, eslint de los cuatro archivos, commit
   `git commit -m "feat(dietas): el visitante sin cuenta guarda su mezcla con enlace"`
+
+**Diferencias registradas al ejecutar Task 7**
+
+1. **`calcularRacionPublica` no acepta lo que devuelve `baseDesdeConsulta`.** El sketch llamaba
+   `calcularRacionPublica(baseDesdeConsulta(c))` y no compila: el calculador público pide su propio objeto campo
+   por campo (`precioReferenciaKg` obligatorio, `opciones`, sin `fecha` ni `sinReferencia`). Se extrajo
+   `argsPublicosDesde(c)` a `public-ration.ts` y la ruta pública existente pasó a usarlo — una sola copia del
+   mapeo, que es justo lo que §2.1 exige: el enlace y la calculadora no pueden discrepar.
+2. **`buildRateLimitKey` no sirve para `ip_hash`.** Lanza `RateLimitStoreUnavailable` si
+   `RATE_LIMIT_HMAC_SECRET` no tiene ≥32 bytes, su default es `""`, ningún env de esta máquina lo fija, y sería
+   el primer uso fuera de `rate-limit.ts`: el POST habría caído a 503 en cada intento. Se guarda
+   `hashExportToken(ip)`, el digest del repo. Consecuencia dicha en el código: el hash de un IPv4 es enumerable,
+   así que la columna «no guarda la IP cruda», no «anonimiza al visitante».
+3. **El límite de tasa necesita `x-enforce-rate-limit: 1` en test.** `checkRequestRateLimit` devuelve
+   `limited: false` con `NODE_ENV=test` salvo opt-in (`rate-limit.ts:189`); sin la cabecera, el caso «quinta pasa
+   y sexta no» habría salido verde sin límite alguno.
+4. **La IP de prueba entra por `x-test-client-ip`, no por `x-forwarded-for`.** En test `getClientIp` solo lee esa
+   cabecera; con `x-forwarded-for` las cuatro IPs del sketch colapsan en `127.0.0.1` y el límite deja de ser por
+   IP. Lo mismo vale para el `ipHash` persistido.
+5. **Rutas con exportaciones nombradas** (`export async function POST/GET`), como `api/public/racion/route.ts` y
+   `api/formulador/dietas/route.ts`; el `export default` del sketch contradice la convención del repo y el
+   `import { GET }` de las pruebas hermanas.
+6. **`nombre` se recorta a 120, no se rechaza**: la tabla tiene `varchar(120)` + `check`, así que un nombre largo
+   tronaría en 500. Se afirma el recorte en la prueba.
+7. **El alta del proxy se prueba llamando a `proxy()`** (patrón de `public-racion-tool.test.ts:533`), no leyendo
+   el archivo: el contrato llama a los handlers a mano y jamás ve el 401, así que sin esa prueba el Step 3 podía
+   estar mal y quedar verde. Se afirma además que `/api/formulador/dietas` sigue en 401, para documentar que no
+   se abrió de más.
+8. **`maxAttempts` corta en `count > maxAttempts`** (`rate-limit.ts:153`), o sea cinco creaciones permitidas y la
+   sexta en 429 — el número del sketch era correcto por casualidad, queda dicho para el que ajuste la ventana.
 
 ---
 

@@ -16,6 +16,9 @@ const PUBLIC_PREFIXES = [
   "/api/v1/agent/",
   // Confirmar/cancelar acciones pendientes: acepta sesión o token agent:write (agente externo).
   "/api/asistente/acciones/",
+  // El borrador se lee por token: `/api/public/racion/guardar/<token>`. Se abre solo este subárbol —no
+  // "/api/public/racion/"— porque eso volvería pública, en silencio, cualquier ruta futura de ese prefijo.
+  "/api/public/racion/guardar/",
   "/lote/",
   "/guia/",
   "/manual/",
@@ -45,6 +48,8 @@ const PUBLIC_EXACT = [
   "/api/pricing/quote",
   // Calculadora de raciones abierta: no tiene sesión que validar, se limita por IP dentro de la ruta.
   "/api/public/racion",
+  // Guardar el borrador sin cuenta: el POST que crea el enlace, que se limita por IP dentro de la ruta.
+  "/api/public/racion/guardar",
   // Picker del maestro de la calculadora abierta: identidad y sellos sin sesión, se limita por IP dentro de la ruta.
   "/api/public/alimentos",
   // These endpoints validate their own Bearer CRON_SECRET.
