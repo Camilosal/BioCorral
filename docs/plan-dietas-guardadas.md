@@ -589,13 +589,42 @@ TDD, una prueba escrita antes de cada implementación. Suite focal, no completa.
    decisión original es no reimplementar el saneamiento: la página arma `/login?next=/formulador?borrador=…` y
    `/login` (`:145-149`) decide si el destino es del mismo origen. Poner la rama en el proxy habría sido código
    muerto y el token se habría perdido igual.
-11. La pública construye el enlace absoluto en el navegador (`window.location.origin` + el `enlace` relativo del
+10. La pública construye el enlace absoluto en el navegador (`window.location.origin` + el `enlace` relativo del
     servidor) y su botón no promete activar nada: sin granja no hay inventario que descontar. El `expiraEn` que
     devuelve la ruta no se pinta —«90 días» es la promesa útil; una fecha invita a esperar al día 91—.
-12. La trazabilidad de Inventarios lee `GET /api/formulador/dietas` **sin filtro** (la respuesta ya trae la
+11. La trazabilidad de Inventarios lee `GET /api/formulador/dietas` **sin filtro** (la respuesta ya trae la
     activa) y se calla cuando no puede leer: un origen inventado engaña más que un origen ausente, y el rol con
     `production:write` pero sin `inventory:read` vería un error falso. «Deshacer» reactiva la `reemplazada` de
     mayor revisión de esa etapa; si no la hay, se vuelve enlace a `/produccion?tab=alimentacion`. Nunca borra lo
     materializado.
-10. `proximoDiaDeConsumo` se **extrae** de `runFeedProgramCatchup` en lugar de volver a escribir la fórmula en
+12. `proximoDiaDeConsumo` se **extrae** de `runFeedProgramCatchup` en lugar de volver a escribir la fórmula en
     la ruta de lectura (§6.7): el día que promete el diálogo tiene que salir del mismo código que lo cumple.
+
+## 12. Menores abiertos al cerrar la rama
+
+No son defectos de este incremento; se listan para que el siguiente los herede escritos y no descubiertos.
+
+1. **No hay arnés de render de React.** `tests/lo-que-tengo-ui.test.ts` y los pins de este plan son cadenas de
+   fuente: prueban la intención del componente, no su pintado. El pintado se tiene que ver en navegador, y en
+   este incremento no se vio (no hay imagen nueva).
+2. **La pasada autenticada de `/formulador` a 1 440 px sigue pendiente desde `aab26af`.** El navegador de sondas
+   no tiene sesión y el repo no guarda credenciales de demo ni arnés e2e. Ahora que se sabe que `DATABASE_URL` del
+   `.env.local` apunta a la BD de producción (punto 6), fabricar una cuenta de prueba sería escribir dato vivo en
+   producción: no se hizo.
+3. **Un solo origen marcado en el inventario.** La nota de `ApplyFeedingProgram` dice de qué mezcla viene el
+   programa, pero `feed_inventory` / `feed_movements` no guardan la dieta de origen en el renglón materializado.
+   Trazabilidad total exige una columna, y eso es otro incremento.
+4. **El borrador anónimo no siembra `feed_diets`.** El enlace rellena el formulario; el visitante nuevo llega a
+   cero mezclas guardadas aunque ya haya calculado tres. Decidido así (§11.1), pero es el primer frote de
+   conversión que queda por medir.
+5. **Numeración `0083_` duplicada** con `drizzle/0083_maestro_completo_llenado.sql` y `0084_maestro_escala_acceso.sql`,
+   que están aplicadas o pendientes en producción **y no están en git**. El runner las ordena por nombre, así que
+   no rompe, pero `HEAD` no reproduce el esquema real. La renomenclatura le corresponde a quien las escribió.
+6. **No existe una BD de desarrollo.** `127.0.0.1:5432` es el puerto publicado de `sostenibilidad_db`, o sea que
+   `DATABASE_URL` del `.env.local` es producción y `el_gallinero_test` es el único suelo de pruebas. Correr
+   `next dev` desde este checkout escribe en datos vivos.
+7. **Franja roja preexistente en `tests/formulador-dieta.test.ts:107`** (fracción de materia seca `0.96` contra
+   `> 0.98`), ligada a la curación del maestro, no a este plan. Se reporta sin aflojar la aserción.
+8. **`collation version mismatch`** en `el_gallinero` y `postgres` (creadas con glibc 2.36, el host trae 2.41):
+   avisa en cada conexión. `REFRESH COLLATION VERSION` no es suficiente si se quieren índices de texto correctos;
+   es tarea propia, con su ventana.

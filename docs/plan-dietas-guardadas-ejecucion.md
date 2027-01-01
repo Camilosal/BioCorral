@@ -2569,6 +2569,12 @@ git commit -m "feat(dietas): el inventario dice de qué mezcla viene el programa
    `0.9698125262326247` contra `> 0.98`, `tests/formulador-dieta.test.ts:107`), causada por las migraciones
    `maestro_*` que otra sesión aplicó a `el_gallinero_test` y que no están en git. Aflojar la aserción habría
    sido esconder un dato bajo un test.
+8. **No hay BD de desarrollo: `127.0.0.1:5432` es el contenedor de producción.** El plan asumía dos servidores
+   (`el_gallinero` local y `sostenibilidad_db/el_gallinero` remoto); `docker port sostenibilidad_db` muestra
+   `5432/tcp -> 127.0.0.1:5432` y ambos caminos devuelven el mismo `current_database` con las mismas 95 tablas
+   del esquema público, así que `DATABASE_URL` del `.env.local` **apunta a producción**. Consecuencia operativa:
+   la 0083 no se puede aplicar «primero en local» y 0083 entra solo con el despliegue, con su `pg_dump` previo.
+   Se corrigió el párrafo de esquema en `docs/deployment.md` al advertirlo.
 
 ---
 
