@@ -550,9 +550,11 @@ describe("la calculadora arma la ración con la BD real", () => {
    * «Maíz en grano» de `el_gallinero_test` trae %MS 88 y proteína 8,8 y la de `gallinero_ci` 86,3 y 7,59 —la
    * copia que el sembrado materializó en su día, no lo que hoy publica el maestro fusionado—.
    *
-   * Lo que sí es idéntico en las dos bases, y por eso va pinchado acá: la puerta del catálogo (126 publicadas,
-   * 105 candidatas para gallina desde que `drizzle/0075` a `drizzle/0077` llenaron materia seca, proteína,
-   * energía y calcio con fichas citadas), la mezcla resultante (`IG-001, IG-007, IG-015`) y el perfil completo
+   * Lo que sí es idéntico en las dos bases, y por eso va pinchado acá: la puerta del catálogo (132 publicadas
+   * desde drizzle/0086, 120 candidatas para gallina —ni una ni la otra tocaron a las purgadas: ninguna
+   * pasaba la puerta de los cuatro números— desde que `drizzle/0075` a `drizzle/0077` llenaron materia seca, proteína,
+   * energía y calcio con fichas citadas y `drizzle/0083` cerró los huecos de la hoja maestra), la mezcla
+   * resultante (`IG-001, IG-007, IG-015`) y el perfil completo
    * (DM 89,307795 · proteína 20,902682 · 3300 kcal · Ca 3,6 · fibra 4,860741). O sea que la deriva es de
    * contabilidad del embudo, no de ración. Queda pendiente declarar la despensa del sembrado como fixture
    * del repositorio; mientras tanto las cuentas del embudo se verifican como identidad, no como constante.
@@ -602,28 +604,31 @@ describe("la calculadora arma la ración con la BD real", () => {
       expect(r.descartes.length + r.filasFormulables).toBe(filas);
       // Cada descarte tiene que ser legible: «no entra» sin razón no sirve para curar la fila.
       for (const d of r.descartes) expect(d.motivo.trim().length).toBeGreaterThan(3);
-      // Las filas que el maestro no ofrece como alimento (1 referencia + 8 condición) están todas en descartes:
-      // verificadas contra `feed_master_items`, no contra la lista que yo mismo escribí en el test. Se nombra la
-      // CLASE porque en la columna con despensa la clave de cálculo puede ser el id de un saco.
-      expect(noAlimento).toHaveLength(9);
+      // Las filas que el maestro no ofrece como alimento están todas en descartes: verificadas contra
+      // `feed_master_items`, no contra la lista que yo mismo escribí en el test. drizzle/0086 purgó las nueve
+      // condición/referencia que había, así que hoy el conjunto es vacío; el lazo se queda porque es la
+      // política para cualquier fila no-alimento futura. Se nombra la CLASE porque en la columna con despensa
+      // la clave de cálculo puede ser el id de un saco.
+      expect(noAlimento).toHaveLength(0);
       for (const ig of noAlimento) {
         expect(r.descartes.some((d) => d.clase === ig && d.motivo.length > 3), `${ig} descartada`).toBe(true);
       }
     }
-    // Candidatas del maestro con los cuatro números: 105 para gallina. Reproducible contra la base:
+    // Candidatas del maestro con los cuatro números: 120 para gallina. Reproducible contra la base:
     // `SELECT count(*) FROM feed_master_items WHERE status='published' AND row_role='alimento'
     //    AND sanitary_status<>'NO USAR' AND dry_matter_pct IS NOT NULL AND crude_protein_dm_pct IS NOT NULL
     //    AND calcium_dm_pct IS NOT NULL AND energy_kcal_kg_dm IS NOT NULL
-    //    AND target_species_json::jsonb ? 'gallina'` → 105, y 113 sin el filtro de especie. Medido 30-dic sobre
-    //    `el_gallinero_test` con `drizzle/0075` a `drizzle/0079` aplicados; la tanda de energía (0064 a 0071)
-    //    había dejado 65, y 0075 sumó las 19 filas que faltaban por un solo número. Si una curaduría futura llena
-    //    o vacía una fila, se vuelve a medir acá contra la misma consulta.
-    expect(soloCatalogo.filasFormulables).toBe(105);
+    //    AND target_species_json::jsonb ? 'gallina'` → 120, y 129 sin el filtro de especie. Medido 01-ene sobre
+    //    `el_gallinero_test` con `drizzle/0083` y `drizzle/0084` aplicados —eran 105 con solo `drizzle/0075` a
+    //    `drizzle/0079`; la tanda de llenado sumó las filas que les faltaba un número y las 16 nuevas de la hoja
+    //    maestra—; la tanda de energía (0064 a 0071) había dejado 65, y 0075 sumó las 19 que faltaban por un solo
+    //    número. Si una curaduría futura llena o vacía una fila, se vuelve a medir acá contra la misma consulta.
+    expect(soloCatalogo.filasFormulables).toBe(120);
     // El catálogo no tiene bodega: sin un solo saco registrado, cero filas llegan al LP con precio real.
     expect(soloCatalogo.filasConPrecioDeBodega).toBe(0);
     expect(soloCatalogo.origenes.aplicadas).toBe(0);
     expect(Object.keys(soloCatalogo.origenes.porIngrediente)).toHaveLength(0);
-    // Con la despensa de la granja: 108 filas pueden entrar en `el_gallinero_test` (las 105 del catálogo más tres
+    // Con la despensa de la granja: 123 filas pueden entrar en `el_gallinero_test` (las 120 del catálogo más tres
     // fichas que traen lo que el maestro no publica; en `gallinero_ci` son 106 por los dos sacos solapa), 7-8
     // traen precio de bodega y 14 deben números a su ficha. Se exige
     // la cota inferior —la que solo depende del catálogo fusionado— y la consistencia interna del recuento.
@@ -654,9 +659,9 @@ describe("la calculadora arma la ración con la BD real", () => {
     for (const metrica of ["%MS", "proteína", "energía", "calcio", "precio"]) {
       expect(soloCatalogo.formulacion.motivo).toContain(metrica);
     }
-    // El faltante queda en cifras y nombra la fila: las 105 candidatas del maestro están todas en la lista.
+    // El faltante queda en cifras y nombra la fila: las 120 candidatas del maestro están todas en la lista.
     // No es una falta nutricional sino comercial, y la pantalla tiene que decirlo con las mismas palabras.
-    expect(soloCatalogo.formulacion.excluidas).toHaveLength(105);
+    expect(soloCatalogo.formulacion.excluidas).toHaveLength(120);
     // Con las reglas de plato (`pool-raciones.ts`) la explicación ya no es monolítica: las presentaciones
     // repetidas y los balanceados de otra etapa se apartan ANTES del LP, así que salen nombrados por su regla y
     // no por el precio. Se exige el reparto —no el `every` de antes—: la cuenta total sigue cerrando.
@@ -664,7 +669,7 @@ describe("la calculadora arma la ración con la BD real", () => {
     const descartadasPorElSolver = soloCatalogo.formulacion.excluidas.filter((e) => e.regla === undefined);
     expect(apartadas.length).toBeGreaterThan(0);
     expect(descartadasPorElSolver.every((e) => e.motivo.includes("precio"))).toBe(true);
-    expect(apartadas.length + descartadasPorElSolver.length).toBe(105);
+    expect(apartadas.length + descartadasPorElSolver.length).toBe(120);
     // Toda exclusión se muestra con su clase, jamás con la clave de cálculo.
     for (const e of soloCatalogo.formulacion.excluidas) expect(e.clase).toMatch(/^IG-\d{3}$/);
   });
@@ -743,16 +748,17 @@ describe("la calculadora arma la ración con la BD real", () => {
     expect(perfil.calcioDmPct).toBeGreaterThanOrEqual(3.6 - 1e-6);
     expect(perfil.frescoPctTalCual).toBeLessThanOrEqual(20 + 1e-6);
     expect(r.formulacion.lineas.length).toBeGreaterThan(1);
-    // Lo que se reparte entre las aves es la ración compensada, no la ventana de la etapa: puenteado el precio de
-    // la familia, esta mezcla trae su porción de fresca y los gramos superan los 125 declarados (30-dic: 132 g).
+    // Lo que se reparte entre las aves es la ración compensada, no la ventana de la etapa: la identidad suma↔consumo
+    // se exige sea cual sea el óptimo (medido 01-ene con `drizzle/0083`: esta mezcla cierra sin fresca, 125 g —el
+    // forraje puenteado dejó de ser necesario—; con `precioFincaKg` declarado, la otra columna sigue pasando de 125).
     expect((r.formulacion.gramosPorAnimal ?? []).reduce((sum, g) => sum + g.gramosTalCual, 0))
       .toBeCloseTo(r.consumoDiarioGTalCual, 3);
-    // El costo no es de compra: 100 filas se valoraron con el número del usuario y eso tiene que decirse. Son las
-    // filas formulables menos las que ya tenían precio de bodega (108−8 en `el_gallinero_test`, 106−7 en
-    // `gallinero_ci` —los dos sacos solapa del sembrado—), medido 30-dic con `drizzle/0079` aplicado. La cota baja
-    // sale de la puerta del catálogo (105) menos el tope de precios de bodega, así que no depende de la despensa.
+    // El costo no es de compra: 112 filas se valoraron con el número del usuario y eso tiene que decirse. Son las
+    // filas formulables menos las que ya tenían precio de bodega (120−8 en `el_gallinero_test`, medido 01-ene
+    // con `drizzle/0083` y `drizzle/0084` aplicados). La cota baja
+    // sale de la puerta del catálogo (120) menos el tope de precios de bodega, así que no depende de la despensa.
     expect(r.filasConPrecioIndicado).toBe(r.filasFormulables - r.filasConPrecioDeBodega);
-    expect(r.filasConPrecioIndicado).toBeGreaterThanOrEqual(105 - 8);
+    expect(r.filasConPrecioIndicado).toBeGreaterThanOrEqual(120 - 8);
     expect(r.formulacion.supuestos.join(" ")).toContain("no una cifra de compra");
     expect(r.formulacion.supuestos.join(" ")).toContain("2.800");
     // Fósforo: la etapa exige mínimo y puede haber filas candidatas sin el dato, así que la restricción se
@@ -890,9 +896,9 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
       const r = raciones[e.stageKey];
       // Sin etapa resuelta el LP se formula con mínimos de 0 y «optimada» no diría nada: se exige la etapa.
       expect(r.etapa?.stageKey, `etapa no resuelta para ${e.stageKey}`).toBe(e.stageKey);
-      // Embudo medido 30-dic con `drizzle/0079` aplicado: 129 filas en `gallinero_ci` y 131 en `el_gallinero_test`
-      // (la diferencia son los dos sacos solapa de la granja sembrada, contados arriba), de las que 76 pasan para
-      // mamíferos menores, contra 105 de gallina. Reproducible en SQL: la puerta de los cuatro números con
+      // Embudo medido 01-ene con `drizzle/0083` aplicado y 0086 purgado: de las 132 publicadas, 129 pasan la puerta de los cuatro
+      // números y 120 son candidatas de gallina —las de mamíferos menores van por abajo—, contra 105 de la
+      // columna anterior. Reproducible en SQL: la puerta de los cuatro números con
       // `target_species_json::jsonb ? 'cuy'` —igual con 'conejo'— da 73 filas del maestro, y las fichas de la
       // finca agregan hasta tres. Se exige la puerta del catálogo por abajo y puerta + sacos por arriba: el conteo
       // exacto depende de la despensa sembrada, que no es igual entre instancias.
@@ -923,9 +929,14 @@ describe("conejo y cuy quedan formulables desde que el maestro abre el fosfato d
         expect(x.obtenido!).toBeGreaterThanOrEqual(x.min! - 1e-6);
         if (x.max !== null) expect(x.obtenido!).toBeLessThanOrEqual(x.max + 1e-6);
       }
-      // Fósforo disponible: hay filas candidatas sin el dato, así que la cota se certifica por abajo y el
-      // perfil no se afirma. Es el mismo contrato que la gallina, no una concesión a las nuevas especies.
-      expect(r.formulacion.perfil!.fosforoDisponibleDmPct).toBeNull();
+      // Fósforo disponible: medido 01-ene con `drizzle/0083` aplicado, la tanda llenó los fósforos que faltaban en
+      // las filas candidatas de estas etapas, así que el perfil ya se afirma y coincide con lo que certifica la
+      // restricción (0,547-0,558 según la etapa). Antes era null porque había filas sin el número y solo defendía
+      // la cota pesimista por abajo. Si una curaduría futura vuelve a dejar una candidata sin dato, el perfil cae
+      // a null y la invariante sigue siendo la cota: se ancla la identidad perfil↔restricción, no la cifra.
+      const foso = r.formulacion.restricciones.find((x) => x.metrica === "fósforo disponible")!;
+      expect(r.formulacion.perfil!.fosforoDisponibleDmPct, `${e.stageKey} · fósforo sin certificar`).not.toBeNull();
+      expect(r.formulacion.perfil!.fosforoDisponibleDmPct).toBeCloseTo(foso.obtenido!, 9);
     }
   });
 
@@ -1044,14 +1055,15 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
     expect(conForraje.formulacion.estado, `ración infeasible: ${conForraje.formulacion.motivo}`).toBe("optimada");
     expect(conForraje.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
     expect(sinForraje.formulacion.perfil!.frescoPctTalCual).toBe(0);
-    // Con el puente de precio familiar, el forraje deja de necesitar que uno declare el kilo de lo que cría para
-    // competir: la fila verde ya no se tasa como si hubiese que deshidratarla. Las dos mezclas llegan al mismo
-    // porcentaje (medido 30-dic: 8,11323 % con y sin `precioFincaKg`), así que lo afirmable es el techo y la
-    // igualdad, no la ventaja que esta regla se propuso cerrar.
-    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
-    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBeLessThan(10);
-    expect(sinAgua.formulacion.perfil!.frescoPctTalCual)
-      .toBeCloseTo(conForraje.formulacion.perfil!.frescoPctTalCual, 6);
+    // El puente de precio familiar sigue tasando lo verde por la mitad de su presentación seca (medido 01-ene con
+    // `drizzle/0083`: el supuesto nombra 7 filas frescas re-tasadas desde su par deshidratada). Lo que cambió la
+    // tanda de llenado es el óptimo: con los secos ya completos de fibra, energía y minerales, el LP cierra más
+    // barato sin forraje y `sinAgua` queda en 0 % fresco —antes entraba un 8,11323 % que empataba con la mezcla
+    // que declaraba finca—. Se ancla lo contractual (el puente re-tasa y lo dice) y la realidad medida nueva, no
+    // la coincidencia de porcentaje entre las dos columnas.
+    expect(sinAgua.formulacion.supuestos.join(" "))
+      .toContain("se valoraron por debajo de su presentación deshidratada");
+    expect(sinAgua.formulacion.perfil!.frescoPctTalCual).toBe(0);
   });
 
   it("lo declarado y lo que hay que echar son cifras distintas cuando la mezcla trae agua", () => {
@@ -1088,23 +1100,26 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
   it("la ventana de la etapa se mide contra los gramos que hay que echar", () => {
     expect(conForraje.ingesta?.texto).toContain(`${Math.round(conForraje.consumoDiarioGTalCual)} g/día`);
     expect(conForraje.ingesta?.texto).not.toContain("125 g/día");
-    // La recompensa por el agua es real: 142 g sigue dentro de 105–145, pero ya no es un margen invisible.
+    // La recompensa por el agua es real: medido 01-ene, 152 g ya pasa el tope de la ventana 105–145, y `dentro`
+    // lo refleja —la compensación dejó de ser un margen invisible—. Se exige la consistencia, no la cifra.
     expect(conForraje.ingesta?.dentro).toBe(conForraje.consumoDiarioGTalCual <= 145 + 1e-6);
   });
 
   it("cuando la ración compensada no cabe en el comedero, el texto nombra el comedero y manda bajar el porcentaje", async () => {
     /**
      * Las ramas de texto del ancla dependen de cuánto agua traiga hoy el maestro curado, así que ningún caso de
-     * este bloque puede afirmarlas. Acá la ventana se achica a propósito —el tope pasa de 145 g a 112 g y se
+     * este bloque puede afirmarlas. Acá la ventana se achica a propósito —el tope pasa de 145 g a 109 g y se
      * declaran 108 g, que SÍ caben— de modo que la única forma de salir de la ventana es la compensación. Si
      * esta prueba pasa sin decir «comedero», la salida honesta que el productor necesita se cayó del motor.
+     * Re-anclado 01-ene-2027 sobre el maestro curado (drizzle/0083+0085): el óptimo con `frescoMaxPct: 40` trae
+     * 16,8875 % fresco y compensa 108 → 110 g; con el tope anterior (112) la salida ya no asomaba.
      */
     const confirmados: Record<string, string> = Object.fromEntries(
       NUTRITION_SETTINGS
         .filter((s) => s.definition.key.startsWith("nutrition.gallina_postura."))
         .map((s) => [s.definition.key, s.value]),
     );
-    confirmados["nutrition.gallina_postura.dailyIntakeMaxG"] = "112";
+    confirmados["nutrition.gallina_postura.dailyIntakeMaxG"] = "109";
 
     const r = await calcularRacion({
       especie: "gallina", stageKey: "gallina_postura", consumoDiarioGTalCual: 108, frescoMaxPct: 40,
@@ -1117,23 +1132,24 @@ describe("la ración se ancla a la energía, no al peso de la etiqueta", () => {
     expect(r.formulacion.perfil!.frescoPctTalCual).toBeGreaterThan(0);
     // Lo declarado está adentro: si esto falla, la salida la provocó el input, no el agua.
     expect(r.consumoDeclaradoGTalCual).toBe(108);
-    expect(r.consumoDiarioGTalCual).toBeGreaterThan(112);
+    expect(r.consumoDiarioGTalCual).toBeGreaterThan(109);
 
     expect(r.ingesta!.dentro).toBe(false);
     expect(r.ingesta!.texto).toContain("está fuera de la ventana");
-    expect(r.ingesta!.texto).toContain("112");
+    expect(r.ingesta!.texto).toContain("109");
     const supuestos = r.formulacion.supuestos.join(" ");
     expect(supuestos).toContain("comedero");
     expect(supuestos).toContain(`${r.consumoDiarioGTalCual} g por ave`);
-    expect(supuestos).toContain("112 g");
-    // La salida reportada es la que se necesita, no la que cabe: recortar a 112 rompería la paridad de energía.
-    expect(r.consumoDiarioGTalCual).not.toBe(112);
+    expect(supuestos).toContain("109 g");
+    // La salida reportada es la que se necesita, no la que cabe: recortar a 109 rompería la paridad de energía.
+    expect(r.consumoDiarioGTalCual).not.toBe(109);
   });
 
   it("cuando la mezcla no trae agua, la compensación es identidad", () => {
-    // El caso sin agua es el techo en cero, no la ausencia de `precioFincaKg`: puenteado el precio de la familia,
-    // la mezcla sin declarar finca también trae su porción de fresca y por eso se compensa.
-    expect(sinAgua.consumoDiarioGTalCual).toBeGreaterThan(sinAgua.consumoDeclaradoGTalCual);
+    // Con el maestro lleno por `drizzle/0083`, la mezcla sin declarar finca cierra óptima sin fresca (0 %), así
+    // que `sinAgua` es hoy también el caso de techo en cero: la compensación es identidad en las dos columnas.
+    // El puente sigue re-tasando (ver ancla arriba); lo que cambió es que el óptimo ya no pide lo verde.
+    expect(sinAgua.consumoDiarioGTalCual).toBe(sinAgua.consumoDeclaradoGTalCual);
 
     expect(sinForraje.consumoDiarioGTalCual).toBe(sinForraje.consumoDeclaradoGTalCual);
     expect(sinForraje.materiaSecaDiaG)

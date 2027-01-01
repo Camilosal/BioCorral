@@ -55,8 +55,10 @@ let trigo = "";
 const MEZCLA = "especie=gallina&etapa=gallina_postura&gramos=118&disponibles=IG-015,IG-001,IG-025,IG-115,IG-117";
 
 /** Quitar todo lo que aporta proteína no deja plato: el motor lo dice fila por fila y ese es el 400. */
+// IG-027 (soya cruda) salió de la lista porque `drizzle/0086` la purgó y el parser rechaza códigos
+// inexistentes hasta en `excluidos`; la fila ya no está en el pool, así que excluirla era vacío.
 const SIN_PROTEINA = "especie=gallina&etapa=gallina_postura&gramos=118"
-  + "&excluidos=IG-001,IG-025,IG-026,IG-027,IG-011,IG-012";
+  + "&excluidos=IG-001,IG-025,IG-026,IG-011,IG-012";
 
 function sesion(role: string) {
   mockedSession.current = {

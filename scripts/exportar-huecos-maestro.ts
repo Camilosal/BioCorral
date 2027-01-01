@@ -91,7 +91,7 @@ function lista(v: unknown): string {
 const columnas = TODOS.map((c) => `"${c.columna}"`).join(", ");
 const consulta = `
   select "id", "group", "name", "base_label", "fraction", "state", "row_role", "sanitary_status", "status",
-         "priority", "default_category", "max_inclusion_pct", "target_species_json", "stage_keys_json",
+         "priority", "access_scale", "default_category", "max_inclusion_pct", "target_species_json", "stage_keys_json",
          "source_url", "evidence_quality", "composition_notes", "field_verdict", "composition_reviewed_at",
          "field_sources", ${columnas}
     from "feed_master_items"
@@ -104,11 +104,10 @@ async function main(): Promise<void> {
   const { rows } = await pool.query<Fila>(consulta);
   await pool.end();
 
-  // «NO USAR» sale de la hoja: el maestro publicó esas filas para decir por qué algo no se echa (IG-027 soya
-  // cruda, IG-106 aguacate), no para que alguien les busque proteína. Son 10 de 126 filas y siete de los diez
-  // huecos de campos nucleares, o sea la mayor parte del ruido de la primera versión de esta hoja. Se cuentan
-  // en el resumen para que la hoja no se encoja en silencio; la fila sigue en `feed_master_items`, que es lo
-  // que hace que el bloqueador funcione.
+  // «NO USAR» sale de la hoja: el maestro había publicado esas filas para decir por qué algo no se echa
+  // (IG-027 soya cruda, IG-106 aguacate), no para que alguien les busque proteína; drizzle/0086 las purgó,
+  // así que hoy este filtro es defensivo: si una fila NO USAR revive en una curación futura, sigue sin
+  // ensuciar la hoja pero se cuenta en el resumen para que esta no se encoja en silencio.
   const bloqueadas = rows.filter((r) => texto(r["sanitary_status"]) === "NO USAR");
   const filas = rows.filter((r) => texto(r["sanitary_status"]) !== "NO USAR");
 
@@ -127,6 +126,9 @@ async function main(): Promise<void> {
     "etapas",
     "tope %",
     "prioridad",
+    // Código vivo del vocabulario (`drizzle/0084`): facil_finca | media_agropecuaria | industrial_bulto.
+    // La hoja original usaba etiquetas descriptivas («Fácil / Finca»…); desde 0084 la tabla manda el código.
+    "escala_acceso",
     ...TODOS.flatMap((c) => [c.etiqueta, `${c.etiqueta} · fuente citada`]),
     "faltan",
     "nº faltan",
@@ -176,6 +178,7 @@ async function main(): Promise<void> {
       lista(r["stage_keys_json"]),
       numero(r["max_inclusion_pct"]),
       texto(r["priority"]),
+      texto(r["access_scale"]),
       ...celdas,
       faltan.join(" · "),
       faltan.length,

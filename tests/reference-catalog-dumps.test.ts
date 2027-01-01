@@ -25,7 +25,7 @@ describe("dumps canónicos de referencia", () => {
   it("round-trip: carga los 3 dumps y aserta los conteos canónicos", async () => {
     await clearReferenceTables();
     // El maestro se vacía antes de cargar: el INSERT del dump es `ON CONFLICT DO NOTHING`, así que sobre
-    // las 126 filas ya presentes no inserta ninguna y el conteo sería 0 sin decir nada. Contar sobre la
+    // las 132 filas ya presentes no inserta ninguna y el conteo sería 0 sin decir nada. Contar sobre la
     // tabla vacía es justo lo que faltaba para que M-1 pasara: el dump del maestro se cargaba pero nadie
     // verificaba que cargara algo. Todo va en una transacción porque vaciar el catálogo sin FK entrante
     // y no restaurarlo deja vacíos los archivos que lo esperan (feed-composition-provenance); con el
@@ -41,7 +41,7 @@ describe("dumps canónicos de referencia", () => {
       expect(counts["epidemiological_alerts"]).toBe(6);
       expect(counts["normative_catalog_items"]).toBe(12);
       expect(counts["divipola_municipalities"]).toBe(95);
-      expect(counts["feed_master_items"], "el dump del maestro carga las 126 filas curadas").toBe(126);
+      expect(counts["feed_master_items"], "el dump del maestro carga las 132 filas curadas").toBe(132);
       // La curación viaja en el dump, no solo en la BD donde se trabajó: si «conejo» y «cuy» se pierden al
       // regenerarlo, la tanda C8 no es reproducible en CI y las cuatro etapas vuelven a `infeasible`.
       const dcp = await tx.execute(sql.raw(
@@ -52,7 +52,9 @@ describe("dumps canónicos de referencia", () => {
       // El dump es la fuente de los granjeros nuevos, así que la tanda de energía tiene que viajar dentro
       // del archivo y no solo en la BD donde se trabajó. Estas dos mediciones son las que `drizzle/0071`
       // dejó en 80 y 0 sobre las 126 filas; con el dump anterior a 0071 daban 74 y 21, que es exactamente
-      // el estado que el round-trip escribía en `gallinero_ci` sin que nadie se enterara.
+      // el estado que el round-trip escribía en `gallinero_ci` sin que nadie se enterara. Regenerado el
+      // dump el 01-ene-2027 tras drizzle/0083/0085/0086, la cobertura medida sobre las 132 filas es 130 —las
+      // purgadas llevaban 3 números— y siguen en 0 las contradicciones; los seis números de 0071 viajan intactos.
       const energia = await tx.execute(sql.raw(`
         SELECT count(*) FILTER (WHERE energy_kcal_kg_dm IS NOT NULL) AS con_energia,
                count(*) FILTER (WHERE energy_kcal_kg_dm IS NOT NULL
@@ -62,15 +64,15 @@ describe("dumps canónicos de referencia", () => {
                  AS seis_de_0071
         FROM feed_master_items
       `)) as unknown as { rows: Array<{ con_energia: string; contradicciones: string; seis_de_0071: string }> };
-      expect(energia.rows[0].con_energia).toBe("80");
+      expect(energia.rows[0].con_energia).toBe("130");
       expect(energia.rows[0].contradicciones, "el dump no puede sembrar un veredicto que desautoriza su número").toBe("0");
       expect(energia.rows[0].seis_de_0071, "los seis números de la tanda 0071 viajan en el dump").toBe("6");
-      // `drizzle/0072` dio tope de uso a las 117 filas alimento. Un granjero nuevo se siembra con este
+      // `drizzle/0072` dio tope de uso a las filas alimento. Un granjero nuevo se siembra con este
       // archivo: si los topes no viajan en él, su maestro es el de anteayer y el formulador le reporta cero
       // techos aunque la instancia curada los tenga todos.
-      // Aquí solo se prueba que el tope viaja en el archivo sembrable. La partición de cláusulas (105/12/9)
-      // y la cobertura de aminoácidos ya están en tests/feed-composition-provenance.test.ts: repetirlas sobre
-      // el dump sería mantener una segunda tabla de los mismos números.
+      // Aquí solo se prueba que el tope viaja en el archivo sembrable. La partición de cláusulas (120/12/0
+      // tras drizzle/0085 y 0086) y la cobertura de aminoácidos ya están en tests/feed-composition-provenance.test.ts:
+      // repetirlas sobre el dump sería mantener una segunda tabla de los mismos números.
       const topes = await tx.execute(sql.raw(`
         SELECT count(*) FILTER (WHERE max_inclusion_pct IS NOT NULL) AS con_tope,
                count(*) FILTER (WHERE row_role <> 'alimento' AND max_inclusion_pct IS NOT NULL) AS tope_en_condicion,
@@ -78,8 +80,8 @@ describe("dumps canónicos de referencia", () => {
         FROM feed_master_items
       `)) as unknown as { rows: Array<Record<string, string>> };
       expect(topes.rows[0]).toEqual({
-        con_tope: "117", // las 117 filas alimento, ninguna sin curar
-        tope_en_condicion: "0", // las nueve condición/referencia no entran a la fórmula, no llevan techo
+        con_tope: "132", // las 132 filas alimento (117 + 16 altas de drizzle/0083 − el aguacate purgado), ninguna sin curar
+        tope_en_condicion: "0", // drizzle/0086 purgó las condición/referencia: no queda ninguna con techo
         topes_de_cien: "12", // los balanceados: 100 explícito, que es distinto de un hueco
       });
       // Estado final esperado por el resto de la corrida: maestro cargado, las cuatro tablas de

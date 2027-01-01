@@ -107,7 +107,7 @@ async function sembrarCelda(campo: string, valor: string): Promise<void> {
     UPDATE feed_master_items SET ${sql.raw(columnaDe(campo))} = ${valor} WHERE id = ${IG_TEST}`);
 }
 
-// La alta escribe filas reales en el maestro y `tests/feed-composition-provenance.test.ts` cuenta 126:
+// La alta escribe filas reales en el maestro y `tests/feed-composition-provenance.test.ts` cuenta 132:
 // sin recoger los ids asignados, el afterAll dejaría huérfanas que rompen la suite completa. Se anotan antes
 // de aseverar, para que un fallo en la aserción no deje la fila viva.
 const idsCreados: string[] = [];
@@ -292,8 +292,9 @@ describe("alta del maestro desde la ruta de plataforma", () => {
   it("las columnas que la interfaz enlaza aceptan las formas sembradas y rechazan esquemas imposibles", async () => {
     // `imageUrl` delega en `normalizeFeedImageUrl`, que es la puerta que ya usa la lectura del catálogo
     // (`standard-feed-catalog.ts:231`) y la escritura de bodega: preset `/images/…`, adjunto
-    // `/api/adjuntos?id=…`, `http(s)` y data URI acotado. Medido: las 126 filas del maestro guardan ruta
-    // relativa, así que un regex propio más estrecho las volvía ineditables a todas y dejaba a la plataforma
+    // `/api/adjuntos?id=…`, `http(s)` y data URI acotado. Medido 01-ene-2027 post-0086: las 116 filas del maestro que
+    // traen imagen guardan ruta relativa (las 16 altas de drizzle/0083 la traen nula), así que un regex propio
+    // más estrecho las volvía ineditables a todas y dejaba a la plataforma
     // con menos capacidad de curación que la bodega. `sourceUrl` sí queda acotado a http(s): la pantalla lo
     // pinta como `<a href>`, y un `javascript:` ahí sí se ejecuta.
     const antes = await conteoMaestro();
@@ -313,7 +314,7 @@ describe("alta del maestro desde la ruta de plataforma", () => {
     const preset = await post({ name: "Ingrediente con preset", group: "Pruebas",
       imageUrl: "/images/alimentos/concentrado-aves.svg" });
     registrarAlta(preset.json);
-    expect(preset.status, "la forma que usan las 126 filas debe seguir siendo almacenable").toBe(201);
+    expect(preset.status, "la forma que usan las 116 filas con imagen debe seguir siendo almacenable").toBe(201);
     const adjunto = await post({ name: "Ingrediente con adjunto", group: "Pruebas",
       imageUrl: `/api/adjuntos?id=${DEFAULT_FARM_ID}` });
     registrarAlta(adjunto.json);
@@ -568,7 +569,7 @@ describe("los límites del guard coinciden con el catálogo de la BD", () => {
 describe("reenviar lo que el maestro ya contiene no produce errores", () => {
   it("el payload pintado de cada fila del maestro reenvía su propio valor", async () => {
     const filas = await controlDb.select().from(feedMasterItems);
-    // 126 del dump más las altas vivas del describe anterior y la centinela: el bucle recorre la tabla
+    // 132 del dump más las altas vivas del describe anterior y la centinela: el bucle recorre la tabla
     // completa, y son justamente esas filas sin curar las que discriminan el payload pintado.
     expect(filas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBeGreaterThan(100);
     const malas: string[] = [];
@@ -722,12 +723,14 @@ describe("edición con candado optimista", () => {
    * arranque conocido y para que «no escribió» sea una comparación de un solo valor.
    */
   beforeAll(async () => {
-    // Ids del dump canónico: la definición de «sembrado», no un conteo. Medido: `feed-master-canonical.sql`
-    // trae exactamente IG-001…IG-126. Filtrar por este conjunto hace la prueba independiente del orden de los
+    // Ids del dump canónico: la definición de «sembrado», no un conteo. Medido 01-ene-2027:
+    // `feed-master-canonical.sql` trae exactamente IG-001…IG-143 sin IG-131 y sin las 10 purgadas por
+    // drizzle/0086, o sea 132. Filtrar por este
+    // conjunto hace la prueba independiente del orden de los
     // describes — el alta de este mismo archivo deja vivas hasta 8 filas IG-### hasta su `afterAll`, y contar
-    // «todo lo que hay» daría 134 contra un piso real de 126.
+    // «todo lo que hay» daría 140 contra un piso real de 132.
     idsSemilla = (await controlDb.execute(sql.raw(
-      `SELECT id FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$' AND substr(id, 4)::int <= 126`,
+      `SELECT id FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$' AND substr(id, 4)::int <= 143`,
     ))) as unknown as { rows: Array<{ id: string }> };
     filasSembradas.push(...(await controlDb.select().from(feedMasterItems)).filter(
       (f) => idsSemilla.rows.some((r) => r.id === f.id),
@@ -1019,7 +1022,7 @@ describe("edición con candado optimista", () => {
     // proteína de una fila borraba sus especies objetivo con 200 y con historia «honesta».
     //
     // Fila con las dos listas pobladas y una celda nutricional ya curada (para que editarla no dependa de la
-    // regla de fuente). Se siembra sobre IG_TEST, no sobre una fila del seed: un `PATCH` sobre IG-001…IG-126
+    // regla de fuente). Se siembra sobre IG_TEST, no sobre una fila del seed: un `PATCH` sobre IG-001…IG-143
     // tocaría la tabla que `tests/feed-composition-provenance.test.ts` exige exacta.
     await controlDb.execute(sql.raw(
       `UPDATE feed_master_items SET target_species_json = '["Gallina"]'::jsonb,
@@ -1182,7 +1185,7 @@ describe("edición con candado optimista", () => {
    * `FEED_CURRENT_TYPES` (`curatedEnumOrNull`, `standard-feed-catalog.ts:186-194`) y, si no casa, lo tira a
    * la inferencia. Con el payload devolviendo la columna cruda, antes de este guard el curador lo guardaba,
    * recibía 200 y la granja mostraba otra cosa: curación fantasma. La columna
-   * no tiene CHECK (medido: las 126 del dump caen dentro de los dos vocabularios), así que el guard es la
+   * no tiene CHECK (medido: las 132 del dump caen dentro de los dos vocabularios), así que el guard es la
    * única puerta. El mensaje lo produce la maquinaria que ya existía para `fraction`/`state`.
    */
   it("un `defaultFeedType` legacy es 400 que nombra el campo y no toca la fila", async () => {
@@ -1323,7 +1326,7 @@ describe("edición con candado optimista", () => {
   });
 
   it("reenviar la clasificación propia de una fila sembrada es 200 y no escribe nada", async () => {
-    // Regresión que hay que excluir del guard nuevo: las 126 filas del dump pasan los dos vocabularios, y
+    // Regresión que hay que excluir del guard nuevo: las 132 filas del dump pasan los dos vocabularios, y
     // ninguna de ellas puede quedarse sin editar por una validación que llegó después. Va por la ruta y no
     // solo por el bucle de lógica pura porque lo que se ancla es la respuesta: 200 con `cambiadas: []` y sin
     // mover `updated_at`. Si alguna fila sembrada empezara a fallar acá, la regla es reportar cuál, no
@@ -1393,8 +1396,11 @@ describe("edición con candado optimista", () => {
   /**
    * Ronda de arreglo 3 / §1.2. El round-trip pintado sobre ocho filas sembradas escogidas por FORMA y no por
    * id: descripción corta y larga (el extremo llega a 431 caracteres), `field_sources` sembrado como `'{}'`
-   * en vez de NULL, y lista jsonb vacía. Medido: ninguna de las 126 carece de `image_url`, así que la forma
-   * «sin imagen» solo existe en un alta sin curar y la ancla de arriba es la que la cubre.
+   * en vez de NULL, e `image_url` nulo. Re-medido 01-ene-2027 post-`drizzle/0086`: la forma «lista de
+   * especies vacía» salió del seed —las 9 filas `condicion`/`referencia` que la llevaban fueron purgadas y
+   * las 132 vivas son rol `alimento` con su especie curada—, así que la cuarta forma es la imagen nula: las
+   * 116 filas con imagen del dump no carecen de `image_url`; las 16 altas de drizzle/0083 la traen nula, o
+   * sea que la forma «sin imagen» ya viaja también en el seed y no solo en el alta sin curar.
    *
    * Es ancla de **regresión del contrato**, no prueba del arreglo: sobre el dump actual este lazo pasaría
    * igual con las sobrecargas de `filaPlataforma` quitadas, porque la siembra
@@ -1404,7 +1410,7 @@ describe("edición con candado optimista", () => {
    * del describe de reenvío, que sí corre sobre filas con la columna en NULL.
    */
   it("ocho filas sembradas con formas distintas reenvían su payload pintado sin diff ni errores", () => {
-    expect(filasSembradas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBe(126);
+    expect(filasSembradas.length, "el maestro sembrado no puede estar vacío ante esta prueba").toBe(132);
     const escogidos = new Set<string>();
     // Dos filas FRESCAS por forma: una siembra puede encajar en dos formas a la vez (medido: IG-002 es
     // descripción corta y `field_sources` ilegible), y tomar por id sin excluir dejaba el round-trip en siete.
@@ -1420,7 +1426,7 @@ describe("edición con candado optimista", () => {
       ...cubrir((f) => String(f.description).length < 140),
       ...cubrir((f) => String(f.description).length > 370),
       ...cubrir((f) => f.fieldSources !== null && normalizarFuentesPorCampo(f.fieldSources) === null),
-      ...cubrir((f) => Array.isArray(f.targetSpeciesJson) && f.targetSpeciesJson.length === 0),
+      ...cubrir((f) => !f.imageUrl),
     ].sort(porId);
     expect(ocho.map((f) => f.id), "las cuatro formas del seed tienen que dar ocho filas distintas")
       .toHaveLength(8);
@@ -1450,16 +1456,16 @@ describe("edición con candado optimista", () => {
     // camino que podía quedar sin limpiar si el proceso caía antes.
   });
 
-  it("el `PATCH` no reparte el maestro: las 126 del seed siguen siendo 126", async () => {
+  it("el `PATCH` no reparte el maestro: las 132 del seed siguen siendo 132", async () => {
     // No es redundante: `beforeEach` no borra, y un `PATCH` que insertara en vez de actualizar inflaría el
-    // maestro y rompería `tests/feed-composition-provenance.test.ts:393` para toda la suite. Se compara contra
+    // maestro y rompería `tests/feed-composition-provenance.test.ts` para toda la suite. Se compara contra
     // el conjunto de ids del dump capturado al entrar, no contra un número fijo: si otro describe dejara filas
-    // vivas, un `toBe(126)` absoluto culparía a esta tarea por algo que no hizo.
+    // vivas, un `toBe(132)` absoluto culparía a esta tarea por algo que no hizo.
     const despues = await controlDb.execute(sql.raw(
-      `SELECT id FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$' AND substr(id, 4)::int <= 126 ORDER BY id`,
+      `SELECT id FROM feed_master_items WHERE id ~ '^IG-[0-9]{3}$' AND substr(id, 4)::int <= 143 ORDER BY id`,
     ));
     const idsAhora = (despues as unknown as { rows: Array<{ id: string }> }).rows.map((r) => r.id);
-    expect(idsAhora.length).toBe(126);
+    expect(idsAhora.length).toBe(132);
     expect(idsAhora.sort()).toEqual(idsSemilla.rows.map((r) => r.id).sort());
   });
 });

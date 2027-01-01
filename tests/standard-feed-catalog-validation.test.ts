@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db, pool } from "@/db";
 import { runPendingMigrations } from "@/db/migrate-prod";
 import { catalogos, feedInventory, feedMovements, feedPrograms, feedMasterItems } from "@/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
   buildStandardFeedItem,
   CAMPOS_CRITICOS,
@@ -77,6 +77,10 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
       await db.delete(feedMovements).where(inArray(feedMovements.feedId, createdFeedIds));
       await db.delete(feedInventory).where(inArray(feedInventory.id, createdFeedIds));
     }
+    // Fixture de maestro del guard NO USAR: se borra acá porque `seedFeedMasterIfEmpty` no lo toca
+    // (vive solo mientras corre este archivo) y dejarla filtraría a las pruebas de catálogo.
+    await db.delete(feedMasterItems).where(eq(feedMasterItems.id, "IG-903"));
+    invalidateFeedMasterCache();
   });
 
   it("sincroniza los ingredientes base y concentrados multi-especie de docs/Catalogos/Catalogo Alimentos.csv", async () => {
@@ -85,7 +89,9 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     expect(rawLines.length - 1).toBe(126);
     const snapshot = await getFeedMasterSnapshot({ bypassCache: true });
     expect(snapshot.source).toBe("database");
-    expect(snapshot.items).toHaveLength(126);
+    // 132 = las 126 del CSV + las 16 altas de `drizzle/0083`, menos las 10 `NO USAR` que purgó
+    // `drizzle/0086`. El CSV sigue siendo 126: es la hoja fuente, no el estado del maestro.
+    expect(snapshot.items).toHaveLength(132);
     expect((await findStandardFeedByIdAsync("IG-120"))?.targetSpecies).toContain("pollo");
     expect((await findStandardFeedByIdAsync("IG-122"))?.targetSpecies).toContain("codorniz");
     expect((await findStandardFeedByIdAsync("IG-123"))?.targetSpecies).toContain("pato");
@@ -108,10 +114,13 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
     });
     expect(maize?.crudeProteinAsFedPct).toBeCloseTo(7.59, 2);
 
+    // drizzle/0086 purgó las 10 filas `NO USAR` (soya cruda, aguacate, yuca sin tratar…): el filtro
+    // de bloqueados debe venir vacío y las purgadas no pueden seguir recuperables por id. La rama
+    // `includeBlocked` del buscador queda cubierta por fixtures sintéticas en feed-catalog-grouping.
     const blocked = searchStandardFeedItems("", { sanitaryStatus: "NO USAR" }, snapshot.items);
-    expect(blocked.length).toBeGreaterThanOrEqual(8);
-    expect(blocked.some((item) => item.id === "IG-027")).toBe(true); // Soya cruda
-    expect(blocked.some((item) => item.id === "IG-106")).toBe(true); // Aguacate
+    expect(blocked).toHaveLength(0);
+    expect(await findStandardFeedByIdAsync("IG-027")).toBeNull(); // Soya cruda
+    expect(await findStandardFeedByIdAsync("IG-106")).toBeNull(); // Aguacate
   });
 
   it("permite consultar el endpoint /api/produccion/alimentacion/catalogo-estandar con filtros", async () => {
@@ -178,11 +187,23 @@ describe("Catálogo estandarizado de alimentos y validación nutricional de diet
   });
 
   it("precarga ficha estandarizada al crear alimento y bloquea ingredientes NO USAR", async () => {
+    // `drizzle/0086` purgó a IG-106 (aguacate), que era el NO USAR vivo sobre el que corría este guard;
+    // sin fila bloqueada en el catálogo la ruta respondería «no encontrado» y la rama `isBlocked` no se
+    // ejercitaría. Se siembra un fixture NO USAR —mismo patrón de IG-902 en provenance— y se borra en
+    // el `afterAll` del describe.
+    await db.execute(sql.raw(
+      `INSERT INTO feed_master_items (id, "group", name, sanitary_status, risks, status, row_role)
+       VALUES ('IG-903', 'Balanceados', 'Fixture bloqueada NO USAR', 'NO USAR',
+               'Riesgo de prueba: no se ofrece como alimento.', 'published', 'alimento')
+       ON CONFLICT (id) DO UPDATE SET sanitary_status = 'NO USAR', row_role = 'alimento', status = 'published'`,
+    ));
+    invalidateFeedMasterCache();
+
     const blockedRes = await feedPost(
       new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ standardCatalogId: "IG-106", currentStock: "0" }),
+        body: JSON.stringify({ standardCatalogId: "IG-903", currentStock: "0" }),
       }),
     );
     expect(blockedRes.status).toBe(400);

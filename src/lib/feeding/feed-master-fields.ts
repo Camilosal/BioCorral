@@ -13,7 +13,8 @@
  */
 import { FEED_CURRENT_CATEGORIES, FEED_CURRENT_TYPES } from "@/lib/feed-classification";
 import {
-  FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_SANITARY_VALUES, FEED_STATE_VALUES, FEED_STATUS_VALUES,
+  FEED_ACCESS_SCALE_VALUES, FEED_FRACTION_VALUES, FEED_ROW_ROLE_VALUES, FEED_SANITARY_VALUES,
+  FEED_STATE_VALUES, FEED_STATUS_VALUES,
 } from "@/lib/feeding/feed-master-vocab";
 
 /** Clave de `field_sources` que documenta cada columna nutricional del maestro. */
@@ -52,7 +53,7 @@ export const CAMPOS_EDITABLES = [
   "sourceUrl", "compositionNotes", "preparation", "risks", "stateNote", "sanitaryStatus",
   "defaultCategory", "defaultFeedType", "targetSpeciesJson", "regionalNamesJson", "description",
   "imageUrl", "baseLabel", "fraction", "state", "rowRole", "group", "name", "botanicalName", "origin",
-  "status",
+  "status", "accessScale",
 ] as const;
 
 export type CampoEditable = (typeof CAMPOS_EDITABLES)[number];
@@ -78,6 +79,7 @@ export const ETIQUETAS: Record<CampoEditable, string> = {
   description: "Descripción", imageUrl: "Imagen", baseLabel: "Alimento padre (Base)",
   fraction: "Fracción", state: "Estado", rowRole: "Rol de la fila", group: "Grupo", name: "Nombre",
   botanicalName: "Nombre botánico", origin: "Origen", status: "Ciclo de vida",
+  accessScale: "Escala de acceso",
 };
 
 /**
@@ -93,6 +95,8 @@ export const VOCABULARIOS: Partial<Record<CampoEditable, readonly string[]>> = {
   rowRole: FEED_ROW_ROLE_VALUES,
   status: FEED_STATUS_VALUES,
   sanitaryStatus: FEED_SANITARY_VALUES,
+  // Vocabulario nullable con CHECK en la BD (drizzle/0084): vacío = «sin curar», como `fraction` y `state`.
+  accessScale: FEED_ACCESS_SCALE_VALUES,
   // Las dos columnas de clasificación entran porque `buildStandardFeedItem` las compara **exactas** contra el
   // vocabulario actual (`curatedEnumOrNull`, `standard-feed-catalog.ts:186-194`): un `granja_procesado`
   // guardado se lee como «sin curar» y cae a la inferencia, o sea que el curador ve en la pantalla un valor

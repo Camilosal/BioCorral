@@ -44,6 +44,15 @@ export type FeedStatus = (typeof FEED_STATUS_VALUES)[number];
 export const FEED_SANITARY_VALUES = ["CONDICIONAL", "RESTRINGIDO", "NO USAR"] as const;
 export type FeedSanitaryValue = (typeof FEED_SANITARY_VALUES)[number];
 
+/**
+ * Escala de acceso del alimento para el productor (hoja maestra «escala_acceso», columna 2026-12-31).
+ * Lista del CHECK `feed_master_items_access_scale_check` (`drizzle/0084_maestro_escala_acceso.sql`):
+ * `facil_finca` = se cría o se consigue en la finca; `media_agropecuaria` = almacén agropecuario local;
+ * `industrial_bulto` = se compra industrialmente por bulto. `null` = sin curar (la hoja no trae la fila).
+ */
+export const FEED_ACCESS_SCALE_VALUES = ["facil_finca", "media_agropecuaria", "industrial_bulto"] as const;
+export type FeedAccessScale = (typeof FEED_ACCESS_SCALE_VALUES)[number];
+
 /** Un valor enviado solo es válido si es uno de la lista, sin espacios ni mayúsculas de cortesía. */
 export function esVocabulario<T extends string>(valores: readonly T[], valor: unknown): valor is T {
   return typeof valor === "string" && (valores as readonly string[]).includes(valor);

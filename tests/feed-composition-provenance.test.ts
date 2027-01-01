@@ -142,15 +142,19 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
     // borrada solo en afterAll) no es dato del dump: se excluye del conteo.
     const delDump = filas.filter((f) => f.id !== "IG-901");
     const porId = new Map(delDump.map((f) => [f.id, f.rowRole]));
-    expect(porId.get("IG-037")).toBe("referencia");
-    expect(porId.get("IG-046")).toBe("condicion");
+    // drizzle/0086 purgó las 10 filas NO USAR — entre ellas la antigua IG-037 `referencia` y la
+    // IG-046 `condicion`: el dump ya no las trae, y esa ausencia también es contrato del catálogo.
+    expect(porId.has("IG-037")).toBe(false);
+    expect(porId.has("IG-046")).toBe(false);
     expect(porId.get("IG-015")).toBe("alimento");
     const conteo = delDump.reduce<Record<string, number>>((acc, f) => {
       acc[f.rowRole] = (acc[f.rowRole] ?? 0) + 1;
       return acc;
     }, {});
     // D1 pasó IG-110 e IG-113 de `alimento` (el default heredado) a `condicion`.
-    expect(conteo).toEqual({ alimento: 117, condicion: 8, referencia: 1 });
+    // 133/8/1 → 132/0/0 el 01-ene-2027 con drizzle/0086: se purgaron las 10 NO USAR (los 9 no-formulables
+    // y el aguacate IG-106, que era `alimento`), así que el maestro vivo quedó enteramente en rol `alimento`.
+    expect(conteo).toEqual({ alimento: 132 });
   });
 
   it("el endpoint del catálogo expone la agrupación y la procedencia de cada fila", async () => {
@@ -161,9 +165,15 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
     const body = (await res.json()) as {
       items: Array<Record<string, unknown> & { id: string }>;
     };
-    const referencia = body.items.find((item) => item.id === "IG-037");
-    expect(referencia).toBeDefined();
-    expect(referencia?.rowRole).toBe("referencia");
+    // Tras drizzle/0086 el clúster «yuca» perdió sus filas condición/referencia (IG-036/037/059);
+    // la fila representativa de los nueve campos es IG-060, que sobrevive como follaje tratado.
+    const representativa = body.items.find((item) => item.id === "IG-060");
+    expect(representativa).toBeDefined();
+    expect(representativa?.rowRole).toBe("alimento");
+    // Las purgadas no pueden seguir apareciendo en el catálogo.
+    for (const idPurgado of ["IG-036", "IG-037", "IG-059"]) {
+      expect(body.items.some((item) => item.id === idPurgado), `${idPurgado} sigue en el catálogo`).toBe(false);
+    }
     // Los nueve campos viajan en el JSON aunque la curación todavía no los llene.
     for (const campo of [
       "baseLabel",
@@ -176,13 +186,13 @@ describe("Procedencia y agrupación del maestro de alimentos", () => {
       "fieldVerdict",
       "fieldSources",
     ]) {
-      expect(Object.keys(referencia ?? {})).toContain(campo);
+      expect(Object.keys(representativa ?? {})).toContain(campo);
     }
-    // El vocabulario llega cerrado y por valor real: en el clúster de la búsqueda
-    // hay tres roles distintos (IG-035/038/060 alimento, IG-036/059 condicion,
-    // IG-037 referencia), así que esta aserción no se satisface con el default.
+    // El vocabulario llega cerrado y por valor real: post-0086 el clúster «yuca» son las tres
+    // supervivientes (IG-035/038/060), todas `alimento` — el default ya no puede disimularse tras
+    // una mezcla de roles, y el cierre del vocabulario lo sostiene el CHECK probado más arriba.
     expect(body.items.map((item) => item.rowRole).sort()).toEqual(
-      ["alimento", "alimento", "alimento", "condicion", "condicion", "referencia"],
+      ["alimento", "alimento", "alimento"],
     );
     expect(body.items.every((item) => ["alimento", "condicion", "referencia"].includes(String(item.rowRole)))).toBe(true);
   });
@@ -225,7 +235,7 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
     const condicion = CAMPOS_NUTRICIONALES.map(
       (campo) => `(${campo} IS NOT NULL AND (composition_reviewed_at IS NULL OR source_url IS NULL OR field_verdict IS NULL))`,
     ).join(" OR ");
-    // Global sobre las 126: durante D1 y D2 esta misma aserción llevaba un
+    // Global sobre las 132: durante D1 y D2 esta misma aserción llevaba un
     // filtro `id = ANY(...)` por las filas de la oleada que seguía sin curar.
     // Con D3 cerrado el catálogo entero está al día y el filtro sobra.
     const { rows } = await pool.query(`SELECT id FROM public.feed_master_items WHERE ${condicion} ORDER BY id`);
@@ -235,15 +245,21 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
   /**
    * D-3 (F-I2): el invariante de honestidad. Una URL de raíz de dominio no es una ficha y no
    * publica ningún número, así que ninguna fila citada así puede guardar un valor nutricional.
-   * Medido al cerrar la ola: 24 filas apuntan a la raíz y 0 de ellas traen número. La primera
-   * aserción es la que impide que el regex se apague y deje el ancla vaciándose sola.
+   * Re-anclado 01-ene-2027: tras `drizzle/0085` (profundizó las 10 citas que quedaban) y
+   * `drizzle/0086` (purgó las 10 NO USAR, dueñas de las últimas URLs sin fuente), las 132 filas
+   * citan fichas concretas —0 casas de raíz—, así que la no-vacuidad ya no puede medirse contra
+   * datos y se fija contra cadenas sintéticas: si el regex se apagara, el auto-test del regex
+   * muere antes que el lazo sobre la tabla quede vaciándose solo.
    */
   it("ninguna fila citada solo por la raíz del dominio guarda un valor nutricional", async () => {
     const columns = CAMPOS_NUTRICIONALES.join(", ");
     const conValor = CAMPOS_NUTRICIONALES.map((campo) => `${campo} IS NOT NULL`).join(" OR ");
 
-    const raices = await pool.query("SELECT count(*)::int AS total FROM public.feed_master_items WHERE source_url ~ $1", [URL_RAIZ]);
-    expect(raices.rows[0].total, "el regex de raíz no casa ninguna fila: el ancla sería vacua").toBeGreaterThan(0);
+    const raiz = new RegExp(URL_RAIZ);
+    expect("https://www.feedipedia.org/", "el regex de raíz dejó de reconocer la raíz desnuda").toMatch(raiz);
+    expect("http://feedtables.com", "el regex de raíz dejó de reconocer la raíz sin www").toMatch(raiz);
+    expect("https://www.feedtables.com/content/maize", "el regex de casa fichas profundas: ancla vacía").not.toMatch(raiz);
+    expect("https://www.feedipedia.org/node/22", "el regex de casa fichas profundas: ancla vacía").not.toMatch(raiz);
 
     const { rows } = await pool.query(
       `SELECT id, source_url, ${columns} FROM public.feed_master_items
@@ -281,13 +297,15 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
    * Con `drizzle/0072` el maestro trae tope en todas sus filas alimento, así que la promesa ya no puede ser
    * «las cinco minerales citan su práctica» —cinco sobre 126 no probaban nada— sino las tres formas de
    * procedencia y cuántas filas caen en cada una:
-   *  - `Uso: tope X % … — práctica citada en <dominio>`: el techo salió de una fuente pública (105 filas) y es
-   *    un techo real, menor que 100. El formulador reporta solo estos.
+   *  - `Uso: tope X % … — práctica citada en <dominio>`: el techo salió de una fuente pública (120 filas tras
+   *     drizzle/0085, que les escribió la cláusula a las dieciséis altas de 0083, y 0086, que purgó el
+   *    aguacate IG-106) y es un techo real, menor que 100. El formulador reporta solo estos.
    *  - `Uso: sin tope funcional` con la columna en 100: los doce balanceados son el alimento completo de su
    *    propia etiqueta, el límite lo ponen la especie y la etapa. Guardar 100 explícito, y no null, es lo que
    *    distingue «curado sin límite» de «sin curar».
-   *  - `Uso: sin tope numérico` con la columna null: las nueve filas condición/referencia no son ingredientes
-   *    formulables; no tienen techo porque no entran a la fórmula.
+   *  - `Uso: sin tope numérico` con la columna null: alojaban esta forma las nueve filas condición/referencia,
+   *    purgadas con drizzle/0086; el balde queda vacío pero la clasificación se conserva por si una fila
+   *    no-formulable revive con tope nulo.
    * El número de la cláusula se compara con la columna como números: `max_inclusion_pct` es numeric(5,2), así
    * que 59,5 se lee 59.50 y una comparación de cadenas fallaría por el cero escrito de más.
    */
@@ -298,13 +316,13 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
         WHERE id <> 'IG-901' -- el fixture de columnas nuevas de este describe: fila sin curar, se excluye como en :148
         ORDER BY id`,
     );
-    expect(rows).toHaveLength(126);
+    expect(rows).toHaveLength(132);
 
     const citados = rows.filter((f) => /(?:^|; )Uso: tope /.test(f.field_verdict));
     const sinLimite = rows.filter((f) => /(?:^|; )Uso: sin tope funcional\b/.test(f.field_verdict));
     const noFormulables = rows.filter((f) => /(?:^|; )Uso: sin tope numérico\b/.test(f.field_verdict));
     expect([citados.length, sinLimite.length, noFormulables.length, rows.length - citados.length - sinLimite.length - noFormulables.length])
-      .toEqual([105, 12, 9, 0]); // el último cero es la partición: ninguna fila se quedó sin cláusula
+      .toEqual([120, 12, 0, 0]); // el último cero es la partición: ninguna fila se quedó sin cláusula
 
     // La columna y el rol tienen que contar el mismo lado de la misma decisión.
     expect(rows.filter((f) => (f.row_role === "alimento") !== (f.max_inclusion_pct !== null)).map((f) => f.id))
@@ -326,7 +344,7 @@ describe("Contrato de procedencia (spec §4 y §7.1)", () => {
       expect(fila.max_inclusion_pct, `${fila.id} es condición/referencia y aun así trajo tope`).toBeNull();
     }
     // Las doce filas sin tope funcional son exactamente el grupo de los balanceados comerciales.
-    expect(citados.concat(sinLimite).length).toBe(117);
+    expect(citados.concat(sinLimite).length).toBe(132);
   });
 });
 
@@ -395,7 +413,7 @@ describe("Pin de honestidad de los concentrados comerciales (spec §7.4)", () =>
 });
 
 describe("Catálogo completo con veredicto (spec §8, cierre de A)", () => {
-  it("las 126 filas tienen rol, padre y veredicto por campo", async () => {
+  it("las 132 filas tienen rol, padre y veredicto por campo", async () => {
     const { rows } = await pool.query(
       `SELECT id FROM public.feed_master_items
         WHERE row_role IS NULL OR base_label IS NULL OR base_label = '' OR field_verdict IS NULL OR field_verdict = ''
@@ -490,18 +508,23 @@ describe("Piso de cobertura por campo (spec §7.3)", () => {
 /**
  * El vocabulario de `row_role` tiene que ser el mismo en cuatro sitios: `FEED_ROW_ROLE_VALUES` (lo exige
  * el cargador), el CHECK `feed_master_items_row_role_chk` (lo defiende la BD), el cast ciego de
- * `feed-master-repository.ts:86` y la UI que decide qué se ofrece. Acá se fija que las 126 filas cargadas
- * usan exactamente esa lista y que ninguna queda sin rol: un cuarto valor curado sin actualizar el CHECK,
+ * `feed-master-repository.ts:86` y la UI que decide qué se ofrece. Acá se fija que las 132 filas cargadas
+ * usan ese vocabulario y que ninguna queda sin rol: un cuarto valor curado sin actualizar el CHECK,
  * o un rol que cambie de nombre, se ve en esta prueba y no en el picker de una granja.
  */
 describe("Vocabulario de row_role en el maestro (dictamen R-8 de la Tarea 5)", () => {
-  it("las 126 filas usan exactamente los tres roles conocidos", async () => {
+  it("las 132 filas usan solo el vocabulario cerrado de roles", async () => {
     const { rows } = await pool.query(
       `SELECT row_role, count(*)::int AS filas FROM public.feed_master_items
         GROUP BY row_role ORDER BY row_role`,
     );
-    expect(rows.map((fila) => fila.row_role).sort()).toEqual([...FEED_ROW_ROLE_VALUES].sort());
-    expect(rows.reduce((suma, fila) => suma + fila.filas, 0)).toBe(126);
+    // drizzle/0086 purgó las filas condición/referencia: el maestro vivo es 100 % `alimento`. Que el
+    // vocabulario siga cerrado lo defienden el CHECK (el insert de 'ingrediente' del primer describe)
+    // y el cotejo con `FEED_ROW_ROLE_VALUES` abajo, no un dato que ya no está.
+    const roles = rows.map((fila) => fila.row_role);
+    expect(roles.every((r) => FEED_ROW_ROLE_VALUES.includes(r))).toBe(true);
+    expect(roles).toEqual(["alimento"]);
+    expect(rows.reduce((suma, fila) => suma + fila.filas, 0)).toBe(132);
   });
 });
 
@@ -640,13 +663,15 @@ describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea
    */
   /**
    * M-2 de la re-revisión: el guard del vínculo heredado revalidaba el rol y no el bloqueo sanitario,
-   * así que degradar la fila del maestro *después* del alta dejaba la ficha editable. IG-106 es rol
-   * `alimento` con estado `NO USAR`: el único guard que lo atrapaba era el que faltaba.
+   * así que degradar la fila del maestro *después* del alta dejaba la ficha editable. IG-060 «Follaje
+   * de yuca tratado» era `RESTRINGIDO` rol `alimento` —`drizzle/0086` purgó a IG-106, el NO USAR que
+   * se usaba acá—: se degrada y se restaura dentro del test para que el guard siga atrapando una
+   * degradación real en una fila viva del catálogo.
    */
   it("un PUT que hereda el vínculo rechaza una fila del maestro que pasó a NO USAR", async () => {
     const admitido = await alta({
       standardCatalogId: "IG-015",
-      name: "Aguacate Bloqueo Héritado",
+      name: "Yuca Bloqueo Héritado",
       currentStock: "0",
       unit: "kg",
     });
@@ -654,20 +679,31 @@ describe("Guard de rol en el alta y edición de bodega (dictamen R-1 de la Tarea
     const creado = await admitido.json();
     const filaId = String(creado.id);
 
-    await db.update(feedInventory).set({ standardCatalogId: "IG-106" }).where(eq(feedInventory.id, filaId));
+    await db.update(feedInventory).set({ standardCatalogId: "IG-060" }).where(eq(feedInventory.id, filaId));
+    await controlDb.execute(sql.raw(
+      `UPDATE feed_master_items SET sanitary_status = 'NO USAR' WHERE id = 'IG-060'`,
+    ));
+    invalidateFeedMasterCache();
 
-    const editado = await feedPut(
-      new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: filaId, name: "Aguacate Bloqueo Héritado (renombrado)" }),
-      }),
-    );
-    expect(editado.status).toBe(400);
-    expect((await editado.json()).error).toContain("Ingrediente bloqueado (NO USAR)");
+    try {
+      const editado = await feedPut(
+        new NextRequest("http://localhost:3000/api/produccion/alimentacion", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: filaId, name: "Yuca Bloqueo Héritado (renombrado)" }),
+        }),
+      );
+      expect(editado.status).toBe(400);
+      expect((await editado.json()).error).toContain("Ingrediente bloqueado (NO USAR)");
 
-    const [intacta] = await db.select().from(feedInventory).where(eq(feedInventory.id, filaId));
-    expect(intacta.name).toBe("Aguacate Bloqueo Héritado");
+      const [intacta] = await db.select().from(feedInventory).where(eq(feedInventory.id, filaId));
+      expect(intacta.name).toBe("Yuca Bloqueo Héritado");
+    } finally {
+      await controlDb.execute(sql.raw(
+        `UPDATE feed_master_items SET sanitary_status = 'RESTRINGIDO' WHERE id = 'IG-060'`,
+      ));
+      invalidateFeedMasterCache();
+    }
   });
 
   it("la alineación quita un vínculo a una fila que no es alimento", async () => {

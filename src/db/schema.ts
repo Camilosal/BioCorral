@@ -2135,6 +2135,10 @@ export const feedMasterItems = pgTable("feed_master_items", {
   sourceUrl: text("source_url"),
   compositionNotes: text("composition_notes"),
   priority: varchar("priority", { length: 20 }),
+  // Escala de acceso para el productor (drizzle/0084, hoja maestra 2026-12-31): qué tan fácil consigue el
+  // alimento — de la propia finca al bulto industrial. Vocabulario cerrado con CHECK
+  // `feed_master_items_access_scale_check`; `null` = sin curar (bloqueadores y filas con hueco nuclear).
+  accessScale: varchar("access_scale", { length: 24 }),
   defaultCategory: varchar("default_category", { length: 40 }),
   defaultFeedType: varchar("default_feed_type", { length: 40 }),
   targetSpeciesJson: jsonb("target_species_json").$type<string[]>().notNull().default([]),

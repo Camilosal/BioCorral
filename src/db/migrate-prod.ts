@@ -231,7 +231,14 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_CONCENTRATE_FIBER_MIGRATION_FILE,
   FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE,
   FEED_DIETS_MIGRATION_FILE,
+  // Misma colisión de prefijo ya documentada arriba: 0083 y 0085 los comparten la cadena de dietas con la
+  // tanda del maestro curado. `schema_migrations` trackea por filename, así que el orden entre ellas es
+  // irrelevante en runtime; lo que importa es que esta lista quede en el orden exacto de `.sort()`.
+  "drizzle/0083_maestro_completo_llenado.sql",
+  "drizzle/0084_maestro_escala_acceso.sql",
   FEED_DIETS_RLS_PURGER_MIGRATION_FILE,
+  "drizzle/0085_maestro_procedencia_reparada.sql",
+  "drizzle/0086_maestro_purga_no_usar.sql",
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {

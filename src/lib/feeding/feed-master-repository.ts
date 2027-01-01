@@ -150,6 +150,10 @@ export function filaPlataforma(fila: typeof feedMasterItems.$inferSelect) {
     defaultFeedType: fila.defaultFeedType,
     description: fila.description,
     imageUrl: fila.imageUrl,
+    // `StandardFeedItem` no trae `accessScale` (drizzle/0084): sin esta línea el reenvío pintado la manda
+    // `null` y el guard la cuenta como cambio — la primera edición de otra celda borraría en silencio la
+    // escala de la fila, el mismo defecto que las anclas de arriba cierran para el resto de columnas.
+    accessScale: fila.accessScale,
   };
 }
 

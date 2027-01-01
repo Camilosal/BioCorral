@@ -87,14 +87,14 @@ async function conCuracionTemporalIG015(
 }
 
 describe("maestro de alimentos: dump canónico", () => {
-  it("dump del maestro de alimentos: round-trip 126 filas e idempotencia", async () => {
+  it("dump del maestro de alimentos: round-trip 132 filas e idempotencia", async () => {
     await controlDb.execute(sql.raw("DELETE FROM feed_master_items"));
     try {
       const counts = await executeDumpStatementsGrouped(
         readDumpStatements(REFERENCE_DUMP_FILES.feedMaster),
         controlDb,
       );
-      expect(counts["feed_master_items"]).toBe(126);
+      expect(counts["feed_master_items"]).toBe(132);
 
       // Campos estables sin timestamps crudos (Ruling D): numeric devuelve
       // string en node-postgres; jsonb llega parseado.
@@ -119,11 +119,19 @@ describe("maestro de alimentos: dump canónico", () => {
         "Pellet curí y conejo",
       ]);
 
-      const [blocked] = await controlDb
+      // drizzle/0086 purgó las 10 filas NO USAR: el dump ya no debe traer a IG-027, y el bloque
+      // sanitario viajero se comprueba con una superviviente RESTRINGIDO (IG-060).
+      const purgada = await controlDb
         .select()
         .from(feedMasterItems)
         .where(eq(feedMasterItems.id, "IG-027"));
-      expect(blocked?.sanitaryStatus).toBe("NO USAR");
+      expect(purgada[0]).toBeUndefined();
+
+      const restringido = await controlDb
+        .select()
+        .from(feedMasterItems)
+        .where(eq(feedMasterItems.id, "IG-060"));
+      expect(restringido[0]?.sanitaryStatus).toBe("RESTRINGIDO");
 
       const second = await executeDumpStatementsGrouped(
         readDumpStatements(REFERENCE_DUMP_FILES.feedMaster),
@@ -139,12 +147,12 @@ describe("maestro de alimentos: dump canónico", () => {
 });
 
 describe("maestro de alimentos: snapshot del repository", () => {
-  it("snapshot desde la BD: 126 items, source database, IG-015 con valores numéricos", async () => {
+  it("snapshot desde la BD: 132 items, source database, IG-015 con valores numéricos", async () => {
     await seedFeedMasterIfEmpty(); // idempotente: garantiza el estado sembrado
     invalidateFeedMasterCache();
     const snapshot = await getFeedMasterSnapshot({ bypassCache: true });
     expect(snapshot.source).toBe("database");
-    expect(snapshot.items).toHaveLength(126);
+    expect(snapshot.items).toHaveLength(132);
     // Ruling: sin timestamps crudos — solo presencia de syncedAt.
     expect(snapshot.syncedAt).not.toBeNull();
 
@@ -170,10 +178,12 @@ describe("maestro de alimentos: snapshot del repository", () => {
     expect(cached).toBe(snapshot);
   });
 
-  it("findStandardFeedByIdAsync: IG-027 NO USAR, normalización de id y null seguro", async () => {
-    const soya = await findStandardFeedByIdAsync("IG-027");
-    expect(soya?.sanitaryStatus).toBe("NO USAR");
-    expect(soya?.isBlocked).toBe(true);
+  it("findStandardFeedByIdAsync: IG-027 purgada (null), normalización de id y null seguro", async () => {
+    // drizzle/0086 borró la soya cruda NO USAR: la lectura por id ya no la encuentra, que es lo que
+    // espera un catálogo purgado.
+    expect(await findStandardFeedByIdAsync("IG-027")).toBeNull();
+    const soyaViva = await findStandardFeedByIdAsync("IG-060");
+    expect(soyaViva?.sanitaryStatus).toBe("RESTRINGIDO");
 
     expect((await findStandardFeedByIdAsync(" ig-015 "))?.id).toBe("IG-015");
     expect(await findStandardFeedByIdAsync("IG-999")).toBeNull();
@@ -181,7 +191,7 @@ describe("maestro de alimentos: snapshot del repository", () => {
     expect(await findStandardFeedByIdAsync(undefined)).toBeNull();
   });
 
-  it("tabla vacía → database_empty explícito; seedFeedMasterIfEmpty restaura 126 y es idempotente", async () => {
+  it("tabla vacía → database_empty explícito; seedFeedMasterIfEmpty restaura 132 y es idempotente", async () => {
     await controlDb.execute(sql.raw("DELETE FROM feed_master_items"));
     invalidateFeedMasterCache();
 
@@ -193,7 +203,7 @@ describe("maestro de alimentos: snapshot del repository", () => {
 
       const first = await seedFeedMasterIfEmpty();
       expect(first.seeded).toBe(true);
-      expect(first.itemsCount).toBe(126);
+      expect(first.itemsCount).toBe(132);
 
       const second = await seedFeedMasterIfEmpty();
       expect(second.seeded).toBe(false);
@@ -202,7 +212,7 @@ describe("maestro de alimentos: snapshot del repository", () => {
       invalidateFeedMasterCache();
       const restored = await getFeedMasterSnapshot({ bypassCache: true });
       expect(restored.source).toBe("database");
-      expect(restored.items).toHaveLength(126);
+      expect(restored.items).toHaveLength(132);
     } finally {
       // Convención de la parte 1: la restauración va SIEMPRE en finally — un
       // fallo a mitad no deja la tabla de control vacía para el resto de la
@@ -392,7 +402,7 @@ describe("maestro de alimentos: curación en BD como fuente con fallback a build
         .where(eq(feedMasterItems.status, "published")),
       getFeedMasterSnapshot({ bypassCache: true }),
     ]);
-    expect(snapshot.items).toHaveLength(126);
+    expect(snapshot.items).toHaveLength(132);
     const rowsById = new Map(rows.map((row) => [row.id, row]));
 
     for (const item of snapshot.items) {

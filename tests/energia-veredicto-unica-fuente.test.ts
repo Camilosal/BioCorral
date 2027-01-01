@@ -110,9 +110,9 @@ describe("la energía tiene una sola fuente: la columna, y el veredicto la descr
 
   it("toda fila de alimento con cláusula EM: proxy (…) está marcada PROXY en su calidad de evidencia", () => {
     // Dos recortes, y cada uno tiene su razón:
-    // · `row_role = 'alimento'`: las dos filas de condición (IG-059 follaje de yuca fresco sin tratar, IG-087 tomate bloqueado
-    //   por estado sanitario NO USAR) conservan su marcador de restricción, que informa más que «PROXY» sobre
-    //   una fila que no es un ingrediente.
+    // · `row_role = 'alimento'`: históricamente separaba las filas de condición (IG-059 follaje de yuca sin
+    //   tratar, IG-087 tomate bloqueado) que conservaban su marcador de restricción; drizzle/0086 las purgó
+    //   junto con las 10 `NO USAR`, pero el recorte se queda: es la política para cualquier condición futura.
     // · Forma parentética `EM: proxy (…)`: es la que dicta la convención de la tanda. IG-116 (cáscara de huevo)
     //   trae redacción anterior al vehículo —`EM: proxy 0 kcal/kg MS (no publicado para aves)`— y su cero no es
     //   una transferencia sino la ausencia real de energía de un mineral de calcio, así que bajar la fila a
