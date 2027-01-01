@@ -260,6 +260,14 @@ export default function FormuladorRacionClient(props: {
   // lo dice antes del clic. Puede venir nula cuando la etapa se escribió a mano y no se eligió lote.
   const hayAnimales = typeof form.animales === "number" && form.animales > 0;
 
+  /** El enlace que la calculadora pública dejó en la URL: `?borrador=<token>`. */
+  const tokenBorrador = searchParams.get("borrador");
+  /** Si lo traído fue la mezcla o un aviso de enlace muerto: el tono del banderín depende de cuál. */
+  const [avisoBorrador, setAvisoBorrador] = useState<{ texto: string; malo: boolean } | null>(null);
+  // Candado de una sola lectura: `lanzar` cambia de identidad con cada consulta y, sin él, el efecto se relanzaría
+  // sobre sí mismo hasta que la URL pierda el parámetro.
+  const borradorTraido = useRef(false);
+
   /**
    * Guarda el plato que está en pantalla y lo vuelve el programa de su etapa.
    *
@@ -355,6 +363,43 @@ export default function FormuladorRacionClient(props: {
     setError(null);
     setConsulta(q);
   }, [router, consulta]);
+
+  /**
+   * Trae la mezcla calculada sin cuenta al formulario de la finca.
+   *
+   * El borrador es una consulta, no un resultado: se rellena el formulario con `desdeUrl` —la misma traducción que
+   * opera al abrir la página— y se recalcula contra los sacos y los precios de esta bodega. El plato puede cambiar
+   * frente al que vio el visitante, y es el correcto: afuera no hay inventario que consultar.
+   *
+   * No guarda ni activa nada. Traer la mezcla y convertirla en el programa de la etapa son dos decisiones del
+   * productor, y la segunda pasa por la confirmación de «Guardar y activar».
+   */
+  useEffect(() => {
+    if (!tokenBorrador || borradorTraido.current) return;
+    borradorTraido.current = true;
+    let vivo = true;
+    apiFetch(`/api/public/racion/guardar/${encodeURIComponent(tokenBorrador)}`)
+      .then(async (r) => {
+        const j = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(j?.error ?? "Ese enlace ya no está disponible.");
+        return j as { consulta: string };
+      })
+      .then((b) => {
+        if (!vivo) return;
+        const nuevo = desdeUrl(new URLSearchParams(b.consulta));
+        setForm(nuevo);
+        lanzar(aQuery(nuevo, verOpciones));
+        setAvisoBorrador({
+          texto: "Trajimos la mezcla que calculaste sin cuenta. Está recalculada con tus fichas y tus precios.", malo: false,
+        });
+      })
+      .catch(() => {
+        if (vivo) setAvisoBorrador({
+          texto: "Ese enlace ya no está disponible: puedes calcular la mezcla de nuevo.", malo: true,
+        });
+      });
+    return () => { vivo = false; };
+  }, [tokenBorrador, lanzar, verOpciones]);
 
   /** Cambia lo que haga falta y recalcula: el precio, el quitar y el devolver son acciones deliberadas. */
   const lanzarCon = (changes: Partial<Formulario>) => {
@@ -1012,6 +1057,16 @@ export default function FormuladorRacionClient(props: {
         </Card>
 
         <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1">
+          {avisoBorrador && (
+            <p
+              role="status"
+              className={`rounded-[var(--iw-radius-card)] border px-4 py-3 text-sm ${avisoBorrador.malo
+                ? "border-[var(--iw-semantic-status-warning)] text-[var(--iw-semantic-status-warning)]"
+                : "border-[var(--iw-semantic-status-success)] text-[var(--iw-semantic-status-success)]"}`}
+            >
+              {avisoBorrador.texto}
+            </p>
+          )}
           {error && (
             <Card className="border-[var(--iw-semantic-status-danger)]">
               <div className="flex items-start gap-3">

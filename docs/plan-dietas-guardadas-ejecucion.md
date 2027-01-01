@@ -2349,7 +2349,7 @@ hook nuevo en `src/lib`: solo lo consume esta pantalla.
   ya memoizada en `RacionCalculator.tsx:163-167`.
 - Produce: `<GuardarBorrador consulta={string | null} />` y el banner de importación en `/formulador`.
 
-- [ ] **Step 1: Pins**
+- [x] **Step 1: Pins**
 
 ```ts
 const guardar = leer("src/app/recursos/herramientas/calculadora-de-raciones/GuardarBorrador.tsx");
@@ -2363,9 +2363,9 @@ expect(cliente).toContain("trajo la mezcla");
 expect(proxy).toMatch(/next=.*formulador/);                     // el enlace sobrevive al login
 ```
 
-- [ ] **Step 2: Rojo.**
+- [x] **Step 2: Rojo.**
 
-- [ ] **Step 3: `GuardarBorrador.tsx`** — el token se muestra **una sola vez** (el servidor nunca lo repite), en
+- [x] **Step 3: `GuardarBorrador.tsx`** — el token se muestra **una sola vez** (el servidor nunca lo repite), en
   un `readonly` seleccionable con botón de copiar y el texto de caducidad:
 
 ```tsx
@@ -2413,7 +2413,7 @@ export function GuardarBorrador({ consulta }: { consulta: string | null }) {
 
 Se monta debajo de `<PanelResultado …/>` (`RacionCalculator.tsx:579-597`) con `consulta={consulta}`.
 
-- [ ] **Step 4: Importar en `/formulador`** — en `FormuladorRacionClient.tsx`, sobre el `searchParams` que ya
+- [x] **Step 4: Importar en `/formulador`** — en `FormuladorRacionClient.tsx`, sobre el `searchParams` que ya
   usa la pantalla:
 
 ```tsx
@@ -2440,7 +2440,7 @@ guardar sigue siendo un clic del productor con el diálogo de §7 delante. Y si 
 finca no tiene, lo que manda es el saco (`diet-calculator.ts:509`), no el precio del visitante — eso es lo que
 dice el banner.
 
-- [ ] **Step 5: El `next` en `src/proxy.ts`**, igual que `/escanear` (`proxy.ts:120-122`), para que crear
+- [x] **Step 5: El `next` en `src/proxy.ts`**, igual que `/escanear` (`proxy.ts:120-122`), para que crear
   cuenta desde el enlace no caiga en `/inicio`:
 
 ```ts
@@ -2456,11 +2456,51 @@ Colocarlo junto al bloque de `/escanear`, **después** de la comprobación de se
 `sed -n '110,135p' src/proxy.ts` que la variable del query string se llama `searchParams` en ese ámbito; si el
 archivo ya tiene un helper para armar `next`, usarlo en vez de reescribir el `URL`.
 
-- [ ] **Step 6: Prueba del enlace roto** — en `tests/public-racion-borrador.test.ts`, un `it` que pide un token
+- [x] **Step 6: Prueba del enlace roto** — en `tests/public-racion-borrador.test.ts`, un `it` que pide un token
   de 32 chars válido pero inexistente y exige 404 (el caso que el banner de la pantalla tiene que cubrir).
 
-- [ ] **Step 7: Verde**, tsc ×2, eslint, commit
+- [x] **Step 7: Verde**, tsc ×2, eslint, commit
   `git commit -m "feat(dietas): la mezcla pública se enlaza y llega rellena a la app"`
+
+**Diferencias registradas al ejecutar Task 9**
+
+1. **Step 5 no era en `src/proxy.ts`.** `/formulador` no está en `APP_ROUTE_PREFIXES`
+   (`src/lib/app-routes.ts:6-25`), así que `isProtectedRoute` responde falso y el proxy deja la ruta pasar sin
+   mirar la cookie: el bloque pedido habría sido código muerto. El portero real es
+   `src/app/(app)/formulador/page.tsx`, que hacía `if (!user) redirect("/login")` y ahí moría el token. Se
+   cambió la página (firma `searchParams: Promise<{ borrador?: string }>`, convención de
+   `/configuracion/maestro-alimentos`) y el pin apunta a ese archivo, no al proxy.
+2. **`lanzarCon(new URLSearchParams(b.consulta))` no compila.** La firma local es
+   `lanzarCon(changes: Partial<Formulario>)`. El camino real es el que ya usa la pantalla al arrancar:
+   `desdeUrl(new URLSearchParams(b.consulta))` → `setForm(nuevo)` → `lanzar(aQuery(nuevo, verOpciones))`, que
+   además limpia `?borrador=` de la URL de paso.
+3. **El efecto no puede depender solo de `[tokenBorrador]`.** Adentro usa `lanzar` (identidad nueva en cada
+   consulta) y `verOpciones`; los deps quedaron `[tokenBorrador, lanzar, verOpciones]` y se agregó
+   `borradorTraido = useRef(false)` como candado: sin él, cada re-identidad de `lanzar` releía el enlace antes
+   de que la navegación quitara el parámetro.
+4. **`fetch` → `apiFetch`.** Toda la pantalla habla con la API por `apiFetch` (cabeceras de sesión y granja);
+   dejar un `fetch` suelto sería un segundo camino de autenticación en el mismo archivo.
+5. **`avisoBorrador` es `{ texto, malo }`, no `string`.** Con una sola cadena el banderín pintaría de verde el
+   «ese enlace ya no está disponible». Es el mismo tipo que `avisoDieta` de Task 8.
+6. **La copia del enlace absoluto la arma el navegador.** El servidor devuelve `enlace` relativo
+   (`/formulador?borrador=<token>`) porque no conoce el origen con el que el visitante entró; el componente
+  lo prefixa con `window.location.origin`. No se pinta `expiraEn`: la promesa útil es «90 días», y una fecha de
+   vencimiento invitaría a esperar al día 91.
+7. **`GuardarBorrador` no importa `@/components/ui`.** Las pantallas públicas (`PanelResultado`,
+   `AlimentosModal`) se componen con tokens y clases directas; traer el `Button` de la app metería el sistema
+   de la app en el bundle de la landing. Se reusó el idiom canónico del botón primario de la propia pantalla
+   (`RacionCalculator.tsx:666`) y `ENFOQUE` de `@/components/racion/Campo`.
+8. **Portapapeles con red de seguridad.** `navigator.clipboard` falla sin https o con permiso denegado: el
+   botón no finge haber copiado, avisa y deja el campo `readOnly` seleccionable de un toque (`onFocus` →
+   `select()`).
+9. **El pin del efecto había que anclarlo.** La regex del plan (`useEffect\(\(\) => \{[\s\S]*?\}, \[tokenBorrador…`)
+   empezaba en el *primer* `useEffect` del archivo, así que asertaba sobre un trozo que no era el efecto. Se
+   ancló a la guarda: `useEffect\(\(\) => \{\s*if \(!tokenBorrador…`.
+10. **Step 6, matiz de la prueba.** El caso que ya existía usaba `"noexiste"` (8 chars), que se cae en el
+    filtro de formato antes de tocar la tabla. El nuevo pide un token de 32 chars bien formado e inexistente —
+    la vía que sí consulta `token_hash` — y exige el mismo cuerpo, que es lo que impide enumerar enlaces.
+11. **`crypto` en la prueba.** El global de Node 22 es WebCrypto y no tiene `randomBytes`; `ration-drafts.ts:16`
+    importa `node:crypto` explícito y la prueba ahora también.
 
 ---
 

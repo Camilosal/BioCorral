@@ -8,6 +8,7 @@
  * que guardó cinco), y que `src/proxy.ts` efectivamente deja pasar las dos rutas: el contrato llama a los
  * handlers a mano y no vería un 401 del proxy, así que ese alta se afirma aparte.
  */
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, gte, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
@@ -140,6 +141,17 @@ describe("borrador anónimo", () => {
     expect(viejo.status).toBe(410);
     expect(fantasma.status).toBe(404);
     expect(fantasma.json).toEqual(viejo.json);        // cuerpo igual: uno distinto sería un oráculo de enumeración
+  });
+
+  it("token de formato válido pero jamás creado: 404 con el mismo cuerpo que uno malformado", async () => {
+    // El filtro de formato vive antes de tocar la tabla. Si un token imposible respondiera distinto de uno
+    // verosímil pero inexistente, la diferencia serviría para enumerar enlaces vivos sin credencial.
+    const fantasma = randomBytes(24).toString("base64url");
+    expect(fantasma).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    const vivo = await leer(fantasma);
+    const roto = await leer("noexiste");
+    expect(vivo.status).toBe(404);
+    expect(vivo.json).toEqual(roto.json);
   });
 
   it("rechaza la consulta sin precio, la ilegible y la larga; recorta el nombre", async () => {

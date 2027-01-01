@@ -818,3 +818,44 @@ describe("guardar y activar la mezcla desde /formulador", () => {
     expect(racionSource).not.toContain("Guardar y activar");
   });
 });
+
+describe("la mezcla pública se enlaza y llega rellena a la app", () => {
+  const guardarFuente = leer("src/app/recursos/herramientas/calculadora-de-raciones/GuardarBorrador.tsx");
+  const appFuente = leer("src/app/(app)/formulador/_components/FormuladorRacionClient.tsx");
+  const paginaFuente = leer("src/app/(app)/formulador/page.tsx");
+
+  it("el enlace se muestra una sola vez y la pública no promete activar", () => {
+    expect(guardarFuente).toContain("Guardar mi mezcla");
+    expect(guardarFuente).toContain("90 días");
+    expect(guardarFuente).not.toContain("Guardar y activar");   // sin cuenta no hay programa que activar
+    expect(guardarFuente).toContain('"/api/public/racion/guardar"');
+    // El servidor nunca repite el token: lo que se pinta es un campo de solo lectura, seleccionable de un toque.
+    expect(guardarFuente).toContain("readOnly");
+    expect(racionSource).toContain("<GuardarBorrador");
+    expect(racionSource).toContain("consulta={consulta}");
+  });
+
+  it("el borrador entra al formulario recalculado, no autoguardado", () => {
+    expect(appFuente).toContain('searchParams.get("borrador")');
+    expect(appFuente).toContain("/api/public/racion/guardar/");
+    // La cadena guardada se traduce por el mismo `desdeUrl` que lee la URL al arrancar: una sola gramática de
+    // formulario, no un segundo traductor que se separe del primero.
+    expect(appFuente).toMatch(/desdeUrl\(new URLSearchParams\(/);
+    expect(appFuente).toContain("Trajimos la mezcla");
+    const efecto = appFuente.match(/useEffect\(\(\) => \{\s*if \(!tokenBorrador[\s\S]*?\}, \[tokenBorrador, lanzar, verOpciones\]\);/)?.[0] ?? "";
+    expect(efecto, "no se encontró el efecto que importa el borrador").not.toBe("");
+    // Importar no es activar: el efecto no escribe dietas, solo rellena y recalcula.
+    expect(efecto).not.toContain("/api/formulador/dietas");
+    // Idempotente: `lanzar` cambia de identidad con cada consulta y sin el candado el enlace se releería en bucle.
+    expect(efecto).toContain("borradorTraido.current");
+  });
+
+  it("crear cuenta desde el enlace no cae en /inicio", () => {
+    // El portero de `/formulador` es la página, no `src/proxy.ts`: la ruta no está en `APP_ROUTE_PREFIXES` y el
+    // proxy la deja pasar. Un `next` puesto en el proxy sería código muerto y el token se perdería igual.
+    expect(paginaFuente, "la página no reenvía el enlace tras el login").toMatch(
+      /if \(!user\) \{[\s\S]{0,700}encodeURIComponent\(`\/formulador\?borrador=/,
+    );
+    expect(paginaFuente).toContain("/login?next=");
+  });
+});

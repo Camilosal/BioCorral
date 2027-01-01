@@ -29,6 +29,7 @@ import { FranjaMetodo } from "@/components/racion/FranjaMetodo";
 import { moneda } from "@/lib/numeros-es-co";
 import { IconoAnimal } from "./iconos-animales";
 import { PanelResultado, PanelSinDato } from "./PanelResultado";
+import GuardarBorrador from "./GuardarBorrador";
 
 /** Precio de muestra por kilo para que la herramienta muestre algo sin obligar a nadie a escribir primero: el
  *  ejemplo de siempre ($2.800 el kilo). El kilo es la unidad de captura: no todo se compra en saco de 40 kg. */
@@ -578,23 +579,26 @@ export function RacionCalculator() {
           {faltante ? (
             <PanelSinDato razon={faltante} />
           ) : (
-            <PanelResultado
-              datos={datos}
-              cargando={cargando}
-              etapaLabel={etapaElegida?.stageLabel ?? ""}
-              unidad={unidad}
-              animales={borrador.animales}
-              precioProducido={confirmado.precioProducido}
-              precios={confirmado.precios}
-              onPrecio={fijarPrecio}
-              onQuitarFila={quitarFila}
-              onRemedio={aplicarRemedio}
-              onPedirOpciones={pedirOpciones}
-              onAplicarMezcla={aplicarVariante}
-              opcionesAbiertas={opcionesAbiertas}
-              onAbrirOpciones={() => setOpcionesAbiertas(true)}
-              onCerrarOpciones={() => setOpcionesAbiertas(false)}
-            />
+            <>
+              <PanelResultado
+                datos={datos}
+                cargando={cargando}
+                etapaLabel={etapaElegida?.stageLabel ?? ""}
+                unidad={unidad}
+                animales={borrador.animales}
+                precioProducido={confirmado.precioProducido}
+                precios={confirmado.precios}
+                onPrecio={fijarPrecio}
+                onQuitarFila={quitarFila}
+                onRemedio={aplicarRemedio}
+                onPedirOpciones={pedirOpciones}
+                onAplicarMezcla={aplicarVariante}
+                opcionesAbiertas={opcionesAbiertas}
+                onAbrirOpciones={() => setOpcionesAbiertas(true)}
+                onCerrarOpciones={() => setOpcionesAbiertas(false)}
+              />
+              <GuardarBorrador consulta={consulta} />
+            </>
           )}
         </div>
       </div>

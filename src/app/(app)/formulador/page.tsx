@@ -11,9 +11,21 @@ import FormuladorRacionClient from "./_components/FormuladorRacionClient";
 export const dynamic = "force-dynamic";
 
 // La página es servidor: precarga lo que la granja ya tiene (bodega y lotes vivos) para no pedirlo después.
-export default async function FormuladorPage() {
+export default async function FormuladorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ borrador?: string }>;
+}) {
   const user = await getSessionUser();
-  if (!user) redirect("/login");
+  if (!user) {
+    // `/formulador` no está en `APP_ROUTE_PREFIXES`, así que el proxy ni lo mira: este `redirect` es la única
+    // puerta de la pantalla. Sin `next` se haría login y se caería en `/inicio`, enterrando el enlace que el
+    // visitante trae. Se reenvía solo `borrador` (la consulta completa se reconstruye desde el token en el
+    // cliente) y `/login` acepta el destino porque empieza en `/` y no en `//`.
+    const { borrador } = await searchParams;
+    const destino = borrador ? `/login?next=${encodeURIComponent(`/formulador?borrador=${encodeURIComponent(borrador)}`)}` : "/login";
+    redirect(destino);
+  }
   if (!canPerformAction(user.role, "inventory:read")) redirect("/inicio");
   // Se marcan las CLASES del maestro (IG-###) de los sacos con precio, no el id del saco: `disponibles` viaja en
   // la URL y el validador de `diet-query.ts` solo acepta códigos del catálogo. Dos sacos de IG-004 con precio
