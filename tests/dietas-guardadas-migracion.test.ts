@@ -1,18 +1,27 @@
 // tests/dietas-guardadas-migracion.test.ts
 /**
- * Contrato de la migración 0083: las tres tablas de las mezclas guardadas.
+ * Contrato de las migraciones 0083 y 0085: las tres tablas de las mezclas guardadas y su vestido de seguridad.
  *
  * Lo que se prueba acá es lo que los tasks 2-7 van a asumir sin volver a mirar: que `feed_diets` no deja dos
  * platos activos en la misma etapa, que borrar la etapa catalogada no borra la memoria de lo que se dio de
  * comer, que `feed_diet_items` declara su `farm_id` (sin él, `prepare_farm_lifecycle_purge` abortaría el
  * purgado de cualquier finca con mezclas guardadas) y que el borrador anónimo vive fuera del alcance por finca.
+ *
+ * 0085 es el vestido que 0083 olvidó —RLS forzado, policies y el grant del purgador—. Ninguna prueba lo habría
+ * exigido si no llega a fallar la corrida completa: `admin` es superusuario con `BYPASSRLS`, así que el acceso
+ * por rol se tiene que pedir explícitamente cambiando de rol dentro de una transacción.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import { eq, inArray, sql } from "drizzle-orm";
 import { db, pool } from "@/db";
 import { catalogos, feedDiets, feedDietItems, farms, publicRationDrafts } from "@/db/schema";
-import { runPendingMigrations } from "@/db/migrate-prod";
+import {
+  FEED_DIETS_RLS_PURGER_MIGRATION_FILE,
+  ORDERED_MIGRATION_SCRIPTS,
+  runPendingMigrations,
+} from "@/db/migrate-prod";
 import { purgeTestFarm } from "./helpers";
 
 // `randomUUID` y no una constante: las corridas anteriores dejan la finca sembrada si el proceso muere antes
@@ -43,6 +52,12 @@ async function columnas(tabla: string): Promise<Set<string>> {
     SELECT column_name FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = ${tabla}`);
   return new Set((res as unknown as { rows: Array<{ column_name: string }> }).rows.map((r) => r.column_name));
+}
+
+/** Drizzle no tipifica el resultado crudo de `execute`: las filas salen colgando del `rows` de node-postgres. */
+async function filasDe(p: Promise<unknown>): Promise<Array<Record<string, unknown>>> {
+  const res = await p;
+  return (res as unknown as { rows: Array<Record<string, unknown>> }).rows;
 }
 
 async function sembrarEtapa(value: string, min: number | null, max: number | null): Promise<string> {
@@ -147,5 +162,63 @@ describe("0083 — dieta guardada", () => {
       tokenHash: hash, tokenPrefix: hash.slice(0, 12), consulta: "x", resultado: {}, ipHash: hash,
       expiresAt: new Date(),
     }), "public_ration_drafts_token_hash_key");
+  });
+});
+
+describe("0085 — el vestido que 0083 no puso", () => {
+  it("las mezclas quedan aisladas por finca y el borrador anónimo sigue global", async () => {
+    const filas = await filasDe(db.execute(sql`
+      select c.relname::text as tabla, c.relrowsecurity as rls, c.relforcerowsecurity as forzado,
+             (select count(*) from pg_policies p
+               where p.schemaname = 'public' and p.tablename = c.relname::text
+                 and p.policyname in ('tenant_isolation_policy', 'lifecycle_purger_scope'))::int as politicas,
+             (select count(*) from pg_trigger t
+               where t.tgrelid = c.oid and t.tgname = 'farm_lifecycle_write_guard'
+                 and not t.tgisinternal)::int as guardas
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind = 'r'
+         and c.relname in ('feed_diets', 'feed_diet_items', 'public_ration_drafts')
+       order by c.relname`));
+    expect(filas).toEqual([
+      { tabla: "feed_diet_items", rls: true, forzado: true, politicas: 2, guardas: 1 },
+      { tabla: "feed_diets", rls: true, forzado: true, politicas: 2, guardas: 1 },
+      // Sin `farm_id` no hay de qué aislar: es la forma de todas las globales del esquema.
+      { tabla: "public_ration_drafts", rls: false, forzado: false, politicas: 0, guardas: 0 },
+    ]);
+  });
+
+  it("el rol purgador puede planear y ejecutar el borrado de los renglones", async () => {
+    // `gallinero_farm_purger` no es superusuario, así que el `SET LOCAL ROLE` sí pasa por RLS y por los grants.
+    // Sin 0085 esta es exactamente la 42501 que tumbó 15 pruebas de `purgeTestFarm`. En transacción revertida:
+    // la sonda no deja huella.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL ROLE gallinero_farm_purger");
+      const seleccion = await client.query("SELECT count(*) FROM public.feed_diet_items");
+      expect(Number(seleccion.rows[0].count)).toBeGreaterThanOrEqual(0);
+      const borrado = await client.query("DELETE FROM public.feed_diet_items WHERE false");
+      await client.query("COMMIT");
+      expect(borrado.rowCount).toBe(0);
+    } finally {
+      await client.query("ROLLBACK").catch(() => undefined);
+      client.release();
+    }
+  });
+
+  it("el borrador anónimo lo escribe el rol de control, no el de la granja", async () => {
+    const [fila] = await filasDe(db.execute(sql`
+      select has_table_privilege('gallinero_tenant_role', 'public.public_ration_drafts', 'INSERT')
+               as granja_escribe,
+             has_table_privilege('gallinero_control_role', 'public.public_ration_drafts',
+                                 'SELECT, INSERT, UPDATE, DELETE') as control_escribe`));
+    expect(fila).toEqual({ granja_escribe: false, control_escribe: true });
+  });
+
+  it("la librería del borrador habla con el pool de control y 0085 está en la cola", async () => {
+    const fuente = readFileSync("src/lib/feeding/ration-drafts.ts", "utf8");
+    expect(fuente).toContain('from "@/db/control"');
+    expect(fuente).not.toMatch(/\bdb\.(insert|select|delete)\(/);
+    expect(ORDERED_MIGRATION_SCRIPTS).toContain(FEED_DIETS_RLS_PURGER_MIGRATION_FILE);
   });
 });

@@ -553,3 +553,45 @@ Rango `c2a5eeb~1..HEAD`: diez commits, 40 archivos, 3 320 inserciones y 192 supr
 **Esquema, que es lo que hay que saber antes de autorizar un deploy.** `drizzle/0083_dietas_guardadas.sql` **no está aplicado**: `el_gallinero` tiene **0 de las 3 tablas nuevas** y su último migración registrada es `drizzle/0083_maestro_completo_llenado.sql` del 2027-01-01. Ojo con la trampa del `.env.local`: `DATABASE_URL` apunta a `127.0.0.1:5432/el_gallinero` y ese puerto **es el contenedor de producción** (`docker port sostenibilidad_db` → `5432/tcp -> 127.0.0.1:5432`; mismo `current_database`, mismos 95 esquemas públicos), así que **no existe una BD de desarrollo separada** donde probar: desde este checkout se toca producción. Lo que sí tiene las tablas es `el_gallinero_test`, el servidor donde corrieron las pruebas de API. Conviven dos archivos `0083_*`: el mío está en git y el de la otra sesión no, y `runPendingMigrations` ordena por nombre de archivo (`getOrderedMigrationScripts`), así que `dietas_guardadas` entra antes y `maestro_completo_llenado` ya figura aplicado y se salta —el orden no rompe, pero **el repo a `HEAD` no reproduce el esquema de producción**, porque las dos migraciones `maestro_*` están fuera de git. Eso se resuelve antes del despliegue y la decisión de renombrar le pertenece a quien las escribió.
 
 **Retroceso.** Nada desplegado: no hay imagen previa que recuperar ni `compose.env` que respaldar. Hoy el retroceso es `git revert` de los diez commits; la migración, al no estar aplicada, no exige dump. Para el despliegue sí: `pg_dump` de `sostenibilidad_db/el_gallinero` antes de aplicar 0083; el cambio es aditivo (tablas nuevas, ninguna columna ajena tocada), así que retroceder la app deja las tablas intactas y vacías.
+### Cierre del mismo incremento (2027-01-01): entra **0085** con 0083 — sigue **sin desplegar**
+
+La corrida completa que el plan exigía al cerrar la rama pagó su costo: `24 archivos fallidos | 178 pasados`,
+`53 casos fallidos | 1 731 pasados`, 1 552 s. Quince de los 53 eran del mismo tronco y eran míos:
+`purgeTestFarm` → `prepare_farm_lifecycle_purge` reventaba con `permission denied for table feed_diet_items`,
+porque `drizzle/0083_dietas_guardadas.sql` creó dos tablas con `farm_id` sin el vestido que `drizzle/0036` aplica a
+todas las de su tipo. Al root-causear salió el par de defectos hermanos: las mezclas no tenían RLS forzado (la
+aislación quedaba en la consulta, no en la base) y el borrador anónimo escribía por `@/db`, que en producción
+rechaza toda conexión sin `runWithFarmContext` —el enlace público habría caído a 500 en el primer click real.
+
+**Qué cambia para el despliegue.** Ya no es una migración, son dos: `0083_dietas_guardadas.sql` y
+`0085_dietas_rls_y_purgador.sql`, ambas registradas en `ORDERED_MIGRATION_SCRIPTS` y ambas verificadas sobre una
+copia restaurada del dump de producción (`RESTORE=0`; `npx tsx src/db/migrate-prod.ts` → `Aplicadas: 3, Omitidas:
+89`, segunda corrida `Aplicadas: 0, Omitidas: 92`; en la copia `feed_diets`/`feed_diet_items` `rls=t/forzado=t` y
+`public_ration_drafts` `f/f`). La 0085 termina en un bloque `do $$ … $$` que **aborta la transacción** si alguna de
+las ocho condiciones no quedó puesta, así que un despliegue a medias no es posible: o las mezclas quedan vestidas,
+o `db:migrate` falla en voz alta. Antes de aplicar hay que tomar `pg_dump` nuevo —el verificado es el de las 01:17,
+`backups/db/pre-0083_dietas_guardadas-2027-01-01.dump`.
+
+**Riesgo nuevo que hay que conocer.** Con `FORCE ROW LEVEL SECURITY`, cualquier lectura o escritura de
+`feed_diets` / `feed_diet_items` fuera de `runWithFarmContext` devuelve cero filas en vez de todas; el pool de
+negocio ya exigía el contexto, así que ningún camino conocido cambia de comportamiento. El trigger
+`farm_lifecycle_write_guard` puede responder `FARM_LIFECYCLE_BLOCKED` si se intenta guardar una mezcla de una finca
+en cierre o purgándose —es el mismo contrato de `feed_programs`, pero ahora también aplica acá. El rol tenant perdió
+todo permiso sobre `public_ration_drafts` (no lo usaba nadie; es lo que devuelve verde la invariante de
+`tests/reference-catalog-privileges.test.ts`) y el rol de control ganó `SELECT, INSERT, UPDATE, DELETE`.
+
+**Retroceso.** `git revert` de los once commits deja la app como estaba y las tablas intactas; desvestir la base no
+tiene por qué automatizarse —bastaría `DROP POLICY/TRIGGER` y los `REVOKE` de 0085— pero tampoco hace falta: sin
+aplicar 0083 no hay datos que recuperar y con 0085 aplicado las tablas siguen vacías para cualquier versión previa
+del código.
+
+**Lo que quedó verde al cerrar.** `dietas-guardadas-migracion` 10 casos (cuatro nuevos: catálogo de RLS/policies,
+la sonda del purgador en `SET LOCAL ROLE` revertida, el reparto tenant/control del borrador y el pin de que la
+librería habla con `@/db/control` y de que 0085 está en la cola) + `public-racion-borrador` 9 +
+`reference-catalog-privileges` 6 = **25/25**; `program-apply` 7 + `superadmin-tenants` 3 = **10/10**; `tsc` de las
+dos configuraciones y `eslint` de los archivos tocados, **exit 0**. Quedan por fuera, con su causa escrita en
+`docs/plan-dietas-guardadas.md` §12: las dos migraciones `maestro_*` fuera de git (rompen `db-bootstrap` y
+`db-migrations-runner` solo en este checkout), las bandas de conteo que mueve la curación del maestro, el 500
+ambiental de `superadmin-tenants` por agotamiento de conexiones y los siete casos de `diet-options` que necesitan
+más de los 30 s del techo configurado.
+

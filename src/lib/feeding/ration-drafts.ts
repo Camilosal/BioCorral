@@ -10,12 +10,13 @@
  *   un `ReadonlyMap` y serializado da `{}`, con lo que el precio que el visitante editó fila por fila se perdería.
  * - Se guarda el **resultado que calculó el servidor**, no el que vino en el cuerpo: un enlace no puede mostrar
  *   números que alguien escribió a mano.
- * - No hay `farm_id` ni contexto de tenant: la tabla es pública y anónima por diseño, así que ninguna función de
- *   este archivo abre `runWithFarmContext`.
+ * - No hay `farm_id` ni contexto de tenant: la tabla es pública y anónima por diseño. Por eso escribe por el pool
+ *   de control y no por `@/db`, que en producción rechaza cualquier conexión sin `runWithFarmContext` (la ruta
+ *   pública no lo tiene, y sin esta línea el enlace anónimo caería con 500 apenas se desplegara).
  */
 import crypto from "node:crypto";
 import { eq, lt, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { controlDb } from "@/db/control";
 import { publicRationDrafts } from "@/db/schema";
 import { argsPublicosDesde, calcularRacionPublica } from "@/lib/feeding/public-ration";
 import { leerConsultaRacion } from "@/lib/feeding/diet-query";
@@ -44,7 +45,7 @@ export async function crearBorrador(a: { consulta: string; nombre: string | null
 
   const token = crypto.randomBytes(24).toString("base64url");
   const expiraEn = new Date(Date.now() + VIGENCIA_DIAS * 86_400_000);
-  await db.insert(publicRationDrafts).values({
+  await controlDb.insert(publicRationDrafts).values({
     // El token viaja por URL, así que queda en logs y en el historial del navegador: se guarda solo su digest, y
     // el prefijo permite buscar una fila sin calcular hashes candidatos.
     tokenHash: hashExportToken(token),
@@ -60,7 +61,7 @@ export async function crearBorrador(a: { consulta: string; nombre: string | null
 
   // Purga de paso, sin cron: la tabla la escribe quien no tiene cuenta y sin esto crece para siempre. Va al
   // final para que el enlace recién creado no dependa de que la purga haya funcionado.
-  await db.delete(publicRationDrafts).where(lt(publicRationDrafts.expiresAt, sql`now()`));
+  await controlDb.delete(publicRationDrafts).where(lt(publicRationDrafts.expiresAt, sql`now()`));
 
   return { ok: true, token, enlace: `/formulador?borrador=${token}`, expiraEn: expiraEn.toISOString() };
 }
@@ -72,7 +73,7 @@ export async function leerBorrador(token: string): Promise<
   // Formato antes de tocar la tabla: el lookup va por `token_hash`, así que un token imposible es indistinguible
   // de uno que no existe y responde lo mismo, sin darle a nadie un 500 de Postgres ni un oráculo.
   if (!PATRON_TOKEN.test(token)) return { ok: false, status: 404 };
-  const [fila] = await db.select().from(publicRationDrafts).where(eq(publicRationDrafts.tokenHash, hashExportToken(token)));
+  const [fila] = await controlDb.select().from(publicRationDrafts).where(eq(publicRationDrafts.tokenHash, hashExportToken(token)));
   if (!fila) return { ok: false, status: 404 };
   if (fila.expiresAt.getTime() < Date.now()) return { ok: false, status: 410 };
   return {

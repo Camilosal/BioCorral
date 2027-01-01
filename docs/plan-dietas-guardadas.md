@@ -620,6 +620,11 @@ No son defectos de este incremento; se listan para que el siguiente los herede e
 5. **Numeración `0083_` duplicada** con `drizzle/0083_maestro_completo_llenado.sql` y `0084_maestro_escala_acceso.sql`,
    que están aplicadas o pendientes en producción **y no están en git**. El runner las ordena por nombre, así que
    no rompe, pero `HEAD` no reproduce el esquema real. La renomenclatura le corresponde a quien las escribió.
+   Su costo medido: `tests/db-bootstrap.test.ts:27` y `tests/db-migrations-runner.test.ts:9` comparan el
+   descubrimiento del directorio contra `ORDERED_MIGRATION_SCRIPTS` y caen por esos dos archivos ajenos, no por
+   los de este plan —verificado por script: la lista (90) es exactamente el inventario rastreado (89) más
+   `0085_dietas_rls_y_purgador.sql`—. En un checkout limpio, como el de la imagen, las dos pruebas vuelven a
+   cuadrar solas.
 6. **No existe una BD de desarrollo.** `127.0.0.1:5432` es el puerto publicado de `sostenibilidad_db`, o sea que
    `DATABASE_URL` del `.env.local` es producción y `el_gallinero_test` es el único suelo de pruebas. Correr
    `next dev` desde este checkout escribe en datos vivos.
@@ -628,3 +633,18 @@ No son defectos de este incremento; se listan para que el siguiente los herede e
 8. **`collation version mismatch`** en `el_gallinero` y `postgres` (creadas con glibc 2.36, el host trae 2.41):
    avisa en cada conexión. `REFRESH COLLATION VERSION` no es suficiente si se quieren índices de texto correctos;
    es tarea propia, con su ventana.
+9. **`claimed_farm_id` y `claimed_diet_id` no tienen escritor.** 0083 reserva las dos columnas del reclamo y
+   ningún endpoint las rellena: cuando el visitante del enlace anónimo crea su cuenta, el borrador queda huérfano
+   y hay que recalcular. Lo entregado es el enlace de 90 días, no el traslado de la mezcla a la granja nueva.
+10. **El clúster se comparte y eso se ve en las pruebas.** `vitest.config.ts:24` ya corre los archivos de uno
+    en uno (`fileParallelism: false`), así que el 500 de `tests/superadmin-tenants.test.ts` en la corrida completa
+    no venía del paralelismo del test: el fondo era `cause: Error: timeout exceeded when trying to connect` del
+    pool de `pg`, con la máquina en carga 8.9 porque la otra sesión estaba corriendo su propia suite contra el
+    mismo `sostenibilidad_db`. Re corrido el archivo solo: **3/3**. Sirve de clave de lectura para la próxima
+    corrida roja.
+11. **`tests/diet-options.test.ts` necesita más de 30 s por caso y el techo sigue en 30 s.** Corrido solo, sin la
+    otra sesión encima, los siete casos de `explorarOpciones` pasan, pero miden **90 s, 104 s, 111 s y 86 s** contra
+    el `testTimeout: 30000` de `vitest.config.ts:26`. Es lento de verdad, no contention: `explorarOpciones` resuelve
+    un plato alterno por ingrediente y el maestro creció con las migraciones `maestro_*` de la otra sesión. El
+    arreglo le toca a ese incremento —acelerar la exploración o subir el techo con la medida puesta— y acá no se
+    tocó para no enterrar una regresión de desempeño bajo un test verde.

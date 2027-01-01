@@ -2587,3 +2587,50 @@ git commit -m "feat(dietas): el inventario dice de qué mezcla viene el programa
 3. Verificar que 0083 corre limpia sobre una copia de la BD de producción (`pg_dump` previo obligatorio) antes
    de autorizar el despliegue. El despliegue no está en este plan.
 4. Minors diferidos: anotarlos en §11 de la spec, no dejarlos solo en el reporte del task.
+
+---
+
+## Respuesta al cierre de rama: la corrida completa encontró dos defectos del incremento
+
+`npx vitest run` completo sobre los diez commits (`VITEST=1`): **24 archivos fallidos | 178 pasados | 4
+omitidos**, **53 casos fallidos | 1 731 pasados**, 1 552 s. El desglose separa lo que es de este plan de lo que no,
+porque de los 53 solo cuatro troncos son míos:
+
+| Tronco | Casos | Veredicto |
+|---|---|---|
+| `permission denied for table feed_diet_items` desde `prepare_farm_lifecycle_purge`, vía `purgeTestFarm` (`tests/helpers.ts:32`) | 15 en 13 archivos | **Defecto de este incremento.** 0083 creó tablas con `farm_id` sin el vestido de `drizzle/0036_farm_lifecycle.sql:163-183`: el purgador (`gallinero_farm_purger`, no superusuario) no tenía grant ni policy. |
+| `feed_diets` / `feed_diet_items` con `relrowsecurity = f` | latente, 0 casos rojos | **Defecto de seguridad del mismo origen.** `feed_inventory` y `feed_programs` son `t|t`; dejar las mezclas sin policy dejaba la aislación en la memoria de quien escribe el SELECT. No lo vio ninguna suite focal porque `admin` es superusuario con `BYPASSRLS`. |
+| `/api/public/racion/guardar` escribiendo el borrador por `@/db` | roto solo en producción | **Defecto de este incremento.** El pool de negocio exige `runWithFarmContext` y el camino público no lo tiene: el enlace anónimo habría caído con 500 apenas se desplegara. Nadie lo vio porque las pruebas tocan `publicRationDrafts` como `admin`. |
+| `tests/program-apply.test.ts > reemplaza por completo` | 1 | **Defecto propio, latente.** `filasDeEtapa()` ordenaba por `feedId`, que lo genera Postgres con `gen_random_uuid()`: la aserción `[40, 60]` era un lanzamiento de moneda. Se ordena por gramos. |
+| `db-bootstrap` / `db-migrations-runner` (91 contra 89) | 2 | Ajenos: `drizzle/0083_maestro_completo_llenado.sql` y `0084_maestro_escala_acceso.sql` están en disco y fuera de git, y `getOrderedMigrationScripts` los descubre. Verificado por script: `ORDERED_MIGRATION_SCRIPTS` (90) es exactamente el inventario rastreado (89) más `0085`. |
+| Bandas de datos del maestro (`concentrado-por-etapa`, `reference-catalog-dumps`, `prensa-novedades`, `diet-calculator`, `formulador-dieta`) | ~20 | Ajenas: son los conteos que mueve la curación de la otra sesión sobre `el_gallinero_test`. |
+| `superadmin-tenants` 500 y `diet-options` timeouts | 10 | Ambiental el primero (`cause: timeout exceeded when trying to connect`, carga 8.9 por la suite ajena; re corrido solo: 3/3). El segundo es lentitud real: verificado 7/7 pasando con `--testTimeout=180000`, casos de 86 a 111 s contra el techo de 30 s de `vitest.config.ts:26`. |
+
+**El arreglo es `drizzle/0085_dietas_rls_y_purgador.sql`**, registrado en `src/db/migrate-prod.ts` como
+`FEED_DIETS_RLS_PURGER_MIGRATION_FILE`: RLS habilitado y FORZADO en las dos tablas, `tenant_isolation_policy` con
+la forma viva de hoy (sin el `COALESCE` a la granja semilla que usó 0013), `lifecycle_purger_scope` y los grants
+`SELECT, UPDATE, DELETE` al purgador, el trigger `farm_lifecycle_write_guard` en ambas, `REVOKE ALL` del rol tenant
+y `GRANT` al de control sobre `public_ration_drafts`, y un `do $$ … $$` final que aborta el despliegue si alguna de
+las ocho condiciones no quedó puesta. `src/lib/feeding/ration-drafts.ts` pasa de `db` a `controlDb`, que es lo que
+ya hacen el maestro y las suscripciones.
+
+**Evidencia de la corrección.**
+- Prueba negativa para que el verde valga: `begin; revoke all on public.feed_diet_items from
+  gallinero_farm_purger; set local role gallinero_farm_purger; select count(*) from public.feed_diet_items;
+  rollback;` → `ERROR: permission denied for table feed_diet_items`, y tras el rollback
+  `has_table_privilege(…) = true`. La sonda del nuevo describe fallaría exactamente como falló la corrida completa.
+- Focal tras el fix: `dietas-guardadas-migracion` (10, cuatro nuevos de 0085) + `public-racion-borrador` (9) +
+  `reference-catalog-privileges` (6) = **25/25** en 82 s. `program-apply` (7) + `superadmin-tenants` (3) = **10/10**.
+  El REVOKE del rol tenant es lo que devolvió verde la invariante de las tablas globales.
+- Tipos y linter sobre el árbol congelado: `npx tsc --noEmit -p tsconfig.json` y `-p tsconfig.cli.json`, **exit 0**
+  los dos; `npx eslint` sobre los cuatro archivos tocados, **exit 0**.
+- Copia de producción (el punto 3 del cierre): el dump `backups/db/pre-0083_dietas_guardadas-2027-01-01.dump`
+  (3,4 MB, 01:17) restaurado en `el_gallinero_copia0085` dentro del contenedor, `RESTORE=0`.
+  `DATABASE_URL=…/el_gallinero_copia0085 npx tsx src/db/migrate-prod.ts` → **exit 0**, `Aplicadas: 3, Omitidas: 89`
+  (`0083_dietas_guardadas`, `0084_maestro_escala_acceso` del otro trabajo, `0085_dietas_rls_y_purgador`). Segunda
+  corrida: `Aplicadas: 0, Omitidas: 92`. En la copia: `feed_diets` y `feed_diet_items` `rls=true/forzado=true`,
+  `public_ration_drafts` `false/false`, 3 tablas y 13 restricciones. La copia se borró y `el_gallinero` sigue con
+  **0 tablas nuevas**.
+- **No se volvió a correr la suite completa**: es la segunda de las dos permitidas y se guarda para el resultado
+  ya commiteado, antes del push.
+

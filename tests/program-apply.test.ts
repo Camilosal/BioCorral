@@ -29,7 +29,11 @@ async function filasDeEtapa(): Promise<{ feedId: string; grams: string; pct: str
     .select({ feedId: feedPrograms.feedId, grams: feedPrograms.dailyAmountPerHen, pct: feedPrograms.percentage })
     .from(feedPrograms)
     .where(eq(feedPrograms.stageCatalogoId, etapa));
-  return rows.map((r) => ({ feedId: r.feedId, grams: r.grams, pct: r.pct })).sort((a, b) => a.feedId.localeCompare(b.feedId));
+  // Ordena por gramos: el `feedId` lo genera Postgres con `gen_random_uuid()`, así que ordenar por id daría un
+  // orden distinto en cada corrida.
+  return rows
+    .map((r) => ({ feedId: r.feedId, grams: r.grams, pct: r.pct }))
+    .sort((a, b) => Number(a.grams) - Number(b.grams));
 }
 
 beforeAll(async () => {

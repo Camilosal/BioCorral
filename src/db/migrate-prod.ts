@@ -129,6 +129,13 @@ export const FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE =
 /** Dietas guardadas: `feed_diets`, `feed_diet_items` y el borrador anónimo sin cuenta. */
 export const FEED_DIETS_MIGRATION_FILE = "drizzle/0083_dietas_guardadas.sql";
 
+/**
+ * El vestido que 0083 no puso: RLS forzado en las dos tablas con `farm_id` y el acceso de
+ * `gallinero_farm_purger`, sin el cual el purgado de finca aborta con 42501.
+ */
+export const FEED_DIETS_RLS_PURGER_MIGRATION_FILE =
+  "drizzle/0085_dietas_rls_y_purgador.sql";
+
 export const ORDERED_MIGRATION_SCRIPTS = [
   BASELINE_MIGRATION_FILE,
   CORE_RLS_MIGRATION_FILE,
@@ -224,6 +231,7 @@ export const ORDERED_MIGRATION_SCRIPTS = [
   FEED_MASTER_CONCENTRATE_FIBER_MIGRATION_FILE,
   FEED_MASTER_CONCENTRATE_STAGE_MIGRATION_FILE,
   FEED_DIETS_MIGRATION_FILE,
+  FEED_DIETS_RLS_PURGER_MIGRATION_FILE,
 ] as const;
 
 export function getOrderedMigrationScripts(rootDir = process.cwd()): string[] {
